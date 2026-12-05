@@ -1,0 +1,12 @@
+node_modules
+.antigravity
+.aistudio
+.git
+dist
+build
+coverage
+contracts
+.DS_Store
+*.log
+.env*
+!.env.example

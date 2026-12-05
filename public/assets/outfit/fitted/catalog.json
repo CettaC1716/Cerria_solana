@@ -1,0 +1,1498 @@
+{
+  "version": 1,
+  "total": 89,
+  "counts": {
+    "female_bottoms": 15,
+    "female_shoes": 15,
+    "female_top": 15,
+    "male_bottoms": 15,
+    "male_shoes": 15,
+    "male_top": 14
+  },
+  "items": [
+    {
+      "id": "fit_f_bottoms_2ccf0814",
+      "sourceId": "2CCF0814",
+      "slot": "bottoms",
+      "gender": "female",
+      "name": "Vintage Indigo Slub Denim",
+      "collection": "Cerria Boutique \u00b7 Women",
+      "glbPath": "/assets/outfit/fitted/female/bottoms/2CCF0814.glb",
+      "swatchGradient": [
+        "#4A6E96",
+        "#2B4463"
+      ],
+      "accentHex": "#4A6E96",
+      "kb": 227,
+      "priceLul": 24
+    },
+    {
+      "id": "fit_f_bottoms_989f5419",
+      "sourceId": "989F5419",
+      "slot": "bottoms",
+      "gender": "female",
+      "name": "Sage-Olive Ripstop Cargo Mini",
+      "collection": "Cerria Boutique \u00b7 Women",
+      "glbPath": "/assets/outfit/fitted/female/bottoms/989F5419.glb",
+      "swatchGradient": [
+        "#76825C",
+        "#4E593B"
+      ],
+      "accentHex": "#6C7852",
+      "kb": 188,
+      "priceLul": 34
+    },
+    {
+      "id": "fit_f_bottoms_86f68674",
+      "sourceId": "86F68674",
+      "slot": "bottoms",
+      "gender": "female",
+      "name": "Midnight Plum Liquid Satin",
+      "collection": "Cerria Boutique \u00b7 Women",
+      "glbPath": "/assets/outfit/fitted/female/bottoms/86F68674.glb",
+      "swatchGradient": [
+        "#6B2A5C",
+        "#290D24"
+      ],
+      "accentHex": "#7A3269",
+      "kb": 244,
+      "priceLul": 18
+    },
+    {
+      "id": "fit_f_bottoms_315bb15b",
+      "sourceId": "315BB15B",
+      "slot": "bottoms",
+      "gender": "female",
+      "name": "Crimson Scottish Tartan Mini",
+      "collection": "Cerria Boutique \u00b7 Women",
+      "glbPath": "/assets/outfit/fitted/female/bottoms/315BB15B.glb",
+      "swatchGradient": [
+        "#B8222B",
+        "#26262B"
+      ],
+      "accentHex": "#C42932",
+      "kb": 253,
+      "priceLul": 20
+    },
+    {
+      "id": "fit_f_bottoms_96b736aa",
+      "sourceId": "96B736AA",
+      "slot": "bottoms",
+      "gender": "female",
+      "name": "Charcoal Coral Track Shorts",
+      "collection": "Cerria Boutique \u00b7 Women",
+      "glbPath": "/assets/outfit/fitted/female/bottoms/96B736AA.glb",
+      "swatchGradient": [
+        "#2B303C",
+        "#DB4B63"
+      ],
+      "accentHex": "#DB4B63",
+      "kb": 206,
+      "priceLul": 28
+    },
+    {
+      "id": "fit_f_shoes_b7b023da",
+      "sourceId": "B7B023DA",
+      "slot": "shoes",
+      "gender": "female",
+      "name": "Peach Sherpa Bunny Slippers",
+      "collection": "Cerria Boutique \u00b7 Women",
+      "glbPath": "/assets/outfit/fitted/female/shoes/B7B023DA.glb",
+      "swatchGradient": [
+        "#F2C2BA",
+        "#FAF2E6"
+      ],
+      "accentHex": "#E8A89E",
+      "kb": 44,
+      "priceLul": 30
+    },
+    {
+      "id": "fit_f_shoes_183596cf",
+      "sourceId": "183596CF",
+      "slot": "shoes",
+      "gender": "female",
+      "name": "Cobalt Coral Knit Trainers",
+      "collection": "Cerria Boutique \u00b7 Women",
+      "glbPath": "/assets/outfit/fitted/female/shoes/183596CF.glb",
+      "swatchGradient": [
+        "#24468C",
+        "#E05A47"
+      ],
+      "accentHex": "#2E58AB",
+      "kb": 57,
+      "priceLul": 18
+    },
+    {
+      "id": "fit_f_shoes_705a72b0",
+      "sourceId": "705A72B0",
+      "slot": "shoes",
+      "gender": "female",
+      "name": "Oxblood Canvas Star High-Tops",
+      "collection": "Cerria Boutique \u00b7 Women",
+      "glbPath": "/assets/outfit/fitted/female/shoes/705A72B0.glb",
+      "swatchGradient": [
+        "#6E1D28",
+        "#F4EFE6"
+      ],
+      "accentHex": "#822431",
+      "kb": 58,
+      "priceLul": 26
+    },
+    {
+      "id": "fit_f_shoes_ea309144",
+      "sourceId": "EA309144",
+      "slot": "shoes",
+      "gender": "female",
+      "name": "Sage-Cream Suede Dad Sneakers",
+      "collection": "Cerria Boutique \u00b7 Women",
+      "glbPath": "/assets/outfit/fitted/female/shoes/EA309144.glb",
+      "swatchGradient": [
+        "#B2C2AA",
+        "#C4925E"
+      ],
+      "accentHex": "#9EB096",
+      "kb": 71,
+      "priceLul": 15
+    },
+    {
+      "id": "fit_f_shoes_50b36f4",
+      "sourceId": "50B36F4",
+      "slot": "shoes",
+      "gender": "female",
+      "name": "Ivory Rose-Gold Court Sneakers",
+      "collection": "Cerria Boutique \u00b7 Women",
+      "glbPath": "/assets/outfit/fitted/female/shoes/50B36F4.glb",
+      "swatchGradient": [
+        "#F5EFE4",
+        "#D49386"
+      ],
+      "accentHex": "#D49386",
+      "kb": 46,
+      "priceLul": 22
+    },
+    {
+      "id": "fit_f_top_5287d430",
+      "sourceId": "5287D430",
+      "slot": "top",
+      "gender": "female",
+      "name": "Dusty Rose Satin Rib Cami",
+      "collection": "Cerria Boutique \u00b7 Women",
+      "glbPath": "/assets/outfit/fitted/female/top/5287D430.glb",
+      "swatchGradient": [
+        "#E3A3B0",
+        "#B87282"
+      ],
+      "accentHex": "#D6899A",
+      "kb": 90,
+      "priceLul": 18
+    },
+    {
+      "id": "fit_f_top_c10f2aa3",
+      "sourceId": "C10F2AA3",
+      "slot": "top",
+      "gender": "female",
+      "name": "Champagne Brocade Bustier",
+      "collection": "Cerria Boutique \u00b7 Women",
+      "glbPath": "/assets/outfit/fitted/female/top/C10F2AA3.glb",
+      "swatchGradient": [
+        "#E8D4A2",
+        "#B5965C"
+      ],
+      "accentHex": "#D4B678",
+      "kb": 109,
+      "priceLul": 32
+    },
+    {
+      "id": "fit_f_top_db0a67d2",
+      "sourceId": "DB0A67D2",
+      "slot": "top",
+      "gender": "female",
+      "name": "Sky-Periwinkle Eyelet Cami",
+      "collection": "Cerria Boutique \u00b7 Women",
+      "glbPath": "/assets/outfit/fitted/female/top/DB0A67D2.glb",
+      "swatchGradient": [
+        "#B8CDE8",
+        "#7E9CC4"
+      ],
+      "accentHex": "#96B3D9",
+      "kb": 162,
+      "priceLul": 38
+    },
+    {
+      "id": "fit_f_top_48a532cf",
+      "sourceId": "48A532CF",
+      "slot": "top",
+      "gender": "female",
+      "name": "Strawberry Bunny Y2K Cami",
+      "collection": "Cerria Boutique \u00b7 Women",
+      "glbPath": "/assets/outfit/fitted/female/top/48A532CF.glb",
+      "swatchGradient": [
+        "#F4ECE3",
+        "#B93342"
+      ],
+      "accentHex": "#D94A5A",
+      "kb": 121,
+      "priceLul": 22
+    },
+    {
+      "id": "fit_f_top_6a38d12d",
+      "sourceId": "6A38D12D",
+      "slot": "top",
+      "gender": "female",
+      "name": "Espresso Velvet Bow Cami",
+      "collection": "Cerria Boutique \u00b7 Women",
+      "glbPath": "/assets/outfit/fitted/female/top/6A38D12D.glb",
+      "swatchGradient": [
+        "#5C3A28",
+        "#2B1911"
+      ],
+      "accentHex": "#7A4F38",
+      "kb": 132,
+      "priceLul": 26
+    },
+    {
+      "id": "fit_m_bottoms_e45d402a",
+      "sourceId": "E45D402A",
+      "slot": "bottoms",
+      "gender": "male",
+      "name": "Chocolate Wide-Wale Corduroy",
+      "collection": "Cerria Boutique \u00b7 Men",
+      "glbPath": "/assets/outfit/fitted/male/bottoms/E45D402A.glb",
+      "swatchGradient": [
+        "#6B4226",
+        "#3A2212"
+      ],
+      "accentHex": "#7A4C2C",
+      "kb": 427,
+      "priceLul": 34
+    },
+    {
+      "id": "fit_m_bottoms_5fe1e245",
+      "sourceId": "5FE1E245",
+      "slot": "bottoms",
+      "gender": "male",
+      "name": "Warm Camel Cotton Chinos",
+      "collection": "Cerria Boutique \u00b7 Men",
+      "glbPath": "/assets/outfit/fitted/male/bottoms/5FE1E245.glb",
+      "swatchGradient": [
+        "#C49E6E",
+        "#8F6D44"
+      ],
+      "accentHex": "#BD9562",
+      "kb": 403,
+      "priceLul": 20
+    },
+    {
+      "id": "fit_m_bottoms_1b0a9eab",
+      "sourceId": "1B0A9EAB",
+      "slot": "bottoms",
+      "gender": "male",
+      "name": "Midnight Slate Satin Shorts",
+      "collection": "Cerria Boutique \u00b7 Men",
+      "glbPath": "/assets/outfit/fitted/male/bottoms/1B0A9EAB.glb",
+      "swatchGradient": [
+        "#293554",
+        "#121829"
+      ],
+      "accentHex": "#324166",
+      "kb": 386,
+      "priceLul": 28
+    },
+    {
+      "id": "fit_m_bottoms_e4ec4523",
+      "sourceId": "E4EC4523",
+      "slot": "bottoms",
+      "gender": "male",
+      "name": "Terracotta Linen Resort Shorts",
+      "collection": "Cerria Boutique \u00b7 Men",
+      "glbPath": "/assets/outfit/fitted/male/bottoms/E4EC4523.glb",
+      "swatchGradient": [
+        "#C45E3D",
+        "#85381F"
+      ],
+      "accentHex": "#C45E3D",
+      "kb": 363,
+      "priceLul": 18
+    },
+    {
+      "id": "fit_m_bottoms_438d9e30",
+      "sourceId": "438D9E30",
+      "slot": "bottoms",
+      "gender": "male",
+      "name": "Cobalt Vanguard Track Pants",
+      "collection": "Cerria Boutique \u00b7 Men",
+      "glbPath": "/assets/outfit/fitted/male/bottoms/438D9E30.glb",
+      "swatchGradient": [
+        "#2855C2",
+        "#F2F5FA"
+      ],
+      "accentHex": "#2E60D6",
+      "kb": 401,
+      "priceLul": 24
+    },
+    {
+      "id": "fit_m_shoes_62c0a36e",
+      "sourceId": "62C0A36E",
+      "slot": "shoes",
+      "gender": "male",
+      "name": "Sky-Sage Sherpa Bunny Slippers",
+      "collection": "Cerria Boutique \u00b7 Men",
+      "glbPath": "/assets/outfit/fitted/male/shoes/62C0A36E.glb",
+      "swatchGradient": [
+        "#A6CFCB",
+        "#FAF2E6"
+      ],
+      "accentHex": "#94C2BE",
+      "kb": 52,
+      "priceLul": 15
+    },
+    {
+      "id": "fit_m_shoes_3d7b3738",
+      "sourceId": "3D7B3738",
+      "slot": "shoes",
+      "gender": "male",
+      "name": "Obsidian Mint-Star High-Tops",
+      "collection": "Cerria Boutique \u00b7 Men",
+      "glbPath": "/assets/outfit/fitted/male/shoes/3D7B3738.glb",
+      "swatchGradient": [
+        "#1D222B",
+        "#6BEBD6"
+      ],
+      "accentHex": "#5AD9C4",
+      "kb": 56,
+      "priceLul": 22
+    },
+    {
+      "id": "fit_m_shoes_b48a1aa7",
+      "sourceId": "B48A1AA7",
+      "slot": "shoes",
+      "gender": "male",
+      "name": "Oat Terracotta Scandi Skate",
+      "collection": "Cerria Boutique \u00b7 Men",
+      "glbPath": "/assets/outfit/fitted/male/shoes/B48A1AA7.glb",
+      "swatchGradient": [
+        "#EAE2D3",
+        "#D15E3C"
+      ],
+      "accentHex": "#D15E3C",
+      "kb": 53,
+      "priceLul": 18
+    },
+    {
+      "id": "fit_m_shoes_5d07f0ea",
+      "sourceId": "5D07F0EA",
+      "slot": "shoes",
+      "gender": "male",
+      "name": "Obsidian Glow-Mint Bone Slip-On",
+      "collection": "Cerria Boutique \u00b7 Men",
+      "glbPath": "/assets/outfit/fitted/male/shoes/5D07F0EA.glb",
+      "swatchGradient": [
+        "#1C1E24",
+        "#9FF2DE"
+      ],
+      "accentHex": "#7BE0C8",
+      "kb": 61,
+      "priceLul": 26
+    },
+    {
+      "id": "fit_m_shoes_6e19b5f2",
+      "sourceId": "6E19B5F2",
+      "slot": "shoes",
+      "gender": "male",
+      "name": "Forest Suede Varsity High-Tops",
+      "collection": "Cerria Boutique \u00b7 Men",
+      "glbPath": "/assets/outfit/fitted/male/shoes/6E19B5F2.glb",
+      "swatchGradient": [
+        "#205939",
+        "#F2EBDC"
+      ],
+      "accentHex": "#256943",
+      "kb": 53,
+      "priceLul": 30
+    },
+    {
+      "id": "fit_m_top_7df6ef18",
+      "sourceId": "7DF6EF18",
+      "slot": "top",
+      "gender": "male",
+      "name": "Cobalt Sport Rib Tank",
+      "collection": "Cerria Boutique \u00b7 Men",
+      "glbPath": "/assets/outfit/fitted/male/top/7DF6EF18.glb",
+      "swatchGradient": [
+        "#2852A8",
+        "#172E66"
+      ],
+      "accentHex": "#2F5EC2",
+      "kb": 253,
+      "priceLul": 18
+    },
+    {
+      "id": "fit_m_top_3d513303",
+      "sourceId": "3D513303",
+      "slot": "top",
+      "gender": "male",
+      "name": "Charcoal Gold-Chain Street Tank",
+      "collection": "Cerria Boutique \u00b7 Men",
+      "glbPath": "/assets/outfit/fitted/male/top/3D513303.glb",
+      "swatchGradient": [
+        "#2C3038",
+        "#D9AC4A"
+      ],
+      "accentHex": "#D9AC4A",
+      "kb": 232,
+      "priceLul": 26
+    },
+    {
+      "id": "fit_m_top_42567787",
+      "sourceId": "42567787",
+      "slot": "top",
+      "gender": "male",
+      "name": "Desert Sage Ripstop Street Tank",
+      "collection": "Cerria Boutique \u00b7 Men",
+      "glbPath": "/assets/outfit/fitted/male/top/42567787.glb",
+      "swatchGradient": [
+        "#7A8762",
+        "#505C3E"
+      ],
+      "accentHex": "#6E7A56",
+      "kb": 195,
+      "priceLul": 38
+    },
+    {
+      "id": "fit_m_top_c4aeae04",
+      "sourceId": "C4AEAE04",
+      "slot": "top",
+      "gender": "male",
+      "name": "Forest Cream Collegiate Tank",
+      "collection": "Cerria Boutique \u00b7 Men",
+      "glbPath": "/assets/outfit/fitted/male/top/C4AEAE04.glb",
+      "swatchGradient": [
+        "#1E5438",
+        "#F2EBDA"
+      ],
+      "accentHex": "#246342",
+      "kb": 250,
+      "priceLul": 32
+    },
+    {
+      "id": "fit_f_bottoms_dbe59174",
+      "sourceId": "DBE59174",
+      "slot": "bottoms",
+      "gender": "female",
+      "name": "Sapphire Raw-Denim Shorts",
+      "collection": "Cerria Boutique \u00b7 Women",
+      "glbPath": "/assets/outfit/fitted/female/bottoms/DBE59174.glb",
+      "swatchGradient": [
+        "#304468",
+        "#18233A"
+      ],
+      "accentHex": "#38507A",
+      "kb": 314,
+      "tier": "RESPITE",
+      "priceRespite": 20
+    },
+    {
+      "id": "fit_f_bottoms_44a35928",
+      "sourceId": "44A35928",
+      "slot": "bottoms",
+      "gender": "female",
+      "name": "Ivory Linen Cognac-Belt Shorts",
+      "collection": "Cerria Boutique \u00b7 Women",
+      "glbPath": "/assets/outfit/fitted/female/bottoms/44A35928.glb",
+      "swatchGradient": [
+        "#EFEAE0",
+        "#8C4D27"
+      ],
+      "accentHex": "#C98D5B",
+      "kb": 271,
+      "tier": "RESPITE",
+      "priceRespite": 18
+    },
+    {
+      "id": "fit_f_bottoms_6afda83a",
+      "sourceId": "6AFDA83A",
+      "slot": "bottoms",
+      "gender": "female",
+      "name": "Ice-Blue Y2K Star Denim",
+      "collection": "Cerria Boutique \u00b7 Women",
+      "glbPath": "/assets/outfit/fitted/female/bottoms/6AFDA83A.glb",
+      "swatchGradient": [
+        "#8BB0D4",
+        "#55799E"
+      ],
+      "accentHex": "#7BA4CC",
+      "kb": 276,
+      "tier": "RESPITE",
+      "priceRespite": 15
+    },
+    {
+      "id": "fit_f_bottoms_173cc5e4",
+      "sourceId": "173CC5E4",
+      "slot": "bottoms",
+      "gender": "female",
+      "name": "Deep Emerald Silk Wrap Skirt",
+      "collection": "Cerria Boutique \u00b7 Women",
+      "glbPath": "/assets/outfit/fitted/female/bottoms/173CC5E4.glb",
+      "swatchGradient": [
+        "#195E42",
+        "#0A2D1F"
+      ],
+      "accentHex": "#1E7351",
+      "kb": 270,
+      "tier": "RESPITE",
+      "priceRespite": 12
+    },
+    {
+      "id": "fit_f_bottoms_b3972151",
+      "sourceId": "B3972151",
+      "slot": "bottoms",
+      "gender": "female",
+      "name": "Dusty Mauve Velvet Lace Skirt",
+      "collection": "Cerria Boutique \u00b7 Women",
+      "glbPath": "/assets/outfit/fitted/female/bottoms/B3972151.glb",
+      "swatchGradient": [
+        "#8C355E",
+        "#D9C096"
+      ],
+      "accentHex": "#9E3E6B",
+      "kb": 320,
+      "tier": "RESPITE",
+      "priceRespite": 10
+    },
+    {
+      "id": "fit_f_bottoms_53a6eb54",
+      "sourceId": "53A6EB54",
+      "slot": "bottoms",
+      "gender": "female",
+      "name": "Cobalt Denim Gold-Belt Shorts",
+      "collection": "Cerria Boutique \u00b7 Women",
+      "glbPath": "/assets/outfit/fitted/female/bottoms/53A6EB54.glb",
+      "swatchGradient": [
+        "#3C5F8C",
+        "#D4A442"
+      ],
+      "accentHex": "#466FA3",
+      "kb": 288,
+      "tier": "RESPITE",
+      "priceRespite": 9
+    },
+    {
+      "id": "fit_f_bottoms_904319b1",
+      "sourceId": "904319B1",
+      "slot": "bottoms",
+      "gender": "female",
+      "name": "Champagne Leopard Lace Shorts",
+      "collection": "Cerria Boutique \u00b7 Women",
+      "glbPath": "/assets/outfit/fitted/female/bottoms/904319B1.glb",
+      "swatchGradient": [
+        "#D8B886",
+        "#5E3F24"
+      ],
+      "accentHex": "#CFA86B",
+      "kb": 239,
+      "tier": "RESPITE",
+      "priceRespite": 8
+    },
+    {
+      "id": "fit_f_bottoms_3df47625",
+      "sourceId": "3DF47625",
+      "slot": "bottoms",
+      "gender": "female",
+      "name": "Periwinkle Rib Active Shorts",
+      "collection": "Cerria Boutique \u00b7 Women",
+      "glbPath": "/assets/outfit/fitted/female/bottoms/3DF47625.glb",
+      "swatchGradient": [
+        "#9894D1",
+        "#6460A6"
+      ],
+      "accentHex": "#8B86C9",
+      "kb": 290,
+      "tier": "RESPITE",
+      "priceRespite": 7
+    },
+    {
+      "id": "fit_f_bottoms_56d5d388",
+      "sourceId": "56D5D388",
+      "slot": "bottoms",
+      "gender": "female",
+      "name": "Royal Berry Shearling Skirt",
+      "collection": "Cerria Boutique \u00b7 Women",
+      "glbPath": "/assets/outfit/fitted/female/bottoms/56D5D388.glb",
+      "swatchGradient": [
+        "#781C3E",
+        "#F0DFDC"
+      ],
+      "accentHex": "#8E244B",
+      "kb": 310,
+      "tier": "RESPITE",
+      "priceRespite": 6
+    },
+    {
+      "id": "fit_f_bottoms_93ed7d26",
+      "sourceId": "93ED7D26",
+      "slot": "bottoms",
+      "gender": "female",
+      "name": "Vintage Sky-Wash Ripped Denim",
+      "collection": "Cerria Boutique \u00b7 Women",
+      "glbPath": "/assets/outfit/fitted/female/bottoms/93ED7D26.glb",
+      "swatchGradient": [
+        "#6E96C2",
+        "#3F628A"
+      ],
+      "accentHex": "#628BB8",
+      "kb": 354,
+      "tier": "RESPITE",
+      "priceRespite": 5
+    },
+    {
+      "id": "fit_m_bottoms_7b7b18f",
+      "sourceId": "7B7B18F",
+      "slot": "bottoms",
+      "gender": "male",
+      "name": "Sunset Palm Linen Board Shorts",
+      "collection": "Cerria Boutique \u00b7 Men",
+      "glbPath": "/assets/outfit/fitted/male/bottoms/7B7B18F.glb",
+      "swatchGradient": [
+        "#DE7344",
+        "#4D7A4E"
+      ],
+      "accentHex": "#DE7344",
+      "kb": 431,
+      "tier": "RESPITE",
+      "priceRespite": 20
+    },
+    {
+      "id": "fit_m_bottoms_8968f424",
+      "sourceId": "8968F424",
+      "slot": "bottoms",
+      "gender": "male",
+      "name": "Indigo Shibori Wave Shorts",
+      "collection": "Cerria Boutique \u00b7 Men",
+      "glbPath": "/assets/outfit/fitted/male/bottoms/8968F424.glb",
+      "swatchGradient": [
+        "#235C7A",
+        "#D4E8EB"
+      ],
+      "accentHex": "#2A6D8F",
+      "kb": 403,
+      "tier": "RESPITE",
+      "priceRespite": 18
+    },
+    {
+      "id": "fit_m_bottoms_cc2d6e29",
+      "sourceId": "CC2D6E29",
+      "slot": "bottoms",
+      "gender": "male",
+      "name": "Indigo Denim Aviator Shorts",
+      "collection": "Cerria Boutique \u00b7 Men",
+      "glbPath": "/assets/outfit/fitted/male/bottoms/CC2D6E29.glb",
+      "swatchGradient": [
+        "#4A6E96",
+        "#C98D3A"
+      ],
+      "accentHex": "#4A6E96",
+      "kb": 405,
+      "tier": "RESPITE",
+      "priceRespite": 15
+    },
+    {
+      "id": "fit_m_bottoms_f7331549",
+      "sourceId": "F7331549",
+      "slot": "bottoms",
+      "gender": "male",
+      "name": "Forest-Olive Belted Shorts",
+      "collection": "Cerria Boutique \u00b7 Men",
+      "glbPath": "/assets/outfit/fitted/male/bottoms/F7331549.glb",
+      "swatchGradient": [
+        "#5F6B45",
+        "#D4A84A"
+      ],
+      "accentHex": "#68754B",
+      "kb": 372,
+      "tier": "RESPITE",
+      "priceRespite": 12
+    },
+    {
+      "id": "fit_m_bottoms_8a145269",
+      "sourceId": "8A145269",
+      "slot": "bottoms",
+      "gender": "male",
+      "name": "Heather-Charcoal Terry Shorts",
+      "collection": "Cerria Boutique \u00b7 Men",
+      "glbPath": "/assets/outfit/fitted/male/bottoms/8A145269.glb",
+      "swatchGradient": [
+        "#72767D",
+        "#484B52"
+      ],
+      "accentHex": "#686C73",
+      "kb": 351,
+      "tier": "RESPITE",
+      "priceRespite": 10
+    },
+    {
+      "id": "fit_m_bottoms_e304fa65",
+      "sourceId": "E304FA65",
+      "slot": "bottoms",
+      "gender": "male",
+      "name": "Emerald Damask Resort Shorts",
+      "collection": "Cerria Boutique \u00b7 Men",
+      "glbPath": "/assets/outfit/fitted/male/bottoms/E304FA65.glb",
+      "swatchGradient": [
+        "#14665E",
+        "#093632"
+      ],
+      "accentHex": "#187A70",
+      "kb": 381,
+      "tier": "RESPITE",
+      "priceRespite": 9
+    },
+    {
+      "id": "fit_m_bottoms_489bceb3",
+      "sourceId": "489BCEB3",
+      "slot": "bottoms",
+      "gender": "male",
+      "name": "Obsidian Crimson Track Joggers",
+      "collection": "Cerria Boutique \u00b7 Men",
+      "glbPath": "/assets/outfit/fitted/male/bottoms/489BCEB3.glb",
+      "swatchGradient": [
+        "#24272E",
+        "#DB3846"
+      ],
+      "accentHex": "#DB3846",
+      "kb": 375,
+      "tier": "RESPITE",
+      "priceRespite": 8
+    },
+    {
+      "id": "fit_m_bottoms_fa366725",
+      "sourceId": "FA366725",
+      "slot": "bottoms",
+      "gender": "male",
+      "name": "Crimson Samurai Combat Shorts",
+      "collection": "Cerria Boutique \u00b7 Men",
+      "glbPath": "/assets/outfit/fitted/male/bottoms/FA366725.glb",
+      "swatchGradient": [
+        "#8C1F2A",
+        "#E3B23C"
+      ],
+      "accentHex": "#A62633",
+      "kb": 366,
+      "tier": "RESPITE",
+      "priceRespite": 7
+    },
+    {
+      "id": "fit_m_bottoms_763dbcf0",
+      "sourceId": "763DBCF0",
+      "slot": "bottoms",
+      "gender": "male",
+      "name": "Acid-Wash Denim Silver-Chain",
+      "collection": "Cerria Boutique \u00b7 Men",
+      "glbPath": "/assets/outfit/fitted/male/bottoms/763DBCF0.glb",
+      "swatchGradient": [
+        "#5A5D66",
+        "#2B2D33"
+      ],
+      "accentHex": "#6B6F7A",
+      "kb": 402,
+      "tier": "RESPITE",
+      "priceRespite": 6
+    },
+    {
+      "id": "fit_m_bottoms_9e310089",
+      "sourceId": "9E310089",
+      "slot": "bottoms",
+      "gender": "male",
+      "name": "Raw-Indigo Denim Gold-Chain",
+      "collection": "Cerria Boutique \u00b7 Men",
+      "glbPath": "/assets/outfit/fitted/male/bottoms/9E310089.glb",
+      "swatchGradient": [
+        "#26344F",
+        "#D9AF4C"
+      ],
+      "accentHex": "#314266",
+      "kb": 435,
+      "tier": "RESPITE",
+      "priceRespite": 5
+    },
+    {
+      "id": "fit_f_shoes_4a52d138",
+      "sourceId": "4A52D138",
+      "slot": "shoes",
+      "gender": "female",
+      "name": "Mocha Ivory Retro Skate",
+      "collection": "Cerria Boutique \u00b7 Women",
+      "glbPath": "/assets/outfit/fitted/female/shoes/4A52D138.glb",
+      "swatchGradient": [
+        "#966444",
+        "#F5EFE4"
+      ],
+      "accentHex": "#A6714E",
+      "kb": 59,
+      "tier": "RESPITE",
+      "priceRespite": 20
+    },
+    {
+      "id": "fit_f_shoes_ff10ab80",
+      "sourceId": "FF10AB80",
+      "slot": "shoes",
+      "gender": "female",
+      "name": "Strawberry-Milk Bunny Slippers",
+      "collection": "Cerria Boutique \u00b7 Women",
+      "glbPath": "/assets/outfit/fitted/female/shoes/FF10AB80.glb",
+      "swatchGradient": [
+        "#FAF2F4",
+        "#F2A8BA"
+      ],
+      "accentHex": "#EB96AB",
+      "kb": 54,
+      "tier": "RESPITE",
+      "priceRespite": 18
+    },
+    {
+      "id": "fit_f_shoes_e5e20e0d",
+      "sourceId": "E5E20E0D",
+      "slot": "shoes",
+      "gender": "female",
+      "name": "Lilac Suede Platform High-Tops",
+      "collection": "Cerria Boutique \u00b7 Women",
+      "glbPath": "/assets/outfit/fitted/female/shoes/E5E20E0D.glb",
+      "swatchGradient": [
+        "#B8A4DE",
+        "#F4F2FA"
+      ],
+      "accentHex": "#A38CD1",
+      "kb": 85,
+      "tier": "RESPITE",
+      "priceRespite": 15
+    },
+    {
+      "id": "fit_f_shoes_87794d27",
+      "sourceId": "87794D27",
+      "slot": "shoes",
+      "gender": "female",
+      "name": "Wine Velvet Champagne Bow Pumps",
+      "collection": "Cerria Boutique \u00b7 Women",
+      "glbPath": "/assets/outfit/fitted/female/shoes/87794D27.glb",
+      "swatchGradient": [
+        "#6E1930",
+        "#EEDBB8"
+      ],
+      "accentHex": "#801F39",
+      "kb": 58,
+      "tier": "RESPITE",
+      "priceRespite": 12
+    },
+    {
+      "id": "fit_f_shoes_9bb194e2",
+      "sourceId": "9BB194E2",
+      "slot": "shoes",
+      "gender": "female",
+      "name": "Emerald Gold Filigree Platforms",
+      "collection": "Cerria Boutique \u00b7 Women",
+      "glbPath": "/assets/outfit/fitted/female/shoes/9BB194E2.glb",
+      "swatchGradient": [
+        "#16593C",
+        "#D4B15A"
+      ],
+      "accentHex": "#1D6E4B",
+      "kb": 58,
+      "tier": "RESPITE",
+      "priceRespite": 10
+    },
+    {
+      "id": "fit_f_shoes_f13f7529",
+      "sourceId": "F13F7529",
+      "slot": "shoes",
+      "gender": "female",
+      "name": "Rose-Gold Quilted High-Tops",
+      "collection": "Cerria Boutique \u00b7 Women",
+      "glbPath": "/assets/outfit/fitted/female/shoes/F13F7529.glb",
+      "swatchGradient": [
+        "#D9A49A",
+        "#C49558"
+      ],
+      "accentHex": "#D1958A",
+      "kb": 56,
+      "tier": "RESPITE",
+      "priceRespite": 9
+    },
+    {
+      "id": "fit_f_shoes_ccdd8f82",
+      "sourceId": "CCDD8F82",
+      "slot": "shoes",
+      "gender": "female",
+      "name": "Espresso Leather Gold-Heel Boots",
+      "collection": "Cerria Boutique \u00b7 Women",
+      "glbPath": "/assets/outfit/fitted/female/shoes/CCDD8F82.glb",
+      "swatchGradient": [
+        "#4A3022",
+        "#D9B878"
+      ],
+      "accentHex": "#5C3C2B",
+      "kb": 62,
+      "tier": "RESPITE",
+      "priceRespite": 8
+    },
+    {
+      "id": "fit_f_shoes_f213a26f",
+      "sourceId": "F213A26F",
+      "slot": "shoes",
+      "gender": "female",
+      "name": "Oxblood Rose-Gold Glitter Boots",
+      "collection": "Cerria Boutique \u00b7 Women",
+      "glbPath": "/assets/outfit/fitted/female/shoes/F213A26F.glb",
+      "swatchGradient": [
+        "#701624",
+        "#DBA296"
+      ],
+      "accentHex": "#851B2C",
+      "kb": 65,
+      "tier": "RESPITE",
+      "priceRespite": 7
+    },
+    {
+      "id": "fit_f_shoes_ec1596b",
+      "sourceId": "EC1596B",
+      "slot": "shoes",
+      "gender": "female",
+      "name": "Cerria Honey-Nubuck Work Boots",
+      "collection": "Cerria Boutique \u00b7 Women",
+      "glbPath": "/assets/outfit/fitted/female/shoes/EC1596B.glb",
+      "swatchGradient": [
+        "#D19545",
+        "#4A3022"
+      ],
+      "accentHex": "#C98B3A",
+      "kb": 67,
+      "tier": "RESPITE",
+      "priceRespite": 6
+    },
+    {
+      "id": "fit_f_shoes_9ddf0905",
+      "sourceId": "9DDF0905",
+      "slot": "shoes",
+      "gender": "female",
+      "name": "Cognac Tooled Western Boots",
+      "collection": "Cerria Boutique \u00b7 Women",
+      "glbPath": "/assets/outfit/fitted/female/shoes/9DDF0905.glb",
+      "swatchGradient": [
+        "#A85428",
+        "#612C12"
+      ],
+      "accentHex": "#B85E2E",
+      "kb": 50,
+      "tier": "RESPITE",
+      "priceRespite": 5
+    },
+    {
+      "id": "fit_m_shoes_ecf3d10d",
+      "sourceId": "ECF3D10D",
+      "slot": "shoes",
+      "gender": "male",
+      "name": "Vintage Indigo Denim High-Tops",
+      "collection": "Cerria Boutique \u00b7 Men",
+      "glbPath": "/assets/outfit/fitted/male/shoes/ECF3D10D.glb",
+      "swatchGradient": [
+        "#4A6E96",
+        "#F2EFE9"
+      ],
+      "accentHex": "#547AA6",
+      "kb": 64,
+      "tier": "RESPITE",
+      "priceRespite": 20
+    },
+    {
+      "id": "fit_m_shoes_fdcca83f",
+      "sourceId": "FDCCA83F",
+      "slot": "shoes",
+      "gender": "male",
+      "name": "Sand Primeknit Gum Trainers",
+      "collection": "Cerria Boutique \u00b7 Men",
+      "glbPath": "/assets/outfit/fitted/male/shoes/FDCCA83F.glb",
+      "swatchGradient": [
+        "#C7B8A5",
+        "#AD7B4C"
+      ],
+      "accentHex": "#BDAA94",
+      "kb": 84,
+      "tier": "RESPITE",
+      "priceRespite": 18
+    },
+    {
+      "id": "fit_m_shoes_bc131a11",
+      "sourceId": "BC131A11",
+      "slot": "shoes",
+      "gender": "male",
+      "name": "Navy Plush Shiba Inu Slippers",
+      "collection": "Cerria Boutique \u00b7 Men",
+      "glbPath": "/assets/outfit/fitted/male/shoes/BC131A11.glb",
+      "swatchGradient": [
+        "#172033",
+        "#E09A42"
+      ],
+      "accentHex": "#E09A42",
+      "kb": 52,
+      "tier": "RESPITE",
+      "priceRespite": 15
+    },
+    {
+      "id": "fit_m_shoes_7d7af537",
+      "sourceId": "7D7AF537",
+      "slot": "shoes",
+      "gender": "male",
+      "name": "Heather-Sand Primeknit Runners",
+      "collection": "Cerria Boutique \u00b7 Men",
+      "glbPath": "/assets/outfit/fitted/male/shoes/7D7AF537.glb",
+      "swatchGradient": [
+        "#C2B5A3",
+        "#23252B"
+      ],
+      "accentHex": "#B5A794",
+      "kb": 70,
+      "tier": "RESPITE",
+      "priceRespite": 12
+    },
+    {
+      "id": "fit_m_shoes_49dace51",
+      "sourceId": "49DACE51",
+      "slot": "shoes",
+      "gender": "male",
+      "name": "Cobalt Mesh Ivory Trainers",
+      "collection": "Cerria Boutique \u00b7 Men",
+      "glbPath": "/assets/outfit/fitted/male/shoes/49DACE51.glb",
+      "swatchGradient": [
+        "#2552B8",
+        "#F4F5F7"
+      ],
+      "accentHex": "#2B5ED1",
+      "kb": 56,
+      "tier": "RESPITE",
+      "priceRespite": 10
+    },
+    {
+      "id": "fit_m_shoes_6c2a5a08",
+      "sourceId": "6C2A5A08",
+      "slot": "shoes",
+      "gender": "male",
+      "name": "Cyber-Violet Iridescent Lows",
+      "collection": "Cerria Boutique \u00b7 Men",
+      "glbPath": "/assets/outfit/fitted/male/shoes/6C2A5A08.glb",
+      "swatchGradient": [
+        "#A992D9",
+        "#72C7D4"
+      ],
+      "accentHex": "#9E84D4",
+      "kb": 48,
+      "tier": "RESPITE",
+      "priceRespite": 9
+    },
+    {
+      "id": "fit_m_shoes_99f54ae7",
+      "sourceId": "99F54AE7",
+      "slot": "shoes",
+      "gender": "male",
+      "name": "Retro Cobalt 80s Court High-Tops",
+      "collection": "Cerria Boutique \u00b7 Men",
+      "glbPath": "/assets/outfit/fitted/male/shoes/99F54AE7.glb",
+      "swatchGradient": [
+        "#244FA8",
+        "#DB4A39"
+      ],
+      "accentHex": "#2958BA",
+      "kb": 67,
+      "tier": "RESPITE",
+      "priceRespite": 8
+    },
+    {
+      "id": "fit_m_shoes_4058d27b",
+      "sourceId": "4058D27B",
+      "slot": "shoes",
+      "gender": "male",
+      "name": "Forest Suede Cream Court Lows",
+      "collection": "Cerria Boutique \u00b7 Men",
+      "glbPath": "/assets/outfit/fitted/male/shoes/4058D27B.glb",
+      "swatchGradient": [
+        "#1F5738",
+        "#F2EDE1"
+      ],
+      "accentHex": "#256943",
+      "kb": 70,
+      "tier": "RESPITE",
+      "priceRespite": 7
+    },
+    {
+      "id": "fit_m_shoes_50849f14",
+      "sourceId": "50849F14",
+      "slot": "shoes",
+      "gender": "male",
+      "name": "Cognac Shearling Winter Highs",
+      "collection": "Cerria Boutique \u00b7 Men",
+      "glbPath": "/assets/outfit/fitted/male/shoes/50849F14.glb",
+      "swatchGradient": [
+        "#A85428",
+        "#EDE2CE"
+      ],
+      "accentHex": "#B55D2E",
+      "kb": 65,
+      "tier": "RESPITE",
+      "priceRespite": 6
+    },
+    {
+      "id": "fit_m_shoes_36a44f38",
+      "sourceId": "36A44F38",
+      "slot": "shoes",
+      "gender": "male",
+      "name": "Obsidian Terracotta Flame Runners",
+      "collection": "Cerria Boutique \u00b7 Men",
+      "glbPath": "/assets/outfit/fitted/male/shoes/36A44F38.glb",
+      "swatchGradient": [
+        "#242326",
+        "#E06B48"
+      ],
+      "accentHex": "#E06B48",
+      "kb": 66,
+      "tier": "RESPITE",
+      "priceRespite": 5
+    },
+    {
+      "id": "fit_f_top_5a87ee5d",
+      "sourceId": "5A87EE5D",
+      "slot": "top",
+      "gender": "female",
+      "name": "Wine Velvet Crisscross Halter",
+      "collection": "Cerria Boutique \u00b7 Women",
+      "glbPath": "/assets/outfit/fitted/female/top/5A87EE5D.glb",
+      "swatchGradient": [
+        "#7D1F34",
+        "#3E0C18"
+      ],
+      "accentHex": "#8E263D",
+      "kb": 122,
+      "tier": "RESPITE",
+      "priceRespite": 20
+    },
+    {
+      "id": "fit_f_top_c6624f0c",
+      "sourceId": "C6624F0C",
+      "slot": "top",
+      "gender": "female",
+      "name": "Charcoal Coral Sport Bandeau",
+      "collection": "Cerria Boutique \u00b7 Women",
+      "glbPath": "/assets/outfit/fitted/female/top/C6624F0C.glb",
+      "swatchGradient": [
+        "#262B36",
+        "#E05268"
+      ],
+      "accentHex": "#E05268",
+      "kb": 79,
+      "tier": "RESPITE",
+      "priceRespite": 18
+    },
+    {
+      "id": "fit_f_top_e8a15ae3",
+      "sourceId": "E8A15AE3",
+      "slot": "top",
+      "gender": "female",
+      "name": "Crimson Gold Crane Halter",
+      "collection": "Cerria Boutique \u00b7 Women",
+      "glbPath": "/assets/outfit/fitted/female/top/E8A15AE3.glb",
+      "swatchGradient": [
+        "#A81C24",
+        "#D8A84E"
+      ],
+      "accentHex": "#B8242C",
+      "kb": 186,
+      "tier": "RESPITE",
+      "priceRespite": 15
+    },
+    {
+      "id": "fit_f_top_1ea58403",
+      "sourceId": "1EA58403",
+      "slot": "top",
+      "gender": "female",
+      "name": "Mint Iridescent Butterfly Tank",
+      "collection": "Cerria Boutique \u00b7 Women",
+      "glbPath": "/assets/outfit/fitted/female/top/1EA58403.glb",
+      "swatchGradient": [
+        "#9AD4B4",
+        "#64AA84"
+      ],
+      "accentHex": "#7FC49E",
+      "kb": 129,
+      "tier": "RESPITE",
+      "priceRespite": 12
+    },
+    {
+      "id": "fit_f_top_6b899bb9",
+      "sourceId": "6B899BB9",
+      "slot": "top",
+      "gender": "female",
+      "name": "Midnight Navy Satin Corset",
+      "collection": "Cerria Boutique \u00b7 Women",
+      "glbPath": "/assets/outfit/fitted/female/top/6B899BB9.glb",
+      "swatchGradient": [
+        "#2B4168",
+        "#121B33"
+      ],
+      "accentHex": "#344E7A",
+      "kb": 102,
+      "tier": "RESPITE",
+      "priceRespite": 10
+    },
+    {
+      "id": "fit_f_top_2dd05c39",
+      "sourceId": "2DD05C39",
+      "slot": "top",
+      "gender": "female",
+      "name": "Sunrise Tie-Dye Linen Halter",
+      "collection": "Cerria Boutique \u00b7 Women",
+      "glbPath": "/assets/outfit/fitted/female/top/2DD05C39.glb",
+      "swatchGradient": [
+        "#E88C68",
+        "#C85334"
+      ],
+      "accentHex": "#DE724D",
+      "kb": 124,
+      "tier": "RESPITE",
+      "priceRespite": 9
+    },
+    {
+      "id": "fit_f_top_8f4ca7df",
+      "sourceId": "8F4CA7DF",
+      "slot": "top",
+      "gender": "female",
+      "name": "Emerald Velvet Lace-Up Corset",
+      "collection": "Cerria Boutique \u00b7 Women",
+      "glbPath": "/assets/outfit/fitted/female/top/8F4CA7DF.glb",
+      "swatchGradient": [
+        "#185C3F",
+        "#0B3021"
+      ],
+      "accentHex": "#1F7550",
+      "kb": 150,
+      "tier": "RESPITE",
+      "priceRespite": 8
+    },
+    {
+      "id": "fit_f_top_ebd2d22f",
+      "sourceId": "EBD2D22F",
+      "slot": "top",
+      "gender": "female",
+      "name": "Lavender Shimmer Strappy Top",
+      "collection": "Cerria Boutique \u00b7 Women",
+      "glbPath": "/assets/outfit/fitted/female/top/EBD2D22F.glb",
+      "swatchGradient": [
+        "#B8A0D4",
+        "#7F65A2"
+      ],
+      "accentHex": "#A388C4",
+      "kb": 100,
+      "tier": "RESPITE",
+      "priceRespite": 7
+    },
+    {
+      "id": "fit_f_top_4a766e29",
+      "sourceId": "4A766E29",
+      "slot": "top",
+      "gender": "female",
+      "name": "Butter-Yellow Retro Daisy Crop",
+      "collection": "Cerria Boutique \u00b7 Women",
+      "glbPath": "/assets/outfit/fitted/female/top/4A766E29.glb",
+      "swatchGradient": [
+        "#E8C44A",
+        "#C49524"
+      ],
+      "accentHex": "#E0B838",
+      "kb": 144,
+      "tier": "RESPITE",
+      "priceRespite": 6
+    },
+    {
+      "id": "fit_f_top_98b12dac",
+      "sourceId": "98B12DAC",
+      "slot": "top",
+      "gender": "female",
+      "name": "Pearl-Blush Rose-Gold Corset",
+      "collection": "Cerria Boutique \u00b7 Women",
+      "glbPath": "/assets/outfit/fitted/female/top/98B12DAC.glb",
+      "swatchGradient": [
+        "#EFE4DF",
+        "#C98D7E"
+      ],
+      "accentHex": "#D9A497",
+      "kb": 95,
+      "tier": "RESPITE",
+      "priceRespite": 5
+    },
+    {
+      "id": "fit_m_top_6bc34ffe",
+      "sourceId": "6BC34FFE",
+      "slot": "top",
+      "gender": "male",
+      "name": "Cobalt Vanguard Zip Hoodie",
+      "collection": "Cerria Boutique \u00b7 Men",
+      "glbPath": "/assets/outfit/fitted/male/top/6BC34FFE.glb",
+      "swatchGradient": [
+        "#2552B8",
+        "#0F245C"
+      ],
+      "accentHex": "#2E60D1",
+      "kb": 404,
+      "tier": "RESPITE",
+      "priceRespite": 20
+    },
+    {
+      "id": "fit_m_top_afd6d30",
+      "sourceId": "AFD6D30",
+      "slot": "top",
+      "gender": "male",
+      "name": "Sand Cerria Surf Wave Tee",
+      "collection": "Cerria Boutique \u00b7 Men",
+      "glbPath": "/assets/outfit/fitted/male/top/AFD6D30.glb",
+      "swatchGradient": [
+        "#EBE3D5",
+        "#3EA4B5"
+      ],
+      "accentHex": "#4AB3C4",
+      "kb": 260,
+      "tier": "RESPITE",
+      "priceRespite": 18
+    },
+    {
+      "id": "fit_m_top_5a004cda",
+      "sourceId": "5A004CDA",
+      "slot": "top",
+      "gender": "male",
+      "name": "Ivory Cerria Citrus Club Tee",
+      "collection": "Cerria Boutique \u00b7 Men",
+      "glbPath": "/assets/outfit/fitted/male/top/5A004CDA.glb",
+      "swatchGradient": [
+        "#F5F0E6",
+        "#E87A45"
+      ],
+      "accentHex": "#E87A45",
+      "kb": 300,
+      "tier": "RESPITE",
+      "priceRespite": 15
+    },
+    {
+      "id": "fit_m_top_2087bd81",
+      "sourceId": "2087BD81",
+      "slot": "top",
+      "gender": "male",
+      "name": "Espresso Merino Mock-Neck",
+      "collection": "Cerria Boutique \u00b7 Men",
+      "glbPath": "/assets/outfit/fitted/male/top/2087BD81.glb",
+      "swatchGradient": [
+        "#5E4032",
+        "#2D1C15"
+      ],
+      "accentHex": "#6E4C3C",
+      "kb": 271,
+      "tier": "RESPITE",
+      "priceRespite": 12
+    },
+    {
+      "id": "fit_m_top_71981488",
+      "sourceId": "71981488",
+      "slot": "top",
+      "gender": "male",
+      "name": "Navy Electric-Cyan Sport Tee",
+      "collection": "Cerria Boutique \u00b7 Men",
+      "glbPath": "/assets/outfit/fitted/male/top/71981488.glb",
+      "swatchGradient": [
+        "#1C2B4D",
+        "#26C9DB"
+      ],
+      "accentHex": "#26C9DB",
+      "kb": 388,
+      "tier": "RESPITE",
+      "priceRespite": 10
+    },
+    {
+      "id": "fit_m_top_f1eb85ae",
+      "sourceId": "F1EB85AE",
+      "slot": "top",
+      "gender": "male",
+      "name": "Emerald Damask Dress Shirt",
+      "collection": "Cerria Boutique \u00b7 Men",
+      "glbPath": "/assets/outfit/fitted/male/top/F1EB85AE.glb",
+      "swatchGradient": [
+        "#135E56",
+        "#08302C"
+      ],
+      "accentHex": "#18736A",
+      "kb": 405,
+      "tier": "RESPITE",
+      "priceRespite": 9
+    },
+    {
+      "id": "fit_m_top_1b210706",
+      "sourceId": "1B210706",
+      "slot": "top",
+      "gender": "male",
+      "name": "Sky-Blue Tee & Espresso Pack",
+      "collection": "Cerria Boutique \u00b7 Men",
+      "glbPath": "/assets/outfit/fitted/male/top/1B210706.glb",
+      "swatchGradient": [
+        "#89B0D4",
+        "#36251C"
+      ],
+      "accentHex": "#7AA3C9",
+      "kb": 380,
+      "tier": "RESPITE",
+      "priceRespite": 8
+    },
+    {
+      "id": "fit_m_top_3cd724db",
+      "sourceId": "3CD724DB",
+      "slot": "top",
+      "gender": "male",
+      "name": "Obsidian Cyber-Dragon Tee",
+      "collection": "Cerria Boutique \u00b7 Men",
+      "glbPath": "/assets/outfit/fitted/male/top/3CD724DB.glb",
+      "swatchGradient": [
+        "#181A22",
+        "#E6B63A"
+      ],
+      "accentHex": "#D9A42B",
+      "kb": 297,
+      "tier": "RESPITE",
+      "priceRespite": 7
+    },
+    {
+      "id": "fit_m_top_d844d5d7",
+      "sourceId": "D844D5D7",
+      "slot": "top",
+      "gender": "male",
+      "name": "Navy Retro Motorsport Sun Tee",
+      "collection": "Cerria Boutique \u00b7 Men",
+      "glbPath": "/assets/outfit/fitted/male/top/D844D5D7.glb",
+      "swatchGradient": [
+        "#1E2740",
+        "#E86A4A"
+      ],
+      "accentHex": "#E86A4A",
+      "kb": 303,
+      "tier": "RESPITE",
+      "priceRespite": 6
+    },
+    {
+      "id": "fit_m_top_b3828ed2",
+      "sourceId": "B3828ED2",
+      "slot": "top",
+      "gender": "male",
+      "name": "Cerria Forest Varsity Bomber",
+      "collection": "Cerria Boutique \u00b7 Men",
+      "glbPath": "/assets/outfit/fitted/male/top/B3828ED2.glb",
+      "swatchGradient": [
+        "#1F4E37",
+        "#E8DFC8"
+      ],
+      "accentHex": "#266144",
+      "kb": 378,
+      "tier": "RESPITE",
+      "priceRespite": 5
+    }
+  ]
+}

@@ -1,0 +1,17 @@
+node_modules/
+build/
+dist/
+coverage/
+.DS_Store
+*.log
+.env*
+!.env.example
+.antigravity/
+.aistudio/
+.vercel/
+.vercel
+contracts/**/target/*
+!contracts/**/target/near/
+contracts/**/target/near/*
+!contracts/**/target/near/*.wasm
+!contracts/**/target/near/*.json

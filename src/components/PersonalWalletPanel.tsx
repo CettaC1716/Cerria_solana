@@ -1,0 +1,1709 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  ArrowLeftRight,
+  Clock,
+  Copy,
+  Check,
+  CreditCard,
+  Delete,
+  Eye,
+  EyeOff,
+  History,
+  Lock,
+  Send,
+  X,
+} from 'lucide-react';
+import { HanaSvgPortrait } from './HanaSvgPortrait';
+import {
+  CurrencyEmbossedEmblem,
+  WALLET_CARD_BEVEL_SHADOW,
+  WALLET_CARD_THEMES,
+  WalletCurrencyCardStack,
+} from './WalletCurrencyCardStack';
+import { soundEngine } from '../game/audio';
+import { RESPITE_NEP141_METADATA } from '../lib/nearClient';
+import {
+  BALANCE_PEEK_DURATION_MS,
+  buildOrderedWalletBalances,
+  type WalletCurrencyId,
+} from '../lib/phoneHomeCityNews';
+import {
+  canConfirmPendingTx,
+  formatPendingTxCountdown,
+  formatPendingTxSummary,
+  getPendingTxRemainingSeconds,
+  type PendingWalletTxItem,
+} from '../lib/pendingWalletTxQueue';
+import {
+  clearWalletPinUnlockSession,
+  DEFAULT_WALLET_PIN_SESSION_DURATION,
+  hasWalletPinConfigured,
+  isValidWalletPinFormat,
+  isWalletPinSessionUnlocked,
+  saveWalletPin,
+  saveWalletPinUnlockSession,
+  verifyWalletPin,
+  WALLET_PIN_MAX_LENGTH,
+  WALLET_PIN_MIN_LENGTH,
+  WALLET_PIN_SESSION_DURATION_OPTIONS,
+  type WalletPinSessionDurationId,
+} from '../lib/walletPinLock';
+import { InGameWalletConfirmModal } from './InGameWalletConfirmModal';
+
+export interface WalletHistoryTxItem {
+  id: string;
+  action_type: string;
+  item_id?: string | null;
+  reasoning_summary?: string | null;
+  created_at: string;
+  near_tx_hash?: string | null;
+  amountText: string;
+  badgeCurrency: 'RESPITE' | 'NEAR' | 'CERBUCK' | 'CERCOIN';
+  actionLabel: string;
+}
+
+export interface PersonalWalletPanelProps {
+  embeddedInPhone: boolean;
+  onClose?: () => void;
+  isUnlocked: boolean;
+  onUnlock: () => void;
+  onLock: () => void;
+  activeTab: 'wallet' | 'exchange' | 'history';
+  onSelectTab: (tab: 'wallet' | 'exchange' | 'history') => void;
+  connectedGoogleEmail: string;
+  walletId: string;
+  playerUid: string;
+  walletConnected: boolean;
+  isReadOnlyWallet: boolean;
+  hideBalancesDefault?: boolean;
+  respiteBalance: number;
+  nearBalance: number;
+  cerbuckBalance: number;
+  cercoinBalance: number;
+  onLogOut: () => void;
+  onOpenWalletSelector: () => void;
+  respiteTransferRecipient: string;
+  onChangeRespiteTransferRecipient: (value: string) => void;
+  respiteTransferAmount: string;
+  onChangeRespiteTransferAmount: (value: string) => void;
+  respiteTransferNote?: string;
+  onChangeRespiteTransferNote?: (value: string) => void;
+  respiteTransferStatus: {
+    type: 'success' | 'error';
+    text: string;
+    txHash?: string;
+  } | null;
+  onSendRespite: () => Promise<void>;
+  historyFilter: 'ALL' | 'RESPITE' | 'NEAR' | 'CERBUCK' | 'CERCOIN';
+  onChangeHistoryFilter: (filter: 'ALL' | 'RESPITE' | 'NEAR' | 'CERBUCK' | 'CERCOIN') => void;
+  historyItems: readonly WalletHistoryTxItem[];
+  isLoadingHistory: boolean;
+  onRefreshHistory: () => void;
+  pendingTxs: readonly PendingWalletTxItem[];
+  nowMs: number;
+  onConfirmPendingTx: (txId: string) => void;
+  onRejectPendingTx: (txId: string) => void;
+  /** Exchange & Swap integration moved 100% from Hana chat modal into Smartphone Wallet */
+  cerbuckCostFor10Cercoin?: number;
+  onExchangeCerbuckToCercoin?: (customCerbuckSpent?: number, customCercoinGranted?: number) => void;
+  onSwapNearAndRespite?: (
+    direction: 'near_to_respite' | 'respite_to_near',
+    amountIn: number,
+  ) => Promise<{
+    ok: boolean;
+    txHash?: string;
+    error?: string;
+    amountOut: number;
+  }>;
+  hanaWelcomeNearClaimed?: boolean;
+  onClaimHanaWelcomeNear?: () => Promise<{
+    ok: boolean;
+    txHash?: string;
+    error?: string;
+  }>;
+  showSwapGuide?: boolean;
+  onDismissSwapGuide?: () => void;
+}
+
+const CURRENCY_ROLE_SUBTITLE: Record<WalletCurrencyId, string> = {
+  RESPITE: 'Scooters & Villas',
+  NEAR: 'Gas & Swap',
+  CERBUCK: 'Exchange → Coins',
+  CERCOIN: 'Apt & Outfits',
+};
+
+const NEAR_TO_RESPITE_RATE = RESPITE_NEP141_METADATA.rateRespitePerNear;
+
+export const PersonalWalletPanel: React.FC<PersonalWalletPanelProps> = ({
+  embeddedInPhone,
+  onClose,
+  isUnlocked,
+  onUnlock,
+  onLock,
+  activeTab,
+  onSelectTab,
+  connectedGoogleEmail,
+  walletId,
+  playerUid,
+  walletConnected,
+  isReadOnlyWallet,
+  hideBalancesDefault = true,
+  respiteBalance,
+  nearBalance,
+  cerbuckBalance,
+  cercoinBalance,
+  onLogOut: _onLogOut,
+  onOpenWalletSelector,
+  respiteTransferRecipient,
+  onChangeRespiteTransferRecipient,
+  respiteTransferAmount,
+  onChangeRespiteTransferAmount,
+  respiteTransferNote = '',
+  onChangeRespiteTransferNote,
+  respiteTransferStatus,
+  onSendRespite,
+  historyFilter,
+  onChangeHistoryFilter,
+  historyItems,
+  isLoadingHistory,
+  onRefreshHistory,
+  pendingTxs,
+  nowMs,
+  onConfirmPendingTx,
+  onRejectPendingTx,
+  cerbuckCostFor10Cercoin = 100,
+  onExchangeCerbuckToCercoin,
+  onSwapNearAndRespite,
+  hanaWelcomeNearClaimed: _hanaWelcomeNearClaimed = false,
+  onClaimHanaWelcomeNear: _onClaimHanaWelcomeNear,
+  showSwapGuide = false,
+  onDismissSwapGuide,
+}) => {
+  const [hasPin, setHasPin] = useState<boolean>(() => hasWalletPinConfigured(walletId));
+  const [pinStep, setPinStep] = useState<'enter' | 'create' | 'confirm'>(() =>
+    hasWalletPinConfigured(walletId) ? 'enter' : 'create',
+  );
+  const [pinDraft, setPinDraft] = useState<string>('');
+  const [firstPinDraft, setFirstPinDraft] = useState<string>('');
+  const [pinError, setPinError] = useState<string | null>(null);
+  const [isVerifyingPin, setIsVerifyingPin] = useState<boolean>(false);
+  const [keepSessionUnlocked, setKeepSessionUnlocked] = useState<boolean>(true);
+  const [sessionDurationId, setSessionDurationId] = useState<WalletPinSessionDurationId>(
+    DEFAULT_WALLET_PIN_SESSION_DURATION,
+  );
+
+  const [isBalanceVisible, setIsBalanceVisible] = useState<boolean>(() => !hideBalancesDefault);
+  const [copiedAddress, setCopiedAddress] = useState<boolean>(false);
+  const [activeReviewTxId, setActiveReviewTxId] = useState<string | null>(null);
+  const [isSendDrawerOpen, setIsSendDrawerOpen] = useState<boolean>(false);
+
+  // Smartphone Wallet Exchange & Swap state
+  const [exchangeMode, setExchangeMode] = useState<'near_respite' | 'cerbuck_cercoin'>(
+    'near_respite',
+  );
+  const [swapDirection, setSwapDirection] = useState<'near_to_respite' | 'respite_to_near'>(
+    'near_to_respite',
+  );
+  const [swapAmountStr, setSwapAmountStr] = useState<string>('0.30');
+  const [isSwappingNear, setIsSwappingNear] = useState<boolean>(false);
+  const [cerbuckExchangePct, setCerbuckExchangePct] = useState<25 | 50 | 75 | 100>(50);
+  const [swapGuideDismissed, setSwapGuideDismissed] = useState<boolean>(false);
+  const [exchangeFeedback, setExchangeFeedback] = useState<{
+    type: 'success' | 'error';
+    text: string;
+    txHash?: string;
+  } | null>(null);
+
+  useEffect(() => {
+    if (showSwapGuide) {
+      setExchangeMode('near_respite');
+      setSwapDirection('near_to_respite');
+      setSwapGuideDismissed(false);
+    }
+  }, [showSwapGuide]);
+
+  const shouldShowHanaSwapGuide =
+    !swapGuideDismissed &&
+    (showSwapGuide || (activeTab === 'exchange' && nearBalance >= 0.15 && respiteBalance === 0));
+
+  const peekTimerRef = useRef<number | null>(null);
+  const prevPendingIdsRef = useRef<Set<string>>(new Set());
+
+  useEffect(() => {
+    setIsBalanceVisible(!hideBalancesDefault);
+    if (peekTimerRef.current !== null) {
+      window.clearTimeout(peekTimerRef.current);
+      peekTimerRef.current = null;
+    }
+  }, [hideBalancesDefault]);
+
+  // The PIN belongs to a wallet, not to this device: whenever the active
+  // wallet changes, re-derive PIN status so a new wallet never inherits the
+  // previous wallet's PIN lock and always starts at the create step.
+  useEffect(() => {
+    const configured = hasWalletPinConfigured(walletId);
+    setHasPin(configured);
+    if (!isUnlocked) {
+      if (configured && isWalletPinSessionUnlocked(walletId)) {
+        onUnlock();
+        return;
+      }
+      setPinStep(configured ? 'enter' : 'create');
+      setPinDraft('');
+      setFirstPinDraft('');
+      setPinError(null);
+    }
+  }, [walletId]);
+
+  // Re-sync PIN status whenever Wallet locks
+  useEffect(() => {
+    if (!isUnlocked) {
+      const configured = hasWalletPinConfigured(walletId);
+      setHasPin(configured);
+      setPinStep(configured ? 'enter' : 'create');
+      setPinDraft('');
+      setFirstPinDraft('');
+      setPinError(null);
+      setIsBalanceVisible(!hideBalancesDefault);
+      setActiveReviewTxId(null);
+      if (peekTimerRef.current !== null) {
+        window.clearTimeout(peekTimerRef.current);
+        peekTimerRef.current = null;
+      }
+    }
+  }, [isUnlocked, hideBalancesDefault, walletId]);
+
+  // Cleanup peek timer on unmount
+  useEffect(() => {
+    return () => {
+      if (peekTimerRef.current !== null) {
+        window.clearTimeout(peekTimerRef.current);
+      }
+    };
+  }, []);
+
+  // Auto-open in-phone confirmation modal if a new pending tx arrives while Wallet is unlocked
+  useEffect(() => {
+    const currentIds = new Set(pendingTxs.map((tx) => tx.id));
+    if (isUnlocked && pendingTxs.length > 0) {
+      const newlyArrived = pendingTxs.find((tx) => !prevPendingIdsRef.current.has(tx.id));
+      if (newlyArrived && !activeReviewTxId) {
+        setActiveReviewTxId(newlyArrived.id);
+      }
+    }
+    if (activeReviewTxId && !currentIds.has(activeReviewTxId)) {
+      setActiveReviewTxId(null);
+    }
+    prevPendingIdsRef.current = currentIds;
+  }, [isUnlocked, pendingTxs, activeReviewTxId]);
+
+  const activePendingCount = useMemo(
+    () => pendingTxs.filter((tx) => canConfirmPendingTx(tx, nowMs)).length,
+    [pendingTxs, nowMs],
+  );
+
+  const reviewedTx = useMemo(
+    () => pendingTxs.find((tx) => tx.id === activeReviewTxId) ?? null,
+    [pendingTxs, activeReviewTxId],
+  );
+
+  const orderedBalances = useMemo(
+    () =>
+      buildOrderedWalletBalances({
+        respiteBalance,
+        nearBalance,
+        cerbuckBalance,
+        cercoinBalance,
+        includeCercoin: true,
+      }),
+    [respiteBalance, nearBalance, cerbuckBalance, cercoinBalance],
+  );
+
+  const toggleBalancePeek = () => {
+    soundEngine.playUiClick();
+    if (peekTimerRef.current !== null) {
+      window.clearTimeout(peekTimerRef.current);
+      peekTimerRef.current = null;
+    }
+    if (isBalanceVisible) {
+      setIsBalanceVisible(false);
+      return;
+    }
+    setIsBalanceVisible(true);
+    if (hideBalancesDefault) {
+      peekTimerRef.current = window.setTimeout(() => {
+        setIsBalanceVisible(false);
+        peekTimerRef.current = null;
+      }, BALANCE_PEEK_DURATION_MS);
+    }
+  };
+
+  const appendPinDigit = (digit: string) => {
+    if (isVerifyingPin) return;
+    setPinError(null);
+    setPinDraft((prev) => (prev.length < WALLET_PIN_MAX_LENGTH ? `${prev}${digit}` : prev));
+  };
+
+  const backspacePin = () => {
+    if (isVerifyingPin) return;
+    setPinError(null);
+    setPinDraft((prev) => prev.slice(0, -1));
+  };
+
+  const submitPinStep = async () => {
+    if (isVerifyingPin) return;
+    if (!isValidWalletPinFormat(pinDraft)) {
+      setPinError(`Enter ${WALLET_PIN_MIN_LENGTH} to ${WALLET_PIN_MAX_LENGTH} digits.`);
+      return;
+    }
+
+    if (pinStep === 'create') {
+      setFirstPinDraft(pinDraft);
+      setPinDraft('');
+      setPinError(null);
+      setPinStep('confirm');
+      return;
+    }
+
+    if (pinStep === 'confirm') {
+      if (pinDraft !== firstPinDraft) {
+        setPinError("PINs didn't match. Try again.");
+        setPinDraft('');
+        setFirstPinDraft('');
+        setPinStep('create');
+        return;
+      }
+      setIsVerifyingPin(true);
+      try {
+        await saveWalletPin(pinDraft, walletId);
+        if (keepSessionUnlocked) {
+          saveWalletPinUnlockSession(walletId, sessionDurationId);
+        } else {
+          clearWalletPinUnlockSession(walletId);
+        }
+        setHasPin(true);
+        setPinDraft('');
+        setFirstPinDraft('');
+        setPinError(null);
+        soundEngine.playUiConfirm();
+        onUnlock();
+      } catch {
+        setPinError('Could not save PIN on this device.');
+      } finally {
+        setIsVerifyingPin(false);
+      }
+      return;
+    }
+
+    setIsVerifyingPin(true);
+    try {
+      const ok = await verifyWalletPin(pinDraft, walletId);
+      if (ok) {
+        if (keepSessionUnlocked) {
+          saveWalletPinUnlockSession(walletId, sessionDurationId);
+        } else {
+          clearWalletPinUnlockSession(walletId);
+        }
+        setPinDraft('');
+        setPinError(null);
+        soundEngine.playUiConfirm();
+        onUnlock();
+      } else {
+        setPinError('Wrong PIN. Try again.');
+        setPinDraft('');
+      }
+    } finally {
+      setIsVerifyingPin(false);
+    }
+  };
+
+  // Support physical keyboard entry on the PIN screen
+  useEffect(() => {
+    if (isUnlocked) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      if (/^\d$/.test(e.key)) {
+        e.preventDefault();
+        e.stopPropagation();
+        appendPinDigit(e.key);
+      } else if (e.key === 'Backspace') {
+        e.preventDefault();
+        e.stopPropagation();
+        backspacePin();
+      } else if (e.key === 'Enter' && pinDraft.length >= WALLET_PIN_MIN_LENGTH) {
+        e.preventDefault();
+        e.stopPropagation();
+        void submitPinStep();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  });
+
+  const filteredHistory = useMemo(
+    () =>
+      historyItems.filter((tx) =>
+        historyFilter === 'ALL' ? true : tx.badgeCurrency === historyFilter,
+      ),
+    [historyItems, historyFilter],
+  );
+
+  const shellClass = embeddedInPhone
+    ? 'relative w-full h-full flex-1 flex flex-col bg-transparent text-white overflow-hidden min-h-0'
+    : 'relative flex-1 flex flex-col rounded-[28px] bg-gradient-to-b from-[#171d2c]/88 via-[#111622]/86 to-[#0c101a]/90 border border-white/22 shadow-[inset_0_1px_0_rgba(255,255,255,0.16),0_24px_64px_rgba(0,0,0,0.58)] text-white overflow-hidden min-h-0';
+
+  if (!isUnlocked) {
+    const title =
+      pinStep === 'create'
+        ? 'Create Wallet PIN'
+        : pinStep === 'confirm'
+          ? 'Confirm Your PIN'
+          : 'Enter Wallet PIN';
+    const subtitle =
+      pinStep === 'create'
+        ? 'Choose 4 to 6 digits to keep your balances private on this device.'
+        : pinStep === 'confirm'
+          ? 'Enter the same PIN one more time.'
+          : 'Unlock to view balances and review requests.';
+
+    return (
+      <div data-personal-wallet-modal={embeddedInPhone ? 'true' : undefined} className={shellClass}>
+        {!embeddedInPhone && onClose && (
+          <div className="flex items-center justify-between gap-2 border-b border-white/12 shrink-0 px-5 py-3">
+            <div className="flex items-center gap-2 text-xs font-semibold text-white/90">
+              <Lock className="w-3.5 h-3.5 text-amber-300" aria-hidden="true" />
+              <span>Wallet</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                soundEngine.playUiCancel();
+                onClose();
+              }}
+              aria-label="Close Wallet"
+              className="w-7 h-7 rounded-full bg-[#22293b] hover:bg-[#2c354c] border border-white/15 text-white/85 hover:text-white flex items-center justify-center transition-colors cursor-pointer"
+            >
+              <X className="w-3.5 h-3.5" aria-hidden="true" />
+            </button>
+          </div>
+        )}
+
+        <div
+          data-wallet-pin-screen="true"
+          data-wallet-pin-mode={pinStep}
+          className="flex-1 min-h-0 overflow-hidden px-4 py-3.5 flex flex-col items-center justify-between select-none"
+        >
+          {/* Top Identity + Lock Header */}
+          <div className="text-center space-y-1.5 pt-0.5 max-w-[260px]">
+            <div className="relative w-12 h-12 mx-auto flex items-center justify-center">
+              <CurrencyEmbossedEmblem currency="RESPITE" className="w-11 h-11" />
+              <span className="absolute -bottom-0.5 -right-0.5 w-5 h-5 rounded-full bg-[#1a2234] border border-white/25 flex items-center justify-center shadow">
+                <Lock className="w-2.5 h-2.5 text-amber-300" aria-hidden="true" />
+              </span>
+            </div>
+            <div>
+              <h2 className="text-sm font-bold tracking-tight text-white">{title}</h2>
+              <p className="text-[10.5px] text-white/60 leading-snug mt-0.5">{subtitle}</p>
+            </div>
+            {activePendingCount > 0 && hasPin && (
+              <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#2b2418] border border-amber-300/45 text-[10px] font-semibold text-amber-200">
+                <span>
+                  {activePendingCount}{' '}
+                  {activePendingCount === 1 ? 'request waiting' : 'requests waiting'}
+                </span>
+              </div>
+            )}
+          </div>
+
+          {/* Glowing PIN dot indicators (4-6 digits) */}
+          <div className="space-y-1.5 flex flex-col items-center">
+            <div
+              aria-label={`${pinDraft.length} digits entered`}
+              className="flex items-center justify-center gap-3 h-6"
+            >
+              {Array.from({ length: WALLET_PIN_MAX_LENGTH }).map((_, idx) => {
+                const filled = idx < pinDraft.length;
+                const isOptionalSlot = idx >= WALLET_PIN_MIN_LENGTH;
+                return (
+                  <span
+                    key={idx}
+                    className={`w-3 h-3 rounded-full transition-all duration-150 border ${
+                      filled
+                        ? 'bg-violet-400 border-purple-200 scale-115 shadow-[0_0_12px_rgba(167,139,250,0.75)]'
+                        : isOptionalSlot
+                          ? 'bg-[#1a2030] border-white/18'
+                          : 'bg-[#232b3e] border-white/32'
+                    }`}
+                  />
+                );
+              })}
+            </div>
+
+            {pinError && (
+              <div
+                role="alert"
+                className="px-3 py-1 rounded-full bg-[#361c24] border border-rose-400/45 text-[10.5px] font-medium text-rose-200 text-center"
+              >
+                {pinError}
+              </div>
+            )}
+          </div>
+
+          {/* Solid Matte Circular Keypad (100% opaque — high contrast over translucent phone) */}
+          <div className="grid grid-cols-3 gap-x-5 gap-y-2.5">
+            {['1', '2', '3', '4', '5', '6', '7', '8', '9'].map((digit) => (
+              <button
+                key={digit}
+                type="button"
+                data-wallet-pin-digit={digit}
+                disabled={isVerifyingPin}
+                onClick={() => {
+                  soundEngine.playSoftTap();
+                  appendPinDigit(digit);
+                }}
+                style={{
+                  background: 'linear-gradient(180deg, #2b344a 0%, #1f2638 100%)',
+                  boxShadow:
+                    'inset 0 1px 0 rgba(255,255,255,0.22), inset 0 -2px 0 rgba(0,0,0,0.45), 0 4px 10px rgba(0,0,0,0.38)',
+                }}
+                className="w-[50px] h-[50px] rounded-full hover:brightness-115 active:scale-92 border border-white/18 text-lg font-bold font-mono text-white flex items-center justify-center transition-all cursor-pointer disabled:opacity-50"
+              >
+                {digit}
+              </button>
+            ))}
+            <button
+              type="button"
+              disabled={isVerifyingPin || pinDraft.length === 0}
+              onClick={() => {
+                soundEngine.playSoftTap();
+                setPinDraft('');
+                setPinError(null);
+              }}
+              style={{
+                boxShadow:
+                  'inset 0 1px 0 rgba(255,255,255,0.12), 0 3px 8px rgba(0,0,0,0.32)',
+              }}
+              className="w-[50px] h-[50px] rounded-full bg-[#1a2030] hover:bg-[#252d42] active:scale-92 border border-white/15 text-[11px] font-semibold text-white/80 hover:text-white flex items-center justify-center transition-all cursor-pointer disabled:opacity-40"
+            >
+              Clear
+            </button>
+            <button
+              type="button"
+              data-wallet-pin-digit="0"
+              disabled={isVerifyingPin}
+              onClick={() => {
+                soundEngine.playSoftTap();
+                appendPinDigit('0');
+              }}
+              style={{
+                background: 'linear-gradient(180deg, #2b344a 0%, #1f2638 100%)',
+                boxShadow:
+                  'inset 0 1px 0 rgba(255,255,255,0.22), inset 0 -2px 0 rgba(0,0,0,0.45), 0 4px 10px rgba(0,0,0,0.38)',
+              }}
+              className="w-[50px] h-[50px] rounded-full hover:brightness-115 active:scale-92 border border-white/18 text-lg font-bold font-mono text-white flex items-center justify-center transition-all cursor-pointer disabled:opacity-50"
+            >
+              0
+            </button>
+            <button
+              type="button"
+              disabled={isVerifyingPin || pinDraft.length === 0}
+              onClick={() => {
+                soundEngine.playSoftTap();
+                backspacePin();
+              }}
+              aria-label="Delete digit"
+              style={{
+                boxShadow:
+                  'inset 0 1px 0 rgba(255,255,255,0.12), 0 3px 8px rgba(0,0,0,0.32)',
+              }}
+              className="w-[50px] h-[50px] rounded-full bg-[#1a2030] hover:bg-[#252d42] active:scale-92 border border-white/15 text-white/85 hover:text-white flex items-center justify-center transition-all cursor-pointer disabled:opacity-40"
+            >
+              <Delete className="w-4 h-4" aria-hidden="true" />
+            </button>
+          </div>
+
+          {/* Compact Solid Matte Session Pill + Unlock CTA */}
+          <div className="w-full max-w-[244px] space-y-2">
+            {pinStep !== 'create' && (
+              <div className="flex items-center justify-center gap-1.5 text-[10.5px] text-white/80 select-none">
+                <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={keepSessionUnlocked}
+                    onChange={(e) => {
+                      soundEngine.playSoftTap();
+                      setKeepSessionUnlocked(e.target.checked);
+                    }}
+                    className="w-3.5 h-3.5 rounded accent-violet-400 cursor-pointer"
+                  />
+                  <span>Stay unlocked</span>
+                </label>
+                <select
+                  value={sessionDurationId}
+                  disabled={!keepSessionUnlocked}
+                  onChange={(e) => {
+                    soundEngine.playSoftTap();
+                    setSessionDurationId(e.target.value as WalletPinSessionDurationId);
+                  }}
+                  aria-label="PIN unlock session duration"
+                  className="px-2.5 py-0.5 rounded-full bg-[#22293b] border border-white/15 text-[10.5px] font-semibold text-white outline-none cursor-pointer disabled:opacity-45"
+                >
+                  {WALLET_PIN_SESSION_DURATION_OPTIONS.map((opt) => (
+                    <option key={opt.id} value={opt.id} className="bg-[#141925] text-white">
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+
+            <button
+              type="button"
+              data-wallet-pin-submit="true"
+              disabled={isVerifyingPin || pinDraft.length < WALLET_PIN_MIN_LENGTH}
+              onClick={() => {
+                soundEngine.playUiClick();
+                void submitPinStep();
+              }}
+              className={`w-full py-2.5 px-4 rounded-full text-xs transition-all ${
+                !isVerifyingPin && pinDraft.length >= WALLET_PIN_MIN_LENGTH
+                  ? 'bg-white hover:bg-purple-50 text-slate-950 font-extrabold shadow-md cursor-pointer'
+                  : 'bg-[#1f2638] text-white/40 border border-white/12 font-semibold cursor-not-allowed'
+              }`}
+            >
+              {isVerifyingPin
+                ? 'Checking...'
+                : pinStep === 'create'
+                  ? 'Continue'
+                  : pinStep === 'confirm'
+                    ? 'Save PIN'
+                    : 'Unlock Wallet'}
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  const activeBottomTab: 'wallet' | 'exchange' | 'send' | 'history' =
+    activeTab === 'wallet' && isSendDrawerOpen ? 'send' : activeTab;
+
+  const isNearToRespite = swapDirection === 'near_to_respite';
+  const swapFromCurrency: WalletCurrencyId = isNearToRespite ? 'NEAR' : 'RESPITE';
+  const swapToCurrency: WalletCurrencyId = isNearToRespite ? 'RESPITE' : 'NEAR';
+  const swapNumericIn = Math.max(0, Number(swapAmountStr) || 0);
+  const swapOutText = isNearToRespite
+    ? `+${Math.round(swapNumericIn * NEAR_TO_RESPITE_RATE)}`
+    : `+${(swapNumericIn / NEAR_TO_RESPITE_RATE).toFixed(2)}`;
+  const cerbuckUnitCost = Math.max(1, cerbuckCostFor10Cercoin);
+  const maxAffordableCercoinPackets = Math.floor(Math.max(0, cerbuckBalance) / cerbuckUnitCost);
+  const cercoinPackets =
+    maxAffordableCercoinPackets <= 0
+      ? 1
+      : cerbuckExchangePct === 100
+        ? maxAffordableCercoinPackets
+        : Math.max(
+            1,
+            Math.min(
+              maxAffordableCercoinPackets,
+              Math.floor((Math.max(0, cerbuckBalance) * (cerbuckExchangePct / 100)) / cerbuckUnitCost),
+            ),
+          );
+  const cerbuckTotalCost = cercoinPackets * cerbuckUnitCost;
+  const cercoinTotalOut = cercoinPackets * 10;
+
+  return (
+    <div data-personal-wallet-modal={embeddedInPhone ? 'true' : undefined} className={shellClass}>
+      {/* PINNED TOP HEADER: Solid Matte Address Pill + Show/Hide + Lock (NO Duplicate Tabs!) */}
+      <div
+        className={`flex items-center gap-1.5 shrink-0 ${
+          embeddedInPhone ? 'px-3 pt-2.5 pb-2' : 'px-4 pt-3.5 pb-2.5'
+        }`}
+      >
+        <div
+          data-wallet-uid-and-username-card="true"
+          className="flex-1 min-w-0 flex items-center justify-between gap-1.5 px-2.5 py-1.5 rounded-full bg-[#1c2231] border border-white/14"
+        >
+          <div className="min-w-0 flex items-center gap-1.5">
+            <span
+              className={`w-2 h-2 rounded-full shrink-0 ${
+                walletConnected && walletId
+                  ? isReadOnlyWallet
+                    ? 'bg-amber-400'
+                    : 'bg-emerald-400'
+                  : 'bg-slate-400'
+              }`}
+            />
+            <span
+              data-wallet-active-uid="true"
+              className="text-[11px] font-mono font-semibold text-white/95 truncate"
+              title={walletConnected && walletId ? walletId : connectedGoogleEmail || 'Not connected'}
+            >
+              {walletConnected && walletId ? walletId : 'Not connected'}
+            </span>
+          </div>
+          <div className="flex items-center gap-1 shrink-0">
+            {walletConnected && walletId ? (
+              <>
+                <button
+                  type="button"
+                  data-copy-wallet-address-btn="true"
+                  onClick={() => {
+                    soundEngine.playUiClick();
+                    const addr = walletId || playerUid;
+                    if (typeof navigator !== 'undefined' && navigator.clipboard) {
+                      void navigator.clipboard.writeText(addr);
+                    }
+                    setCopiedAddress(true);
+                    window.setTimeout(() => setCopiedAddress(false), 1800);
+                  }}
+                  title="Copy wallet address"
+                  aria-label="Copy wallet address"
+                  className="w-6 h-6 rounded-full bg-[#273046] hover:bg-[#323d59] text-white/90 border border-white/12 flex items-center justify-center transition-colors cursor-pointer"
+                >
+                  {copiedAddress ? (
+                    <Check className="w-3 h-3 text-emerald-300" aria-hidden="true" />
+                  ) : (
+                    <Copy className="w-3 h-3" aria-hidden="true" />
+                  )}
+                </button>
+                <button
+                  type="button"
+                  data-personal-wallet-switch-signer-btn="true"
+                  onClick={() => {
+                    soundEngine.playUiClick();
+                    onOpenWalletSelector();
+                  }}
+                  className="px-2 py-0.5 rounded-full bg-[#273046] hover:bg-[#323d59] text-white/90 border border-white/12 font-semibold text-[9.5px] transition-colors cursor-pointer"
+                >
+                  {isReadOnlyWallet ? 'Connect' : 'Manage'}
+                </button>
+              </>
+            ) : (
+              <button
+                type="button"
+                data-personal-wallet-open-selector-btn="true"
+                onClick={() => {
+                  soundEngine.playUiClick();
+                  onOpenWalletSelector();
+                }}
+                className="px-2.5 py-0.5 rounded-full bg-emerald-400 hover:bg-emerald-300 text-slate-950 font-bold text-[10px] transition-colors cursor-pointer"
+              >
+                Connect
+              </button>
+            )}
+          </div>
+        </div>
+
+        <button
+          type="button"
+          data-wallet-balance-visibility-toggle="true"
+          onClick={toggleBalancePeek}
+          aria-label={isBalanceVisible ? 'Hide balances' : 'Show balances briefly'}
+          title={isBalanceVisible ? 'Hide balances' : 'Show balances'}
+          className="w-8 h-8 rounded-full bg-[#1c2231] hover:bg-[#273046] border border-white/14 text-white/85 hover:text-white flex items-center justify-center transition-colors cursor-pointer shrink-0"
+        >
+          {isBalanceVisible ? (
+            <EyeOff className="w-3.5 h-3.5" aria-hidden="true" />
+          ) : (
+            <Eye className="w-3.5 h-3.5" aria-hidden="true" />
+          )}
+        </button>
+
+        <button
+          type="button"
+          onClick={() => {
+            soundEngine.playUiClick();
+            clearWalletPinUnlockSession(walletId);
+            onLock();
+          }}
+          aria-label="Lock Wallet"
+          title="Lock Wallet"
+          className="w-8 h-8 rounded-full bg-[#1c2231] hover:bg-[#273046] border border-white/14 text-white/85 hover:text-white flex items-center justify-center transition-colors cursor-pointer shrink-0"
+        >
+          <Lock className="w-3.5 h-3.5" aria-hidden="true" />
+        </button>
+
+        {!embeddedInPhone && onClose && (
+          <button
+            type="button"
+            onClick={() => {
+              soundEngine.playUiCancel();
+              onClose();
+            }}
+            className="w-8 h-8 rounded-full bg-[#1c2231] hover:bg-[#273046] border border-white/14 text-white/85 hover:text-rose-300 flex items-center justify-center transition-colors cursor-pointer shrink-0"
+            aria-label="Close Wallet"
+          >
+            <X className="w-4 h-4 stroke-[2.2]" aria-hidden="true" />
+          </button>
+        )}
+      </div>
+
+      {/* FIXED-HEIGHT MIDDLE VIEWPORT (never shifts header or bottom dock!) */}
+      <div
+        className={`flex-1 min-h-0 flex flex-col ${
+          activeBottomTab === 'history' || pendingTxs.length > 0
+            ? 'overflow-y-auto no-scrollbar'
+            : 'overflow-hidden'
+        } ${embeddedInPhone ? 'px-3 py-1' : 'px-4 py-2'}`}
+      >
+        {activeBottomTab === 'wallet' ? (
+          <div className="flex-1 min-h-0 flex flex-col justify-center space-y-2.5">
+            {/* PENDING REQUESTS */}
+            {pendingTxs.length > 0 && (
+              <div data-wallet-pending-section="true" className="space-y-1.5">
+                <div className="flex items-center justify-between px-0.5">
+                  <span className="text-[10.5px] font-semibold uppercase tracking-wider text-amber-200">
+                    Waiting for Confirmation
+                  </span>
+                  <span className="text-[10px] font-semibold text-white/60">
+                    {activePendingCount} active
+                  </span>
+                </div>
+
+                {pendingTxs.map((tx) => {
+                  const summary = formatPendingTxSummary(tx.request);
+                  const expired = !canConfirmPendingTx(tx, nowMs);
+                  const remainingSec = getPendingTxRemainingSeconds(tx, nowMs);
+                  return (
+                    <div
+                      key={tx.id}
+                      data-wallet-pending-tx-card={tx.id}
+                      className={`rounded-2xl p-2.5 border space-y-1.5 ${
+                        expired
+                          ? 'bg-[#2c1922] border-rose-400/35'
+                          : 'bg-[#2a2417] border-amber-300/40'
+                      }`}
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="text-xs font-semibold text-white truncate">
+                            {summary.actionLabel}
+                          </div>
+                          <div className="text-[10px] text-white/65 truncate mt-0.5">
+                            To: <span className="font-mono">{summary.recipientLabel}</span>
+                          </div>
+                        </div>
+                        {summary.amountLabel && (
+                          <span className="px-2 py-0.5 rounded-full bg-[#1a2030] border border-white/15 text-[10px] font-mono font-semibold text-emerald-300 shrink-0">
+                            {summary.amountLabel}
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="flex items-center justify-between gap-2 pt-1 border-t border-white/10">
+                        <span
+                          className={`inline-flex items-center gap-1 text-[10px] font-medium ${
+                            expired ? 'text-rose-200' : 'text-amber-200'
+                          }`}
+                        >
+                          <Clock className="w-3 h-3" aria-hidden="true" />
+                          {expired
+                            ? 'Expired'
+                            : `Expires in ${formatPendingTxCountdown(remainingSec)}`}
+                        </span>
+
+                        {expired ? (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              soundEngine.playUiClick();
+                              onRejectPendingTx(tx.id);
+                            }}
+                            className="px-3 py-1 rounded-full bg-[#273046] hover:bg-[#323d59] text-white text-[10.5px] font-semibold cursor-pointer transition-colors"
+                          >
+                            Dismiss
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            data-wallet-review-tx-btn={tx.id}
+                            onClick={() => {
+                              soundEngine.playUiClick();
+                              setActiveReviewTxId(tx.id);
+                            }}
+                            className="px-3 py-1 rounded-full bg-emerald-400 hover:bg-emerald-300 text-slate-950 text-[10.5px] font-bold cursor-pointer transition-colors"
+                          >
+                            Review
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+
+            {/* INTERACTIVE 4-CARD EMBOSSED STACK */}
+            <div data-wallet-balances-section="true">
+              <WalletCurrencyCardStack
+                balances={orderedBalances}
+                isBalanceVisible={isBalanceVisible}
+                roleSubtitles={CURRENCY_ROLE_SUBTITLE}
+              />
+            </div>
+          </div>
+        ) : activeBottomTab === 'send' ? (
+          <div
+            data-wallet-send-respite-card="true"
+            className="flex-1 min-h-0 flex flex-col justify-between py-0.5"
+          >
+            <div
+              style={{
+                background: WALLET_CARD_THEMES.RESPITE.background,
+                boxShadow: WALLET_CARD_BEVEL_SHADOW,
+              }}
+              className="rounded-[20px] p-4 space-y-3"
+            >
+              <div className="flex items-center justify-between text-[10.5px]">
+                <span className="font-extrabold uppercase tracking-[0.12em] text-white/85">
+                  Send · RESPITE
+                </span>
+                <span className="font-mono text-white/85">
+                  Bal: {respiteBalance.toLocaleString()} RESPITE
+                </span>
+              </div>
+
+              <div className="flex items-center justify-between gap-2">
+                <input
+                  type="number"
+                  min={1}
+                  value={respiteTransferAmount}
+                  onChange={(e) => onChangeRespiteTransferAmount(e.target.value)}
+                  placeholder="0"
+                  className="w-full bg-transparent text-[30px] font-black font-mono tabular-nums text-white placeholder:text-white/40 leading-none focus:outline-none"
+                />
+                <CurrencyEmbossedEmblem currency="RESPITE" className="w-12 h-12" />
+              </div>
+
+              <div className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-black/25 border border-white/15">
+                <span className="text-[10px] font-bold text-white/65 shrink-0 w-7">To</span>
+                <input
+                  type="text"
+                  value={respiteTransferRecipient}
+                  onChange={(e) => onChangeRespiteTransferRecipient(e.target.value)}
+                  placeholder="username or wallet.testnet"
+                  className="w-full bg-transparent text-xs font-mono text-white placeholder:text-white/45 focus:outline-none"
+                />
+              </div>
+
+              {onChangeRespiteTransferNote && (
+                <div className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-black/25 border border-white/15">
+                  <span className="text-[10px] font-bold text-white/65 shrink-0 w-7">Note</span>
+                  <input
+                    type="text"
+                    maxLength={140}
+                    value={respiteTransferNote}
+                    onChange={(e) => onChangeRespiteTransferNote(e.target.value)}
+                    placeholder="Optional note for recipient..."
+                    className="w-full bg-transparent text-[11.5px] text-white placeholder:text-white/45 focus:outline-none"
+                  />
+                </div>
+              )}
+
+              <div className="flex items-center gap-1.5">
+                {[10, 25, 50].map((preset) => {
+                  const presetStr = String(preset);
+                  const active = respiteTransferAmount === presetStr;
+                  return (
+                    <button
+                      key={preset}
+                      type="button"
+                      onClick={() => {
+                        soundEngine.playUiClick();
+                        onChangeRespiteTransferAmount(presetStr);
+                      }}
+                      className={`flex-1 py-1.5 rounded-full text-[10.5px] font-mono font-bold transition-colors cursor-pointer ${
+                        active
+                          ? 'bg-white text-violet-950'
+                          : 'bg-black/25 hover:bg-black/35 text-white/90 border border-white/15'
+                      }`}
+                    >
+                      {preset}
+                    </button>
+                  );
+                })}
+                <button
+                  type="button"
+                  onClick={() => {
+                    soundEngine.playUiClick();
+                    onChangeRespiteTransferAmount(String(Math.max(1, Math.floor(respiteBalance))));
+                  }}
+                  className={`flex-1 py-1.5 rounded-full text-[10.5px] font-bold transition-colors cursor-pointer ${
+                    respiteTransferAmount === String(Math.max(1, Math.floor(respiteBalance))) &&
+                    respiteBalance > 0
+                      ? 'bg-white text-violet-950'
+                      : 'bg-black/25 hover:bg-black/35 text-white/90 border border-white/15'
+                  }`}
+                >
+                  Max
+                </button>
+              </div>
+            </div>
+
+            {respiteTransferStatus && (
+              <div
+                className={`px-3 py-2 rounded-xl border text-[11px] font-medium ${
+                  respiteTransferStatus.type === 'success'
+                    ? 'bg-[#162d26] border-emerald-400/40 text-emerald-200'
+                    : 'bg-[#331a23] border-rose-400/40 text-rose-200'
+                }`}
+              >
+                <div>{respiteTransferStatus.text}</div>
+                {respiteTransferStatus.txHash && (
+                  <a
+                    href={`https://testnet.nearblocks.io/txns/${respiteTransferStatus.txHash}`}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="underline text-sky-300 break-all"
+                  >
+                    View Receipt ↗
+                  </a>
+                )}
+              </div>
+            )}
+
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between px-1 text-[10px] text-white/60">
+                <span>On-chain transfer</span>
+                <span>Gas: ~0.001 NEAR</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  soundEngine.playUiClick();
+                  void onSendRespite();
+                }}
+                className="w-full py-2.5 px-4 rounded-2xl bg-white hover:bg-purple-50 text-violet-950 font-black text-xs shadow-sm transition-colors cursor-pointer"
+              >
+                Send {Number(respiteTransferAmount) > 0 ? respiteTransferAmount : ''} RESPITE ↗
+              </button>
+            </div>
+          </div>
+        ) : activeBottomTab === 'exchange' ? (
+          <div
+            data-wallet-exchange-panel="true"
+            className="flex-1 min-h-0 flex flex-col justify-between py-0.5"
+          >
+            <div className="space-y-1.5">
+              {/* HANA COMPACT SWAP GUIDE (optional dismissible banner) */}
+              {shouldShowHanaSwapGuide && (
+                <div
+                  data-wallet-hana-swap-guide="true"
+                  className="rounded-xl bg-[#1a2830] border border-emerald-400/35 px-2.5 py-2 flex items-center gap-2"
+                >
+                  <HanaSvgPortrait className="w-7 h-7 shrink-0" />
+                  <p className="text-[10px] text-white/90 leading-snug flex-1 min-w-0">
+                    Pick <strong>NEAR</strong> below (keep ~0.05 for gas), then tap{' '}
+                    <strong>Swap Now</strong>!
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      soundEngine.playUiClick();
+                      setSwapGuideDismissed(true);
+                      onDismissSwapGuide?.();
+                    }}
+                    className="px-2 py-0.5 rounded-full bg-[#273945] text-[9.5px] font-semibold text-white/85 hover:text-white cursor-pointer shrink-0"
+                  >
+                    Got it
+                  </button>
+                </div>
+              )}
+
+              {/* NEUTRAL SOLID PAIR SWITCHER (white crisp text, zero loud gradient) */}
+              <div className="grid grid-cols-2 gap-1 p-0.5 rounded-xl bg-[#1c2231] border border-white/12">
+                <button
+                  type="button"
+                  data-wallet-exchange-mode="near_respite"
+                  onClick={() => {
+                    soundEngine.playUiTabSwitch(1);
+                    setExchangeMode('near_respite');
+                    setExchangeFeedback(null);
+                  }}
+                  className={`py-1.5 px-2 rounded-[10px] text-[10.5px] font-bold transition-colors cursor-pointer ${
+                    exchangeMode === 'near_respite'
+                      ? 'bg-[#313b54] text-white border border-white/15 shadow-xs'
+                      : 'text-white/60 hover:text-white'
+                  }`}
+                >
+                  NEAR ↔ RESPITE
+                </button>
+                <button
+                  type="button"
+                  data-wallet-exchange-mode="cerbuck_cercoin"
+                  onClick={() => {
+                    soundEngine.playUiTabSwitch(1);
+                    setExchangeMode('cerbuck_cercoin');
+                    setExchangeFeedback(null);
+                  }}
+                  className={`py-1.5 px-2 rounded-[10px] text-[10.5px] font-bold transition-colors cursor-pointer ${
+                    exchangeMode === 'cerbuck_cercoin'
+                      ? 'bg-[#313b54] text-white border border-white/15 shadow-xs'
+                      : 'text-white/60 hover:text-white'
+                  }`}
+                >
+                  CerBucks → CerCoins
+                </button>
+              </div>
+
+              {exchangeFeedback && (
+                <div
+                  className={`px-2.5 py-1.5 rounded-xl border text-[10.5px] font-medium flex items-center justify-between gap-2 ${
+                    exchangeFeedback.type === 'success'
+                      ? 'bg-[#162d26] border-emerald-400/40 text-emerald-200'
+                      : 'bg-[#331a23] border-rose-400/40 text-rose-200'
+                  }`}
+                >
+                  <span className="truncate">{exchangeFeedback.text}</span>
+                  {exchangeFeedback.txHash && (
+                    <a
+                      href={`https://testnet.nearblocks.io/txns/${exchangeFeedback.txHash}`}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="underline text-sky-300 text-[10px] shrink-0"
+                    >
+                      Receipt ↗
+                    </a>
+                  )}
+                </div>
+              )}
+
+              {exchangeMode === 'near_respite' ? (
+                <div data-wallet-near-respite-swap-card="true" className="space-y-1.5">
+                  {/* TOP CARD: YOU PAY (IDENTICAL 76px HEIGHT) */}
+                  <div
+                    style={{
+                      background: WALLET_CARD_THEMES[swapFromCurrency].background,
+                      boxShadow: WALLET_CARD_BEVEL_SHADOW,
+                    }}
+                    className="h-[76px] rounded-[18px] px-3.5 py-2 flex flex-col justify-between"
+                  >
+                    <div className="flex items-center justify-between text-[10px]">
+                      <span className="font-extrabold uppercase tracking-[0.12em] text-white/80">
+                        You Pay · {swapFromCurrency}
+                      </span>
+                      <span className="font-mono text-white/80">
+                        Bal:{' '}
+                        {isNearToRespite
+                          ? nearBalance.toFixed(2)
+                          : respiteBalance.toLocaleString()}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between gap-2">
+                      <input
+                        type="number"
+                        step={isNearToRespite ? '0.10' : '10'}
+                        min={isNearToRespite ? 0.05 : 10}
+                        value={swapAmountStr}
+                        onChange={(e) => setSwapAmountStr(e.target.value)}
+                        className="w-full bg-transparent text-[24px] font-black font-mono tabular-nums text-white leading-none focus:outline-none"
+                      />
+                      <CurrencyEmbossedEmblem currency={swapFromCurrency} className="w-10 h-10" />
+                    </div>
+                  </div>
+
+                  {/* MIDDLE CONTROL ROW: FLIP + PRESETS */}
+                  <div className="flex items-center justify-between gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        soundEngine.playUiClick();
+                        if (isNearToRespite) {
+                          setSwapDirection('respite_to_near');
+                          setSwapAmountStr('50');
+                        } else {
+                          setSwapDirection('near_to_respite');
+                          setSwapAmountStr('0.30');
+                        }
+                      }}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#1c2231] hover:bg-[#273046] border border-white/20 text-[10px] font-extrabold text-white cursor-pointer transition-colors shrink-0"
+                    >
+                      <span className="text-emerald-300">⇅</span>
+                      <span>Flip</span>
+                    </button>
+
+                    <div className="flex items-center gap-1 justify-end flex-1">
+                      {(isNearToRespite ? ['0.30', '0.50', '1.00'] : ['30', '50', '100']).map(
+                        (preset) => (
+                          <button
+                            key={preset}
+                            type="button"
+                            onClick={() => {
+                              soundEngine.playUiClick();
+                              setSwapAmountStr(preset);
+                            }}
+                            className={`px-2.5 py-1 rounded-full text-[10px] font-mono font-bold transition-colors cursor-pointer ${
+                              swapAmountStr === preset
+                                ? 'bg-white text-slate-950'
+                                : 'bg-[#1c2231] hover:bg-[#273046] text-white/85 border border-white/14'
+                            }`}
+                          >
+                            {preset}
+                          </button>
+                        ),
+                      )}
+                      {isNearToRespite && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            soundEngine.playUiClick();
+                            const safeMax = Math.max(
+                              0.05,
+                              Math.floor((nearBalance - 0.05) * 100) / 100,
+                            );
+                            setSwapAmountStr(safeMax.toFixed(2));
+                          }}
+                          className="px-2.5 py-1 rounded-full text-[10px] font-extrabold bg-[#19352c] hover:bg-[#214539] border border-emerald-400/40 text-emerald-200 cursor-pointer transition-colors"
+                        >
+                          Max
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* BOTTOM CARD: YOU RECEIVE (IDENTICAL 76px HEIGHT) */}
+                  <div
+                    style={{
+                      background: WALLET_CARD_THEMES[swapToCurrency].background,
+                      boxShadow: WALLET_CARD_BEVEL_SHADOW,
+                    }}
+                    className="h-[76px] rounded-[18px] px-3.5 py-2 flex flex-col justify-between"
+                  >
+                    <div className="flex items-center justify-between text-[10px]">
+                      <span className="font-extrabold uppercase tracking-[0.12em] text-white/85">
+                        You Receive · {swapToCurrency}
+                      </span>
+                      <span className="font-mono text-white/85">
+                        Bal:{' '}
+                        {isNearToRespite
+                          ? respiteBalance.toLocaleString()
+                          : nearBalance.toFixed(2)}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="text-[24px] font-black font-mono tabular-nums text-white leading-none truncate">
+                        {swapOutText}
+                      </div>
+                      <CurrencyEmbossedEmblem currency={swapToCurrency} className="w-10 h-10" />
+                    </div>
+                  </div>
+
+                  {/* COMPACT FOOTER: RATE + SIMPLE GAS FEE */}
+                  <div className="flex items-center justify-between px-1 text-[10px] text-white/65">
+                    <span className="font-mono">1 NEAR = {NEAR_TO_RESPITE_RATE} RESPITE</span>
+                    <span>{isNearToRespite ? 'Gas: ~0.05 NEAR' : 'Low NEAR gas'}</span>
+                  </div>
+                </div>
+              ) : (
+                <div data-wallet-cerbuck-cercoin-exchange-card="true" className="space-y-1.5">
+                  {/* TOP CARD: CERBUCKS (IDENTICAL 76px HEIGHT) */}
+                  <div
+                    style={{
+                      background: WALLET_CARD_THEMES.CERBUCK.background,
+                      boxShadow: WALLET_CARD_BEVEL_SHADOW,
+                    }}
+                    className="h-[76px] rounded-[18px] px-3.5 py-2 flex flex-col justify-between"
+                  >
+                    <div className="flex items-center justify-between text-[10px]">
+                      <span className="font-extrabold uppercase tracking-[0.12em] text-white/85">
+                        You Exchange · CerBucks
+                      </span>
+                      <span className="font-mono text-white/90">
+                        Have: {cerbuckBalance.toLocaleString()}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="text-[24px] font-black font-mono tabular-nums text-white leading-none">
+                        {cerbuckTotalCost.toLocaleString()}
+                      </div>
+                      <CurrencyEmbossedEmblem currency="CERBUCK" className="w-10 h-10" />
+                    </div>
+                  </div>
+
+                  {/* MIDDLE CONTROL ROW: INSTANT + PERCENTAGE PRESETS */}
+                  <div className="flex items-center justify-between gap-1.5">
+                    <span className="px-2.5 py-1 rounded-full bg-[#1c2231] border border-white/15 text-[10px] font-extrabold text-amber-300 shrink-0">
+                      ↓ Instant
+                    </span>
+                    <div className="flex items-center gap-1 justify-end flex-1">
+                      {([25, 50, 75, 100] as const).map((pct) => (
+                        <button
+                          key={pct}
+                          type="button"
+                          data-cerbuck-exchange-pct={pct}
+                          onClick={() => {
+                            soundEngine.playUiClick();
+                            setCerbuckExchangePct(pct);
+                          }}
+                          className={`px-2.5 py-1 rounded-full text-[10px] font-mono font-bold transition-colors cursor-pointer ${
+                            cerbuckExchangePct === pct
+                              ? 'bg-white text-emerald-950'
+                              : 'bg-[#1c2231] hover:bg-[#273046] text-white/85 border border-white/14'
+                          }`}
+                        >
+                          {pct === 100 ? 'MAX' : `${pct}%`}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* BOTTOM CARD: CERCOINS (IDENTICAL 76px HEIGHT) */}
+                  <div
+                    style={{
+                      background: WALLET_CARD_THEMES.CERCOIN.background,
+                      boxShadow: WALLET_CARD_BEVEL_SHADOW,
+                    }}
+                    className="h-[76px] rounded-[18px] px-3.5 py-2 flex flex-col justify-between"
+                  >
+                    <div className="flex items-center justify-between text-[10px]">
+                      <span className="font-extrabold uppercase tracking-[0.12em] text-white/90">
+                        You Receive · CerCoins
+                      </span>
+                      <span className="font-mono text-white/90">
+                        Now: {cercoinBalance.toLocaleString()}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="text-[24px] font-black font-mono tabular-nums text-white leading-none">
+                        +{cercoinTotalOut.toLocaleString()}
+                      </div>
+                      <CurrencyEmbossedEmblem currency="CERCOIN" className="w-10 h-10" />
+                    </div>
+                  </div>
+
+                  {/* COMPACT FOOTER: RATE + NO FEE */}
+                  <div className="flex items-center justify-between px-1 text-[10px] text-white/65">
+                    <span className="font-mono">
+                      {cerbuckCostFor10Cercoin} CerBucks = 10 CerCoins
+                    </span>
+                    <span className="text-emerald-300">No fee</span>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* PRIMARY SWAP / EXCHANGE CTA */}
+            {exchangeMode === 'near_respite' ? (
+              <button
+                type="button"
+                data-wallet-swap-submit-btn="true"
+                disabled={isSwappingNear || !onSwapNearAndRespite}
+                onClick={async () => {
+                  if (!onSwapNearAndRespite) return;
+                  soundEngine.playUiClick();
+                  const amt = Number(swapAmountStr);
+                  if (!Number.isFinite(amt) || amt <= 0) {
+                    setExchangeFeedback({
+                      type: 'error',
+                      text: 'Enter a valid swap amount.',
+                    });
+                    return;
+                  }
+                  if (isNearToRespite && amt + 0.05 > nearBalance) {
+                    setExchangeFeedback({
+                      type: 'error',
+                      text: `Need ${(amt + 0.05).toFixed(2)} NEAR (incl. gas). Lower amount or claim Hana's Welcome Pass.`,
+                    });
+                    return;
+                  }
+                  if (!isNearToRespite && amt > respiteBalance) {
+                    setExchangeFeedback({
+                      type: 'error',
+                      text: `Not enough RESPITE (have ${respiteBalance.toLocaleString()}).`,
+                    });
+                    return;
+                  }
+                  setIsSwappingNear(true);
+                  setExchangeFeedback(null);
+                  try {
+                    const res = await onSwapNearAndRespite(swapDirection, amt);
+                    if (res.ok) {
+                      setSwapGuideDismissed(true);
+                      onDismissSwapGuide?.();
+                      setExchangeFeedback({
+                        type: 'success',
+                        text: isNearToRespite
+                          ? `Swapped ${amt} NEAR for +${res.amountOut} RESPITE!`
+                          : `Swapped ${amt} RESPITE for +${res.amountOut.toFixed(3)} NEAR.`,
+                        txHash: res.txHash,
+                      });
+                    } else {
+                      setExchangeFeedback({
+                        type: 'error',
+                        text: res.error || 'Swap could not be completed.',
+                      });
+                    }
+                  } finally {
+                    setIsSwappingNear(false);
+                  }
+                }}
+                className={`w-full py-2.5 px-4 rounded-2xl disabled:opacity-45 text-slate-950 font-black text-xs shadow-sm transition-colors cursor-pointer ${
+                  isNearToRespite
+                    ? 'bg-gradient-to-r from-violet-400 to-fuchsia-400 hover:brightness-105'
+                    : 'bg-gradient-to-r from-emerald-400 to-teal-300 hover:brightness-105'
+                }`}
+              >
+                {isSwappingNear
+                  ? 'Swapping on NEAR...'
+                  : `Swap Now · Get ${swapOutText} ${swapToCurrency}`}
+              </button>
+            ) : (
+              <button
+                type="button"
+                disabled={!onExchangeCerbuckToCercoin || cerbuckBalance < cerbuckTotalCost}
+                onClick={() => {
+                  if (!onExchangeCerbuckToCercoin) return;
+                  soundEngine.playUiClick();
+                  onExchangeCerbuckToCercoin(cerbuckTotalCost, cercoinTotalOut);
+                  setExchangeFeedback({
+                    type: 'success',
+                    text: `Exchanged ${cerbuckTotalCost.toLocaleString()} CerBucks for +${cercoinTotalOut} CerCoins!`,
+                  });
+                }}
+                className="w-full py-2.5 px-4 rounded-2xl bg-gradient-to-r from-amber-300 to-amber-400 hover:brightness-105 disabled:opacity-40 text-slate-950 font-black text-xs shadow-sm transition-colors cursor-pointer"
+              >
+                {cerbuckBalance < cerbuckTotalCost
+                  ? `Need ${cerbuckTotalCost.toLocaleString()} CerBucks`
+                  : `Exchange ${cerbuckTotalCost.toLocaleString()} CerBucks → +${cercoinTotalOut} CerCoins`}
+              </button>
+            )}
+          </div>
+        ) : (
+          <div data-wallet-history-panel="true" className="space-y-2.5 py-0.5">
+            {/* COMPACT HISTORY HEADER + REFRESH */}
+            <div className="flex items-center justify-between px-0.5">
+              <span className="text-[11px] font-semibold uppercase tracking-wider text-white/60">
+                Recent Activity
+              </span>
+              <button
+                type="button"
+                data-wallet-refresh-history-btn="true"
+                onClick={() => {
+                  soundEngine.playUiClick();
+                  onRefreshHistory();
+                }}
+                className="px-2.5 py-1 rounded-full bg-[#1c2231] hover:bg-[#273046] text-white/90 border border-white/14 font-semibold text-[10px] transition-colors cursor-pointer shrink-0"
+              >
+                {isLoadingHistory ? 'Loading...' : '↻ Refresh'}
+              </button>
+            </div>
+
+            {/* SOLID NEUTRAL FILTER PILLS (canonical order: ALL, RESPITE, NEAR, CERBUCK, CERCOIN) */}
+            <div className="flex items-center gap-1 flex-wrap">
+              {(['ALL', 'RESPITE', 'NEAR', 'CERBUCK', 'CERCOIN'] as const).map((filterKey) => (
+                <button
+                  key={filterKey}
+                  type="button"
+                  data-wallet-history-filter={filterKey.toLowerCase()}
+                  onClick={() => {
+                    soundEngine.playUiClick();
+                    onChangeHistoryFilter(filterKey);
+                  }}
+                  className={`px-2.5 py-1 rounded-full text-[10px] font-bold cursor-pointer transition-colors ${
+                    historyFilter === filterKey
+                      ? 'bg-[#313b54] text-white border border-white/20 shadow-xs'
+                      : 'bg-[#1c2231] hover:bg-[#252d40] text-white/60 border border-white/12'
+                  }`}
+                >
+                  {filterKey === 'ALL'
+                    ? 'All'
+                    : filterKey === 'CERBUCK'
+                      ? 'CerBucks'
+                      : filterKey === 'CERCOIN'
+                        ? 'CerCoins'
+                        : filterKey}
+                </button>
+              ))}
+            </div>
+
+            {isLoadingHistory && filteredHistory.length === 0 ? (
+              <div className="p-5 rounded-2xl bg-[#1a2030] border border-white/12 text-center text-xs font-medium text-white/65">
+                Loading history...
+              </div>
+            ) : filteredHistory.length === 0 ? (
+              <div
+                data-wallet-history-empty="true"
+                className="p-6 rounded-2xl bg-[#1a2030] border border-white/12 text-center space-y-1"
+              >
+                <div className="text-xs font-semibold text-white">No activity yet</div>
+                <div className="text-[11px] text-white/55">
+                  Exchanges, shop purchases, and transfers will appear here.
+                </div>
+              </div>
+            ) : (
+              <div className="divide-y divide-white/[0.08] rounded-[18px] bg-[#1a2030] border border-white/12 overflow-hidden">
+                {filteredHistory.map((tx) => {
+                  const isPositive = tx.amountText.trim().startsWith('+');
+                  const amountTone = isPositive
+                    ? WALLET_CARD_THEMES[tx.badgeCurrency].amountTextTone
+                    : 'text-white/90';
+                  const formattedDate = (() => {
+                    try {
+                      const d = new Date(tx.created_at);
+                      return Number.isNaN(d.getTime())
+                        ? tx.created_at
+                        : d.toLocaleString([], {
+                            month: 'short',
+                            day: '2-digit',
+                            hour: '2-digit',
+                            minute: '2-digit',
+                          });
+                    } catch {
+                      return tx.created_at;
+                    }
+                  })();
+                  return (
+                    <div
+                      key={tx.id}
+                      data-wallet-tx-item="true"
+                      className="px-3 py-2.5 flex items-center gap-2.5 hover:bg-white/[0.03] transition-colors"
+                    >
+                      <CurrencyEmbossedEmblem currency={tx.badgeCurrency} className="w-8 h-8" />
+                      <div className="min-w-0 flex-1">
+                        <div className="text-xs font-bold text-white truncate">
+                          {tx.reasoning_summary || tx.item_id || tx.actionLabel}
+                        </div>
+                        <div className="text-[10px] text-white/50 flex items-center gap-1.5 flex-wrap">
+                          <span>{formattedDate}</span>
+                          {tx.near_tx_hash && (
+                            <>
+                              <span>·</span>
+                              <a
+                                href={`https://testnet.nearblocks.io/txns/${tx.near_tx_hash}`}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="text-sky-300 hover:text-sky-200 hover:underline font-medium"
+                              >
+                                Receipt ↗
+                              </a>
+                            </>
+                          )}
+                        </div>
+                      </div>
+                      <div
+                        className={`text-xs font-mono font-extrabold tabular-nums shrink-0 ${amountTone}`}
+                      >
+                        {tx.amountText}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+
+      {/* SINGLE PERSISTENT BOTTOM NAVIGATION DOCK (solid matte — zero duplicate tabs!) */}
+      <div className={`shrink-0 ${embeddedInPhone ? 'px-3 pt-2 pb-2.5' : 'px-4 pt-2 pb-3.5'}`}>
+        <div
+          role="tablist"
+          aria-label="Wallet Sections"
+          className="grid grid-cols-4 gap-1 p-1 rounded-2xl bg-[#1c2231] border border-white/14"
+        >
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeBottomTab === 'wallet'}
+            data-wallet-tab="wallet"
+            onClick={() => {
+              soundEngine.playUiClick();
+              setIsSendDrawerOpen(false);
+              onSelectTab('wallet');
+            }}
+            className={`relative py-1.5 rounded-xl flex flex-col items-center justify-center gap-1 transition-all cursor-pointer ${
+              activeBottomTab === 'wallet'
+                ? 'bg-[#313b54] text-white border border-white/18 shadow-sm'
+                : 'text-white/55 hover:text-white/90 border border-transparent'
+            }`}
+          >
+            <CreditCard className="w-4 h-4 stroke-[2]" aria-hidden="true" />
+            <span className="text-[10px] font-bold leading-none">Cards</span>
+            {activePendingCount > 0 && (
+              <span className="absolute top-1 right-2 min-w-[14px] h-3.5 px-1 rounded-full bg-rose-500 text-white text-[8.5px] font-bold flex items-center justify-center">
+                {activePendingCount}
+              </span>
+            )}
+          </button>
+
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeBottomTab === 'exchange'}
+            data-wallet-tab="exchange"
+            onClick={() => {
+              soundEngine.playUiTabSwitch(1);
+              setIsSendDrawerOpen(false);
+              setExchangeFeedback(null);
+              onSelectTab('exchange');
+            }}
+            className={`py-1.5 rounded-xl flex flex-col items-center justify-center gap-1 transition-all cursor-pointer ${
+              activeBottomTab === 'exchange'
+                ? 'bg-[#313b54] text-white border border-white/18 shadow-sm'
+                : 'text-white/55 hover:text-white/90 border border-transparent'
+            }`}
+          >
+            <ArrowLeftRight className="w-4 h-4 stroke-[2]" aria-hidden="true" />
+            <span className="text-[10px] font-bold leading-none">Swap</span>
+          </button>
+
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeBottomTab === 'send'}
+            data-wallet-tab="send"
+            onClick={() => {
+              soundEngine.playUiClick();
+              setIsSendDrawerOpen(true);
+              if (activeTab !== 'wallet') onSelectTab('wallet');
+            }}
+            className={`py-1.5 rounded-xl flex flex-col items-center justify-center gap-1 transition-all cursor-pointer ${
+              activeBottomTab === 'send'
+                ? 'bg-[#313b54] text-white border border-white/18 shadow-sm'
+                : 'text-white/55 hover:text-white/90 border border-transparent'
+            }`}
+          >
+            <Send className="w-4 h-4 stroke-[2]" aria-hidden="true" />
+            <span className="text-[10px] font-bold leading-none">Send</span>
+          </button>
+
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeBottomTab === 'history'}
+            data-wallet-tab="history"
+            onClick={() => {
+              soundEngine.playUiTabSwitch(1);
+              setIsSendDrawerOpen(false);
+              onSelectTab('history');
+            }}
+            className={`py-1.5 rounded-xl flex flex-col items-center justify-center gap-1 transition-all cursor-pointer ${
+              activeBottomTab === 'history'
+                ? 'bg-[#313b54] text-white border border-white/18 shadow-sm'
+                : 'text-white/55 hover:text-white/90 border border-transparent'
+            }`}
+          >
+            <History className="w-4 h-4 stroke-[2]" aria-hidden="true" />
+            <span className="text-[10px] font-bold leading-none">History</span>
+          </button>
+        </div>
+      </div>
+
+      {/* IN-PHONE CONFIRM / REJECT MODAL */}
+      <InGameWalletConfirmModal
+        pendingTx={reviewedTx}
+        nowMs={nowMs}
+        onConfirm={(txId) => {
+          onConfirmPendingTx(txId);
+          setActiveReviewTxId(null);
+        }}
+        onReject={(txId) => {
+          onRejectPendingTx(txId);
+          setActiveReviewTxId(null);
+        }}
+        onClose={() => setActiveReviewTxId(null)}
+      />
+    </div>
+  );
+};
