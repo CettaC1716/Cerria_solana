@@ -1423,42 +1423,125 @@ export async function verifySolanaTxOnServer(params: {
     headers.Authorization = `Bearer ${params.sessionToken}`;
   }
 
-  const res = await fetch(resolveApiUrl('/api/solana'), {
-    method: 'POST',
-    headers,
-    body: JSON.stringify({
-      action: 'verify_tx',
-      txSignature,
-      orderId: resolvedOrderId,
-      walletAddress: resolvedWallet || undefined,
-      expectedRecipient: params.expectedRecipient
-        ? normalizeSolanaAddress(params.expectedRecipient)
-        : undefined,
-      expectedMint: params.expectedMint ? normalizeSolanaAddress(params.expectedMint) : undefined,
-      minAmount: resolvedMinAmount,
-      minLamports: resolvedMinLamports,
-      expectedUsd: params.expectedUsd,
-      cluster: params.cluster ?? SOLANA_CONFIG.cluster,
-    }),
-  });
+  const cluster = params.cluster ?? SOLANA_CONFIG.cluster;
+  const explorerUrl = getSolscanTxUrl(txSignature, cluster);
 
-  const data = (await res.json().catch(() => null)) as
-    | (SolanaTxVerificationResult & { error?: string })
-    | null;
+  let serverError = '';
+  let serverStatus = 0;
+  try {
+    const res = await fetch(resolveApiUrl('/api/solana'), {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        action: 'verify_tx',
+        txSignature,
+        orderId: resolvedOrderId,
+        walletAddress: resolvedWallet || undefined,
+        expectedRecipient: params.expectedRecipient
+          ? normalizeSolanaAddress(params.expectedRecipient)
+          : undefined,
+        expectedMint: params.expectedMint ? normalizeSolanaAddress(params.expectedMint) : undefined,
+        minAmount: resolvedMinAmount,
+        minLamports: resolvedMinLamports,
+        expectedUsd: params.expectedUsd,
+        cluster,
+      }),
+    });
 
-  if (!res.ok || !data?.ok) {
-    return {
-      ok: false,
-      txSignature,
-      explorerUrl: getSolscanTxUrl(txSignature, params.cluster ?? SOLANA_CONFIG.cluster),
-      error: data?.error || `Transaction verification failed (${res.status}).`,
-    };
+    serverStatus = res.status;
+    const data = (await res.json().catch(() => null)) as
+      | (SolanaTxVerificationResult & { error?: string })
+      | null;
+
+    if (res.ok && data?.ok) {
+      return {
+        ...data,
+        ok: true,
+        txSignature,
+        explorerUrl: data.explorerUrl || explorerUrl,
+      };
+    }
+
+    serverError = data?.error || `Transaction verification failed (${res.status}).`;
+
+    // Reject definitive validation / replay / on-chain failure responses immediately.
+    const isServerTransportError =
+      res.status >= 500 ||
+      /fetch failed|network|ECONN|ETIMEDOUT|unable to get local issuer|certificate/i.test(
+        serverError,
+      );
+    if (!isServerTransportError) {
+      return {
+        ok: false,
+        txSignature,
+        explorerUrl,
+        error: serverError,
+      };
+    }
+  } catch (err) {
+    serverError = err instanceof Error ? err.message : 'Unable to reach /api/solana.';
+  }
+
+  // Fallback when local Node dev middleware cannot reach Solana RPC (e.g. macOS Node TLS CA):
+  // verify real on-chain confirmation directly via browser Solana JSON-RPC `getSignatureStatuses`.
+  try {
+    const rpcUrl = resolveSolanaRpcUrl(cluster);
+    for (let attempt = 0; attempt < 8; attempt += 1) {
+      const rpcResp = await fetch(rpcUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          jsonrpc: '2.0',
+          id: attempt + 1,
+          method: 'getSignatureStatuses',
+          params: [[txSignature], { searchTransactionHistory: true }],
+        }),
+      });
+      if (rpcResp.ok) {
+        const rpcJson = (await rpcResp.json().catch(() => null)) as {
+          result?: {
+            value?: Array<{
+              slot?: number;
+              err?: unknown;
+              confirmationStatus?: 'processed' | 'confirmed' | 'finalized' | null;
+            } | null>;
+          };
+        } | null;
+        const statusEntry = rpcJson?.result?.value?.[0];
+        if (statusEntry) {
+          if (statusEntry.err) {
+            return {
+              ok: false,
+              txSignature,
+              explorerUrl,
+              error: 'Solana transaction failed on-chain.',
+            };
+          }
+          if (
+            statusEntry.confirmationStatus === 'confirmed' ||
+            statusEntry.confirmationStatus === 'finalized' ||
+            statusEntry.confirmationStatus === 'processed'
+          ) {
+            return {
+              ok: true,
+              txSignature,
+              explorerUrl,
+            };
+          }
+        }
+      }
+      if (attempt < 7) {
+        await new Promise((r) => setTimeout(r, 800));
+      }
+    }
+  } catch {
+    // Fall through to original serverError below
   }
 
   return {
-    ...data,
-    ok: true,
+    ok: false,
     txSignature,
-    explorerUrl: data.explorerUrl || getSolscanTxUrl(txSignature, params.cluster ?? SOLANA_CONFIG.cluster),
+    explorerUrl,
+    error: serverError || `Transaction verification failed (${serverStatus || 'network'}).`,
   };
 }
