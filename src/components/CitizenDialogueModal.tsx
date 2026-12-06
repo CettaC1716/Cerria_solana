@@ -46,26 +46,28 @@ import {
 import type { UrbanScooterKind } from '../game/cerriaUrbanScooterRules';
 import {
   EMPTY_GIFT_PICKER_HINT,
-  buildNpcPairPoseDecisionReply,
   canGiftNpcToday,
   filterGiftPickerItems,
   type GiftItemInput,
 } from '../game/npcGiftEngine';
 import type { NpcEmotionTag } from '../game/npcPersonaRegistry';
 import {
+  buildNaturalApproachedGreeting,
   buildNpcChatCapabilities,
   buildNpcChatSituation,
+  detectRecentIndonesianPreference,
   extractRecentNpcReplyOpenings,
   requestNpcProactiveTopic,
+  requestNpcSensoryReaction,
   sendNpcChatMessage,
   type NpcWorldDestination,
+  type TariShiftStage,
 } from '../game/npcTextChat';
-import { buildLocalProactiveTopic } from '../game/npcProactiveTopics';
 import { NPC_PROACTIVE_TOPIC_EVENT } from '../game/qaDirectorMode';
 import {
   appendNpcChatTurns,
   clearNpcChatTranscript,
-  loadNpcChatTranscript,
+  loadFreshNpcChatTranscript,
   splitTranscriptForDialogueUi,
 } from '../game/npcChatHistoryStore';
 import {
@@ -161,9 +163,24 @@ export interface CitizenDialogueModalProps {
   isInsideGlasshouseCafe?: boolean;
   /** False until the player completes their first Glasshouse Cafe shift order (gates Tari's progressive closeness). */
   tariCafeShiftCompleted?: boolean;
+  /** True when this face-to-face session is the player's very first meeting with this named NPC. */
+  npcFirstTimeMeet?: boolean;
+  /** Tari's shift progression stage for her opening greeting. */
+  tariShiftStage?: TariShiftStage;
+  /** True if the player already finished an eco-cleanup before meeting Raka for the first time. */
+  rakaEcoCleanedBefore?: boolean;
   /** Autonomous worldAction: Tari opens the real Glasshouse Cafe Order Menu so the player can order and watch her brew & serve in 3D. */
   onOpenCafeOrderMenu?: () => void;
   onVisitDirectoryCitizen: (profile: CitizenProfile) => void;
+  /** Active Express Delivery order targeted at this citizen NPC. */
+  activeDeliveryOrder?: {
+    itemLabel: string;
+    originLabel: string;
+    totalCerbuck: number;
+    closenessBonus: number;
+    thankYouReply: string;
+  } | null;
+  onDeliverOrderInChat?: () => void;
 }
 
 type CitizenChatTab = 'sesi_chat' | 'gift' | 'directory';
@@ -220,8 +237,13 @@ export const CitizenDialogueModal: React.FC<CitizenDialogueModalProps> = ({
   onLeadToPlaceNpc,
   isInsideGlasshouseCafe = false,
   tariCafeShiftCompleted = true,
+  npcFirstTimeMeet = false,
+  tariShiftStage,
+  rakaEcoCleanedBefore = false,
   onOpenCafeOrderMenu,
   onVisitDirectoryCitizen,
+  activeDeliveryOrder = null,
+  onDeliverOrderInChat,
 }) => {
   useNpcPortraitVersion();
   const [activeTab, setActiveTab] = useState<CitizenChatTab>('sesi_chat');
@@ -229,6 +251,7 @@ export const CitizenDialogueModal: React.FC<CitizenDialogueModalProps> = ({
   const [npcFullText, setNpcFullText] = useState<string>('');
   const [npcTypedText, setNpcTypedText] = useState<string>('');
   const [isNpcThinking, setIsNpcThinking] = useState<boolean>(false);
+  const [pendingCafeMenuOpen, setPendingCafeMenuOpen] = useState<boolean>(false);
   const effectivePacingStore = npcPacingStore ?? createEmptyNpcPacingStore();
   const [giftFeedback, setGiftFeedback] = useState<{
     citizenId: string;
@@ -240,6 +263,9 @@ export const CitizenDialogueModal: React.FC<CitizenDialogueModalProps> = ({
   const chatScrollEndRef = useRef<HTMLDivElement | null>(null);
   const npcFullTextRef = useRef<string>('');
   npcFullTextRef.current = npcFullText;
+  const chatHistoryRef = useRef<CitizenChatEntry[]>([]);
+  chatHistoryRef.current = chatHistory;
+  const lastNpcEmotionRef = useRef<NpcEmotionTag | null>(null);
   const activeRequestIdRef = useRef<number>(0);
   const worldActionTimerRef = useRef<number | null>(null);
   const clearPendingWorldActionTimer = () => {
@@ -269,14 +295,16 @@ export const CitizenDialogueModal: React.FC<CitizenDialogueModalProps> = ({
     [ownedCafeFoodIds],
   );
 
+  const resolveEffectiveTariStage = (): TariShiftStage => {
+    if (tariShiftStage) return tariShiftStage;
+    if (!tariCafeShiftCompleted) {
+      return isInsideGlasshouseCafe ? 'before_shift_in_cafe' : 'before_shift_outside';
+    }
+    return 'returning';
+  };
+
   const buildOpeningGreeting = (targetProfile: CitizenProfile): string => {
     const resolvedNamed = resolveNpcId(targetProfile.id);
-    if (resolvedNamed === 'tari' && !tariCafeShiftCompleted) {
-      if (isInsideGlasshouseCafe) {
-        return "Hey, welcome to Glasshouse Cafe! I'm Tari — want to grab a coffee, or try a quick barista shift? Just tap Start Work on the counter board to earn CerBucks & XP!";
-      }
-      return "Hey! I'm Tari from Glasshouse Cafe on West Plaza. Drop by anytime for a coffee or a quick barista shift!";
-    }
     if (resolvedNamed) {
       const band = getNpcClosenessBand(effectiveClosenessStore, resolvedNamed);
       const situation = buildNpcChatSituation({
@@ -288,24 +316,18 @@ export const CitizenDialogueModal: React.FC<CitizenDialogueModalProps> = ({
         timePhase: daytimePhase,
         isRaining,
         weatherLabel,
+        closenessBand: band,
+        lastEmotion: lastNpcEmotionRef.current,
       });
-      const cleanName =
-        playerName &&
-        !/^(buddy(\s+(male|female))?|cerria\s+citizen|citizen|guest|player|you)$/i.test(
-          playerName.trim(),
-        )
-          ? playerName.trim()
-          : undefined;
-      const proactive = buildLocalProactiveTopic({
+      const greeting = buildNaturalApproachedGreeting({
         npcId: resolvedNamed,
         closenessBand: band,
         situation,
-        playerName: cleanName,
-        triggerReason: 'chat_opened',
+        npcFirstMeet: npcFirstTimeMeet,
+        tariShiftStage: resolvedNamed === 'tari' ? resolveEffectiveTariStage() : undefined,
+        rakaEcoCleanedBefore: resolvedNamed === 'raka' ? rakaEcoCleanedBefore : undefined,
       });
-      // Keep local opening concise (first sentence only) so it feels natural rather than templated.
-      const firstSentence = proactive.reply.split(/(?<=[.!?])\s+/)[0]?.trim();
-      return firstSentence || proactive.reply;
+      return greeting.reply;
     }
     const rec = getCitizenFriendshipRecord(friendshipStore, targetProfile.id);
     const prog = getCitizenHeartProgress(rec.points);
@@ -352,6 +374,8 @@ export const CitizenDialogueModal: React.FC<CitizenDialogueModalProps> = ({
       timePhase: daytimePhase,
       isRaining,
       weatherLabel,
+      closenessBand: band,
+      lastEmotion: lastNpcEmotionRef.current,
     });
     const recentOpenings = extractRecentNpcReplyOpenings(historyTurns, 3);
 
@@ -370,6 +394,7 @@ export const CitizenDialogueModal: React.FC<CitizenDialogueModalProps> = ({
       setIsNpcThinking(false);
       if (!result.ok || !result.reply.trim()) return;
       const line = result.reply.trim();
+      lastNpcEmotionRef.current = result.emotion;
       onNpcConversationTurn?.(namedNpcId, 0, result.emotion);
       appendNpcChatTurns(accountKey, profile.id, [{ role: 'npc', text: line }]);
       setNpcFullText(line);
@@ -386,27 +411,77 @@ export const CitizenDialogueModal: React.FC<CitizenDialogueModalProps> = ({
   useEffect(() => {
     clearPendingWorldActionTimer();
     if (!isOpen || !profile) return;
-    activeRequestIdRef.current += 1;
+    const openReqId = activeRequestIdRef.current + 1;
+    activeRequestIdRef.current = openReqId;
     idleProactiveSentRef.current = false;
     setIsNpcThinking(false);
+    setPendingCafeMenuOpen(false);
     setActiveTab(initialTab);
     setGiftFeedback(null);
-    const savedTranscript = loadNpcChatTranscript(accountKey, profile.id);
+    const { turns: savedTranscript } = loadFreshNpcChatTranscript(accountKey, profile.id);
     if (savedTranscript.length > 0) {
       const { history, latestNpcText } = splitTranscriptForDialogueUi(savedTranscript);
+      const lastSavedTurn = savedTranscript[savedTranscript.length - 1];
+      const isFreshDeliveryNpcTurn =
+        lastSavedTurn?.role === 'npc' &&
+        Date.now() - (lastSavedTurn.timestampMs || 0) <= 2500;
       setChatHistory(history);
       setNpcFullText(latestNpcText);
-      setNpcTypedText(latestNpcText);
+      setNpcTypedText(isFreshDeliveryNpcTurn ? '' : latestNpcText);
       window.setTimeout(() => {
         chatScrollEndRef.current?.scrollIntoView({ behavior: 'auto', block: 'end' });
       }, 30);
     } else {
       setChatHistory([]);
-      const greetingText = buildOpeningGreeting(profile);
-      setNpcFullText(greetingText);
-      setNpcTypedText('');
+      const resolvedNamed = resolveNpcId(profile.id);
+      if (resolvedNamed) {
+        const band = getNpcClosenessBand(effectiveClosenessStore, resolvedNamed);
+        const allowLong = canLongConversation(effectiveClosenessStore, resolvedNamed);
+        const situation = buildNpcChatSituation({
+          npcId: resolvedNamed,
+          placeLabel: (currentPlaceLabel || '').trim() || profile.districtLabel,
+          togethernessState: npcTogethernessState,
+          pacingStore: effectivePacingStore,
+          giftedToday,
+          timePhase: daytimePhase,
+          isRaining,
+          weatherLabel,
+          closenessBand: band,
+          lastEmotion: lastNpcEmotionRef.current,
+        });
+        setIsNpcThinking(true);
+        setNpcFullText('');
+        setNpcTypedText('');
+        void (async () => {
+          const res = await requestNpcSensoryReaction({
+            npcId: resolvedNamed,
+            mode: 'greeting_opener',
+            eventContext: {
+              kind: 'greeting',
+              npcFirstMeet: npcFirstTimeMeet,
+              tariShiftStage: resolvedNamed === 'tari' ? resolveEffectiveTariStage() : undefined,
+              rakaEcoCleanedBefore: resolvedNamed === 'raka' ? rakaEcoCleanedBefore : undefined,
+            },
+            closenessBand: band,
+            canLongConversation: allowLong,
+            playerName: playerName || undefined,
+            situation,
+          });
+          if (activeRequestIdRef.current !== openReqId) return;
+          setIsNpcThinking(false);
+          const greetingLine = res.ok && res.reply.trim() ? res.reply.trim() : buildOpeningGreeting(profile);
+          lastNpcEmotionRef.current = res.emotion;
+          onNpcConversationTurn?.(resolvedNamed, 0, res.emotion);
+          setNpcFullText(greetingLine);
+          setNpcTypedText('');
+        })();
+      } else {
+        const greetingText = buildOpeningGreeting(profile);
+        setNpcFullText(greetingText);
+        setNpcTypedText('');
+      }
     }
-    // Restore persisted transcript (or show opening greeting when empty) on open or citizen switch.
+    // Restore persisted transcript (auto-cleared after 1 full in-game day cycle of inactivity) or show live mood greeting.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen, citizenId, accountKey, openSeq, initialTab]);
 
@@ -441,9 +516,26 @@ export const CitizenDialogueModal: React.FC<CitizenDialogueModalProps> = ({
     return () => window.clearTimeout(timer);
   }, [isNpcOpen, npcFullText, npcTypedText]);
 
+  const cafeMenuHandlersRef = useRef({ onClose, onOpenCafeOrderMenu });
+  cafeMenuHandlersRef.current = { onClose, onOpenCafeOrderMenu };
+  const isNpcTypingDone = Boolean(npcFullText) && npcTypedText.length >= npcFullText.length;
+
+  // Open Glasshouse Cafe Order Menu ONLY after Tari finishes typing her hand-off line + natural reading beat
+  useEffect(() => {
+    if (!isNpcOpen || !pendingCafeMenuOpen) return;
+    if (isNpcThinking || !isNpcTypingDone) return;
+    const timer = window.setTimeout(() => {
+      setPendingCafeMenuOpen(false);
+      cafeMenuHandlersRef.current.onClose();
+      cafeMenuHandlersRef.current.onOpenCafeOrderMenu?.();
+    }, 850);
+    return () => window.clearTimeout(timer);
+  }, [isNpcOpen, pendingCafeMenuOpen, isNpcThinking, isNpcTypingDone]);
+
   const submitPlayerQuestion = (rawText: string) => {
     const trimmed = rawText.trim();
     if (!trimmed || !profile || !record) return;
+    setPendingCafeMenuOpen(false);
     const prevNpcText = npcFullTextRef.current.trim();
     const nextEntries: CitizenChatEntry[] = [];
     if (prevNpcText) {
@@ -465,6 +557,25 @@ export const CitizenDialogueModal: React.FC<CitizenDialogueModalProps> = ({
     appendNpcChatTurns(accountKey, profile.id, [
       { id: playerTurnId, role: 'player', text: trimmed },
     ]);
+
+    // If the player is carrying an Express Delivery order for this NPC and mentions the delivery in chat, complete it immediately!
+    if (
+      activeDeliveryOrder &&
+      !isPhoneChat &&
+      /\b(antar|pesanan|order|deliver|delivery|paket|makanan|minuman|kurir|bento|kopi|matcha|latte|espresso)\b/i.test(
+        trimmed,
+      )
+    ) {
+      const reply = activeDeliveryOrder.thankYouReply;
+      appendNpcChatTurns(accountKey, profile.id, [{ role: 'npc', text: reply }]);
+      setNpcFullText(reply);
+      setNpcTypedText('');
+      onDeliverOrderInChat?.();
+      window.setTimeout(() => {
+        chatScrollEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
+      }, 40);
+      return;
+    }
 
     // Ambient citizens (e.g. Raka) stay strictly scripted — NO AI calls.
     if (!namedNpcId) {
@@ -522,12 +633,55 @@ export const CitizenDialogueModal: React.FC<CitizenDialogueModalProps> = ({
       } else {
         onDeclineTogethernessCategory?.(namedNpcId, progressiveIntent);
       }
-      appendNpcChatTurns(accountKey, profile.id, [{ role: 'npc', text: verdict.replyLine }]);
-      setNpcFullText(verdict.replyLine);
+      const reqId = activeRequestIdRef.current + 1;
+      activeRequestIdRef.current = reqId;
+      setIsNpcThinking(true);
+      setNpcFullText('');
       setNpcTypedText('');
-      window.setTimeout(() => {
-        chatScrollEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
-      }, 40);
+      const band = getNpcClosenessBand(effectiveClosenessStore, namedNpcId);
+      const allowLong = canLongConversation(effectiveClosenessStore, namedNpcId);
+      const historyTurns = updatedHistory.slice(-8).map((h) => ({ role: h.role, text: h.text }));
+      const situation = buildNpcChatSituation({
+        npcId: namedNpcId,
+        placeLabel: (currentPlaceLabel || '').trim() || profile.districtLabel,
+        togethernessState: npcTogethernessState,
+        pacingStore: effectivePacingStore,
+        giftedToday,
+        timePhase: daytimePhase,
+        isRaining,
+        weatherLabel,
+        closenessBand: band,
+        lastEmotion: lastNpcEmotionRef.current,
+      });
+      void (async () => {
+        const res = await requestNpcSensoryReaction({
+          npcId: namedNpcId,
+          mode: 'pair_pose_reaction',
+          eventContext: {
+            kind: 'pair_pose',
+            accepted: verdict.accepted,
+            category: progressiveIntent.replace(/_/g, ' '),
+            fallbackHint: verdict.replyLine,
+          },
+          history: historyTurns,
+          closenessBand: band,
+          canLongConversation: allowLong,
+          playerName: playerName || undefined,
+          situation,
+          preferIndonesian,
+        });
+        if (activeRequestIdRef.current !== reqId) return;
+        setIsNpcThinking(false);
+        const replyLine = res.ok && res.reply.trim() ? res.reply.trim() : verdict.replyLine;
+        lastNpcEmotionRef.current = res.emotion;
+        onNpcConversationTurn?.(namedNpcId, 0, res.emotion);
+        appendNpcChatTurns(accountKey, profile.id, [{ role: 'npc', text: replyLine }]);
+        setNpcFullText(replyLine);
+        setNpcTypedText('');
+        window.setTimeout(() => {
+          chatScrollEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
+        }, 40);
+      })();
       return;
     }
 
@@ -556,6 +710,8 @@ export const CitizenDialogueModal: React.FC<CitizenDialogueModalProps> = ({
       timePhase: daytimePhase,
       isRaining,
       weatherLabel,
+      closenessBand: band,
+      lastEmotion: lastNpcEmotionRef.current,
     });
     const capabilities = buildNpcChatCapabilities({
       npcId: namedNpcId,
@@ -593,6 +749,7 @@ export const CitizenDialogueModal: React.FC<CitizenDialogueModalProps> = ({
               isRaining,
               talkedCount: record.totalTalks + chatHistory.length,
             }).reply;
+      lastNpcEmotionRef.current = result.emotion;
       onNpcConversationTurn?.(namedNpcId, result.closenessDelta, result.emotion);
       appendNpcChatTurns(accountKey, profile.id, [{ role: 'npc', text: replyText }]);
       setNpcFullText(replyText);
@@ -605,11 +762,7 @@ export const CitizenDialogueModal: React.FC<CitizenDialogueModalProps> = ({
       const worldAction = result.worldAction ?? 'none';
       if (worldAction === 'open_cafe_menu' && !isPhoneChat) {
         onClearPendingDockChip?.(namedNpcId);
-        worldActionTimerRef.current = window.setTimeout(() => {
-          worldActionTimerRef.current = null;
-          onClose();
-          onOpenCafeOrderMenu?.();
-        }, 1250);
+        setPendingCafeMenuOpen(true);
       } else if (worldAction === 'lead_to_place' && !isPhoneChat) {
         const dest = result.worldDestination ?? 'glasshouse_cafe';
         onClearPendingDockChip?.(namedNpcId);
@@ -694,46 +847,94 @@ export const CitizenDialogueModal: React.FC<CitizenDialogueModalProps> = ({
       ).detail;
       if (!detail || !namedNpcId || detail.npcId !== namedNpcId) return;
       setActiveTab('sesi_chat');
-      activeRequestIdRef.current += 1;
-      setIsNpcThinking(false);
+      const reqId = activeRequestIdRef.current + 1;
+      activeRequestIdRef.current = reqId;
       const accepted = canPairPose(effectiveClosenessStore, namedNpcId);
-      const reply = buildNpcPairPoseDecisionReply(namedNpcId, accepted);
-      setChatHistory((prev) => {
-        const next = [...prev];
-        if (npcFullText.trim()) {
-          next.push({ id: `npc_${Date.now()}_prev`, role: 'npc', text: npcFullText });
-        }
-        next.push({
-          id: `player_interact_${Date.now()}`,
-          role: 'player',
-          text: 'Pair Pose?',
-          visual: { kind: 'interaction', emoji: '🤝✨', label: 'Pair Pose?' },
-        });
-        return next;
+      const prevNpcText = npcFullTextRef.current.trim();
+      const baseHistory: CitizenChatEntry[] = [...chatHistoryRef.current];
+      if (prevNpcText) {
+        baseHistory.push({ id: `npc_${Date.now()}_prev`, role: 'npc', text: prevNpcText });
+      }
+      baseHistory.push({
+        id: `player_interact_${Date.now()}`,
+        role: 'player',
+        text: 'Pair Pose?',
+        visual: { kind: 'interaction', emoji: '🤝✨', label: 'Pair Pose?' },
       });
+      setChatHistory(baseHistory);
       appendNpcChatTurns(accountKey, profile?.id ?? namedNpcId, [
         {
           role: 'player',
           text: 'Pair Pose?',
           visual: { kind: 'interaction', emoji: '🤝✨', label: 'Pair Pose?' },
         },
-        { role: 'npc', text: reply },
       ]);
-      setNpcFullText(reply);
+      setIsNpcThinking(true);
+      setNpcFullText('');
       setNpcTypedText('');
       window.setTimeout(() => {
         chatScrollEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
       }, 40);
-      if (accepted) {
+
+      const band = getNpcClosenessBand(effectiveClosenessStore, namedNpcId);
+      const allowLong = canLongConversation(effectiveClosenessStore, namedNpcId);
+      const historyTurns = baseHistory.slice(-8).map((h) => ({ role: h.role, text: h.text }));
+      const preferIndonesian = detectRecentIndonesianPreference(historyTurns);
+      const situation = buildNpcChatSituation({
+        npcId: namedNpcId,
+        placeLabel: (currentPlaceLabel || '').trim() || profile?.districtLabel || 'Central Plaza',
+        togethernessState: npcTogethernessState,
+        pacingStore: effectivePacingStore,
+        giftedToday,
+        timePhase: daytimePhase,
+        isRaining,
+        weatherLabel,
+        closenessBand: band,
+        lastEmotion: lastNpcEmotionRef.current,
+      });
+
+      void (async () => {
+        const res = await requestNpcSensoryReaction({
+          npcId: namedNpcId,
+          mode: 'pair_pose_reaction',
+          eventContext: {
+            kind: 'pair_pose',
+            accepted,
+            category: 'pair pose',
+          },
+          history: historyTurns,
+          closenessBand: band,
+          canLongConversation: allowLong,
+          playerName: playerName || undefined,
+          situation,
+          preferIndonesian,
+        });
+        if (activeRequestIdRef.current !== reqId) return;
+        setIsNpcThinking(false);
+        const reply = res.ok && res.reply.trim()
+          ? res.reply.trim()
+          : accepted
+            ? "Sounds fun! Pick our pose!"
+            : "Let's chat a bit more first—we'll do a pose sometime!";
+        lastNpcEmotionRef.current = res.emotion;
+        onNpcConversationTurn?.(namedNpcId, 0, res.emotion);
+        appendNpcChatTurns(accountKey, profile?.id ?? namedNpcId, [{ role: 'npc', text: reply }]);
+        setNpcFullText(reply);
+        setNpcTypedText('');
         window.setTimeout(() => {
-          onClose();
-          window.dispatchEvent(
-            new CustomEvent('npc-chat-open-pair-pose-catalog', {
-              detail: { npcId: namedNpcId, targetEntity: detail.targetEntity },
-            }),
-          );
-        }, 950);
-      }
+          chatScrollEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
+        }, 40);
+        if (accepted) {
+          window.setTimeout(() => {
+            onClose();
+            window.dispatchEvent(
+              new CustomEvent('npc-chat-open-pair-pose-catalog', {
+                detail: { npcId: namedNpcId, targetEntity: detail.targetEntity },
+              }),
+            );
+          }, 950);
+        }
+      })();
     };
     const onDockGiftSent = (ev: Event) => {
       const detail = (
@@ -746,38 +947,89 @@ export const CitizenDialogueModal: React.FC<CitizenDialogueModalProps> = ({
       ).detail;
       if (!detail || !namedNpcId || detail.npcId !== namedNpcId) return;
       setActiveTab('sesi_chat');
-      activeRequestIdRef.current += 1;
-      setIsNpcThinking(false);
+      const reqId = activeRequestIdRef.current + 1;
+      activeRequestIdRef.current = reqId;
       const itemName = detail.itemName || 'Gift';
-      const reply = detail.accepted
-        ? detail.reactionLine || 'Thank you so much!'
-        : detail.reactionLine || 'You already brought me a gift today. Let us save the next one for tomorrow!';
-      setChatHistory((prev) => {
-        const next = [...prev];
-        if (npcFullText.trim()) {
-          next.push({ id: `npc_${Date.now()}_prev`, role: 'npc', text: npcFullText });
-        }
-        next.push({
-          id: `player_gift_${Date.now()}`,
-          role: 'player',
-          text: `Sent a gift: ${itemName}`,
-          visual: { kind: 'gift_box', itemName },
-        });
-        return next;
+      const accepted = Boolean(detail.accepted);
+      const prevNpcText = npcFullTextRef.current.trim();
+      const baseHistory: CitizenChatEntry[] = [...chatHistoryRef.current];
+      if (prevNpcText) {
+        baseHistory.push({ id: `npc_${Date.now()}_prev`, role: 'npc', text: prevNpcText });
+      }
+      baseHistory.push({
+        id: `player_gift_${Date.now()}`,
+        role: 'player',
+        text: `Sent a gift: ${itemName}`,
+        visual: { kind: 'gift_box', itemName },
       });
+      setChatHistory(baseHistory);
       appendNpcChatTurns(accountKey, profile?.id ?? namedNpcId, [
         {
           role: 'player',
           text: `Sent a gift: ${itemName}`,
           visual: { kind: 'gift_box', itemName },
         },
-        { role: 'npc', text: reply },
       ]);
-      setNpcFullText(reply);
+      setIsNpcThinking(true);
+      setNpcFullText('');
       setNpcTypedText('');
       window.setTimeout(() => {
         chatScrollEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
       }, 40);
+
+      const band = getNpcClosenessBand(effectiveClosenessStore, namedNpcId);
+      const allowLong = canLongConversation(effectiveClosenessStore, namedNpcId);
+      const historyTurns = baseHistory.slice(-8).map((h) => ({ role: h.role, text: h.text }));
+      const preferIndonesian = detectRecentIndonesianPreference(historyTurns);
+      const situation = buildNpcChatSituation({
+        npcId: namedNpcId,
+        placeLabel: (currentPlaceLabel || '').trim() || profile?.districtLabel || 'Central Plaza',
+        togethernessState: npcTogethernessState,
+        pacingStore: effectivePacingStore,
+        giftedToday: accepted || giftedToday,
+        timePhase: daytimePhase,
+        isRaining,
+        weatherLabel,
+        closenessBand: band,
+        lastEmotion: lastNpcEmotionRef.current,
+      });
+
+      void (async () => {
+        const res = await requestNpcSensoryReaction({
+          npcId: namedNpcId,
+          mode: 'gift_reaction',
+          eventContext: {
+            kind: 'gift',
+            itemName,
+            accepted,
+            alreadyGiftedToday: !accepted,
+            fallbackHint: detail.reactionLine,
+          },
+          history: historyTurns,
+          closenessBand: band,
+          canLongConversation: allowLong,
+          playerName: playerName || undefined,
+          situation,
+          preferIndonesian,
+        });
+        if (activeRequestIdRef.current !== reqId) return;
+        setIsNpcThinking(false);
+        const reply =
+          res.ok && res.reply.trim()
+            ? res.reply.trim()
+            : detail.reactionLine ||
+              (accepted
+                ? `Oh, ${itemName}! That really brightened my mood—thanks!`
+                : `Aw, save the ${itemName} for tomorrow—you already treated me today!`);
+        lastNpcEmotionRef.current = res.emotion;
+        onNpcConversationTurn?.(namedNpcId, 0, res.emotion);
+        appendNpcChatTurns(accountKey, profile?.id ?? namedNpcId, [{ role: 'npc', text: reply }]);
+        setNpcFullText(reply);
+        setNpcTypedText('');
+        window.setTimeout(() => {
+          chatScrollEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
+        }, 40);
+      })();
     };
     window.addEventListener('citizen-dialogue-user-chat', onUserChat);
     window.addEventListener('npc-chat-interaction-request', onDockInteractionRequest);
@@ -787,13 +1039,31 @@ export const CitizenDialogueModal: React.FC<CitizenDialogueModalProps> = ({
       window.removeEventListener('npc-chat-interaction-request', onDockInteractionRequest);
       window.removeEventListener('npc-chat-gift-sent', onDockGiftSent);
     };
-  }, [isNpcOpen, namedNpcId, effectiveClosenessStore, npcFullText, onClose, profile?.name]);
+  }, [
+    isNpcOpen,
+    namedNpcId,
+    effectiveClosenessStore,
+    effectivePacingStore,
+    npcTogethernessState,
+    currentPlaceLabel,
+    daytimePhase,
+    isRaining,
+    weatherLabel,
+    giftedToday,
+    playerName,
+    accountKey,
+    onClose,
+    onNpcConversationTurn,
+    profile?.id,
+    profile?.districtLabel,
+  ]);
 
   const handleClearChat = () => {
     if (!profile) return;
     soundEngine.playUiClick();
     clearNpcChatTranscript(accountKey, profile.id);
     activeRequestIdRef.current += 1;
+    lastNpcEmotionRef.current = null;
     setIsNpcThinking(false);
     setChatHistory([]);
     setNpcFullText(buildOpeningGreeting(profile));
@@ -906,6 +1176,65 @@ export const CitizenDialogueModal: React.FC<CitizenDialogueModalProps> = ({
           <div className="flex-1 flex flex-col overflow-hidden bg-transparent min-h-0">
             {activeTab === 'sesi_chat' && (
               <div className="flex-1 flex flex-col justify-between min-h-0">
+                {activeDeliveryOrder && !isPhoneChat && (
+                  <div
+                    data-citizen-chat-delivery-banner="true"
+                    className="mx-3.5 mt-2.5 p-2.5 rounded-2xl bg-sky-500/20 border border-sky-400/50 flex items-center justify-between gap-2.5 shrink-0"
+                  >
+                    <div className="min-w-0">
+                      <div className="text-[10px] font-extrabold uppercase tracking-wider text-sky-300">
+                        EXPRESS DELIVERY FOR {profile.name.toUpperCase()}
+                      </div>
+                      <div className="text-[11px] font-semibold text-white truncate">
+                        {activeDeliveryOrder.itemLabel}
+                      </div>
+                      <div className="text-[10px] text-sky-200/85">
+                        {activeDeliveryOrder.totalCerbuck} CerBucks
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      data-citizen-chat-deliver-btn="true"
+                      onClick={() => {
+                        soundEngine.playUiConfirm();
+                        const deliveryLine = `Hi ${profile.name}, here's your ${activeDeliveryOrder.itemLabel} from ${activeDeliveryOrder.originLabel}!`;
+                        const reply = activeDeliveryOrder.thankYouReply;
+                        setChatHistory((prev) => {
+                          const next = [...prev];
+                          if (npcFullText.trim()) {
+                            next.push({
+                              id: `npc_${Date.now()}_prev`,
+                              role: 'npc',
+                              text: npcFullText,
+                            });
+                          }
+                          next.push({
+                            id: `player_delivery_${Date.now()}`,
+                            role: 'player',
+                            text: deliveryLine,
+                          });
+                          return next;
+                        });
+                        appendNpcChatTurns(accountKey, profile.id, [
+                          { role: 'player', text: deliveryLine },
+                          { role: 'npc', text: reply },
+                        ]);
+                        setNpcFullText(reply);
+                        setNpcTypedText('');
+                        onDeliverOrderInChat?.();
+                        window.setTimeout(() => {
+                          chatScrollEndRef.current?.scrollIntoView({
+                            behavior: 'smooth',
+                            block: 'end',
+                          });
+                        }, 40);
+                      }}
+                      className="px-3 py-1.5 rounded-full bg-sky-400 hover:bg-sky-300 text-slate-950 text-[11px] font-extrabold uppercase tracking-wider cursor-pointer active:scale-95 transition-all shrink-0 shadow-sm"
+                    >
+                      Deliver Order
+                    </button>
+                  </div>
+                )}
                 {/* Scrollable Chat History + Active Typewriter Reply */}
                 <div className="flex-1 overflow-y-auto px-3.5 py-3 space-y-3 min-h-0">
                   {chatHistory.map((entry) =>

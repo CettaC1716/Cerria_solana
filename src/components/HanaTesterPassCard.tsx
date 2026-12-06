@@ -311,9 +311,9 @@ export const HanaTesterPassCardArtwork: React.FC<{ className?: string }> = ({
             letterSpacing="-0.8"
             fontFamily="system-ui, -apple-system, sans-serif"
           >
-            1.5
+            0.05
             <tspan fontSize="11" fontWeight="800" dx="2">
-              NEAR
+              SOL
             </tspan>
           </text>
           <text
@@ -354,9 +354,15 @@ export interface HanaTesterPassCardProps {
     txHash: string;
     explorerUrl: string;
     amountNear: number;
+    amountSol?: number;
     error?: string;
   }>;
-  onAfterClaimSuccess?: (result: { txHash: string; explorerUrl: string; amountNear: number }) => void;
+  onAfterClaimSuccess?: (result: {
+    txHash: string;
+    explorerUrl: string;
+    amountNear: number;
+    amountSol?: number;
+  }) => void;
   onOpenCatalog?: () => void;
   onOpenSwapGuide?: () => void;
   onOpenWallet?: () => void;

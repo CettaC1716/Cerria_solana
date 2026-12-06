@@ -20,7 +20,7 @@ test('Phase 2 placement & billboard flow: place owned building, upload owner-onl
   const q = signRentPriceQuote(
     {
       lotId: 'lot-n-01',
-      accountId: 'alice.testnet',
+      accountId: 'FjTwb92GSFnikFHogRtU22tnbvHoJo1XdrrT9gX1Auru',
       amountRespite: 50,
       termDays: 30,
       expiresAtMs: nowMs + 300_000,
@@ -42,7 +42,7 @@ test('Phase 2 placement & billboard flow: place owned building, upload owner-onl
   const unowned = placeBuildingFromMyThingsOnLot({
     store,
     lotId: 'lot-n-01',
-    accountId: 'alice.testnet',
+    accountId: 'FjTwb92GSFnikFHogRtU22tnbvHoJo1XdrrT9gX1Auru',
     buildingFormId: 'brick_rooftop_deck',
     ownedCatalogItemIds: [],
     nowMs,
@@ -53,7 +53,7 @@ test('Phase 2 placement & billboard flow: place owned building, upload owner-onl
   const placed = placeBuildingFromMyThingsOnLot({
     store,
     lotId: 'lot-n-01',
-    accountId: 'alice.testnet',
+    accountId: 'FjTwb92GSFnikFHogRtU22tnbvHoJo1XdrrT9gX1Auru',
     buildingFormId: 'brick_rooftop_deck',
     ownedCatalogItemIds: ['shop_brick_rooftop_deck'],
     nowMs,
@@ -66,9 +66,9 @@ test('Phase 2 placement & billboard flow: place owned building, upload owner-onl
   const bobLogo = setPlacedBuildingBillboardLogo({
     store,
     lotId: 'lot-n-01',
-    actorAccountId: 'bob.testnet',
+    actorAccountId: 'DUGqKqDb51pcUaP93tBGtdRybsWpu1sWDhzrp5gr6gwz',
     logoUrl: 'data:image/png;base64,iVBORw0KGgo=',
-    superAdminWallet: 'admin.testnet',
+    superAdminWallet: '8oqwdcFhc5npnbUhVU3P9MGVuz5PLoXbjTg33gPku72j',
   });
   assert.equal(bobLogo.ok, false);
 
@@ -76,9 +76,9 @@ test('Phase 2 placement & billboard flow: place owned building, upload owner-onl
   const aliceLogo = setPlacedBuildingBillboardLogo({
     store,
     lotId: 'lot-n-01',
-    actorAccountId: 'alice.testnet',
+    actorAccountId: 'FjTwb92GSFnikFHogRtU22tnbvHoJo1XdrrT9gX1Auru',
     logoUrl: 'data:image/png;base64,iVBORw0KGgo=',
-    superAdminWallet: 'admin.testnet',
+    superAdminWallet: '8oqwdcFhc5npnbUhVU3P9MGVuz5PLoXbjTg33gPku72j',
   });
   assert.equal(aliceLogo.ok, true);
   if (!aliceLogo.ok) return;
@@ -95,9 +95,9 @@ test('Phase 2 placement & billboard flow: place owned building, upload owner-onl
   const adminBlank = setPlacedBuildingBillboardLogo({
     store,
     lotId: 'lot-n-01',
-    actorAccountId: 'admin.testnet',
+    actorAccountId: '8oqwdcFhc5npnbUhVU3P9MGVuz5PLoXbjTg33gPku72j',
     logoUrl: null,
-    superAdminWallet: 'admin.testnet',
+    superAdminWallet: '8oqwdcFhc5npnbUhVU3P9MGVuz5PLoXbjTg33gPku72j',
   });
   assert.equal(adminBlank.ok, true);
   if (!adminBlank.ok) return;
@@ -108,7 +108,7 @@ test('Phase 2 placement & billboard flow: place owned building, upload owner-onl
   const removed = removeBuildingFromLotToInventory({
     store,
     lotId: 'lot-n-01',
-    accountId: 'alice.testnet',
+    accountId: 'FjTwb92GSFnikFHogRtU22tnbvHoJo1XdrrT9gX1Auru',
   });
   assert.equal(removed.ok, true);
   if (!removed.ok) return;

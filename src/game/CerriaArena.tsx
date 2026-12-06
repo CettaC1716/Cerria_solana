@@ -41,6 +41,45 @@ import {
   type QaNpcLiveTelemetryEntry,
 } from './qaDirectorMode';
 import {
+  BOUTIQUE_INVENTORY_INTERACT_RADIUS_M,
+  BOUTIQUE_REPORT_POINT,
+  CITIZEN_JOB_ACTION_EVENT,
+  CITIZEN_JOB_STATE_SYNC_EVENT,
+  ECO_CLEANUP_PICKUP_RADIUS_M,
+  ECO_CLEANUP_RECYCLE_RADIUS_M,
+  EXPRESS_DELIVERY_HANDOFF_RADIUS_M,
+  HARBOR_SEAFOOD_INTERACT_RADIUS_M,
+  PARK_BOTANIST_INTERACT_RADIUS_M,
+  PHOTOJOURNALIST_CAPTURE_RADIUS_M,
+  RESIDENCE_INSPECTOR_INTERACT_RADIUS_M,
+  SCOOTER_HUB_RETURN_DOCK,
+  SCOOTER_REDISTRIBUTION_INTERACT_RADIUS_M,
+  buildBotanistTaskMesh,
+  buildBoutiqueInventoryMesh,
+  buildDeliveryTargetMarkerMesh,
+  buildEcoTrashItemMesh,
+  buildHarborSupplyMesh,
+  buildJobDropoffBeaconMesh,
+  buildPhotoLandmarkZoneMesh,
+  buildRecycleBinBeaconMesh,
+  buildResidenceInspectMesh,
+  buildStrayScooterMesh,
+  findNearestRecycleBinSpot,
+  resolveCitizenJobWaypointTarget,
+  type ActiveCitizenJobState,
+  type CitizenJobActionDetail,
+  type EcoCleanupTrashSpot,
+} from './cerriaCitizenJobs';
+import {
+  advancePolylineFromActor,
+  createScooterWaypointGuideState,
+  planTrafficCompliantScooterWaypointRoute,
+  resetScooterWaypointGuideState,
+  samplePolylineAtDistance,
+  shouldReplanScooterWaypointRoute,
+  type WaypointPoint2D,
+} from './cerriaScooterWaypointGuide';
+import {
   NPC_TOGETHERNESS_COMMAND_EVENT,
   computeScooterPassengerTransform,
   dispatchNpcTogethernessState,
@@ -340,6 +379,7 @@ import {
   EAST_WATER_SURFACE_Y,
 } from './cerriaPlanetCurvature';
 import {
+  detectNearbyFishingWaterZone,
   evaluateShorelineWaveHeight,
   type FishingPhaseState,
   type FishingWaterZoneId,
@@ -568,6 +608,7 @@ import {
   computeCasinoSeatStandUpPosition,
   getCasinoGameKindForSeat,
   getCasinoSlotGameVariantForSeatId,
+  isWithinCasinoInteriorTransitKioskRange,
   resolveNearestCasinoPromptOrSeat,
   type CasinoInteriorSeatSpot,
   type CasinoSlotGameVariant,
@@ -650,7 +691,10 @@ import {
   evaluateChunkSynced3DFogOfWar,
   isPositionInsideDynamicCullingRadius,
 } from './cerriaMinimap';
-import { buildDynamicWeatherSystem3D } from './cerriaWeatherSystem';
+import {
+  buildDynamicWeatherSystem3D,
+  getWeatherControlConfig,
+} from './cerriaWeatherSystem';
 import {
   subscribeToWorldMultiplayer,
   type WorldMultiplayerPeerState,
@@ -1915,8 +1959,8 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
       // Scenic park benches (#520, #521, #524, #525, #526, #527) support 2 avatars side-by-side (±0.72m).
       { id: 'park_bench_520_l', x: -4.52, z: -34.5, yaw: Math.PI / 2, seatLiftY: -0.11, indicatorHeightY: 1.32 },
       { id: 'park_bench_520_r', x: -3.08, z: -34.5, yaw: Math.PI / 2, seatLiftY: -0.11, indicatorHeightY: 1.32 },
-      { id: 'park_bench_521_l', x: 1.28, z: -29.5, yaw: -Math.PI / 2, seatLiftY: -0.11, indicatorHeightY: 1.32 },
-      { id: 'park_bench_521_r', x: 2.72, z: -29.5, yaw: -Math.PI / 2, seatLiftY: -0.11, indicatorHeightY: 1.32 },
+      { id: 'park_bench_521_l', x: 4.6, z: -30.52, yaw: 0.0, seatLiftY: -0.11, indicatorHeightY: 1.32 },
+      { id: 'park_bench_521_r', x: 4.6, z: -29.08, yaw: 0.0, seatLiftY: -0.11, indicatorHeightY: 1.32 },
       { id: 'park_bench_522', x: -1.0, z: 29.8, yaw: 0.0, seatLiftY: -0.11, indicatorHeightY: 1.32 },
       { id: 'park_bench_523', x: -1.0, z: 34.2, yaw: 0.0, seatLiftY: -0.11, indicatorHeightY: 1.32 },
       { id: 'park_bench_524_l', x: -47.5, z: -10.92, yaw: 0.0, seatLiftY: -0.11, indicatorHeightY: 1.32 },
@@ -2677,6 +2721,7 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
                 houseArchitectureStyle?: HouseArchitectureStyle;
                 ownedHouseStyle?: HouseArchitectureStyle | null;
                 onboardingCompleted?: boolean;
+                isSoloTutorial?: boolean;
                 characterGender?: CharacterGender;
                 playerDisplayName?: string;
                 characterSelectPreviewName?: string;
@@ -4080,7 +4125,7 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
       padGroup.visible = worldModeRef.current === 'warzone';
       warzoneWorldGroup.add(padGroup);
 
-      // Composite 4-Column (2x2) Industrial Stacking Pad — visible when plot is Model Estate or Claimed via NEAR Gamepass
+      // Composite 4-Column (2x2) Industrial Stacking Pad — visible when plot is Model Estate or Claimed via Solana Gamepass
       const padStaticGroup = new THREE.Group();
       padStaticGroup.visible = isModelEstate;
       padGroup.add(padStaticGroup);
@@ -5300,6 +5345,51 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
       'male',
     );
     beachHouseNpc.npcRig.idleClipOverrideName = 'kai_idle.001';
+    const kaiSchedulePreset: CityAmbientNpcPreset = {
+      id: 'npc_kai',
+      displayName: 'Kai',
+      activityLabel: 'HARBOR MASTER & ANGLER',
+      roleTitle: 'Harbor Fisherman & Market Host',
+      gender: 'male',
+      teamTint: 'red',
+      clothingTintHex: '#0284c7',
+      activity: 'walk_patrol',
+      speedMps: 1.55,
+      pauseSecAtWaypoint: 8.0,
+      idleOverrideClip: 'kai_idle.001',
+      waypoints: [
+        {
+          x: 84.85,
+          z: 65.65,
+          yaw: -Math.PI / 2,
+          moveMode: 'walk',
+          activity: 'fishing',
+          label: 'Kai Fish Market Pier',
+          durationSec: 24.0,
+        },
+      ],
+    };
+    const kaiPatrolState = {
+      x: 85.8,
+      z: 60.0,
+      yaw: 0,
+      waypointIdx: 0,
+      pauseTimer: 4.0,
+      walkCycle: 0,
+      speedMps: 0,
+      isMoving: false,
+      navPath: [] as Array<{ x: number; z: number }>,
+      navWaypointIndex: 0,
+      navPathGoalKey: '',
+      stuckTimer: 0,
+      lastProgressX: 85.8,
+      lastProgressZ: 60.0,
+      avoidSide: 0,
+      avoidTimer: 0,
+      consecutiveStuckReplans: 0,
+      replanCount: 0,
+      activeStatusLabel: 'Kai Fish Market Pier',
+    };
 
     // =========================================================================
     // LIVING CITY AMBIENT CITIZEN NPCS (Shared Humanoid GLB Avatars + Activities)
@@ -5365,8 +5455,8 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
 
     const resolveAmbientSeatBackShift = (x: number, z: number): number => {
       if (
-        Math.hypot(x - 2.0, z - -34.5) < 1.5 ||
-        Math.hypot(x - 2.0, z - -29.5) < 1.5 ||
+        Math.hypot(x - -3.8, z - -34.5) < 1.5 ||
+        Math.hypot(x - 4.5, z - -29.8) < 1.5 ||
         Math.hypot(x - -1.0, z - 29.8) < 1.5 ||
         Math.hypot(x - -1.0, z - 34.2) < 1.5 ||
         Math.hypot(x - -47.5, z - -10.2) < 1.5 ||
@@ -5472,6 +5562,8 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
     >();
     let hanaLingerState: NpcPostInteractionLingerState = createIdleNpcLingerState();
     let hanaWasTalking = false;
+    let kaiLingerState: NpcPostInteractionLingerState = createIdleNpcLingerState();
+    let kaiWasTalking = false;
     let cafeMiraAttentionRemainingSec = 0;
     // Unified single-Tari location state: strictly one Tari exists at a time (either inside Glasshouse Cafe or outdoors on West Plaza)
     let tariInsideCafe = false;
@@ -5480,9 +5572,226 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
     let onOutdoorTariEnterCafeDoorway: ((outdoorTariNpc: CityAmbientNpcController) => void) | null =
       null;
 
+    // Citizen Jobs 3D World Group (Eco Cleanup, Express Delivery & 6 District Citizen Jobs)
+    let activeCitizenJobState: ActiveCitizenJobState = { kind: 'none' };
+    const citizenJobWorldGroup = new THREE.Group();
+    citizenJobWorldGroup.name = 'CitizenJobWorldGroup';
+    mainCityWorldGroup.add(citizenJobWorldGroup);
+    const activeEcoTrashMeshes = new Map<
+      string,
+      { spot: EcoCleanupTrashSpot; mesh: THREE.Group }
+    >();
+    const activeDistrictJobSpotMeshes = new Map<
+      string,
+      { id: string; x: number; z: number; mesh: THREE.Group }
+    >();
+    let activeDistrictJobMeshKind: ActiveCitizenJobState['kind'] = 'none';
+    const recycleBinBeaconMesh = buildRecycleBinBeaconMesh();
+    recycleBinBeaconMesh.visible = false;
+    mainCityWorldGroup.add(recycleBinBeaconMesh);
+    const deliveryTargetMarkerMesh = buildDeliveryTargetMarkerMesh();
+    deliveryTargetMarkerMesh.visible = false;
+    mainCityWorldGroup.add(deliveryTargetMarkerMesh);
+    let districtDropoffBeaconMesh: THREE.Group | null = null;
+    let districtDropoffBeaconColor = -1;
+
+    const clearDistrictJobSpotMeshes = () => {
+      for (const entry of activeDistrictJobSpotMeshes.values()) {
+        citizenJobWorldGroup.remove(entry.mesh);
+      }
+      activeDistrictJobSpotMeshes.clear();
+      activeDistrictJobMeshKind = 'none';
+    };
+
+    const ensureDistrictDropoffBeacon = (colorHex: number): THREE.Group => {
+      if (districtDropoffBeaconMesh && districtDropoffBeaconColor === colorHex) {
+        return districtDropoffBeaconMesh;
+      }
+      if (districtDropoffBeaconMesh) {
+        mainCityWorldGroup.remove(districtDropoffBeaconMesh);
+      }
+      districtDropoffBeaconMesh = buildJobDropoffBeaconMesh(colorHex);
+      districtDropoffBeaconColor = colorHex;
+      mainCityWorldGroup.add(districtDropoffBeaconMesh);
+      return districtDropoffBeaconMesh;
+    };
+
+    const syncCitizenJobWorldMeshes = (nextJob: ActiveCitizenJobState) => {
+      activeCitizenJobState = nextJob;
+      if (nextJob.kind !== 'eco_cleanup') {
+        for (const entry of activeEcoTrashMeshes.values()) {
+          citizenJobWorldGroup.remove(entry.mesh);
+        }
+        activeEcoTrashMeshes.clear();
+        recycleBinBeaconMesh.visible = false;
+      } else {
+        const collectedSet = new Set(nextJob.collectedSpotIds);
+        const wantedIds = new Set(
+          nextJob.spots.filter((s) => !collectedSet.has(s.id)).map((s) => s.id),
+        );
+        for (const [id, entry] of activeEcoTrashMeshes.entries()) {
+          if (!wantedIds.has(id)) {
+            citizenJobWorldGroup.remove(entry.mesh);
+            activeEcoTrashMeshes.delete(id);
+          }
+        }
+        for (const spot of nextJob.spots) {
+          if (collectedSet.has(spot.id) || activeEcoTrashMeshes.has(spot.id)) continue;
+          const mesh = buildEcoTrashItemMesh(spot.trashKind);
+          const ty = getTerrainElevation(spot.x, spot.z);
+          mesh.position.set(spot.x, ty, spot.z);
+          citizenJobWorldGroup.add(mesh);
+          activeEcoTrashMeshes.set(spot.id, { spot, mesh });
+        }
+        recycleBinBeaconMesh.visible = nextJob.collectedSpotIds.length > 0;
+      }
+      if (nextJob.kind !== 'express_delivery') {
+        deliveryTargetMarkerMesh.visible = false;
+      }
+
+      // Sync 6 new district citizen jobs (Harbor, Photojournalist, Botanist, Scooter, Boutique, Residence)
+      if (activeDistrictJobMeshKind !== nextJob.kind) {
+        clearDistrictJobSpotMeshes();
+        activeDistrictJobMeshKind = nextJob.kind;
+      }
+      if (districtDropoffBeaconMesh) {
+        districtDropoffBeaconMesh.visible = false;
+      }
+
+      const syncSpotEntries = (
+        desired: ReadonlyArray<{ id: string; x: number; z: number; build: () => THREE.Group }>,
+      ) => {
+        const wantedIds = new Set(desired.map((d) => d.id));
+        for (const [id, entry] of activeDistrictJobSpotMeshes.entries()) {
+          if (!wantedIds.has(id)) {
+            citizenJobWorldGroup.remove(entry.mesh);
+            activeDistrictJobSpotMeshes.delete(id);
+          }
+        }
+        for (const item of desired) {
+          if (activeDistrictJobSpotMeshes.has(item.id)) continue;
+          const mesh = item.build();
+          const ty = getTerrainElevation(item.x, item.z);
+          mesh.position.set(item.x, ty, item.z);
+          citizenJobWorldGroup.add(mesh);
+          activeDistrictJobSpotMeshes.set(item.id, { id: item.id, x: item.x, z: item.z, mesh });
+        }
+      };
+
+      if (nextJob.kind === 'harbor_seafood_supply') {
+        const done = new Set(nextJob.collectedSpotIds);
+        syncSpotEntries(
+          nextJob.stage === 'gathering'
+            ? nextJob.spots
+                .filter((s) => !done.has(s.id))
+                .map((s) => ({
+                  id: s.id,
+                  x: s.x,
+                  z: s.z,
+                  build: () => buildHarborSupplyMesh(s.supplyKind),
+                }))
+            : [],
+        );
+        if (nextJob.stage === 'delivering') {
+          const beacon = ensureDistrictDropoffBeacon(0x06b6d4);
+          const dy = getTerrainElevation(nextJob.dropoffTarget.x, nextJob.dropoffTarget.z);
+          beacon.position.set(nextJob.dropoffTarget.x, dy, nextJob.dropoffTarget.z);
+          beacon.visible = true;
+        }
+      } else if (nextJob.kind === 'city_photojournalist') {
+        const done = new Set(nextJob.capturedLandmarkIds);
+        syncSpotEntries(
+          nextJob.landmarks
+            .filter((l) => !done.has(l.id))
+            .map((l) => ({
+              id: l.id,
+              x: l.x,
+              z: l.z,
+              build: () => buildPhotoLandmarkZoneMesh(),
+            })),
+        );
+      } else if (nextJob.kind === 'park_botanist') {
+        const done = new Set(nextJob.completedSpotIds);
+        syncSpotEntries(
+          nextJob.spots
+            .filter((s) => !done.has(s.id))
+            .map((s) => ({
+              id: s.id,
+              x: s.x,
+              z: s.z,
+              build: () => buildBotanistTaskMesh(s.taskKind),
+            })),
+        );
+      } else if (nextJob.kind === 'scooter_redistribution') {
+        const done = new Set(nextJob.retrievedSpotIds);
+        syncSpotEntries(
+          nextJob.stage === 'retrieving'
+            ? nextJob.spots
+                .filter((s) => !done.has(s.id))
+                .map((s) => ({
+                  id: s.id,
+                  x: s.x,
+                  z: s.z,
+                  build: () => buildStrayScooterMesh(),
+                }))
+            : [],
+        );
+        if (nextJob.stage === 'returning_to_hub') {
+          const beacon = ensureDistrictDropoffBeacon(0x38bdf8);
+          const dy = getTerrainElevation(SCOOTER_HUB_RETURN_DOCK.x, SCOOTER_HUB_RETURN_DOCK.z);
+          beacon.position.set(SCOOTER_HUB_RETURN_DOCK.x, dy, SCOOTER_HUB_RETURN_DOCK.z);
+          beacon.visible = true;
+        }
+      } else if (nextJob.kind === 'boutique_inventory_runner') {
+        const done = new Set(nextJob.completedSpotIds);
+        syncSpotEntries(
+          nextJob.stage === 'collecting_and_auditing'
+            ? nextJob.spots
+                .filter((s) => !done.has(s.id))
+                .map((s) => ({
+                  id: s.id,
+                  x: s.x,
+                  z: s.z,
+                  build: () => buildBoutiqueInventoryMesh(s.taskKind),
+                }))
+            : [],
+        );
+        if (nextJob.stage === 'report_to_boutique') {
+          const beacon = ensureDistrictDropoffBeacon(0xa855f7);
+          const dy = getTerrainElevation(BOUTIQUE_REPORT_POINT.x, BOUTIQUE_REPORT_POINT.z);
+          beacon.position.set(BOUTIQUE_REPORT_POINT.x, dy, BOUTIQUE_REPORT_POINT.z);
+          beacon.visible = true;
+        }
+      } else if (nextJob.kind === 'residence_inspector') {
+        const done = new Set(nextJob.inspectedSpotIds);
+        syncSpotEntries(
+          nextJob.spots
+            .filter((s) => !done.has(s.id))
+            .map((s) => ({
+              id: s.id,
+              x: s.x,
+              z: s.z,
+              build: () => buildResidenceInspectMesh(s.taskKind),
+            })),
+        );
+      } else {
+        clearDistrictJobSpotMeshes();
+      }
+    };
+
+    const onCitizenJobStateSync = (ev: Event) => {
+      const detail = (ev as CustomEvent<ActiveCitizenJobState>).detail;
+      if (!detail) return;
+      syncCitizenJobWorldMeshes(detail);
+    };
+    window.addEventListener(CITIZEN_JOB_STATE_SYNC_EVENT, onCitizenJobStateSync);
+
     const cityAmbientNpcs: CityAmbientNpcController[] = CITY_AMBIENT_NPC_PRESETS.map(
       (preset, idx) => {
-        const initPatrolWaypoints = resolveNpcScheduledPatrolWaypoints(preset.id, 12);
+        const initPatrolWaypoints = resolveNpcScheduledPatrolWaypoints(
+          preset.id,
+          getWeatherControlConfig().timeOfDayHours,
+        );
         const hasScheduledPatrol = Boolean(initPatrolWaypoints && initPatrolWaypoints.length > 0);
         const effectiveInitWaypoints =
           hasScheduledPatrol && initPatrolWaypoints ? initPatrolWaypoints : preset.waypoints;
@@ -5608,6 +5917,10 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
         hanaLingerState = triggerNpcAttentionPauseState(hanaLingerState, durationSec);
         return;
       }
+      if (key === 'npc_kai' || key === 'npc_beach' || key === 'kai') {
+        kaiLingerState = triggerNpcAttentionPauseState(kaiLingerState, durationSec);
+        return;
+      }
       if (key === 'citizen_tari' && tariInsideCafe) {
         cafeMiraAttentionRemainingSec = Math.max(cafeMiraAttentionRemainingSec, durationSec);
         return;
@@ -5628,6 +5941,8 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
       const resolvedNamed = resolveNpcId(key);
       if (resolvedNamed === 'hana') {
         hanaLingerState = triggerNpcAttentionPauseState(hanaLingerState, durationSec);
+      } else if (resolvedNamed === 'kai') {
+        kaiLingerState = triggerNpcAttentionPauseState(kaiLingerState, durationSec);
       } else if (resolvedNamed) {
         const cid = npcIdToCitizenId(resolvedNamed);
         if (cid === 'citizen_tari' && tariInsideCafe) {
@@ -8132,6 +8447,14 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
                   playerUnit &&
                   playerUnit.alive,
               );
+            const effectiveMerchantWorldHour = qaWorldHourOverride ?? worldClockHour;
+            const hanaScheduledWaypoints =
+              resolveNpcScheduledPatrolWaypoints('npc_hana', effectiveMerchantWorldHour) ??
+              hanaShopFrontPreset.waypoints;
+            const hanaActivePreset: CityAmbientNpcPreset =
+              hanaScheduledWaypoints.length > 0
+                ? { ...hanaShopFrontPreset, waypoints: hanaScheduledWaypoints }
+                : hanaShopFrontPreset;
             const hanaLingerStep = stepNpcPostInteractionLinger({
               state: hanaLingerState,
               npcId: 'npc_hana',
@@ -8142,7 +8465,7 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
               npcYaw: hanaPatrolState.yaw,
               playerX,
               playerZ,
-              waypoints: hanaShopFrontPreset.waypoints,
+              waypoints: hanaActivePreset.waypoints,
               dt,
               suppressedByActivity: hanaSuppressed,
             });
@@ -8231,7 +8554,7 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
               }
               const hanaGroundY = getTerrainElevation(prevHanaX, prevHanaZ);
               const steppedHana = stepCityAmbientNpcSchedule({
-                preset: hanaShopFrontPreset,
+                preset: hanaActivePreset,
                 x: prevHanaX,
                 z: prevHanaZ,
                 yaw: hanaPatrolState.yaw,
@@ -8400,6 +8723,258 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
               } else if (lobbyCafeNpc.npcRig.customGlbController) {
                 lobbyCafeNpc.npcRig.customGlbController.lastStepTimeMs = nowMs;
               }
+            }
+          }
+        }
+
+        // Harvest Moon living schedule patrol for Kai (Harbor Pier mornings -> NW Oasis Lake afternoons -> Oasis/Cafe evenings)
+        const isKaiPairedNow = Boolean(
+          activePairedSession &&
+            activePairedSession.partnerKind === 'merchant_npc' &&
+            (activePairedSession.targetId === 'npc_kai' ||
+              activePairedSession.targetId === 'npc_beach'),
+        );
+        const isKaiDialogueNow =
+          npcCameraMode === 'npc_merchant' && npcCameraLocation === 'beach_house';
+        const isKaiWithPlayer =
+          Boolean(
+            activeWalkTogether &&
+              activeWalkTogether.npcId === 'kai' &&
+              playerUnit &&
+              playerUnit.alive,
+          ) ||
+          Boolean(
+            activeRideTogether &&
+              activeRideTogether.npcId === 'kai' &&
+              playerUnit &&
+              playerUnit.alive,
+          );
+        if (
+          beachHouseNpc?.npcGrp &&
+          beachHouseNpc?.npcRig &&
+          !isKaiDialogueNow &&
+          !isKaiPairedNow &&
+          !isKaiWithPlayer &&
+          beachHouseNpc.npcGrp.visible &&
+          worldModeRef.current !== 'warzone' &&
+          shouldShowAmbientNpcs
+        ) {
+          const prevKaiX = kaiPatrolState.x;
+          const prevKaiZ = kaiPatrolState.z;
+          const effectiveKaiWorldHour = qaWorldHourOverride ?? worldClockHour;
+          const kaiScheduledWaypoints =
+            resolveNpcScheduledPatrolWaypoints('npc_kai', effectiveKaiWorldHour) ??
+            kaiSchedulePreset.waypoints;
+          const kaiActivePreset: CityAmbientNpcPreset =
+            kaiScheduledWaypoints.length > 0
+              ? { ...kaiSchedulePreset, waypoints: kaiScheduledWaypoints }
+              : kaiSchedulePreset;
+          const kaiLingerStep = stepNpcPostInteractionLinger({
+            state: kaiLingerState,
+            npcId: 'npc_kai',
+            wasTalking: kaiWasTalking,
+            isTalking: isKaiDialogueNow,
+            npcX: prevKaiX,
+            npcZ: prevKaiZ,
+            npcYaw: kaiPatrolState.yaw,
+            playerX,
+            playerZ,
+            waypoints: kaiActivePreset.waypoints,
+            dt,
+            suppressedByActivity: false,
+          });
+          kaiWasTalking = isKaiDialogueNow;
+          kaiLingerState = kaiLingerStep.state;
+          if (kaiLingerStep.endedThisFrame && kaiLingerStep.resumeWaypointIdx !== null) {
+            kaiPatrolState.waypointIdx = kaiLingerStep.resumeWaypointIdx;
+            kaiPatrolState.pauseTimer = 0;
+            kaiPatrolState.navPath = [];
+            kaiPatrolState.navWaypointIndex = 0;
+            kaiPatrolState.navPathGoalKey = '';
+          }
+
+          if (kaiLingerStep.isLingering) {
+            kaiPatrolState.yaw = kaiLingerStep.yaw;
+            kaiPatrolState.isMoving = false;
+            kaiPatrolState.speedMps = 0;
+            kaiPatrolState.activeStatusLabel = 'Listening · Tap or Wait';
+            beachHouseNpc.npcGrp.position.set(
+              prevKaiX,
+              getTerrainElevation(prevKaiX, prevKaiZ),
+              prevKaiZ,
+            );
+            beachHouseNpc.npcGrp.rotation.set(0, kaiPatrolState.yaw + Math.PI / 2, 0);
+            if (Math.hypot(prevKaiX - focusX, prevKaiZ - focusZ) <= 56) {
+              updateCharacterWeaponStance(
+                beachHouseNpc.npcRig,
+                'unarmed',
+                kaiPatrolState.walkCycle,
+                false,
+                false,
+                0,
+                0,
+                0,
+                'right',
+                0,
+                0,
+                0.76,
+                0,
+                true,
+                'front',
+                1.0,
+                kaiPatrolState.yaw,
+                0,
+              );
+            } else if (beachHouseNpc.npcRig.customGlbController) {
+              beachHouseNpc.npcRig.customGlbController.lastStepTimeMs = nowMs;
+            }
+          } else {
+            const kaiGroundY = getTerrainElevation(prevKaiX, prevKaiZ);
+            const steppedKai = stepCityAmbientNpcSchedule({
+              preset: kaiActivePreset,
+              x: prevKaiX,
+              z: prevKaiZ,
+              yaw: kaiPatrolState.yaw,
+              waypointIdx: kaiPatrolState.waypointIdx,
+              pauseTimer: kaiPatrolState.pauseTimer,
+              elapsedSec: timeSec + 4.19,
+              dt,
+              navGrid: pedestrianNavGrid,
+              navPath: kaiPatrolState.navPath,
+              navWaypointIndex: kaiPatrolState.navWaypointIndex,
+              navPathGoalKey: kaiPatrolState.navPathGoalKey,
+              stuckTimer: kaiPatrolState.stuckTimer,
+              consecutiveStuckReplans: kaiPatrolState.consecutiveStuckReplans,
+              lastProgressX: kaiPatrolState.lastProgressX,
+              lastProgressZ: kaiPatrolState.lastProgressZ,
+              avoidSide: kaiPatrolState.avoidSide,
+              avoidTimer: kaiPatrolState.avoidTimer,
+              isDirectTargetClear: (fromX, fromZ, toX, toZ) =>
+                isSegmentClearOfAuditedStaticObstacles2D({
+                  fromX,
+                  fromZ,
+                  toX,
+                  toZ,
+                  radius: AMBIENT_NPC_CAPSULE_RADIUS,
+                  audited: auditedWorld,
+                  dynamicObbs: npcBenchAvoidObbsScratch,
+                  dynamicCircles: npcBenchAvoidCirclesScratch,
+                }),
+              localAvoidance: (sample) =>
+                computeLocalPedestrianAvoidance2D(
+                  {
+                    selfId: 'npc_kai',
+                    x: sample.x,
+                    z: sample.z,
+                    dirX: sample.dirX,
+                    dirZ: sample.dirZ,
+                    radius: AMBIENT_NPC_CAPSULE_RADIUS,
+                    selfGroundY: kaiGroundY,
+                    distToSteerTarget: sample.distToSteer,
+                    distToFinal: sample.distToFinal,
+                    isFinalGoal: sample.isFinalTarget,
+                    dt,
+                    audited: auditedWorld,
+                    dynamicObbs: npcBenchAvoidObbsScratch,
+                    dynamicCircles: npcBenchAvoidCirclesScratch,
+                    characterCapsules: npcAvoidanceCapsulesScratch,
+                    stayOffNonCrosswalkRoads: true,
+                    avoidSide: sample.avoidSide,
+                    avoidTimer: sample.avoidTimer,
+                  },
+                  npcAvoidanceResultScratch,
+                ),
+              canReplan: aStarCitizenPlansThisFrame < 2,
+              onReplan: () => {
+                aStarCitizenPlansThisFrame++;
+                kaiPatrolState.replanCount += 1;
+              },
+            });
+            const invDtKai = dt > 1e-4 ? 1 / dt : 0;
+            let curKaiX = steppedKai.x;
+            let curKaiZ = steppedKai.z;
+            let kaiVx = steppedKai.isMoving ? (steppedKai.x - prevKaiX) * invDtKai : 0;
+            let kaiVz = steppedKai.isMoving ? (steppedKai.z - prevKaiZ) * invDtKai : 0;
+            const kaiStaticRes = resolveGroundMoverAuditedCollisions2D({
+              x: curKaiX,
+              z: curKaiZ,
+              vx: kaiVx,
+              vz: kaiVz,
+              radius: AMBIENT_NPC_CAPSULE_RADIUS,
+              audited: auditedWorld,
+              prevX: prevKaiX,
+              prevZ: prevKaiZ,
+              waterMarginM: 0.22,
+              restitution: 0.0,
+              iterations: 2,
+              stayOffNonCrosswalkRoads: true,
+            });
+            curKaiX = kaiStaticRes.x;
+            curKaiZ = kaiStaticRes.z;
+            const actualKaiDisp = getPlanetShortestDistance(prevKaiX, prevKaiZ, curKaiX, curKaiZ);
+            const actualKaiSpeed = dt > 1e-4 ? actualKaiDisp / dt : 0;
+            const expectedKaiDist = steppedKai.speedMps * dt;
+            const kaiMoveRatio =
+              steppedKai.isMoving && expectedKaiDist > 1e-4
+                ? Math.min(1.15, actualKaiDisp / expectedKaiDist)
+                : 0;
+            const kaiEffectiveMoving =
+              steppedKai.isMoving && actualKaiSpeed >= 0.22 && kaiMoveRatio >= 0.18;
+            const kaiEffectiveSpeed = kaiEffectiveMoving ? actualKaiSpeed : 0;
+
+            kaiPatrolState.x = curKaiX;
+            kaiPatrolState.z = curKaiZ;
+            kaiPatrolState.yaw = steppedKai.yaw;
+            kaiPatrolState.waypointIdx = steppedKai.waypointIdx;
+            kaiPatrolState.pauseTimer = steppedKai.pauseTimer;
+            kaiPatrolState.isMoving = kaiEffectiveMoving;
+            kaiPatrolState.speedMps = kaiEffectiveSpeed;
+            kaiPatrolState.activeStatusLabel = steppedKai.activeStatusLabel;
+            kaiPatrolState.navPath = steppedKai.navPath;
+            kaiPatrolState.navWaypointIndex = steppedKai.navWaypointIndex;
+            kaiPatrolState.navPathGoalKey = steppedKai.navPathGoalKey;
+            kaiPatrolState.stuckTimer =
+              steppedKai.isMoving && !kaiEffectiveMoving
+                ? steppedKai.stuckTimer + dt * 1.4
+                : steppedKai.stuckTimer;
+            kaiPatrolState.consecutiveStuckReplans = steppedKai.consecutiveStuckReplans ?? 0;
+            kaiPatrolState.lastProgressX = steppedKai.lastProgressX;
+            kaiPatrolState.lastProgressZ = steppedKai.lastProgressZ;
+            kaiPatrolState.avoidSide = steppedKai.avoidSide;
+            kaiPatrolState.avoidTimer = steppedKai.avoidTimer;
+            if (kaiEffectiveMoving) {
+              const cadenceScale = Math.max(0.32, Math.min(1.05, kaiMoveRatio));
+              kaiPatrolState.walkCycle += dt * 6.2 * cadenceScale;
+            }
+            beachHouseNpc.npcGrp.position.set(
+              curKaiX,
+              getTerrainElevation(curKaiX, curKaiZ),
+              curKaiZ,
+            );
+            beachHouseNpc.npcGrp.rotation.set(0, kaiPatrolState.yaw + Math.PI / 2, 0);
+            if (Math.hypot(curKaiX - focusX, curKaiZ - focusZ) <= 56) {
+              updateCharacterWeaponStance(
+                beachHouseNpc.npcRig,
+                'unarmed',
+                kaiPatrolState.walkCycle,
+                kaiEffectiveMoving,
+                false,
+                0,
+                0,
+                0,
+                'right',
+                0,
+                0,
+                0.76,
+                0,
+                true,
+                'front',
+                1.0,
+                kaiPatrolState.yaw,
+                kaiEffectiveSpeed,
+              );
+            } else if (beachHouseNpc.npcRig.customGlbController) {
+              beachHouseNpc.npcRig.customGlbController.lastStepTimeMs = nowMs;
             }
           }
         }
@@ -9920,6 +10495,7 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
     let activeHouseSeatedSpot: HouseInteriorSeatSpot | null = null;
     let currentNearestHouseSeat: HouseInteriorSeatSpot | null = null;
     let mpOnboardingCompleted = initialMpAppSync?.onboardingCompleted ?? false;
+    let mpIsSoloTutorial = Boolean(initialMpAppSync?.isSoloTutorial);
     let mpLocalGender: CharacterGender =
       initialMpAppSync?.characterGender ?? getDefaultCharacterGender();
     let latestLocalOutfitJson = '';
@@ -10075,6 +10651,7 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
           houseArchitectureStyle?: HouseArchitectureStyle;
           ownedHouseStyle?: HouseArchitectureStyle | null;
           onboardingCompleted?: boolean;
+          isSoloTutorial?: boolean;
           characterGender?: CharacterGender;
           playerDisplayName?: string;
           characterSelectPreviewName?: string;
@@ -10113,6 +10690,9 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
       if (!detail) return;
       if (typeof detail.onboardingCompleted === 'boolean') {
         mpOnboardingCompleted = detail.onboardingCompleted;
+      }
+      if (typeof detail.isSoloTutorial === 'boolean') {
+        mpIsSoloTutorial = detail.isSoloTutorial;
       }
       if (detail.characterGender === 'male' || detail.characterGender === 'female') {
         mpLocalGender = detail.characterGender;
@@ -10971,7 +11551,7 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
     const tutorialChevronGeo = new THREE.ShapeGeometry(chevronShape);
     tutorialChevronGeo.rotateX(-Math.PI / 2);
 
-    const TUTORIAL_CHEVRON_COUNT = 16;
+    const TUTORIAL_CHEVRON_COUNT = 26;
     const tutorialChevronMeshes: Array<{
       mesh: THREE.Mesh;
       mat: THREE.MeshBasicMaterial;
@@ -11009,6 +11589,7 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
     let tutorialWaypointPathIdx = 0;
     let tutorialWaypointMissionGuide = false;
     let missionGuideLastProgressAt = 0;
+    const scooterWaypointGuideState = createScooterWaypointGuideState();
 
     const onSetTutorialWaypoint = (ev: Event) => {
       const detail = (
@@ -12002,7 +12583,7 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
         } else if (!isPlotActive) {
           padMeshObj.kioskHoloSign.updateText(
             `PLOT ${isBlue ? 'BLUE' : 'RED'} #${commanderIdx + 1}`,
-            '[B] CLAIM NEAR BASE',
+            '[B] CLAIM SOLANA BASE',
             '#00ec97',
             1,
           );
@@ -12656,6 +13237,7 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
     let remoteWorldPeers: WorldMultiplayerPeerState[] = [];
     const peerInterpStates = new Map<string, PeerInterpolationState>();
     let lastLocalPoseBroadcastMs = 0;
+    let lastBroadcastInWorld = false;
     let lastBroadcastZoneKey = '';
     let lastBroadcastChatText: string | null = null;
     let lastBroadcastChatSeq = 0;
@@ -15012,7 +15594,8 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
         !fromNetworkPeer &&
         isPlayerTeam &&
         worldModeRef.current === 'warzone' &&
-        mpOnboardingCompleted
+        mpOnboardingCompleted &&
+        !mpIsSoloTutorial
       ) {
         worldMultiplayer.broadcastShot({
           fromTeam: playerUnit?.team ?? 'blue',
@@ -15080,7 +15663,8 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
         worldModeRef.current !== 'warzone' ||
         shot.zoneKey !== 'warzone' ||
         !playerUnit ||
-        !mpOnboardingCompleted
+        !mpOnboardingCompleted ||
+        mpIsSoloTutorial
       ) {
         return;
       }
@@ -18733,6 +19317,19 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
       if (e.code === 'KeyE') {
         e.preventDefault();
         if (activeTramRideCutscene?.active) return;
+        // Yield [E] cleanly to shoreline fishing whenever the player is actively fishing
+        // or standing near water with the fishing rod equipped
+        if (
+          worldModeRef.current !== 'warzone' &&
+          !mountedTank &&
+          playerUnit &&
+          playerUnit.alive &&
+          playerUnit.weaponId === 'fishing_rod' &&
+          (shorelineFishingSync.phase !== 'idle' ||
+            detectNearbyFishingWaterZone(playerUnit.x, playerUnit.z).canFish)
+        ) {
+          return;
+        }
         if (
           worldModeRef.current !== 'warzone' &&
           !mountedTank &&
@@ -20252,6 +20849,117 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
       else if (act === 'sandboxSpawnSuperTank') handleSandboxQuickSpawnSuperTank();
       else if (act === 'sandboxSpawnPlane') handleSandboxQuickSpawnPlane();
       else if (act === 'sandboxSpawnTruck') handleSandboxQuickSpawnTruck();
+      else if (act === 'enterLiveWestPlazaSpawn') {
+        const spawnX = LOBBY_SAFEZONE_BOUNDS.spawnX;
+        const spawnZ = LOBBY_SAFEZONE_BOUNDS.spawnZ;
+        const spawnY = getTerrainElevation(spawnX, spawnZ);
+        activeSeatedSpot = null;
+        activeSleepSpot = null;
+        if (playerUnit) {
+          playerUnit.x = spawnX;
+          playerUnit.z = spawnZ;
+          playerUnit.y = spawnY;
+          playerUnit.vx = 0;
+          playerUnit.vz = 0;
+          playerUnit.vy = 0;
+          playerUnit.yaw = 0;
+          playerUnit.isSitting = false;
+          playerUnit.isSleeping = false;
+        }
+        camFollowPos = { x: spawnX, y: spawnY + 1.0, z: spawnZ };
+        camFollowVel = { x: 0, y: 0, z: 0 };
+        clickToWalkState = createIdleClickToWalkState();
+        clickToWalkIndicator3D.root.visible = false;
+
+        const liveHour = getWeatherControlConfig().timeOfDayHours;
+        const hanaWps =
+          resolveNpcScheduledPatrolWaypoints('npc_hana', liveHour) ??
+          hanaShopFrontPreset.waypoints;
+        if (hanaWps.length > 0) {
+          const wp0 = hanaWps[0];
+          const wpYaw = wp0.yaw ?? 0;
+          hanaPatrolState.x = wp0.x;
+          hanaPatrolState.z = wp0.z;
+          hanaPatrolState.yaw = wpYaw;
+          hanaPatrolState.waypointIdx = hanaWps.length > 1 ? 1 : 0;
+          hanaPatrolState.pauseTimer = 2.2;
+          hanaPatrolState.isMoving = false;
+          hanaPatrolState.speedMps = 0;
+          hanaPatrolState.navPath = [];
+          hanaPatrolState.navWaypointIndex = 0;
+          hanaPatrolState.navPathGoalKey = '';
+          hanaPatrolState.stuckTimer = 0;
+          hanaPatrolState.consecutiveStuckReplans = 0;
+          hanaPatrolState.lastProgressX = wp0.x;
+          hanaPatrolState.lastProgressZ = wp0.z;
+          hanaPatrolState.activeStatusLabel = wp0.label ?? 'Real Estate Studio Front';
+          lobbyCafeNpc.npcGrp.position.set(wp0.x, getTerrainElevation(wp0.x, wp0.z), wp0.z);
+          lobbyCafeNpc.npcGrp.rotation.set(0, wpYaw + Math.PI / 2, 0);
+        }
+
+        const kaiWps =
+          resolveNpcScheduledPatrolWaypoints('npc_kai', liveHour) ??
+          kaiSchedulePreset.waypoints;
+        if (kaiWps.length > 0) {
+          const wp0 = kaiWps[0];
+          const wpYaw = wp0.yaw ?? 0;
+          kaiPatrolState.x = wp0.x;
+          kaiPatrolState.z = wp0.z;
+          kaiPatrolState.yaw = wpYaw;
+          kaiPatrolState.waypointIdx = kaiWps.length > 1 ? 1 : 0;
+          kaiPatrolState.pauseTimer = 3.0;
+          kaiPatrolState.isMoving = false;
+          kaiPatrolState.speedMps = 0;
+          kaiPatrolState.navPath = [];
+          kaiPatrolState.navWaypointIndex = 0;
+          kaiPatrolState.navPathGoalKey = '';
+          kaiPatrolState.stuckTimer = 0;
+          kaiPatrolState.consecutiveStuckReplans = 0;
+          kaiPatrolState.lastProgressX = wp0.x;
+          kaiPatrolState.lastProgressZ = wp0.z;
+          kaiPatrolState.activeStatusLabel = wp0.label ?? 'Kai Fish Market Pier';
+          beachHouseNpc.npcGrp.position.set(wp0.x, getTerrainElevation(wp0.x, wp0.z), wp0.z);
+          beachHouseNpc.npcGrp.rotation.set(0, wpYaw + Math.PI / 2, 0);
+        }
+
+        tariInsideCafe = false;
+        if (cafeMiraNpcRoot) {
+          cafeMiraNpcRoot.visible = false;
+        }
+        for (let ni = 0; ni < cityAmbientNpcs.length; ni++) {
+          const npc = cityAmbientNpcs[ni];
+          const scheduledWps =
+            resolveNpcScheduledPatrolWaypoints(npc.preset.id, liveHour) ??
+            npc.preset.waypoints;
+          if (scheduledWps.length === 0) continue;
+          const wp0 = scheduledWps[0];
+          const wpYaw = wp0.yaw ?? 0;
+          const initAct = wp0.activity ?? npc.preset.activity;
+          npc.x = wp0.x;
+          npc.z = wp0.z;
+          npc.yaw = wpYaw;
+          npc.waypointIdx = scheduledWps.length > 1 ? 1 : 0;
+          npc.pauseTimer = 1.6 + (ni % 4) * 0.8;
+          npc.isMoving = false;
+          npc.speedMps = 0;
+          npc.activeActivity = initAct;
+          npc.isSitting = initAct === 'sit_relax';
+          npc.activeStatusLabel = wp0.label ?? npc.preset.activityLabel;
+          npc.activeSeatLiftY = wp0.seatLiftY ?? npc.preset.seatLiftY ?? 0;
+          npc.activeHoldingCafeItemId = wp0.holdingCafeItemId ?? null;
+          npc.navPath = [];
+          npc.navWaypointIndex = 0;
+          npc.navPathGoalKey = '';
+          npc.seatOverride = null;
+          npc.stuckTimer = 0;
+          npc.consecutiveStuckReplans = 0;
+          npc.lastProgressX = wp0.x;
+          npc.lastProgressZ = wp0.z;
+          npc.root.position.set(wp0.x, getTerrainElevation(wp0.x, wp0.z), wp0.z);
+          npc.bodyGroup.rotation.set(0, wpYaw + Math.PI / 2, 0);
+        }
+        lastBroadcastInWorld = false;
+      }
       else if (act === 'setCharacterGender:female') applyCharacterGenderSwitch('female');
       else if (act === 'setCharacterGender:male') applyCharacterGenderSwitch('male');
       else if (act.startsWith('setPlayerDisplayName:')) {
@@ -22094,7 +22802,14 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
       if (detail.isSurging !== undefined) shorelineFishingSync.isSurging = detail.isSurging;
       if (detail.isReeling !== undefined) shorelineFishingSync.isReeling = detail.isReeling;
       if (detail.rodBend !== undefined) shorelineFishingSync.rodBend = detail.rodBend;
-      if (detail.reelAngle !== undefined) shorelineFishingSync.reelAngle = detail.reelAngle;
+      if (detail.phase === 'idle') {
+        shorelineFishingSync.reelAngle = 0;
+      } else if (
+        detail.reelAngle !== undefined &&
+        Math.abs(detail.reelAngle - shorelineFishingSync.reelAngle) > 1.2
+      ) {
+        shorelineFishingSync.reelAngle = detail.reelAngle;
+      }
       if (detail.zoneId !== undefined && detail.zoneId) shorelineFishingSync.zoneId = detail.zoneId;
       if (detail.distanceM !== undefined) shorelineFishingSync.distanceM = detail.distanceM;
       if (detail.nibblePulse !== undefined) {
@@ -25826,8 +26541,8 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
             x: mp.x,
             z: mp.z,
             yaw: mp.rotY,
-            halfLen: mp.kind === 'bench' ? 1.55 : 1.15,
-            halfWidth: mp.kind === 'bench' ? 2.25 : 1.15,
+            halfLen: mp.kind === 'bench' ? 1.85 : 1.15,
+            halfWidth: mp.kind === 'bench' ? 1.05 : 1.15,
           });
         }
         for (let i = 0; i < worldCrates.length; i++) {
@@ -29516,6 +30231,17 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
             const unitIsDriving = Boolean(b.isDriving);
             const unitIsSleeping = Boolean(b.isSleeping);
             if (b.isPlayer) {
+              // Smooth 60fps continuous reel crank angle synced 1:1 with active hand cranking BEFORE Right-Hand IK runs
+              if (shorelineFishingSync.phase === 'fighting') {
+                const reelAngVel = shorelineFishingSync.isReeling
+                  ? 6.8
+                  : shorelineFishingSync.isSurging
+                    ? -1.4
+                    : 0;
+                shorelineFishingSync.reelAngle += reelAngVel * dt;
+              } else if (shorelineFishingSync.phase === 'idle') {
+                shorelineFishingSync.reelAngle = 0;
+              }
               b.rig.fishingPoseState = {
                 phase: shorelineFishingSync.phase,
                 isReeling: shorelineFishingSync.isReeling,
@@ -29714,18 +30440,13 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
                 shorelineFishingSync.phase === 'bite' ||
                 shorelineFishingSync.phase === 'fighting';
               if (rodGrp && b.weaponId === 'fishing_rod') {
-                const crankMesh = rodGrp.userData.reelCrankMesh as THREE.Mesh | undefined;
                 const rodFlexPivot = rodGrp.userData.rodFlexPivot as THREE.Group | undefined;
                 const hLine = rodGrp.userData.hangingLineMesh as THREE.Mesh | undefined;
                 const hRed = rodGrp.userData.hangingBobberRedMesh as THREE.Mesh | undefined;
                 const hWhite = rodGrp.userData.hangingBobberWhiteMesh as THREE.Mesh | undefined;
-                if (crankMesh) {
-                  if (rodGrp.userData.hasFishingRodGlb) {
-                    crankMesh.rotation.z = shorelineFishingSync.reelAngle;
-                  } else {
-                    crankMesh.rotation.x = shorelineFishingSync.reelAngle;
-                  }
-                }
+                // NOTE: `reelCrankMesh` & `reelRotorMesh` angles are already applied inside
+                // `updateCharacterWeaponStance` right BEFORE same-frame Right-Hand IK so the crank
+                // knob and Right Palm stay locked 1:1 with zero frame lag!
                 // Hide static fallback leader meshes — live gravity-true nylon & mini float render via `shorelineFishing3DGroup`
                 if (hLine) hLine.visible = false;
                 if (hRed) hRed.visible = false;
@@ -32705,27 +33426,52 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
             hasLastRenderedCamPose = true;
           }
         }
-        // Indoor Glasshouse Cafe mission waypoint: continue guiding straight to Tari inside the cafe!
+        // Indoor Glasshouse Cafe mission waypoint: continue guiding straight to Tari inside the cafe,
+        // or to the cafe exit door once an order has been picked up for an outdoor recipient!
+        const isTariActiveDeliveryTargetInsideCafe =
+          activeCitizenJobState.kind === 'express_delivery' &&
+          (activeCitizenJobState.stage === 'pickup_from_sender'
+            ? activeCitizenJobState.senderCitizenId
+            : activeCitizenJobState.recipientCitizenId) === 'citizen_tari';
+        const isExitCafeForOutdoorDeliveryTarget =
+          activeCitizenJobState.kind === 'express_delivery' &&
+          !isTariActiveDeliveryTargetInsideCafe;
         if (
-          activeTutorialWaypointTarget === 'tari' &&
-          !activeCitizenPortraitNpc &&
+          (activeTutorialWaypointTarget === 'tari' ||
+            isTariActiveDeliveryTargetInsideCafe ||
+            isExitCafeForOutdoorDeliveryTarget) &&
+          (!activeCitizenPortraitNpc || activeCitizenJobState.kind !== 'none') &&
           playerUnit &&
           playerUnit.alive
         ) {
-          const targetX = cafeMiraX;
-          const targetZ = cafeMiraZ;
+          const targetX = isExitCafeForOutdoorDeliveryTarget
+            ? CAFE_TARI_INTERIOR_DOOR_ENTRY.x
+            : cafeMiraX;
+          const targetZ = isExitCafeForOutdoorDeliveryTarget
+            ? CAFE_TARI_INTERIOR_DOOR_ENTRY.z
+            : cafeMiraZ;
           const dx = targetX - playerUnit.x;
           const dz = targetZ - playerUnit.z;
           const dist = Math.hypot(dx, dz);
           const yaw = Math.atan2(dx, dz);
-          if (tutorialWaypointMissionGuide && dist <= 2.35) {
+          if (
+            !isTariActiveDeliveryTargetInsideCafe &&
+            !isExitCafeForOutdoorDeliveryTarget &&
+            tutorialWaypointMissionGuide &&
+            dist <= 2.35
+          ) {
             activeTutorialWaypointTarget = 'none';
             tutorialWaypointPath = null;
             tutorialWaypointMissionGuide = false;
             tutorialWaypointGroup.visible = false;
             window.dispatchEvent(new CustomEvent('mission-guide-arrived'));
           } else {
-            if (tutorialWaypointMissionGuide && now - missionGuideLastProgressAt >= 250) {
+            if (
+              !isTariActiveDeliveryTargetInsideCafe &&
+              !isExitCafeForOutdoorDeliveryTarget &&
+              tutorialWaypointMissionGuide &&
+              now - missionGuideLastProgressAt >= 250
+            ) {
               missionGuideLastProgressAt = now;
               window.dispatchEvent(
                 new CustomEvent('mission-guide-progress', {
@@ -32955,18 +33701,49 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
         lobbyCafeNpc.exclamationGroup.visible = false;
         beachHouseNpc.exclamationGroup.visible = false;
 
-        // Update 3D Guided Tutorial & Mission Waypoint Chevron Path (`hana`, `kai`, `tari`, `kiosk`, or `coord`)
+        // Update 3D Guided Tutorial, Mission, or Active Citizen Job Waypoint Chevron Path
+        const liveCitizenJobWaypoint =
+          activeCitizenJobState.kind !== 'none' && playerUnit
+            ? resolveCitizenJobWaypointTarget(
+                activeCitizenJobState,
+                playerUnit.x,
+                playerUnit.z,
+                (cid) => {
+                  if (cid === 'npc_kai' && beachHouseNpc?.npcGrp) {
+                    beachHouseNpc.npcGrp.getWorldPosition(scratchLiveObjPos);
+                    return { x: scratchLiveObjPos.x, z: scratchLiveObjPos.z };
+                  }
+                  if (cid === 'npc_hana' && lobbyCafeNpc?.npcGrp) {
+                    lobbyCafeNpc.npcGrp.getWorldPosition(scratchLiveObjPos);
+                    return { x: scratchLiveObjPos.x, z: scratchLiveObjPos.z };
+                  }
+                  if (cid === 'citizen_tari' && tariInsideCafe) {
+                    return { x: CAFE_EXTERIOR_DOOR_TRIGGER.x, z: CAFE_EXTERIOR_DOOR_TRIGGER.z };
+                  }
+                  const found = cityAmbientNpcs.find((n) => n.preset.id === cid);
+                  return found ? { x: found.x, z: found.z } : null;
+                },
+              )
+            : null;
         if (
-          activeTutorialWaypointTarget !== 'none' &&
+          (activeTutorialWaypointTarget !== 'none' || liveCitizenJobWaypoint !== null) &&
           worldModeRef.current !== 'warzone' &&
-          npcCameraMode === 'none' &&
-          !activeCitizenPortraitNpc &&
+          (npcCameraMode === 'none' ||
+            (liveCitizenJobWaypoint !== null && npcCameraMode === 'npc_merchant')) &&
+          (!activeCitizenPortraitNpc || liveCitizenJobWaypoint !== null) &&
           playerUnit &&
           playerUnit.alive
         ) {
           let targetX = lobbyCafeNpc.npcGrp.position.x;
           let targetZ = lobbyCafeNpc.npcGrp.position.z;
-          if (activeTutorialWaypointTarget === 'coord') {
+          if (liveCitizenJobWaypoint !== null) {
+            targetX = liveCitizenJobWaypoint.x;
+            targetZ = liveCitizenJobWaypoint.z;
+            tutorialDestRingMat.color.set('#38bdf8');
+            for (const item of tutorialChevronMeshes) {
+              item.mat.color.set('#38bdf8');
+            }
+          } else if (activeTutorialWaypointTarget === 'coord') {
             targetX = tutorialWaypointCoord.x;
             targetZ = tutorialWaypointCoord.z;
           } else if (activeTutorialWaypointTarget === 'hana') {
@@ -33009,12 +33786,17 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
             targetZ = nearestZ;
           }
 
-          // Road-following guides (scooter owners): aim the chevrons at the
-          // next road node while the ring and arrival checks use the final
-          // destination; reported distance is the remaining road length.
+          // Road-following guides:
+          // - When riding a scooter outdoors, dynamically pathfind the shortest
+          //   legal road route via the scooter traffic-law nav grid (one-way clockwise
+          //   tram ring + left-lane driving on two-way roads + obstacle avoidance).
+          // - When on foot, preserve existing pedestrian or mission road-path behavior.
           let guideFinalX = targetX;
           let guideFinalZ = targetZ;
+          const isRidingScooterForWaypoint =
+            Boolean(scooterRideState) && !isFlatIndoorRoomTick;
           const roadPath =
+            !liveCitizenJobWaypoint &&
             activeTutorialWaypointTarget === 'coord' &&
             tutorialWaypointPath &&
             tutorialWaypointPath.length > 1
@@ -33023,17 +33805,81 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
           if (roadPath) {
             guideFinalX = roadPath[roadPath.length - 1].x;
             guideFinalZ = roadPath[roadPath.length - 1].z;
-            while (
-              tutorialWaypointPathIdx < roadPath.length - 1 &&
-              Math.hypot(
-                roadPath[tutorialWaypointPathIdx].x - playerUnit.x,
-                roadPath[tutorialWaypointPathIdx].z - playerUnit.z,
-              ) <= 7
+          }
+
+          let activeChevronPolyline: WaypointPoint2D[] | null = null;
+          let activePolylineLengthM = 0;
+
+          if (isRidingScooterForWaypoint) {
+            let progress = advancePolylineFromActor(
+              playerUnit.x,
+              playerUnit.z,
+              scooterWaypointGuideState.waypoints,
+            );
+            if (
+              shouldReplanScooterWaypointRoute({
+                state: scooterWaypointGuideState,
+                nowMs: now,
+                actorX: playerUnit.x,
+                actorZ: playerUnit.z,
+                targetX: guideFinalX,
+                targetZ: guideFinalZ,
+                offRouteDistanceM: progress.offRouteDistanceM,
+              })
             ) {
-              tutorialWaypointPathIdx++;
+              const planned = planTrafficCompliantScooterWaypointRoute(
+                getCityClickNavGrid(true),
+                playerUnit.x,
+                playerUnit.z,
+                guideFinalX,
+                guideFinalZ,
+              );
+              scooterWaypointGuideState.waypoints = planned.waypoints;
+              scooterWaypointGuideState.targetX = guideFinalX;
+              scooterWaypointGuideState.targetZ = guideFinalZ;
+              scooterWaypointGuideState.lastPlanAtMs = now;
+              scooterWaypointGuideState.lastPlanFromX = playerUnit.x;
+              scooterWaypointGuideState.lastPlanFromZ = playerUnit.z;
+              scooterWaypointGuideState.wasRidingScooter = true;
+              progress = advancePolylineFromActor(
+                playerUnit.x,
+                playerUnit.z,
+                scooterWaypointGuideState.waypoints,
+              );
             }
-            targetX = roadPath[tutorialWaypointPathIdx].x;
-            targetZ = roadPath[tutorialWaypointPathIdx].z;
+            if (progress.activePolyline.length >= 2) {
+              activeChevronPolyline = progress.activePolyline;
+              activePolylineLengthM = progress.remainingDistanceM;
+            }
+          } else {
+            if (
+              scooterWaypointGuideState.wasRidingScooter ||
+              scooterWaypointGuideState.waypoints.length > 0
+            ) {
+              resetScooterWaypointGuideState(scooterWaypointGuideState);
+            }
+            if (roadPath) {
+              while (
+                tutorialWaypointPathIdx < roadPath.length - 1 &&
+                Math.hypot(
+                  roadPath[tutorialWaypointPathIdx].x - playerUnit.x,
+                  roadPath[tutorialWaypointPathIdx].z - playerUnit.z,
+                ) <= 7
+              ) {
+                tutorialWaypointPathIdx++;
+              }
+              targetX = roadPath[tutorialWaypointPathIdx].x;
+              targetZ = roadPath[tutorialWaypointPathIdx].z;
+              const missionRoadProgress = advancePolylineFromActor(
+                playerUnit.x,
+                playerUnit.z,
+                roadPath,
+              );
+              if (missionRoadProgress.activePolyline.length >= 2) {
+                activeChevronPolyline = missionRoadProgress.activePolyline;
+                activePolylineLengthM = missionRoadProgress.remainingDistanceM;
+              }
+            }
           }
 
           const dx = targetX - playerUnit.x;
@@ -33049,10 +33895,12 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
             (activeTutorialWaypointTarget === 'hana' ||
               activeTutorialWaypointTarget === 'kai' ||
               activeTutorialWaypointTarget === 'tari');
-          if (activeTutorialWaypointTarget === 'coord' || isLiveNpcMissionGuide) {
+          if (!liveCitizenJobWaypoint && (activeTutorialWaypointTarget === 'coord' || isLiveNpcMissionGuide)) {
             const finalDist = Math.hypot(guideFinalX - playerUnit.x, guideFinalZ - playerUnit.z);
             let reportDist = finalDist;
-            if (roadPath) {
+            if (activeChevronPolyline && activePolylineLengthM > 0) {
+              reportDist = activePolylineLengthM;
+            } else if (roadPath) {
               reportDist = dist;
               for (let pi = tutorialWaypointPathIdx; pi + 1 < roadPath.length; pi++) {
                 reportDist += Math.hypot(
@@ -33073,6 +33921,7 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
               tutorialWaypointPath = null;
               tutorialWaypointMissionGuide = false;
               tutorialWaypointGroup.visible = false;
+              resetScooterWaypointGuideState(scooterWaypointGuideState);
               window.dispatchEvent(new CustomEvent('mission-guide-arrived'));
             } else if (now - missionGuideLastProgressAt >= 250) {
               missionGuideLastProgressAt = now;
@@ -33094,36 +33943,81 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
           tutorialDestRingMesh.scale.setScalar(ringScale);
           tutorialDestRingMat.opacity = 0.65 + Math.sin(timeSec * 4.5) * 0.25;
 
-          const startOffset = 1.4;
+          const startOffset = isRidingScooterForWaypoint ? 2.2 : 1.4;
           const endOffset = 1.6;
-          const span = Math.max(0, dist - startOffset - endOffset);
           const spacing = 2.1;
-          const neededCount = Math.min(
-            TUTORIAL_CHEVRON_COUNT,
-            span > 0.4 ? Math.max(1, Math.floor(span / spacing) + 1) : 0,
-          );
 
-          for (let ci = 0; ci < TUTORIAL_CHEVRON_COUNT; ci++) {
-            const item = tutorialChevronMeshes[ci];
-            if (ci >= neededCount) {
-              item.mesh.visible = false;
-              continue;
+          if (activeChevronPolyline && activeChevronPolyline.length >= 2) {
+            const maxVisibleAheadM = isRidingScooterForWaypoint ? 54 : 38;
+            const rawSpan = Math.max(0, activePolylineLengthM - startOffset - endOffset);
+            const visibleSpan = Math.min(rawSpan, maxVisibleAheadM);
+            const neededCount = Math.min(
+              TUTORIAL_CHEVRON_COUNT,
+              visibleSpan > 0.4 ? Math.max(1, Math.floor(visibleSpan / spacing) + 1) : 0,
+            );
+            const stepSpacing = visibleSpan / Math.max(1, neededCount);
+            const phaseM = (timeSec * 2.6) % Math.max(0.25, stepSpacing);
+            const isHorizonTruncated = rawSpan > maxVisibleAheadM + 1.0;
+
+            for (let ci = 0; ci < TUTORIAL_CHEVRON_COUNT; ci++) {
+              const item = tutorialChevronMeshes[ci];
+              if (ci >= neededCount) {
+                item.mesh.visible = false;
+                continue;
+              }
+              const dAlong = startOffset + ci * stepSpacing + phaseM;
+              const sample = samplePolylineAtDistance(activeChevronPolyline, dAlong);
+              if (!sample) {
+                item.mesh.visible = false;
+                continue;
+              }
+              const chevY = getTerrainElevation(sample.x, sample.z) + 0.16;
+              item.mesh.visible = true;
+              item.mesh.position.set(sample.x, chevY, sample.z);
+              item.mesh.rotation.y = sample.yaw;
+              const pulse = 0.5 + 0.5 * Math.sin(timeSec * 6.5 - ci * 0.75);
+              const tailFade =
+                isHorizonTruncated && ci >= neededCount - 3
+                  ? Math.max(0.2, (neededCount - ci) / 4)
+                  : 1;
+              item.mat.opacity = (0.64 + pulse * 0.36) * tailFade;
+              item.mesh.scale.setScalar(0.92 + pulse * 0.2);
             }
-            const frac = neededCount === 1 ? 0.5 : ci / neededCount;
-            const animatedFrac = (frac + ((timeSec * 0.42) % (1 / Math.max(1, neededCount)))) % 1;
-            const dAlong = startOffset + animatedFrac * span;
-            const cx = playerUnit.x + (dx / Math.max(0.01, dist)) * dAlong;
-            const cz = playerUnit.z + (dz / Math.max(0.01, dist)) * dAlong;
-            const chevY = getTerrainElevation(cx, cz) + 0.15;
-            item.mesh.visible = true;
-            item.mesh.position.set(cx, chevY, cz);
-            item.mesh.rotation.y = yaw;
-            const pulse = 0.5 + 0.5 * Math.sin(timeSec * 6.5 - ci * 0.75);
-            item.mat.opacity = 0.62 + pulse * 0.38;
-            item.mesh.scale.setScalar(0.88 + pulse * 0.2);
+          } else {
+            const span = Math.max(0, dist - startOffset - endOffset);
+            const neededCount = Math.min(
+              TUTORIAL_CHEVRON_COUNT,
+              span > 0.4 ? Math.max(1, Math.floor(span / spacing) + 1) : 0,
+            );
+
+            for (let ci = 0; ci < TUTORIAL_CHEVRON_COUNT; ci++) {
+              const item = tutorialChevronMeshes[ci];
+              if (ci >= neededCount) {
+                item.mesh.visible = false;
+                continue;
+              }
+              const frac = neededCount === 1 ? 0.5 : ci / neededCount;
+              const animatedFrac = (frac + ((timeSec * 0.42) % (1 / Math.max(1, neededCount)))) % 1;
+              const dAlong = startOffset + animatedFrac * span;
+              const cx = playerUnit.x + (dx / Math.max(0.01, dist)) * dAlong;
+              const cz = playerUnit.z + (dz / Math.max(0.01, dist)) * dAlong;
+              const chevY = getTerrainElevation(cx, cz) + 0.15;
+              item.mesh.visible = true;
+              item.mesh.position.set(cx, chevY, cz);
+              item.mesh.rotation.y = yaw;
+              const pulse = 0.5 + 0.5 * Math.sin(timeSec * 6.5 - ci * 0.75);
+              item.mat.opacity = 0.62 + pulse * 0.38;
+              item.mesh.scale.setScalar(0.88 + pulse * 0.2);
+            }
           }
         } else {
           tutorialWaypointGroup.visible = false;
+          if (
+            scooterWaypointGuideState.wasRidingScooter ||
+            scooterWaypointGuideState.waypoints.length > 0
+          ) {
+            resetScooterWaypointGuideState(scooterWaypointGuideState);
+          }
         }
         const inLobbyForCamera = worldModeRef.current === 'lobby';
         if (activeTramRideCutscene && activeTramRideCutscene.active) {
@@ -33616,7 +34510,8 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
       // =======================================================================
       {
         const localZoneKey = getLocalMultiplayerZoneKey();
-        const localInWorld = mpOnboardingCompleted && npcCameraMode !== 'character_select';
+        const localInWorld =
+          mpOnboardingCompleted && !mpIsSoloTutorial && npcCameraMode !== 'character_select';
         if (playerUnit) {
           const nowWallMs = Date.now();
           const curVx = mountedTank ? mountedTank.vx : playerUnit.vx;
@@ -33664,6 +34559,7 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
                       ? resolveOutdoorSeatLiftY(activeSeatedSpot)
                       : 0;
 
+          const inWorldChanged = localInWorld !== lastBroadcastInWorld;
           const zoneChanged = localZoneKey !== lastBroadcastZoneKey;
           const chatChanged =
             curChat !== lastBroadcastChatText ||
@@ -33673,6 +34569,7 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
             curEmoteClip !== lastBroadcastEmoteClip ||
             (curEmoteClip !== '' && curEmoteSeq !== lastBroadcastEmoteSeq);
           const discreteStateChanged =
+            inWorldChanged ||
             curSittingForBroadcast !== lastBroadcastSitting ||
             curSleepingForBroadcast !== lastBroadcastSleeping ||
             curDrivingForBroadcast !== lastBroadcastDriving ||
@@ -33698,6 +34595,7 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
           });
           if (nowWallMs - lastLocalPoseBroadcastMs >= minIntervalMs) {
             lastLocalPoseBroadcastMs = nowWallMs;
+            lastBroadcastInWorld = localInWorld;
             lastBroadcastZoneKey = localZoneKey;
             lastBroadcastChatText = curChat;
             lastBroadcastChatSeq = socialTalkSeq;
@@ -33795,7 +34693,7 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
                     ? activePlayerPillion.driverSessionId
                     : null,
               },
-              zoneChanged || chatChanged || emoteChanged,
+              zoneChanged || chatChanged || emoteChanged || inWorldChanged,
             );
           }
         }
@@ -38690,31 +39588,42 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
 
       if (activeClickedTeleportKiosk !== 'none') {
         const resolvedStationId = resolveStationIdFromKioskKey(activeClickedTeleportKiosk);
-        const activeStationSpec = getCityTransitDestinationById(resolvedStationId);
-        const distMain = getPlanetShortestDistance(
-          actorX,
-          actorZ,
-          activeStationSpec.kioskX,
-          activeStationSpec.kioskZ,
-        );
-        const distInfoCenter =
-          resolvedStationId === 'central_plaza'
-            ? getPlanetShortestDistance(
-                actorX,
-                actorZ,
-                CENTRAL_PLAZA_INFO_CENTER_KIOSK_SPEC.kioskX,
-                CENTRAL_PLAZA_INFO_CENTER_KIOSK_SPEC.kioskZ,
-              )
-            : resolvedStationId === 'beachfront_harbor'
+        if (npcCameraMode === 'casino_interior') {
+          if (
+            resolvedStationId !== 'grand_casino' ||
+            !isWithinCasinoInteriorTransitKioskRange(actorX, actorZ, 12.0)
+          ) {
+            clearTeleportKioskSelection();
+          }
+        } else if (npcCameraMode !== 'none') {
+          clearTeleportKioskSelection();
+        } else {
+          const activeStationSpec = getCityTransitDestinationById(resolvedStationId);
+          const distMain = getPlanetShortestDistance(
+            actorX,
+            actorZ,
+            activeStationSpec.kioskX,
+            activeStationSpec.kioskZ,
+          );
+          const distInfoCenter =
+            resolvedStationId === 'central_plaza'
               ? getPlanetShortestDistance(
                   actorX,
                   actorZ,
-                  BEACHFRONT_KAI_KIOSK_SPEC.kioskX,
-                  BEACHFRONT_KAI_KIOSK_SPEC.kioskZ,
+                  CENTRAL_PLAZA_INFO_CENTER_KIOSK_SPEC.kioskX,
+                  CENTRAL_PLAZA_INFO_CENTER_KIOSK_SPEC.kioskZ,
                 )
-              : 9999;
-        if (Math.min(distMain, distInfoCenter) > 12.0) {
-          clearTeleportKioskSelection();
+              : resolvedStationId === 'beachfront_harbor'
+                ? getPlanetShortestDistance(
+                    actorX,
+                    actorZ,
+                    BEACHFRONT_KAI_KIOSK_SPEC.kioskX,
+                    BEACHFRONT_KAI_KIOSK_SPEC.kioskZ,
+                  )
+                : 9999;
+          if (Math.min(distMain, distInfoCenter) > 12.0) {
+            clearTeleportKioskSelection();
+          }
         }
       }
 
@@ -39869,6 +40778,446 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
               });
             }
           }
+
+          // Citizen Jobs 3D Animations & Radial Pins (Eco Cleanup & Express Delivery)
+          const jobAnimTimeSec = performance.now() * 0.001;
+          if (activeCitizenJobState.kind === 'eco_cleanup') {
+            const pulseBob = Math.sin(jobAnimTimeSec * 3.4) * 0.1;
+            for (const { spot, mesh } of activeEcoTrashMeshes.values()) {
+              const beacon = mesh.getObjectByName('EcoCleanupBeacon');
+              if (beacon) {
+                beacon.position.y = 1.15 + pulseBob;
+                beacon.rotation.y = jobAnimTimeSec * 2.2;
+              }
+              const dTrash = getPlanetShortestDistance(actorX, actorZ, spot.x, spot.z);
+              if (dTrash <= 16.0) {
+                const ty = getTerrainElevation(spot.x, spot.z);
+                pushWorldPin(spot.x, ty + 1.35, spot.z, {
+                  id: `eco_trash_${spot.id}`,
+                  inRange: dTrash <= ECO_CLEANUP_PICKUP_RADIUS_M,
+                  distance: dTrash,
+                  priority: 64,
+                  icon: 'work_shift',
+                  label: `Pick Up ${spot.label}`,
+                  accent: 'emerald',
+                  allowClickTrigger: true,
+                  onTrigger: () => {
+                    soundEngine.playPickup();
+                    spawnBurstParticles(spot.x, 0.9, spot.z, 14);
+                    window.dispatchEvent(
+                      new CustomEvent<CitizenJobActionDetail>(CITIZEN_JOB_ACTION_EVENT, {
+                        detail: { type: 'pickup_trash_spot', spotId: spot.id },
+                      }),
+                    );
+                  },
+                });
+              }
+            }
+
+            if (activeCitizenJobState.collectedSpotIds.length > 0) {
+              const nearestBin = findNearestRecycleBinSpot(actorX, actorZ);
+              const binY = getTerrainElevation(nearestBin.bin.x, nearestBin.bin.z);
+              recycleBinBeaconMesh.visible = true;
+              recycleBinBeaconMesh.position.set(nearestBin.bin.x, binY, nearestBin.bin.z);
+              const diamond = recycleBinBeaconMesh.getObjectByName('RecycleBinDiamond');
+              if (diamond) {
+                diamond.position.y = 1.95 + pulseBob;
+                diamond.rotation.y = jobAnimTimeSec * 2.4;
+              }
+              if (nearestBin.distanceM <= 20.0) {
+                const collectedCnt = activeCitizenJobState.collectedSpotIds.length;
+                const totalCnt = activeCitizenJobState.spots.length;
+                pushWorldPin(nearestBin.bin.x, binY + 1.85, nearestBin.bin.z, {
+                  id: `eco_recycle_bin_${nearestBin.bin.id}`,
+                  inRange: nearestBin.distanceM <= ECO_CLEANUP_RECYCLE_RADIUS_M,
+                  distance: nearestBin.distanceM,
+                  priority: 66,
+                  icon: 'work_shift',
+                  label: `Recycle Trash (${collectedCnt}/${totalCnt})`,
+                  accent: 'emerald',
+                  allowClickTrigger: true,
+                  onTrigger: () => {
+                    soundEngine.playPickup();
+                    spawnBurstParticles(nearestBin.bin.x, 1.3, nearestBin.bin.z, 22);
+                    window.dispatchEvent(
+                      new CustomEvent<CitizenJobActionDetail>(CITIZEN_JOB_ACTION_EVENT, {
+                        detail: { type: 'deposit_recycle_bin' },
+                      }),
+                    );
+                  },
+                });
+              }
+            } else {
+              recycleBinBeaconMesh.visible = false;
+            }
+          } else if (activeCitizenJobState.kind === 'express_delivery') {
+            const isPickupStage = activeCitizenJobState.stage === 'pickup_from_sender';
+            const targetCid = isPickupStage
+              ? activeCitizenJobState.senderCitizenId
+              : activeCitizenJobState.recipientCitizenId;
+            const targetName = isPickupStage
+              ? activeCitizenJobState.senderName
+              : activeCitizenJobState.recipientName;
+            let targetPos: { x: number; y: number; z: number; isSitting: boolean } | null = null;
+            if (targetCid === 'npc_kai' && beachHouseNpc?.npcGrp) {
+              beachHouseNpc.npcGrp.getWorldPosition(scratchLiveObjPos);
+              targetPos = {
+                x: scratchLiveObjPos.x,
+                y: scratchLiveObjPos.y,
+                z: scratchLiveObjPos.z,
+                isSitting: false,
+              };
+            } else if (!(targetCid === 'citizen_tari' && tariInsideCafe)) {
+              const targetNpc = cityAmbientNpcs.find((n) => n.preset.id === targetCid);
+              if (targetNpc) {
+                targetPos = {
+                  x: targetNpc.x,
+                  y: getTerrainElevation(targetNpc.x, targetNpc.z),
+                  z: targetNpc.z,
+                  isSitting: targetNpc.isSitting,
+                };
+              }
+            }
+            if (targetPos) {
+              deliveryTargetMarkerMesh.visible = true;
+              deliveryTargetMarkerMesh.position.set(
+                targetPos.x,
+                targetPos.y + (targetPos.isSitting ? 2.15 : 2.55) + Math.sin(jobAnimTimeSec * 3.2) * 0.08,
+                targetPos.z,
+              );
+              deliveryTargetMarkerMesh.rotation.y = jobAnimTimeSec * 1.9;
+              const dNpc = getPlanetShortestDistance(actorX, actorZ, targetPos.x, targetPos.z);
+              if (dNpc <= EXPRESS_DELIVERY_HANDOFF_RADIUS_M + 1.5) {
+                pushWorldPin(
+                  targetPos.x,
+                  targetPos.y + (targetPos.isSitting ? 2.15 : 2.55),
+                  targetPos.z,
+                  {
+                    id: `express_delivery_${isPickupStage ? 'pickup' : 'deliver'}_${targetCid}`,
+                    inRange: dNpc <= EXPRESS_DELIVERY_HANDOFF_RADIUS_M,
+                    distance: Math.max(0.1, dNpc - 0.35),
+                    priority: 68,
+                    icon: 'work_shift',
+                    label: isPickupStage
+                      ? `Pick Up Order from ${targetName}`
+                      : `Deliver to ${targetName}`,
+                    accent: 'sky',
+                    allowClickTrigger: true,
+                    onTrigger: () => {
+                      soundEngine.playPickup();
+                      spawnBurstParticles(targetPos.x, 1.5, targetPos.z, 20);
+                      window.dispatchEvent(
+                        new CustomEvent<CitizenJobActionDetail>(CITIZEN_JOB_ACTION_EVENT, {
+                          detail: isPickupStage
+                            ? {
+                                type: 'pickup_express_delivery',
+                                senderCitizenId: targetCid,
+                              }
+                            : {
+                                type: 'complete_express_delivery',
+                                recipientCitizenId: targetCid,
+                              },
+                        }),
+                      );
+                    },
+                  },
+                );
+              }
+            } else {
+              deliveryTargetMarkerMesh.visible = false;
+            }
+          } else if (activeCitizenJobState.kind !== 'none') {
+            const pulseBob = Math.sin(jobAnimTimeSec * 3.4) * 0.1;
+            for (const entry of activeDistrictJobSpotMeshes.values()) {
+              const beacon = entry.mesh.getObjectByName('CitizenJobBeacon');
+              if (beacon) {
+                const baseY =
+                  typeof beacon.userData.baseY === 'number'
+                    ? beacon.userData.baseY
+                    : (beacon.userData.baseY = beacon.position.y);
+                beacon.position.y = baseY + pulseBob;
+                beacon.rotation.y = jobAnimTimeSec * 2.2;
+              }
+            }
+            if (districtDropoffBeaconMesh && districtDropoffBeaconMesh.visible) {
+              const diamond = districtDropoffBeaconMesh.getObjectByName('DropoffDiamond');
+              if (diamond) {
+                diamond.position.y = 2.0 + pulseBob;
+                diamond.rotation.y = jobAnimTimeSec * 2.4;
+              }
+            }
+
+            if (activeCitizenJobState.kind === 'harbor_seafood_supply') {
+              if (activeCitizenJobState.stage === 'gathering') {
+                const done = new Set(activeCitizenJobState.collectedSpotIds);
+                for (const spot of activeCitizenJobState.spots) {
+                  if (done.has(spot.id)) continue;
+                  const dist = getPlanetShortestDistance(actorX, actorZ, spot.x, spot.z);
+                  if (dist <= 18.0) {
+                    const ty = getTerrainElevation(spot.x, spot.z);
+                    pushWorldPin(spot.x, ty + 1.45, spot.z, {
+                      id: `harbor_supply_${spot.id}`,
+                      inRange: dist <= HARBOR_SEAFOOD_INTERACT_RADIUS_M,
+                      distance: dist,
+                      priority: 65,
+                      icon: 'work_shift',
+                      label: `Pick Up ${spot.label}`,
+                      accent: 'sky',
+                      allowClickTrigger: true,
+                      onTrigger: () => {
+                        soundEngine.playPickup();
+                        spawnBurstParticles(spot.x, 1.0, spot.z, 16);
+                        window.dispatchEvent(
+                          new CustomEvent<CitizenJobActionDetail>(CITIZEN_JOB_ACTION_EVENT, {
+                            detail: { type: 'collect_harbor_supply', spotId: spot.id },
+                          }),
+                        );
+                      },
+                    });
+                  }
+                }
+              } else {
+                const target = activeCitizenJobState.dropoffTarget;
+                const dist = getPlanetShortestDistance(actorX, actorZ, target.x, target.z);
+                if (dist <= 22.0) {
+                  const ty = getTerrainElevation(target.x, target.z);
+                  pushWorldPin(target.x, ty + 1.9, target.z, {
+                    id: `harbor_dropoff_${target.id}`,
+                    inRange: dist <= HARBOR_SEAFOOD_INTERACT_RADIUS_M + 0.6,
+                    distance: dist,
+                    priority: 68,
+                    icon: 'work_shift',
+                    label: `Deliver Supply to ${target.label}`,
+                    accent: 'sky',
+                    allowClickTrigger: true,
+                    onTrigger: () => {
+                      soundEngine.playPickup();
+                      spawnBurstParticles(target.x, 1.3, target.z, 22);
+                      window.dispatchEvent(
+                        new CustomEvent<CitizenJobActionDetail>(CITIZEN_JOB_ACTION_EVENT, {
+                          detail: { type: 'deliver_harbor_supply' },
+                        }),
+                      );
+                    },
+                  });
+                }
+              }
+            } else if (activeCitizenJobState.kind === 'city_photojournalist') {
+              const done = new Set(activeCitizenJobState.capturedLandmarkIds);
+              for (const lm of activeCitizenJobState.landmarks) {
+                if (done.has(lm.id)) continue;
+                const dist = getPlanetShortestDistance(actorX, actorZ, lm.x, lm.z);
+                if (dist <= 22.0) {
+                  const ty = getTerrainElevation(lm.x, lm.z);
+                  pushWorldPin(lm.x, ty + 1.85, lm.z, {
+                    id: `photo_landmark_${lm.id}`,
+                    inRange: dist <= PHOTOJOURNALIST_CAPTURE_RADIUS_M,
+                    distance: dist,
+                    priority: 65,
+                    icon: 'work_shift',
+                    label: `Open Camera · Snap ${lm.label}`,
+                    accent: 'rose',
+                    allowClickTrigger: true,
+                    onTrigger: () => {
+                      soundEngine.playUiClick();
+                      window.dispatchEvent(
+                        new CustomEvent<CitizenJobActionDetail>(CITIZEN_JOB_ACTION_EVENT, {
+                          detail: { type: 'open_photo_camera_for_landmark', landmarkId: lm.id },
+                        }),
+                      );
+                    },
+                  });
+                }
+              }
+            } else if (activeCitizenJobState.kind === 'park_botanist') {
+              const done = new Set(activeCitizenJobState.completedSpotIds);
+              for (const spot of activeCitizenJobState.spots) {
+                if (done.has(spot.id)) continue;
+                const dist = getPlanetShortestDistance(actorX, actorZ, spot.x, spot.z);
+                if (dist <= 18.0) {
+                  const ty = getTerrainElevation(spot.x, spot.z);
+                  pushWorldPin(spot.x, ty + 1.55, spot.z, {
+                    id: `botanist_spot_${spot.id}`,
+                    inRange: dist <= PARK_BOTANIST_INTERACT_RADIUS_M,
+                    distance: dist,
+                    priority: 65,
+                    icon: 'work_shift',
+                    label: `${spot.actionVerb} ${spot.label}`,
+                    accent: 'emerald',
+                    allowClickTrigger: true,
+                    onTrigger: () => {
+                      soundEngine.playPickup();
+                      spawnBurstParticles(spot.x, 1.1, spot.z, 18);
+                      window.dispatchEvent(
+                        new CustomEvent<CitizenJobActionDetail>(CITIZEN_JOB_ACTION_EVENT, {
+                          detail: { type: 'tend_botanist_spot', spotId: spot.id },
+                        }),
+                      );
+                    },
+                  });
+                }
+              }
+            } else if (activeCitizenJobState.kind === 'scooter_redistribution') {
+              if (activeCitizenJobState.stage === 'retrieving') {
+                const done = new Set(activeCitizenJobState.retrievedSpotIds);
+                for (const spot of activeCitizenJobState.spots) {
+                  if (done.has(spot.id)) continue;
+                  const dist = getPlanetShortestDistance(actorX, actorZ, spot.x, spot.z);
+                  if (dist <= 20.0) {
+                    const ty = getTerrainElevation(spot.x, spot.z);
+                    pushWorldPin(spot.x, ty + 1.6, spot.z, {
+                      id: `stray_scooter_${spot.id}`,
+                      inRange: dist <= SCOOTER_REDISTRIBUTION_INTERACT_RADIUS_M,
+                      distance: dist,
+                      priority: 65,
+                      icon: 'shop_scooter',
+                      label: `Retrieve ${spot.label}`,
+                      accent: 'sky',
+                      allowClickTrigger: true,
+                      onTrigger: () => {
+                        soundEngine.playPickup();
+                        spawnBurstParticles(spot.x, 1.1, spot.z, 18);
+                        window.dispatchEvent(
+                          new CustomEvent<CitizenJobActionDetail>(CITIZEN_JOB_ACTION_EVENT, {
+                            detail: { type: 'retrieve_stray_scooter', spotId: spot.id },
+                          }),
+                        );
+                      },
+                    });
+                  }
+                }
+              } else {
+                const dist = getPlanetShortestDistance(
+                  actorX,
+                  actorZ,
+                  SCOOTER_HUB_RETURN_DOCK.x,
+                  SCOOTER_HUB_RETURN_DOCK.z,
+                );
+                if (dist <= 22.0) {
+                  const ty = getTerrainElevation(
+                    SCOOTER_HUB_RETURN_DOCK.x,
+                    SCOOTER_HUB_RETURN_DOCK.z,
+                  );
+                  pushWorldPin(SCOOTER_HUB_RETURN_DOCK.x, ty + 1.9, SCOOTER_HUB_RETURN_DOCK.z, {
+                    id: 'scooter_hub_return_dock',
+                    inRange: dist <= SCOOTER_REDISTRIBUTION_INTERACT_RADIUS_M + 0.8,
+                    distance: dist,
+                    priority: 68,
+                    icon: 'shop_scooter',
+                    label: 'Dock Scooters at West Plaza Hub',
+                    accent: 'sky',
+                    allowClickTrigger: true,
+                    onTrigger: () => {
+                      soundEngine.playPickup();
+                      spawnBurstParticles(
+                        SCOOTER_HUB_RETURN_DOCK.x,
+                        1.3,
+                        SCOOTER_HUB_RETURN_DOCK.z,
+                        24,
+                      );
+                      window.dispatchEvent(
+                        new CustomEvent<CitizenJobActionDetail>(CITIZEN_JOB_ACTION_EVENT, {
+                          detail: { type: 'return_scooters_to_hub' },
+                        }),
+                      );
+                    },
+                  });
+                }
+              }
+            } else if (activeCitizenJobState.kind === 'boutique_inventory_runner') {
+              if (activeCitizenJobState.stage === 'collecting_and_auditing') {
+                const done = new Set(activeCitizenJobState.completedSpotIds);
+                for (const spot of activeCitizenJobState.spots) {
+                  if (done.has(spot.id)) continue;
+                  const dist = getPlanetShortestDistance(actorX, actorZ, spot.x, spot.z);
+                  if (dist <= 18.0) {
+                    const ty = getTerrainElevation(spot.x, spot.z);
+                    pushWorldPin(spot.x, ty + 1.6, spot.z, {
+                      id: `boutique_spot_${spot.id}`,
+                      inRange: dist <= BOUTIQUE_INVENTORY_INTERACT_RADIUS_M,
+                      distance: dist,
+                      priority: 65,
+                      icon: 'shop_fashion',
+                      label: `${spot.actionVerb} ${spot.label}`,
+                      accent: 'rose',
+                      allowClickTrigger: true,
+                      onTrigger: () => {
+                        soundEngine.playPickup();
+                        spawnBurstParticles(spot.x, 1.1, spot.z, 16);
+                        window.dispatchEvent(
+                          new CustomEvent<CitizenJobActionDetail>(CITIZEN_JOB_ACTION_EVENT, {
+                            detail: { type: 'complete_boutique_spot', spotId: spot.id },
+                          }),
+                        );
+                      },
+                    });
+                  }
+                }
+              } else {
+                const dist = getPlanetShortestDistance(
+                  actorX,
+                  actorZ,
+                  BOUTIQUE_REPORT_POINT.x,
+                  BOUTIQUE_REPORT_POINT.z,
+                );
+                if (dist <= 20.0) {
+                  const ty = getTerrainElevation(BOUTIQUE_REPORT_POINT.x, BOUTIQUE_REPORT_POINT.z);
+                  pushWorldPin(BOUTIQUE_REPORT_POINT.x, ty + 1.9, BOUTIQUE_REPORT_POINT.z, {
+                    id: 'boutique_report_counter',
+                    inRange: dist <= BOUTIQUE_INVENTORY_INTERACT_RADIUS_M + 0.7,
+                    distance: dist,
+                    priority: 68,
+                    icon: 'shop_fashion',
+                    label: "Check In Inventory at Nadia's Boutique",
+                    accent: 'rose',
+                    allowClickTrigger: true,
+                    onTrigger: () => {
+                      soundEngine.playPickup();
+                      spawnBurstParticles(
+                        BOUTIQUE_REPORT_POINT.x,
+                        1.3,
+                        BOUTIQUE_REPORT_POINT.z,
+                        22,
+                      );
+                      window.dispatchEvent(
+                        new CustomEvent<CitizenJobActionDetail>(CITIZEN_JOB_ACTION_EVENT, {
+                          detail: { type: 'report_boutique_inventory' },
+                        }),
+                      );
+                    },
+                  });
+                }
+              }
+            } else if (activeCitizenJobState.kind === 'residence_inspector') {
+              const done = new Set(activeCitizenJobState.inspectedSpotIds);
+              for (const spot of activeCitizenJobState.spots) {
+                if (done.has(spot.id)) continue;
+                const dist = getPlanetShortestDistance(actorX, actorZ, spot.x, spot.z);
+                if (dist <= 20.0) {
+                  const ty = getTerrainElevation(spot.x, spot.z);
+                  pushWorldPin(spot.x, ty + 1.65, spot.z, {
+                    id: `residence_spot_${spot.id}`,
+                    inRange: dist <= RESIDENCE_INSPECTOR_INTERACT_RADIUS_M,
+                    distance: dist,
+                    priority: 65,
+                    icon: 'house_plot',
+                    label: `${spot.actionVerb} ${spot.label}`,
+                    accent: 'amber',
+                    allowClickTrigger: true,
+                    onTrigger: () => {
+                      soundEngine.playPickup();
+                      spawnBurstParticles(spot.x, 1.15, spot.z, 18);
+                      window.dispatchEvent(
+                        new CustomEvent<CitizenJobActionDetail>(CITIZEN_JOB_ACTION_EVENT, {
+                          detail: { type: 'inspect_residence_spot', spotId: spot.id },
+                        }),
+                      );
+                    },
+                  });
+                }
+              }
+            }
+          }
         } else if (npcCameraMode === 'cafe_interior') {
           // =====================================================================
           // E. CAFE INTERIOR PINS
@@ -40066,6 +41415,46 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
           // Cafe Mira NPC (cleanly above head top, standing or sitting together)
           if (cafeMiraNpcRoot?.visible && !cafeWorkShiftActive) {
             const dMira = Math.hypot(playerUnit.x - cafeMiraX, playerUnit.z - cafeMiraZ);
+            if (activeCitizenJobState.kind === 'express_delivery') {
+              const isPickupStage = activeCitizenJobState.stage === 'pickup_from_sender';
+              const targetCid = isPickupStage
+                ? activeCitizenJobState.senderCitizenId
+                : activeCitizenJobState.recipientCitizenId;
+              if (targetCid === 'citizen_tari' && dMira <= EXPRESS_DELIVERY_HANDOFF_RADIUS_M + 1.0) {
+                pushWorldPin(
+                  cafeMiraX,
+                  CAFE_ORIGIN_Y + (cafeMiraIsSitting ? 1.95 : 2.5),
+                  cafeMiraZ,
+                  {
+                    id: `express_delivery_cafe_tari_${isPickupStage ? 'pickup' : 'deliver'}`,
+                    inRange: dMira <= EXPRESS_DELIVERY_HANDOFF_RADIUS_M,
+                    distance: Math.max(0.1, dMira - 0.35),
+                    priority: 68,
+                    icon: 'work_shift',
+                    label: isPickupStage ? 'Pick Up Order from Tari' : 'Deliver to Tari',
+                    accent: 'sky',
+                    allowClickTrigger: true,
+                    onTrigger: () => {
+                      soundEngine.playPickup();
+                      window.dispatchEvent(
+                        new CustomEvent<CitizenJobActionDetail>(CITIZEN_JOB_ACTION_EVENT, {
+                          detail: isPickupStage
+                            ? {
+                                type: 'pickup_express_delivery',
+                                senderCitizenId: 'citizen_tari',
+                              }
+                            : {
+                                type: 'complete_express_delivery',
+                                recipientCitizenId: 'citizen_tari',
+                              },
+                        }),
+                      );
+                    },
+                  },
+                  true,
+                );
+              }
+            }
             pushCharacterHeadPin(
               cafeMiraRig,
               cafeMiraX,
@@ -40273,6 +41662,7 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
                 icon: 'transit',
                 label: 'City Transit',
                 accent: 'amber',
+                allowClickTrigger: true,
                 onTrigger: () => {
                   triggerCasinoStationAction('transit_kiosk');
                 },
@@ -42636,6 +44026,7 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
       window.removeEventListener('set-property-pinpoint', onSetPropertyPinpoint);
       window.removeEventListener('set-kai-tutorial', onSetKaiTutorial);
       window.removeEventListener('trigger-sit-or-stand-action', onTriggerSitOrStandWindowEvent);
+      window.removeEventListener(CITIZEN_JOB_STATE_SYNC_EVENT, onCitizenJobStateSync);
       radialPinManager.dispose();
       clickToWalkIndicator3D.dispose();
       scene.remove(tutorialWaypointGroup);

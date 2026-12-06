@@ -1,4 +1,4 @@
-import { resolveApiUrl } from './nearClient';
+import { resolveApiUrl } from './apiUrl';
 
 export type CatalogItemVisibility = 'active' | 'hidden' | 'retired' | 'disabled';
 export type LiveOpsAnnouncementTone = 'info' | 'event' | 'warning';

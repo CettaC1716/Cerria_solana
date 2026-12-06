@@ -22,7 +22,7 @@ test('L1 quote verification: valid Ed25519 quote passes; forged, expired, mismat
   const validQuote = signRentPriceQuote(
     {
       lotId: 'lot-n-01',
-      accountId: 'alice.testnet',
+      accountId: 'FjTwb92GSFnikFHogRtU22tnbvHoJo1XdrrT9gX1Auru',
       amountRespite: 50,
       termDays: 30,
       expiresAtMs: nowMs + 300_000,
@@ -34,7 +34,7 @@ test('L1 quote verification: valid Ed25519 quote passes; forged, expired, mismat
   const ok = verifyRentPriceQuote({
     quote: validQuote,
     expectedLotId: 'lot-n-01',
-    expectedAccountId: 'alice.testnet',
+    expectedAccountId: 'FjTwb92GSFnikFHogRtU22tnbvHoJo1XdrrT9gX1Auru',
     paidAmountRespite: 50,
     publicKey,
     nowMs,
@@ -45,7 +45,7 @@ test('L1 quote verification: valid Ed25519 quote passes; forged, expired, mismat
   const expired = verifyRentPriceQuote({
     quote: validQuote,
     expectedLotId: 'lot-n-01',
-    expectedAccountId: 'alice.testnet',
+    expectedAccountId: 'FjTwb92GSFnikFHogRtU22tnbvHoJo1XdrrT9gX1Auru',
     paidAmountRespite: 50,
     publicKey,
     nowMs: nowMs + 300_001,
@@ -57,7 +57,7 @@ test('L1 quote verification: valid Ed25519 quote passes; forged, expired, mismat
   const wrongLot = verifyRentPriceQuote({
     quote: validQuote,
     expectedLotId: 'lot-n-02',
-    expectedAccountId: 'alice.testnet',
+    expectedAccountId: 'FjTwb92GSFnikFHogRtU22tnbvHoJo1XdrrT9gX1Auru',
     paidAmountRespite: 50,
     publicKey,
     nowMs,
@@ -69,7 +69,7 @@ test('L1 quote verification: valid Ed25519 quote passes; forged, expired, mismat
   const wrongAcct = verifyRentPriceQuote({
     quote: validQuote,
     expectedLotId: 'lot-n-01',
-    expectedAccountId: 'bob.testnet',
+    expectedAccountId: 'DUGqKqDb51pcUaP93tBGtdRybsWpu1sWDhzrp5gr6gwz',
     paidAmountRespite: 50,
     publicKey,
     nowMs,
@@ -81,7 +81,7 @@ test('L1 quote verification: valid Ed25519 quote passes; forged, expired, mismat
   const wrongAmount = verifyRentPriceQuote({
     quote: validQuote,
     expectedLotId: 'lot-n-01',
-    expectedAccountId: 'alice.testnet',
+    expectedAccountId: 'FjTwb92GSFnikFHogRtU22tnbvHoJo1XdrrT9gX1Auru',
     paidAmountRespite: 10,
     publicKey,
     nowMs,
@@ -93,7 +93,7 @@ test('L1 quote verification: valid Ed25519 quote passes; forged, expired, mismat
   const forgedQuote = signRentPriceQuote(
     {
       lotId: 'lot-n-01',
-      accountId: 'alice.testnet',
+      accountId: 'FjTwb92GSFnikFHogRtU22tnbvHoJo1XdrrT9gX1Auru',
       amountRespite: 50,
       termDays: 30,
       expiresAtMs: nowMs + 300_000,
@@ -103,7 +103,7 @@ test('L1 quote verification: valid Ed25519 quote passes; forged, expired, mismat
   const forged = verifyRentPriceQuote({
     quote: forgedQuote,
     expectedLotId: 'lot-n-01',
-    expectedAccountId: 'alice.testnet',
+    expectedAccountId: 'FjTwb92GSFnikFHogRtU22tnbvHoJo1XdrrT9gX1Auru',
     paidAmountRespite: 50,
     publicKey,
     nowMs,
@@ -123,7 +123,7 @@ test('L1 lifecycle: available -> rented -> extend from expiry -> grace -> freein
   const q1 = signRentPriceQuote(
     {
       lotId: 'lot-n-02',
-      accountId: 'alice.testnet',
+      accountId: 'FjTwb92GSFnikFHogRtU22tnbvHoJo1XdrrT9gX1Auru',
       amountRespite: 50,
       termDays: 30,
       expiresAtMs: t0 + 300_000,
@@ -149,8 +149,8 @@ test('L1 lifecycle: available -> rented -> extend from expiry -> grace -> freein
   // Golden rule: super admin raises rent price to 75 RESPITE mid-term; active rental stays locked at 50!
   const adminUpd = updateCommercialConfigAsAdmin({
     currentConfig: DEFAULT_COMMERCIAL_CONFIG,
-    actorWallet: 'admin.testnet',
-    superAdminWallet: 'admin.testnet',
+    actorWallet: '8oqwdcFhc5npnbUhVU3P9MGVuz5PLoXbjTg33gPku72j',
+    superAdminWallet: '8oqwdcFhc5npnbUhVU3P9MGVuz5PLoXbjTg33gPku72j',
     patch: { rentPriceRespite: 75 },
   });
   assert.equal(adminUpd.ok, true);
@@ -159,8 +159,8 @@ test('L1 lifecycle: available -> rented -> extend from expiry -> grace -> freein
   // Non-admin config update must fail
   const nonAdmin = updateCommercialConfigAsAdmin({
     currentConfig: DEFAULT_COMMERCIAL_CONFIG,
-    actorWallet: 'random.testnet',
-    superAdminWallet: 'admin.testnet',
+    actorWallet: 'GkPy5iYc1EUNwLmZadEc4yXjuC5oArihBfoE7fy9N2GK',
+    superAdminWallet: '8oqwdcFhc5npnbUhVU3P9MGVuz5PLoXbjTg33gPku72j',
     patch: { rentPriceRespite: 1 },
   });
   assert.equal(nonAdmin.ok, false);
@@ -170,7 +170,7 @@ test('L1 lifecycle: available -> rented -> extend from expiry -> grace -> freein
   const qExt = signRentPriceQuote(
     {
       lotId: 'lot-n-02',
-      accountId: 'alice.testnet',
+      accountId: 'FjTwb92GSFnikFHogRtU22tnbvHoJo1XdrrT9gX1Auru',
       amountRespite: 75,
       termDays: 30,
       expiresAtMs: tDay10 + 300_000,
@@ -201,7 +201,7 @@ test('L1 lifecycle: available -> rented -> extend from expiry -> grace -> freein
   const swept = sweepExpiredLotRentals(store, tDay64);
   assert.deepEqual(swept.freedLotIds, ['lot-n-02']);
   assert.equal(swept.returnedBuildings.length, 1);
-  assert.equal(swept.returnedBuildings[0].accountId, 'alice.testnet');
+  assert.equal(swept.returnedBuildings[0].accountId, 'FjTwb92GSFnikFHogRtU22tnbvHoJo1XdrrT9gX1Auru');
   assert.equal(swept.returnedBuildings[0].buildingFormId, 'glass_corner_3story');
   assert.equal(resolveLotLifecycleStatus(swept.store.rentalsByLotId['lot-n-02'], tDay64), 'available');
 });

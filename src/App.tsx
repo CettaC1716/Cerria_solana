@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback, useRef, useMemo, lazy, Suspense, type ComponentProps, type ComponentType } from 'react';
 import { useSafePrivy, useSafePrivyLogin } from './lib/privyAuthBridge';
 import { CERRIA_CITY_NAME, CERRIA_OFFICIAL_TICKER } from './lib/cerriaBrand';
-import { NEAR_PROTOCOL_LOGO_DATA_URI } from './assets/nearProtocolLogoDataUri';
+import { SOLANA_WORDMARK_DATA_URI } from './assets/solanaBrandAssets';
 import { isWalletPinSessionUnlocked } from './lib/walletPinLock';
 import {
   ChevronLeft,
@@ -27,10 +27,52 @@ import {
   Zap,
   ShoppingBag,
   Camera,
+  Sparkles,
 } from 'lucide-react';
 import {
   type ClickToWalkHudSummary,
 } from './game/cerriaClickToWalkRules';
+import {
+  CITIZEN_JOB_ACTION_EVENT,
+  CITIZEN_JOB_STATE_SYNC_EVENT,
+  buildBimaEcoCleanupCompletionCallProposal,
+  buildCitizenJobCompletionCallProposal,
+  collectEcoCleanupTrashSpot,
+  collectHarborSupplySpot,
+  completeBoutiqueInventorySpot,
+  completeParkBotanistSpot,
+  completeResidenceInspectorSpot,
+  doesCitizenMatchActiveDelivery,
+  doesCitizenMatchActiveDeliverySender,
+  doesLightingMatchPhotoWindow,
+  evaluateBoutiqueInventoryCompletion,
+  evaluateEcoCleanupCompletion,
+  evaluateExpressDeliveryCompletion,
+  evaluateHarborSeafoodCompletion,
+  evaluateScooterRedistributionCompletion,
+  findNearestUncapturedPhotoLandmark,
+  formatJobTrackerHudSummary,
+  formatPhotoTimeWindowLabel,
+  pickupExpressDeliveryOrderFromSender,
+  recordHarborFreshFishCatch,
+  recordPhotojournalistSnap,
+  retrieveStrayScooterSpot,
+  startEcoCleanupJob,
+  type ActiveCitizenJobState,
+  type CitizenJobActionDetail,
+  type CitizenJobIncomingCallProposal,
+  type CitizenJobKind,
+} from './game/cerriaCitizenJobs';
+import {
+  applySocialJobPayoutScaling,
+  buildProgressiveCitizenJobIncomingCallProposal,
+  buildSocialJobNetworkSummary,
+  hasMetNpcForWork,
+  pickOrganicNpcJobOfferCall,
+} from './game/cerriaSocialJobNetwork';
+import { NpcJobSmartphoneCallOverlay } from './components/NpcJobSmartphoneCallOverlay';
+import type { TariShiftStage } from './game/npcTextChat';
+import type { CitySelfiePhotoJobStatus } from './components/CitySelfieCameraOverlay';
 import {
   APARTMENT_CERBUCK_COLLECTED_EVENT,
   APARTMENT_CERBUCK_DAILY_COUNT,
@@ -54,7 +96,6 @@ import {
 import {
   CITY_LIGHTS_SCALE_BOUNDS,
   LightingPresetKey,
-  TIME_PHASE_DEFAULT_HOURS,
   type RainIntensityTier,
   type WeatherConditionKey,
   resolveCityDistrictLabelAtPosition,
@@ -152,6 +193,20 @@ const CityTransitKioskModal = lazyDeferredModal(
   'CityTransitKioskModal',
   (p) => Boolean(p.isOpen),
 );
+const CitizenJobMinigameModal = lazyDeferredModal(
+  () => import('./components/CitizenJobMinigameModal'),
+  'CitizenJobMinigameModal',
+  (p) => Boolean(p.session),
+);
+import {
+  buildBoutiqueStyleMatchMinigameSession,
+  buildEcoWasteSortingMinigameSession,
+  buildParkBotanistMinigameSession,
+  buildResidenceCalibrationMinigameSession,
+  buildScooterTuneupMinigameSession,
+  type ActiveJobMinigameSession,
+  type JobMinigameOutcome,
+} from './game/cerriaJobMinigames';
 const CitizenDialogueModal = lazyNamedModal(
   () => import('./components/CitizenDialogueModal'),
   'CitizenDialogueModal',
@@ -250,9 +305,9 @@ import {
   PairedInteractionOverlay,
   type PairedInteractionStatusState,
 } from './components/PairedInteractionOverlay';
-const NearWalletSelectorModal = lazyDeferredModal(
-  () => import('./components/NearWalletSelectorModal'),
-  'NearWalletSelectorModal',
+const SolanaWalletModal = lazyDeferredModal(
+  () => import('./components/SolanaWalletModal'),
+  'SolanaWalletModal',
   (p) => Boolean(p.isOpen),
 );
 const PersonalWalletPanel = lazyNamedModal(
@@ -352,7 +407,6 @@ import {
   formatWalletHistoryActionLabel,
   formatWalletHistoryAmountDisplay,
   getHouseStyleDisplaySpec,
-  mergeOwnedCatalogWithChainNep245,
   evaluateNegotiationEnvelope,
   createNpcTreasuryLedger,
   rollNpcTreasuryDay,
@@ -523,48 +577,40 @@ import {
   type QaDirectorState,
   type QaShopLeaseStatePreset,
 } from './game/qaDirectorMode';
+import { resolveApiUrl } from './lib/apiUrl';
+import { fetchSolanaSimplePrices } from './lib/coingecko';
 import {
-  HOUSE_OWNERSHIP_PRICE_RESPITE,
-  NEAR_CONFIG,
-  checkCitizenSubAccountAvailability,
-  claimHanaWelcomeNearOnChain,
-  connectWithNearConnectorModal,
-  disconnectNearWallet,
-  executeMarketContractCallOnChain,
-  purchaseCatalogItemOnChain,
-  verifyCatalogPurchaseOnBackend,
-  executeNearTestnetAndRespiteSwap,
-  fetchCerriaMarketEstate,
-  fetchCerriaMarketFishListings,
-  fetchCerriaMarketPropertyListings,
-  fetchHanaTreasuryStatus,
-  fetchNearAccountView,
-  fetchNearNetworkStatus,
-  fetchNep141Balance,
-  fetchNftSubAccountLedgerFromChain,
-  fetchOwnedFishNftsFromChain,
-  fetchOwnedNep245CatalogCounts,
-  getLastNearTransactionError,
-  getNearBlocksTxUrl,
-  isActiveWalletReadOnlyObserver,
-  onNearSigningWalletConnected,
-  provisionUniqueCitizenSubAccount,
-  transferRespiteOnChain,
-  restoreConnectedNearSigningWallet,
-  spawnSubAccountOnChainViaMaster,
-  verifyNep171GamepassOwnership,
-  type NearAccountView,
-  type NearNetworkId,
-  type NearNetworkStatus,
-  type NearWalletConnectionResult,
-  type Nep171GamepassSubAccountLedger,
-  type OnChainNftSubAccountLedger,
-  resolveApiUrl,
-  resolvePostClaimNearBalance,
-  setLocalTxConfirmHandler,
-} from './lib/nearClient';
+  DEFAULT_FALLBACK_SOL_USD,
+  DEFAULT_RESPITE_USD_ANCHOR,
+  LAMPORTS_PER_SOL,
+  SOLANA_CONFIG,
+  base64ToBytes,
+  buildJupiterSwap,
+  buildSolanaTransferAndMemoTx,
+  computeRespitePerSol,
+  connectExternalSolanaWallet,
+  detectInstalledSolanaWallets,
+  disconnectExternalSolanaWallet,
+  fetchSolanaBalances,
+  formatShortSolanaAddress,
+  getActiveSolanaWalletRecord,
+  getSolscanTxUrl,
+  isValidSolanaAddress,
+  normalizeSolanaAddress,
+  respiteToLamports,
+  respiteToUsd,
+  sameSolanaAddress,
+  saveActiveSolanaWalletRecord,
+  signAndSendTransactionWithExternalSolanaWallet,
+  solToLamports,
+  verifySolanaTxOnServer,
+} from './lib/solanaClient';
+import type {
+  SolanaCluster,
+  SolanaPrivyChainId,
+  SolanaWalletSource,
+} from './lib/solanaTypes';
 import {
-  mirrorRecipientOnChainRespiteCacheInSupabase,
   fetchBasePlotsFromSupabase,
   fetchFishMarketplaceListingsFromSupabase,
   fetchFishNftMarketSalesStats,
@@ -614,13 +660,16 @@ import {
   createPendingWalletTxItem,
   formatPendingTxSummary,
   isPendingTxExpired,
+  type LocalTxConfirmRequest,
   type PendingWalletTxItem,
 } from './lib/pendingWalletTxQueue';
 import { buildCityNewsCardSummary } from './lib/phoneHomeCityNews';
 import {
-  FISH_SPECIES_CATALOG,
-  computeLengthCmFromWeightKg,
+  FISHING_MANUAL_RECAST_COOLDOWN_MS,
+  canStartManualFishingCast,
   detectNearbyFishingWaterZone,
+  isFishingControlKeyCode,
+  isFishingManualCastKeyCode,
   rollRandomCaughtFish,
   createShorelineBiteSchedule,
   createShorelineMinigameState,
@@ -708,6 +757,11 @@ import {
   LiveOpsAdminModal,
 } from './components/LiveOpsAdminModal';
 import {
+  EntryScreenInfoButtons,
+  EntryScreenInfoModal,
+  type EntryInfoPanelId,
+} from './components/EntryScreenInfoModals';
+import {
   DEFAULT_LIVE_OPS_CONFIG,
   fetchLiveOpsConfig,
   filterStoreItemsByLiveOps,
@@ -730,14 +784,45 @@ const CityFeedModal = lazyDeferredModal(
   'CityFeedModal',
   (p) => Boolean(p.isOpen),
 );
+import { WorldChatTopFeed } from './components/WorldChatTopFeed';
+import {
+  WORLD_CHAT_HUD_TTL_MS,
+  buildWorldChatTopFeedItems,
+  isPublicChatMessageActive,
+  shouldShowWorldChatTopFeed,
+} from './lib/worldChatFeedHelper';
 import {
   evaluateWeatherAndTimeState,
+  formatClock24h,
   getWeatherControlConfig,
+  hasExplicitWeatherQueryOverrides,
+  lockWeatherForSoloTutorial,
   normalizeHours24,
   resolvePhaseFromHours,
+  setVisualLightingOverride,
   setWeatherControlConfig,
   subscribeWeatherDisplaySync,
+  syncWeatherToLiveWorldClock,
+  type VisualLightingOverride,
 } from './game/cerriaWeatherSystem';
+
+const CERRIA_LIVE_WORLD_JOINED_PREFIX = 'cerria_live_world_joined_v1:';
+function hasJoinedLiveWorld(accountKey: string): boolean {
+  if (typeof window === 'undefined' || !accountKey) return false;
+  try {
+    return window.localStorage.getItem(`${CERRIA_LIVE_WORLD_JOINED_PREFIX}${accountKey}`) === '1';
+  } catch {
+    return false;
+  }
+}
+function markJoinedLiveWorld(accountKey: string): void {
+  if (typeof window === 'undefined' || !accountKey) return;
+  try {
+    window.localStorage.setItem(`${CERRIA_LIVE_WORLD_JOINED_PREFIX}${accountKey}`, '1');
+  } catch {
+    // ignore storage errors
+  }
+}
 import {
   clampAudioVolumePct,
   computeChannelStateAfterSliderChange,
@@ -855,12 +940,54 @@ const INITIAL_HUD: HudSnapshot = {
   safezonePlotOwnerId: null,
 };
 
-const PRESET_ORDER: LightingPresetKey[] = ['day', 'dusk', 'night', 'dawn'];
-const EMPTY_NEP171_LEDGER: Nep171GamepassSubAccountLedger = {
+const HOUSE_OWNERSHIP_PRICE_RESPITE = 100;
+const FALLBACK_SOL_USD_PRICE = DEFAULT_FALLBACK_SOL_USD;
+
+interface LocalCitizenPassLedger {
+  tokenId: string;
+  ownerNearAccount: string;
+  subAccountId: string;
+  network: SolanaCluster;
+  treasuryRespite: number;
+  totalEarnedRespite: number;
+  totalPaidOutRespite: number;
+  pendingPayoutRespite: number;
+  activeAccessKey: string;
+  revokedAccessKeys: string[];
+  lastTransferTxHash: string;
+  ownershipHistory: Array<{
+    fromAccount: string;
+    toAccount: string;
+    txHash: string;
+    timestampIso: string;
+    settledPayoutRespite: number;
+    transferredTreasuryRespite: number;
+  }>;
+}
+
+interface LocalDeedLedgerView {
+  token_id: string;
+  sub_account_id: string;
+  pending_payout_respite: string;
+  total_earned_respite: string;
+  total_paid_out_respite: string;
+  key_epoch: number;
+  ownership_history: Array<{
+    from_account: string;
+    to_account: string;
+    tx_hash: string;
+    timestamp_ms: number;
+    settled_payout_respite: string;
+    transferred_treasury_respite: string;
+    new_key_epoch: number;
+  }>;
+}
+
+const EMPTY_CITIZEN_PASS_LEDGER: LocalCitizenPassLedger = {
   tokenId: '',
   ownerNearAccount: '',
   subAccountId: '',
-  network: 'testnet',
+  network: SOLANA_CONFIG.cluster,
   treasuryRespite: 0,
   totalEarnedRespite: 0,
   totalPaidOutRespite: 0,
@@ -1005,14 +1132,13 @@ export default function App() {
   const [playerDisplayName, setPlayerDisplayName] = useState<string>('Cerria Citizen');
   const [playerUid, setPlayerUid] = useState<string>(() => {
     if (typeof window !== 'undefined') {
+      const activeRec = getActiveSolanaWalletRecord();
+      if (activeRec && isValidSolanaAddress(activeRec.walletAddress)) {
+        return activeRec.walletAddress;
+      }
       const savedWallet = window.localStorage.getItem('bb_last_connected_wallet_id_v2');
-      if (
-        savedWallet &&
-        !savedWallet.toLowerCase().startsWith('player1.') &&
-        !savedWallet.toLowerCase().startsWith('guest') &&
-        !savedWallet.toLowerCase().endsWith('.buddiesblitz-master.testnet')
-      ) {
-        return savedWallet.toLowerCase();
+      if (savedWallet && isValidSolanaAddress(savedWallet)) {
+        return normalizeSolanaAddress(savedWallet);
       }
       if (savedWallet) {
         window.localStorage.removeItem('bb_last_connected_wallet_id_v2');
@@ -1046,9 +1172,42 @@ export default function App() {
   const [showWalletSwapGuide, setShowWalletSwapGuide] = useState<boolean>(false);
   const [hanaTourPhase, setHanaTourPhase] = useState<HanaOnboardingTourPhase>('none');
   const [hanaTourStepIdx, setHanaTourStepIdx] = useState<number>(0);
+  const [isSoloTutorialSession, setIsSoloTutorialSession] = useState<boolean>(false);
+  const isSoloTutorialSessionRef = useRef<boolean>(false);
+  useEffect(() => {
+    isSoloTutorialSessionRef.current = isSoloTutorialSession;
+  }, [isSoloTutorialSession]);
+  const onboardingAuthModeRef = useRef(onboardingAuthMode);
+  useEffect(() => {
+    onboardingAuthModeRef.current = onboardingAuthMode;
+  }, [onboardingAuthMode]);
+  const hanaWelcomeNearClaimedRef = useRef(hanaWelcomeNearClaimed);
+  useEffect(() => {
+    hanaWelcomeNearClaimedRef.current = hanaWelcomeNearClaimed;
+  }, [hanaWelcomeNearClaimed]);
+  const pendingSoloTutorialRef = useRef<boolean>(false);
+  const visitedHanaInSoloTutorialRef = useRef<boolean>(false);
+  const [liveWorldTransitionPhase, setLiveWorldTransitionPhase] = useState<'idle' | 'connecting'>(
+    'idle',
+  );
+  const [liveWorldTransitionProgress, setLiveWorldTransitionProgress] = useState<number>(0);
+  const liveWorldTransitionTimerRef = useRef<number | null>(null);
+  useEffect(() => {
+    return () => {
+      if (liveWorldTransitionTimerRef.current !== null) {
+        window.clearTimeout(liveWorldTransitionTimerRef.current);
+      }
+    };
+  }, []);
 
   // Live-Ops Remote Config (Maintenance Mode, Announcement Banner, Catalog Visibility)
   const [liveOpsConfig, setLiveOpsConfig] = useState<CerriaLiveOpsConfig>(DEFAULT_LIVE_OPS_CONFIG);
+  const [activeEntryInfoPanel, setActiveEntryInfoPanel] = useState<EntryInfoPanelId | null>(null);
+  useEffect(() => {
+    if (gameState !== 'title') {
+      setActiveEntryInfoPanel(null);
+    }
+  }, [gameState]);
   const [isRetryingMaintenance, setIsRetryingMaintenance] = useState(false);
   const [dismissedAnnouncementText, setDismissedAnnouncementText] = useState('');
   const [isLiveOpsAdminOpen, setIsLiveOpsAdminOpen] = useState<boolean>(false);
@@ -1113,7 +1272,7 @@ export default function App() {
       window.clearInterval(pollId);
     };
   }, []);
-  // Onboarding spotlight: after the starter claim AND the first NEAR -> RESPITE
+  // Onboarding spotlight: after the starter claim AND the first SOL -> RESPITE
   // swap, the MISSIONS button pulses until the player opens Daily Missions
   // once — Hana covers claim + exchange, the missions carry the rest.
   const [onboardingSwapDone, setOnboardingSwapDone] = useState<boolean>(false);
@@ -1224,11 +1383,23 @@ export default function App() {
     }
     return '';
   });
-  const [walletNetworkChoice] = useState<NearNetworkId>('testnet');
-  const [isVerifyingNearWallet, setIsVerifyingNearWallet] = useState<boolean>(false);
-  const [isOpeningExternalNearWallet, setIsOpeningExternalNearWallet] = useState<boolean>(false);
+  const [walletClusterChoice] = useState<SolanaCluster>(SOLANA_CONFIG.cluster);
+  const [activeWalletSource, setActiveWalletSource] = useState<SolanaWalletSource | null>(() => {
+    const rec = getActiveSolanaWalletRecord();
+    if (!rec) return null;
+    if (rec.providerKind === 'privy_embedded') return 'privy_embedded';
+    if (rec.providerKind === 'read_only') return 'read_only';
+    return 'external_wallet_standard';
+  });
+  const [usdcBalance, setUsdcBalance] = useState<number>(0);
+  const [liveSolUsdPrice, setLiveSolUsdPrice] = useState<number>(FALLBACK_SOL_USD_PRICE);
+  const [dexInitialToken, setDexInitialToken] = useState<{
+    mint: string;
+    pool?: string | null;
+  } | null>(null);
+  const [isVerifyingSolanaWallet, setIsVerifyingSolanaWallet] = useState<boolean>(false);
+  const [isOpeningExternalSolanaWallet, setIsOpeningExternalSolanaWallet] = useState<boolean>(false);
   const [walletConnectError, setWalletConnectError] = useState<string | null>(null);
-  const [, setNearOnChainAccountView] = useState<NearAccountView | null>(null);
   const [, setWalletUsernameDraft] = useState<string>('Cerria Citizen');
   const [respiteTransferRecipient, setRespiteTransferRecipient] = useState<string>('');
   const [respiteTransferAmount, setRespiteTransferAmount] = useState<string>('10');
@@ -1245,25 +1416,21 @@ export default function App() {
   } | null>(() => {
     if (typeof window === 'undefined') return null;
     try {
-      const lastId = window.localStorage.getItem('bb_last_connected_wallet_id_v2');
+      const lastId = normalizeSolanaAddress(
+        window.localStorage.getItem('bb_last_connected_wallet_id_v2'),
+      );
       const rawMap = window.localStorage.getItem('bb_saved_wallet_profiles_v2');
-      if (
-        !lastId ||
-        !rawMap ||
-        lastId.toLowerCase().startsWith('player1.') ||
-        lastId.toLowerCase().startsWith('guest') ||
-        lastId.toLowerCase().endsWith('.buddiesblitz-master.testnet')
-      ) {
+      if (!lastId || !rawMap || !isValidSolanaAddress(lastId)) {
         return null;
       }
       const parsed = JSON.parse(rawMap) as Record<
         string,
         { displayName: string; gender: 'male' | 'female' }
       >;
-      const entry = parsed[lastId.toLowerCase()];
+      const entry = parsed[lastId] ?? parsed[lastId.toLowerCase()];
       if (!entry) return null;
       return {
-        walletId: lastId.toLowerCase(),
+        walletId: lastId,
         displayName: entry.displayName,
         gender: entry.gender,
       };
@@ -1284,6 +1451,9 @@ export default function App() {
   }, [onboardingStep]);
   const initialWeatherCfg = getWeatherControlConfig();
   const [lightingPreset, setLightingPreset] = useState<LightingPresetKey>(initialWeatherCfg.phase);
+  const [visualLightingOverride, setVisualLightingOverrideState] = useState<VisualLightingOverride>(
+    initialWeatherCfg.visualLightingOverride ?? 'auto',
+  );
   const [timeOfDayHours, setTimeOfDayHours] = useState<number>(initialWeatherCfg.timeOfDayHours);
   const [weatherCondition, setWeatherCondition] = useState<WeatherConditionKey>(
     initialWeatherCfg.weatherCondition,
@@ -1368,16 +1538,22 @@ export default function App() {
   const [tariCafeOnboarding, setTariCafeOnboarding] = useState<{
     metInCafe: boolean;
     shiftCompleted: boolean;
-  }>({ metInCafe: false, shiftCompleted: false });
+    thankedAfterShift?: boolean;
+  }>({ metInCafe: false, shiftCompleted: false, thankedAfterShift: false });
   const tariCafeOnboardingRef = useRef(tariCafeOnboarding);
   tariCafeOnboardingRef.current = tariCafeOnboarding;
   const persistTariCafeOnboarding = useCallback(
     (
       updater:
-        | { metInCafe: boolean; shiftCompleted: boolean }
-        | ((prev: { metInCafe: boolean; shiftCompleted: boolean }) => {
+        | { metInCafe: boolean; shiftCompleted: boolean; thankedAfterShift?: boolean }
+        | ((prev: {
             metInCafe: boolean;
             shiftCompleted: boolean;
+            thankedAfterShift?: boolean;
+          }) => {
+            metInCafe: boolean;
+            shiftCompleted: boolean;
+            thankedAfterShift?: boolean;
           }),
     ) => {
       setTariCafeOnboarding((prev) => {
@@ -1425,7 +1601,30 @@ export default function App() {
   const levelProgress = computeLevelProgress(playerTotalXp);
   const [merchantLocation, setMerchantLocation] = useState<MerchantLocationId>('lobby_cafe');
   const [npcOpenSeq, setNpcOpenSeq] = useState<number>(0);
+  const [merchantSessionFirstMeet, setMerchantSessionFirstMeet] = useState<boolean>(false);
+  const [citizenSessionFirstMeet, setCitizenSessionFirstMeet] = useState<boolean>(false);
+  const [tariSessionShiftStage, setTariSessionShiftStage] = useState<TariShiftStage>('returning');
+  const [rakaEcoCleanedBefore, setRakaEcoCleanedBefore] = useState<boolean>(() => {
+    try {
+      return typeof window !== 'undefined' && window.localStorage.getItem('bb_eco_cleaned_v1') === '1';
+    } catch {
+      return false;
+    }
+  });
+  const onNpcModalOpeningExpressDeliveryCheckRef = useRef<((citizenId: CitizenId) => void) | null>(
+    null,
+  );
   const openMerchantInChatSession = useCallback((loc: MerchantLocationId) => {
+    const merchantCitizenId: CitizenId =
+      loc === 'beach_house'
+        ? 'npc_kai'
+        : loc === 'central_plaza'
+          ? 'city_plaza_nadia'
+          : 'npc_hana';
+    const merchantNpcId: NpcId =
+      loc === 'beach_house' ? 'kai' : loc === 'central_plaza' ? 'nadia' : 'hana';
+    setMerchantSessionFirstMeet(!hasMetNpcForWork(npcClosenessStoreRef.current, merchantNpcId));
+    onNpcModalOpeningExpressDeliveryCheckRef.current?.(merchantCitizenId);
     activeSpecialModalRef.current = 'npc_merchant';
     setMerchantLocation(loc);
     setNpcOpenSeq((prev) => prev + 1);
@@ -1434,12 +1633,6 @@ export default function App() {
     setIsDailyMissionsModalOpen(false);
     setSocialChatText('');
     setActiveSpecialModal('npc_merchant');
-    const merchantCitizenId: CitizenId =
-      loc === 'beach_house'
-        ? 'npc_kai'
-        : loc === 'central_plaza'
-          ? 'city_plaza_nadia'
-          : 'npc_hana';
     const talkSync = recordCitizenDailyTalk(citizenFriendshipStoreRef.current, merchantCitizenId);
     citizenFriendshipStoreRef.current = talkSync.store;
     setCitizenFriendshipStore(talkSync.store);
@@ -1525,6 +1718,39 @@ export default function App() {
         openMerchantInChatSession('central_plaza');
         return;
       }
+      if (canonical === 'npc_kai') {
+        openMerchantInChatSession('beach_house');
+        return;
+      }
+      if (canonical === 'npc_hana') {
+        openMerchantInChatSession('lobby_cafe');
+        return;
+      }
+
+      onNpcModalOpeningExpressDeliveryCheckRef.current?.(canonical);
+
+      const resolvedNamedCitizen = resolveNpcId(canonical);
+      setCitizenSessionFirstMeet(
+        Boolean(
+          resolvedNamedCitizen &&
+            !hasMetNpcForWork(npcClosenessStoreRef.current, resolvedNamedCitizen),
+        ),
+      );
+      if (resolvedNamedCitizen === 'tari') {
+        const shiftDone = tariCafeOnboardingRef.current.shiftCompleted;
+        if (!shiftDone) {
+          setTariSessionShiftStage(
+            isInsideGlasshouseCafeRef.current ? 'before_shift_in_cafe' : 'before_shift_outside',
+          );
+        } else if (!tariCafeOnboardingRef.current.thankedAfterShift) {
+          setTariSessionShiftStage('just_finished_shift');
+          persistTariCafeOnboarding((prev) => ({ ...prev, thankedAfterShift: true }));
+        } else {
+          setTariSessionShiftStage('returning');
+        }
+      } else {
+        setTariSessionShiftStage('returning');
+      }
 
       if (canonical === 'citizen_tari' && isInsideGlasshouseCafeRef.current) {
         if (!tariCafeOnboardingRef.current.metInCafe) {
@@ -1596,17 +1822,26 @@ export default function App() {
     qaClosenessDirtyRef.current = false;
     setNpcClosenessStore(loaded);
     // Hydrate Tari Glasshouse Cafe onboarding gate (accounts already past stranger with Tari stay unlocked).
-    let savedTariOnboarding = { metInCafe: false, shiftCompleted: false };
+    let savedTariOnboarding: {
+      metInCafe: boolean;
+      shiftCompleted: boolean;
+      thankedAfterShift?: boolean;
+    } = { metInCafe: false, shiftCompleted: false, thankedAfterShift: false };
     if (typeof window !== 'undefined') {
       try {
         const raw = window.localStorage.getItem(
           `bb_tari_cafe_onboarding_v1:${dailyMissionsAccountKey}`,
         );
         if (raw) {
-          const parsed = JSON.parse(raw) as { metInCafe?: boolean; shiftCompleted?: boolean };
+          const parsed = JSON.parse(raw) as {
+            metInCafe?: boolean;
+            shiftCompleted?: boolean;
+            thankedAfterShift?: boolean;
+          };
           savedTariOnboarding = {
             metInCafe: Boolean(parsed.metInCafe),
             shiftCompleted: Boolean(parsed.shiftCompleted),
+            thankedAfterShift: Boolean(parsed.thankedAfterShift),
           };
         }
       } catch {
@@ -1614,7 +1849,11 @@ export default function App() {
       }
     }
     if (getNpcClosenessBand(loaded, 'tari') !== 'stranger') {
-      savedTariOnboarding = { metInCafe: true, shiftCompleted: true };
+      savedTariOnboarding = {
+        metInCafe: true,
+        shiftCompleted: true,
+        thankedAfterShift: savedTariOnboarding.thankedAfterShift ?? true,
+      };
     }
     tariCafeOnboardingRef.current = savedTariOnboarding;
     setTariCafeOnboarding(savedTariOnboarding);
@@ -2108,36 +2347,6 @@ export default function App() {
   );
   useEffect(() => {
     setOwnedScooterIds(loadOwnedScootersFromStorage(dailyMissionsAccountKey));
-    const account = dailyMissionsAccountKey.trim();
-    if (!account || account === 'guest') return;
-    let cancelled = false;
-    void fetchOwnedNep245CatalogCounts(
-      account,
-      URBAN_SCOOTER_CATALOG_ITEMS.map((s) => s.tokenId),
-    )
-      .then((counts) => {
-        if (cancelled || !counts) return;
-        const chainOwned = URBAN_SCOOTER_CATALOG_ITEMS.filter(
-          (s) => (counts[s.tokenId] ?? 0) > 0,
-        ).map((s) => s.id);
-        if (chainOwned.length === 0) return;
-        setOwnedScooterIds((prev) => {
-          const next = Array.from(new Set([...prev, ...chainOwned]));
-          try {
-            window.localStorage.setItem(
-              `bb_owned_scooters_v1:${dailyMissionsAccountKey}`,
-              JSON.stringify(next),
-            );
-          } catch {
-            // ignore storage failures
-          }
-          return next;
-        });
-      })
-      .catch(() => undefined);
-    return () => {
-      cancelled = true;
-    };
   }, [dailyMissionsAccountKey, loadOwnedScootersFromStorage]);
 
 
@@ -2489,11 +2698,11 @@ export default function App() {
   const [houseInviteFriendInput, setHouseInviteFriendInput] = useState<string>('');
   const [houseInviteFeedback, setHouseInviteFeedback] = useState<string | null>(null);
   const [walletHistoryFilter, setWalletHistoryFilter] = useState<
-    'ALL' | 'CERBUCK' | 'CERCOIN' | 'RESPITE' | 'NEAR'
+    'ALL' | 'CERBUCK' | 'CERCOIN' | 'RESPITE' | 'SOL'
   >('ALL');
   const [walletTransactions, setWalletTransactions] = useState<DbMarketTransactionRow[]>([]);
   const [isLoadingWalletTransactions, setIsLoadingWalletTransactions] = useState<boolean>(false);
-  const [onChainDeedLedger, setOnChainDeedLedger] = useState<OnChainNftSubAccountLedger | null>(null);
+  const [onChainDeedLedger, setOnChainDeedLedger] = useState<LocalDeedLedgerView | null>(null);
   const [isLoadingDeedLedger, setIsLoadingDeedLedger] = useState<boolean>(false);
   const [isDeedLedgerTxBusy, setIsDeedLedgerTxBusy] = useState<boolean>(false);
   const [deedLedgerActionFeedback, setDeedLedgerActionFeedback] = useState<{
@@ -2508,25 +2717,249 @@ export default function App() {
   pendingWalletTxsRef.current = pendingWalletTxs;
   const [pendingTxNowMs, setPendingTxNowMs] = useState<number>(() => Date.now());
   const pendingTxSeqRef = useRef<number>(0);
+  const lastWalletActionErrorRef = useRef<string | null>(null);
+  const signAndSendPrivySolanaTxRef = useRef<
+    | ((
+        txBytes: Uint8Array,
+        opts?: { address?: string; chain?: SolanaPrivyChainId; sponsor?: boolean },
+      ) => Promise<{ signatureBase58: string }>)
+    | null
+  >(null);
+  const refreshOnChainBalancesRef = useRef<((accountOverride?: string) => Promise<void>) | null>(
+    null,
+  );
+
+  const requestWalletActionConfirmation = useCallback(
+    (request: LocalTxConfirmRequest): Promise<boolean> =>
+      new Promise<boolean>((resolve) => {
+        pendingTxSeqRef.current += 1;
+        const now = Date.now();
+        const item = createPendingWalletTxItem({
+          id: `wtx-${now}-${pendingTxSeqRef.current}`,
+          request: {
+            ...request,
+            solUsdPrice: request.solUsdPrice ?? liveSolUsdPrice,
+            cluster: request.cluster ?? walletClusterChoice,
+          },
+          resolve,
+          nowMs: now,
+        });
+        setPendingTxNowMs(now);
+        setPendingWalletTxs((prev) => [...prev, item]);
+      }),
+    [liveSolUsdPrice, walletClusterChoice],
+  );
+
+  const executeSolanaMarketAction = useCallback(
+    async (params: {
+      signerAccountId?: string;
+      methodName: string;
+      args?: Record<string, unknown>;
+      skipConfirm?: boolean;
+      tokenAmountUi?: number;
+      tokenSymbol?: string;
+      amountUsd?: number;
+      lamports?: number | string | bigint;
+    }): Promise<{
+      ok: boolean;
+      txHash: string;
+      explorerUrl: string;
+      signerAccountId: string;
+      error?: string;
+    }> => {
+      const signer = normalizeSolanaAddress(
+        params.signerAccountId || hudRef.current.nearWalletId || playerUid || '',
+      );
+      if (!signer || !isValidSolanaAddress(signer)) {
+        const err = 'Connect a Solana wallet or sign in with Google first.';
+        lastWalletActionErrorRef.current = err;
+        return { ok: false, txHash: '', explorerUrl: '', signerAccountId: '', error: err };
+      }
+      if (activeWalletSource === 'read_only') {
+        const err = 'View-only wallet cannot confirm transactions. Switch to Google or Phantom/Solflare.';
+        lastWalletActionErrorRef.current = err;
+        return { ok: false, txHash: '', explorerUrl: '', signerAccountId: signer, error: err };
+      }
+
+      const configuredTreasury = normalizeSolanaAddress(SOLANA_CONFIG.treasuryWallet);
+      const recipientAddress =
+        configuredTreasury && isValidSolanaAddress(configuredTreasury)
+          ? configuredTreasury
+          : signer;
+
+      let resolvedLamports = 0n;
+      if (params.lamports !== undefined && params.lamports !== null && params.lamports !== '') {
+        resolvedLamports =
+          typeof params.lamports === 'bigint'
+            ? params.lamports > 0n
+              ? params.lamports
+              : 0n
+            : BigInt(Math.max(0, Math.round(Number(params.lamports) || 0)));
+      } else if (
+        params.tokenSymbol === 'SOL' &&
+        typeof params.tokenAmountUi === 'number' &&
+        Number.isFinite(params.tokenAmountUi) &&
+        params.tokenAmountUi > 0
+      ) {
+        resolvedLamports = solToLamports(params.tokenAmountUi);
+      }
+
+      const resolvedAmountUsd =
+        typeof params.amountUsd === 'number' && Number.isFinite(params.amountUsd) && params.amountUsd > 0
+          ? params.amountUsd
+          : params.tokenSymbol === 'RESPITE' &&
+              typeof params.tokenAmountUi === 'number' &&
+              params.tokenAmountUi > 0
+            ? respiteToUsd(params.tokenAmountUi)
+            : params.tokenSymbol === 'SOL' &&
+                typeof params.tokenAmountUi === 'number' &&
+                params.tokenAmountUi > 0
+              ? params.tokenAmountUi * liveSolUsdPrice
+              : params.tokenSymbol === 'USDC' &&
+                  typeof params.tokenAmountUi === 'number' &&
+                  params.tokenAmountUi > 0
+                ? params.tokenAmountUi
+                : resolvedLamports > 0n
+                  ? (Number(resolvedLamports) / LAMPORTS_PER_SOL) * liveSolUsdPrice
+                  : undefined;
+
+      if (!params.skipConfirm) {
+        const approved = await requestWalletActionConfirmation({
+          signerAccountId: signer,
+          receiverId: recipientAddress,
+          methodName: params.methodName,
+          args: params.args,
+          tokenAmountUi: params.tokenAmountUi,
+          tokenSymbol: params.tokenSymbol,
+          amountUsd: resolvedAmountUsd,
+          lamports: resolvedLamports > 0n ? resolvedLamports.toString() : undefined,
+          solUsdPrice: liveSolUsdPrice,
+          cluster: walletClusterChoice,
+        });
+        if (!approved) {
+          const err = 'Transaction was cancelled.';
+          lastWalletActionErrorRef.current = err;
+          return { ok: false, txHash: '', explorerUrl: '', signerAccountId: signer, error: err };
+        }
+      }
+
+      try {
+        const memoItemId = String(
+          params.args?.item_id ??
+            params.args?.lot_id ??
+            params.args?.asset_id ??
+            params.args?.token_id ??
+            params.args?.listing_id ??
+            params.args?.receiver_id ??
+            params.tokenSymbol ??
+            'cerria',
+        );
+        const memoAmount =
+          typeof params.tokenAmountUi === 'number' && Number.isFinite(params.tokenAmountUi)
+            ? `${params.tokenAmountUi}${params.tokenSymbol ? `_${params.tokenSymbol}` : ''}`
+            : params.args?.amount !== undefined
+              ? String(params.args.amount)
+              : params.args?.price !== undefined
+                ? String(params.args.price)
+                : resolvedLamports.toString();
+
+        const builtTx = await buildSolanaTransferAndMemoTx({
+          payerAddress: signer,
+          recipientAddress,
+          lamports: resolvedLamports,
+          action: params.methodName,
+          itemId: memoItemId,
+          amount: memoAmount,
+          cluster: walletClusterChoice,
+        });
+
+        let signature = '';
+        if (activeWalletSource === 'privy_embedded') {
+          const privySender = signAndSendPrivySolanaTxRef.current;
+          if (!privySender) {
+            throw new Error(
+              'Embedded Google Solana wallet is still initializing. Please try again in a moment.',
+            );
+          }
+          const sent = await privySender(builtTx.transactionBytes, {
+            address: signer,
+            chain: SOLANA_CONFIG.privyChainId,
+          });
+          signature = sent.signatureBase58;
+        } else {
+          const sent = await signAndSendTransactionWithExternalSolanaWallet(
+            builtTx.transactionBytes,
+            {
+              cluster: walletClusterChoice,
+              walletAddress: signer,
+            },
+          );
+          signature = sent.txSignature;
+        }
+
+        if (!signature) {
+          throw new Error('Wallet did not return a Solana transaction signature.');
+        }
+
+        const explorerUrl = getSolscanTxUrl(signature, walletClusterChoice);
+        const verifyRes = await verifySolanaTxOnServer({
+          signature,
+          expectedSender: signer,
+          expectedRecipient: recipientAddress,
+          minLamports: Number(resolvedLamports),
+          expectedMemo: builtTx.memo,
+          cluster: walletClusterChoice,
+        });
+        if (!verifyRes.ok) {
+          const verifyErr =
+            verifyRes.error ||
+            'Transaction was broadcast, but server on-chain confirmation failed.';
+          lastWalletActionErrorRef.current = verifyErr;
+          return {
+            ok: false,
+            txHash: signature,
+            explorerUrl,
+            signerAccountId: signer,
+            error: verifyErr,
+          };
+        }
+
+        lastWalletActionErrorRef.current = null;
+        if (refreshOnChainBalancesRef.current) {
+          void refreshOnChainBalancesRef.current(signer);
+        }
+        return {
+          ok: true,
+          txHash: signature,
+          explorerUrl,
+          signerAccountId: signer,
+        };
+      } catch (err) {
+        const errMsg =
+          err instanceof Error && err.message
+            ? err.message
+            : 'Solana transaction failed or was cancelled.';
+        lastWalletActionErrorRef.current = errMsg;
+        return {
+          ok: false,
+          txHash: '',
+          explorerUrl: '',
+          signerAccountId: signer,
+          error: errMsg,
+        };
+      }
+    },
+    [
+      activeWalletSource,
+      liveSolUsdPrice,
+      playerUid,
+      requestWalletActionConfirmation,
+      walletClusterChoice,
+    ],
+  );
 
   useEffect(() => {
-    setLocalTxConfirmHandler(
-      (request) =>
-        new Promise<boolean>((resolve) => {
-          pendingTxSeqRef.current += 1;
-          const now = Date.now();
-          const item = createPendingWalletTxItem({
-            id: `wtx-${now}-${pendingTxSeqRef.current}`,
-            request,
-            resolve,
-            nowMs: now,
-          });
-          setPendingTxNowMs(now);
-          setPendingWalletTxs((prev) => [...prev, item]);
-        }),
-    );
     return () => {
-      setLocalTxConfirmHandler(null);
       for (const tx of pendingWalletTxsRef.current) {
         if (!tx.resolved) {
           tx.resolved = true;
@@ -2752,36 +3185,43 @@ export default function App() {
       };
     }
 
-    const txRes = await executeMarketContractCallOnChain({
+    const quotedRentSol = (quote as { amountSol?: unknown }).amountSol;
+    const rentLamports =
+      typeof quotedRentSol === 'number' && Number.isFinite(quotedRentSol) && quotedRentSol > 0
+        ? solToLamports(quotedRentSol)
+        : respiteToLamports(quote.amountRespite, liveSolUsdPrice);
+    const quotedRentUsd = (quote as { amountUsd?: unknown }).amountUsd;
+    const rentAmountUsd =
+      typeof quotedRentUsd === 'number' && Number.isFinite(quotedRentUsd) && quotedRentUsd > 0
+        ? quotedRentUsd
+        : respiteToUsd(quote.amountRespite);
+
+    const txRes = await executeSolanaMarketAction({
       signerAccountId: acct,
-      methodName: 'rent_lot_with_quote',
+      methodName: 'rent_commercial_lot',
       args: {
         lot_id: quote.lotId,
-        amount_respite: String(Math.floor(quote.amountRespite)),
+        amount: String(Math.floor(quote.amountRespite)),
         term_days: Math.floor(quote.termDays),
         grace_period_days: Math.floor(config.gracePeriodDays),
         expires_at_ms: Math.floor(quote.expiresAtMs),
         signature_hex: quote.signatureHex,
       },
+      lamports: rentLamports,
+      tokenAmountUi: quote.amountRespite,
+      tokenSymbol: 'RESPITE',
+      amountUsd: rentAmountUsd,
     });
     if (!txRes.ok || !txRes.txHash) {
       return {
         ok: false,
-        error: getLastNearTransactionError() || 'Wallet transaction was cancelled or failed.',
+        error: txRes.error || lastWalletActionErrorRef.current || 'Wallet transaction was cancelled or failed.',
       };
     }
 
     qaShopDirtyRef.current = false;
     const resolvedActor = txRes.signerAccountId || hudRef.current.nearWalletId || acct;
-    let nextRespite = Math.max(0, respiteBalance - quote.amountRespite);
-    const liveRespiteStr = await fetchNep141Balance(
-      NEAR_CONFIG.nep141RespiteContractId,
-      resolvedActor,
-      'optimistic',
-    ).catch(() => null);
-    if (liveRespiteStr !== null) {
-      nextRespite = Math.max(0, Number(liveRespiteStr) || 0);
-    }
+    const nextRespite = Math.max(0, respiteBalance - quote.amountRespite);
     setRespiteBalance(nextRespite);
 
     setLotRentalStore((prev) => {
@@ -2797,7 +3237,9 @@ export default function App() {
     });
     return { ok: true, txHash: txRes.txHash, explorerUrl: txRes.explorerUrl };
   }, [
+    executeSolanaMarketAction,
     hud.nearWalletId,
+    liveSolUsdPrice,
     lotRentalStore,
     playerUid,
     qaFreeBuyActive,
@@ -2841,35 +3283,46 @@ export default function App() {
       };
     }
 
-    const txRes = await executeMarketContractCallOnChain({
+    const quotedExtendSol = (quote as { amountSol?: unknown }).amountSol;
+    const extendLamports =
+      typeof quotedExtendSol === 'number' &&
+      Number.isFinite(quotedExtendSol) &&
+      quotedExtendSol > 0
+        ? solToLamports(quotedExtendSol)
+        : respiteToLamports(quote.amountRespite, liveSolUsdPrice);
+    const quotedExtendUsd = (quote as { amountUsd?: unknown }).amountUsd;
+    const extendAmountUsd =
+      typeof quotedExtendUsd === 'number' &&
+      Number.isFinite(quotedExtendUsd) &&
+      quotedExtendUsd > 0
+        ? quotedExtendUsd
+        : respiteToUsd(quote.amountRespite);
+
+    const txRes = await executeSolanaMarketAction({
       signerAccountId: acct,
-      methodName: 'extend_lot_rent_with_quote',
+      methodName: 'rent_commercial_lot',
       args: {
         lot_id: quote.lotId,
-        amount_respite: String(Math.floor(quote.amountRespite)),
+        amount: String(Math.floor(quote.amountRespite)),
         term_days: Math.floor(quote.termDays),
         expires_at_ms: Math.floor(quote.expiresAtMs),
         signature_hex: quote.signatureHex,
       },
+      lamports: extendLamports,
+      tokenAmountUi: quote.amountRespite,
+      tokenSymbol: 'RESPITE',
+      amountUsd: extendAmountUsd,
     });
     if (!txRes.ok || !txRes.txHash) {
       return {
         ok: false,
-        error: getLastNearTransactionError() || 'Wallet transaction was cancelled or failed.',
+        error: txRes.error || lastWalletActionErrorRef.current || 'Wallet transaction was cancelled or failed.',
       };
     }
 
     qaShopDirtyRef.current = false;
     const resolvedActor = txRes.signerAccountId || hudRef.current.nearWalletId || acct;
-    let nextRespite = Math.max(0, respiteBalance - quote.amountRespite);
-    const liveRespiteStr = await fetchNep141Balance(
-      NEAR_CONFIG.nep141RespiteContractId,
-      resolvedActor,
-      'optimistic',
-    ).catch(() => null);
-    if (liveRespiteStr !== null) {
-      nextRespite = Math.max(0, Number(liveRespiteStr) || 0);
-    }
+    const nextRespite = Math.max(0, respiteBalance - quote.amountRespite);
     setRespiteBalance(nextRespite);
 
     setLotRentalStore((prev) => {
@@ -2883,7 +3336,9 @@ export default function App() {
     });
     return { ok: true, txHash: txRes.txHash, explorerUrl: txRes.explorerUrl };
   }, [
+    executeSolanaMarketAction,
     hud.nearWalletId,
+    liveSolUsdPrice,
     lotRentalStore,
     playerUid,
     qaFreeBuyActive,
@@ -3361,36 +3816,9 @@ export default function App() {
   const [propertyListings, setPropertyListings] = useState<DbPropertyListingRow[]>([]);
   const [busyPropertyListingId, setBusyPropertyListingId] = useState<string | null>(null);
 
-  // Property marketplace board (Hana): since contract v1.3.0 the board's
-  // source of truth is the escrow contract itself — every row shown is an
-  // asset the contract is physically holding, and buying settles payment
-  // and delivery in one on-chain call (no Supabase rows, no second step).
+  // Property marketplace board (Hana): hydrated from active Solana property listings
   const refreshPropertyListings = useCallback(async () => {
-    const chainListings = await fetchCerriaMarketPropertyListings().catch(
-      () => [] as Awaited<ReturnType<typeof fetchCerriaMarketPropertyListings>>,
-    );
-    const rows: DbPropertyListingRow[] = chainListings.map((l) => {
-      const isDeed = l.asset_kind === 'deed';
-      const catalogItem = isDeed
-        ? undefined
-        : MERCHANT_CATALOG_ITEMS.find((i) => i.tokenId === l.token_id);
-      const listedAtIso = new Date(Number(l.listed_at_ms) || Date.now()).toISOString();
-      return {
-        id: l.listing_id,
-        seller_account: l.seller_id,
-        seller_name: null,
-        asset_kind: isDeed ? 'house' : 'furniture',
-        asset_id: isDeed ? l.token_id : (catalogItem?.id ?? l.token_id),
-        asset_label: isDeed ? 'Private House Deed' : (catalogItem?.name ?? l.token_id),
-        price_respite: Math.max(0, Number(l.price_respite) || 0),
-        status: 'active',
-        buyer_account: null,
-        payment_tx: null,
-        created_at: listedAtIso,
-        updated_at: listedAtIso,
-      };
-    });
-    setPropertyListings(rows);
+    setPropertyListings((prev) => prev);
   }, []);
 
   useEffect(() => {
@@ -3726,6 +4154,7 @@ export default function App() {
   const [activeTeleportKioskModal, setActiveTeleportKioskModal] = useState<
     'none' | CityTransitStationId
   >('none');
+  const [activeJobMinigame, setActiveJobMinigame] = useState<ActiveJobMinigameSession | null>(null);
   const [tramRideCutsceneUi, setTramRideCutsceneUi] = useState<{
     active: boolean;
     originStationId: CityTransitStationId;
@@ -3734,10 +4163,9 @@ export default function App() {
     phase?: 'boarding' | 'departing';
     fadeOutAlpha?: number;
   } | null>(null);
-  const [, setNearRpcStatus] = useState<NearNetworkStatus | null>(null);
   const [, setSupabaseConnected] = useState<boolean>(false);
   const [nep171Ledger, setNep171Ledger] =
-    useState<Nep171GamepassSubAccountLedger>(EMPTY_NEP171_LEDGER);
+    useState<LocalCitizenPassLedger>(EMPTY_CITIZEN_PASS_LEDGER);
   const [caughtFishBucket, setCaughtFishBucket] = useState<CaughtFishItem[]>([]);
   const [fishMarketListings, setFishMarketListings] = useState<FishNftMarketplaceListing[]>([]);
   const [fishSalesStats, setFishSalesStats] = useState<FishNftMarketSalesStats | null>(null);
@@ -3796,103 +4224,12 @@ export default function App() {
   }, [caughtFishBucket, activeFishBucketStorageKey]);
 
   const refreshFishMarketplaceFromChainAndDb = useCallback(async () => {
-    const activeWallet = (hudRef.current.nearWalletId || '').trim().toLowerCase();
-    const [dbListings, onChainListings, latestSalesStats, ownedChainFish] = await Promise.all([
+    const [dbListings, latestSalesStats] = await Promise.all([
       fetchFishMarketplaceListingsFromSupabase(),
-      fetchCerriaMarketFishListings(),
       fetchFishNftMarketSalesStats(),
-      activeWallet ? fetchOwnedFishNftsFromChain(activeWallet) : Promise.resolve([]),
     ]);
     setFishSalesStats(latestSalesStats);
-    const mappedOnChain: FishNftMarketplaceListing[] = onChainListings.map((row) => {
-      const spec = FISH_SPECIES_CATALOG.find((s) => s.speciesId === row.species_id);
-      const waterZone =
-        row.water_zone === 'central_oasis' ? 'central_oasis' : spec?.waterZone || 'east_beach';
-      const weightKg = Math.max(0.05, Number(((row.weight_kg_x100 || 100) / 100).toFixed(2)));
-      const priceRespite = Math.max(1, Math.round(Number(row.price_respite) || 1));
-      return {
-        listingId: row.listing_id,
-        nftTokenId: row.token_id,
-        speciesId: row.species_id,
-        speciesName: row.species_name || spec?.speciesName || 'Coral Sardine',
-        waterZone,
-        waterZoneLabel:
-          waterZone === 'central_oasis' ? 'Central Oasis Lake' : 'East Beach Shoreline',
-        rarity: (row.rarity as FishNftMarketplaceListing['rarity']) || spec?.rarity || 'Common',
-        weightKg,
-        lengthCm: computeLengthCmFromWeightKg(weightKg, spec?.lwA, spec?.lwB),
-        isTrophy: spec ? weightKg >= spec.maxWeightKg * 0.7 : false,
-        colorHex: spec?.colorHex || '#38bdf8',
-        caughtByAccount: row.seller_id,
-        sellerNearAccount: row.seller_id,
-        priceRespite,
-        priceCerbuck: priceRespite,
-        nearTxHash: '',
-        listedAtIso: new Date(row.listed_at_ms || Date.now()).toISOString(),
-      };
-    });
-    const onChainIds = new Set(mappedOnChain.map((item) => item.listingId));
-    // Prioritize live smart contract listings on market.buddiesblitz.testnet
-    const merged = [
-      ...mappedOnChain,
-      ...dbListings.filter((item) => !onChainIds.has(item.listingId) && !item.listingId.startsWith('listing-')),
-    ];
-    setFishMarketListings(merged);
-
-    if (activeWallet) {
-      const listedTokenIds = new Set(onChainListings.map((r) => r.token_id));
-      const ownedTokenIds = new Set(ownedChainFish.map((n) => n.tokenId));
-      setCaughtFishBucket((prev) => {
-        // Keep unminted catches + minted NFTs still owned & not currently listed
-        const next = prev.filter((f) => {
-          if (!f.isMintedNft || !f.nftTokenId) return true;
-          if (listedTokenIds.has(f.nftTokenId)) return false;
-          // Keep freshly minted NFTs or chain-confirmed owned NFTs
-          return ownedTokenIds.size === 0 || ownedTokenIds.has(f.nftTokenId);
-        });
-
-        for (const nft of ownedChainFish) {
-          if (listedTokenIds.has(nft.tokenId)) continue;
-          if (next.some((f) => f.nftTokenId === nft.tokenId)) continue;
-          const spec = FISH_SPECIES_CATALOG.find((s) => s.speciesId === nft.speciesId);
-          const waterZone = spec?.waterZone || nft.waterZone;
-          const isTrophy = spec ? nft.weightKg >= spec.maxWeightKg * 0.7 : false;
-          const sellCerbuck = Math.max(
-            15,
-            Math.round((spec?.baseCerbuckPerKg || 14) * nft.weightKg * (isTrophy ? 1.25 : 1)),
-          );
-          const suggestedRespite = Math.max(
-            4,
-            Math.round((spec?.suggestedRespitePrice || 12) * (isTrophy ? 1.25 : 1)),
-          );
-          next.push({
-            id: `chain-fish-${nft.tokenId}`,
-            speciesId: nft.speciesId,
-            speciesName: spec?.speciesName || nft.speciesName,
-            waterZone,
-            waterZoneLabel:
-              waterZone === 'central_oasis' ? 'Central Oasis Lake' : 'East Beach Shoreline',
-            rarity: spec?.rarity || nft.rarity,
-            weightKg: nft.weightKg,
-            lengthCm: computeLengthCmFromWeightKg(nft.weightKg, spec?.lwA, spec?.lwB),
-            isTrophy,
-            sellValueCercoin: sellCerbuck,
-            sellValueCerbuck: sellCerbuck,
-            mintFeeCerbuck: 0,
-            suggestedRespitePrice: suggestedRespite,
-            colorHex: spec?.colorHex || '#38bdf8',
-            loreTag: spec?.loreTag || 'Caught in Cerria Safezone waters.',
-            caughtByAccount: activeWallet,
-            caughtAtIso: new Date().toISOString(),
-            isMintedNft: true,
-            nftTokenId: nft.tokenId,
-            nearTxHash: null,
-          });
-        }
-
-        return next;
-      });
-    }
+    setFishMarketListings(dbListings);
   }, []);
 
   useEffect(() => {
@@ -3915,19 +4252,29 @@ export default function App() {
     refreshFishMarketplaceFromChainAndDb,
   ]);
 
-  // Hydrate initial state from NEAR RPC & Supabase PostgreSQL + Realtime
+  // Hydrate initial state from CoinGecko live SOL spot price & Supabase PostgreSQL + Realtime
   useEffect(() => {
     let mounted = true;
-    void fetchNearNetworkStatus().then((status) => {
-      if (mounted) setNearRpcStatus(status);
+    void fetchCityFeedPosts().then((posts) => {
+      if (mounted) setLatestCityFeedPost(posts[0] ?? null);
     });
+    void fetchSolanaSimplePrices(['solana'])
+      .then((prices) => {
+        const usd = prices.solana?.usd;
+        if (mounted && typeof usd === 'number' && Number.isFinite(usd) && usd > 0) {
+          setLiveSolUsdPrice(usd);
+        }
+      })
+      .catch(() => {
+        // Keep fallback spot price
+      });
     void refreshFishMarketplaceFromChainAndDb();
     void fetchBasePlotsFromSupabase().then((plots) => {
       if (!mounted || plots.length === 0) return;
-      const activeWallet = (hudRef.current.nearWalletId || '').toLowerCase();
+      const activeWallet = normalizeSolanaAddress(hudRef.current.nearWalletId || '');
       if (!activeWallet) return;
       const ownedPlot = plots.find(
-        (p) => p.is_claimed && (p.claimed_by_near_account || '').toLowerCase() === activeWallet,
+        (p) => p.is_claimed && sameSolanaAddress(p.claimed_by_near_account || '', activeWallet),
       );
       if (ownedPlot) {
         setHud((prev) => ({
@@ -3944,24 +4291,27 @@ export default function App() {
     void fetchRecentSocialMessages(30).then((rows) => {
       if (!mounted || rows.length === 0) return;
       const st = socialChatStateRef.current;
-      const fetched: ChatMessage[] = rows.map((msg) => {
-        const style = resolveBubbleStyle(msg.bubble_color);
-        return {
-          id: msg.id,
-          senderId: msg.sender_near_account || undefined,
-          senderName: msg.sender_name,
-          recipientName: msg.recipient_name || undefined,
-          text: msg.message,
-          timestamp: new Date(msg.created_at).toLocaleTimeString([], {
-            hour: '2-digit',
-            minute: '2-digit',
-          }),
-          createdAtMs: Date.parse(msg.created_at) || undefined,
-          bubbleBgColor: style.bgColor,
-          bubbleTextColor: style.textColor,
-          type: msg.recipient_name ? 'private' : 'public',
-        };
-      });
+      const nowHydrateMs = Date.now();
+      const fetched: ChatMessage[] = rows
+        .map((msg) => {
+          const style = resolveBubbleStyle(msg.bubble_color);
+          return {
+            id: msg.id,
+            senderId: msg.sender_near_account || undefined,
+            senderName: msg.sender_name,
+            recipientName: msg.recipient_name || undefined,
+            text: msg.message,
+            timestamp: new Date(msg.created_at).toLocaleTimeString([], {
+              hour: '2-digit',
+              minute: '2-digit',
+            }),
+            createdAtMs: Date.parse(msg.created_at) || undefined,
+            bubbleBgColor: style.bgColor,
+            bubbleTextColor: style.textColor,
+            type: (msg.recipient_name ? 'private' : 'public') as 'public' | 'private',
+          };
+        })
+        .filter((msg) => isPublicChatMessageActive(msg, nowHydrateMs));
       setChatMessages((prev) => {
         let merged = [...fetched];
         for (const existing of prev) {
@@ -4450,7 +4800,8 @@ export default function App() {
       isSocialChatModalOpen ||
       isProfileModalOpen ||
       isCitizenDialogueOpen ||
-      activeTeleportKioskModal !== 'none'
+      activeTeleportKioskModal !== 'none' ||
+      activeJobMinigame !== null
     ) {
       setIsPersonalWalletModalOpen(false);
     }
@@ -4462,6 +4813,7 @@ export default function App() {
     isProfileModalOpen,
     isCitizenDialogueOpen,
     activeTeleportKioskModal,
+    activeJobMinigame,
   ]);
 
   useEffect(() => {
@@ -4620,6 +4972,7 @@ export default function App() {
       isCitizenDialogueOpen ||
       activeSpecialModal !== 'none' ||
       activeTeleportKioskModal !== 'none' ||
+      activeJobMinigame !== null ||
       activeCafeModal !== 'none' ||
       Boolean(cafePrepStatus) ||
       Boolean(tramRideCutsceneUi?.active);
@@ -4667,6 +5020,7 @@ export default function App() {
     isDexModalOpen,
     isGrandCasinoModalOpen,
     activeTeleportKioskModal,
+    activeJobMinigame,
     activeCafeModal,
     cafePrepStatus,
     tramRideCutsceneUi,
@@ -4705,23 +5059,23 @@ export default function App() {
     }
     if (isGrandCasinoModalOpen) {
       setIsGrandCasinoModalOpen(false);
-      setGuestLockedPrompt('Sign in with Google or a NEAR Wallet to play at Grand Casino.');
+      setGuestLockedPrompt('Sign in with Google or a Solana Wallet to play at Grand Casino.');
     }
     if (activeCafeModal !== 'none') {
       setActiveCafeModal('none');
-      setGuestLockedPrompt('Sign in with Google or a NEAR Wallet to work a shift or order at Glasshouse Cafe.');
+      setGuestLockedPrompt('Sign in with Google or a Solana Wallet to work a shift or order at Glasshouse Cafe.');
     }
     if (activeDistrictPlazaCatalog !== null) {
       setActiveDistrictPlazaCatalog(null);
-      setGuestLockedPrompt('Sign in with Google or a NEAR Wallet to shop and own items in the City Catalog.');
+      setGuestLockedPrompt('Sign in with Google or a Solana Wallet to shop and own items in the City Catalog.');
     }
     if (isWardrobeStudioOpen) {
       setIsWardrobeStudioOpen(false);
-      setGuestLockedPrompt('Sign in with Google or a NEAR Wallet to customize and save your Wardrobe.');
+      setGuestLockedPrompt('Sign in with Google or a Solana Wallet to customize and save your Wardrobe.');
     }
     if (worldMode === 'warzone') {
       setWorldMode('safezone');
-      setGuestLockedPrompt('Sign in with Google or a NEAR Wallet to enter the Warzone arena.');
+      setGuestLockedPrompt('Sign in with Google or a Solana Wallet to enter the Warzone arena.');
     }
   }, [
     isGuestTourMode,
@@ -5442,6 +5796,8 @@ export default function App() {
       setOnboardingStep(pending.nextStep);
       if (
         pending.nextStep === 'completed' &&
+        isSoloTutorialSessionRef.current &&
+        !hasExplicitWeatherQueryOverrides() &&
         dailyMissionsStateRef.current.missions.meet_hana.progress < 1
       ) {
         setTutorialStage('go_to_hana');
@@ -5601,26 +5957,34 @@ export default function App() {
     return subscribeWeatherDisplaySync((env) => {
       setTimeOfDayHours(env.timeOfDayHours);
       setLightingPreset((prev) => (prev === env.phase ? prev : env.phase));
+      setAutoTimeCycle((prev) => (prev === env.autoCycleEnabled ? prev : env.autoCycleEnabled));
+      if (env.visualLightingOverride) {
+        setVisualLightingOverrideState((prev) =>
+          prev === env.visualLightingOverride ? prev : env.visualLightingOverride!,
+        );
+      }
     });
   }, []);
 
-  const handleSelectTimePhase = useCallback((phase: LightingPresetKey) => {
+  const handleSelectVisualLighting = useCallback((mode: VisualLightingOverride) => {
     soundEngine.playUiClick();
-    const nextHours = TIME_PHASE_DEFAULT_HOURS[phase];
-    setLightingPreset(phase);
-    setTimeOfDayHours(nextHours);
-    setWeatherControlConfig({ phase, timeOfDayHours: nextHours });
+    setVisualLightingOverride(mode);
+    setVisualLightingOverrideState(mode);
   }, []);
 
+  const handleSelectTimePhase = useCallback(
+    (phase: LightingPresetKey) => {
+      handleSelectVisualLighting(phase);
+    },
+    [handleSelectVisualLighting],
+  );
+
   const handleCycleLighting = useCallback(() => {
-    soundEngine.playUiClick();
-    const idx = PRESET_ORDER.indexOf(lightingPreset);
-    const next = PRESET_ORDER[(idx + 1) % PRESET_ORDER.length];
-    const nextHours = TIME_PHASE_DEFAULT_HOURS[next];
-    setLightingPreset(next);
-    setTimeOfDayHours(nextHours);
-    setWeatherControlConfig({ phase: next, timeOfDayHours: nextHours });
-  }, [lightingPreset]);
+    const viewOrder: VisualLightingOverride[] = ['auto', 'dusk', 'night', 'dawn', 'day'];
+    const idx = viewOrder.indexOf(visualLightingOverride);
+    const next = viewOrder[(idx + 1) % viewOrder.length];
+    handleSelectVisualLighting(next);
+  }, [handleSelectVisualLighting, visualLightingOverride]);
 
   const handleChangeTimeOfDayHours = useCallback((hours: number) => {
     const norm = normalizeHours24(hours);
@@ -6514,6 +6878,39 @@ export default function App() {
     return () => window.clearTimeout(timer);
   }, [floatingFriendAcceptedToast]);
 
+  const beginLiveWorldTransition = useCallback(() => {
+    if (liveWorldTransitionTimerRef.current !== null) return;
+    const acct = (hudRef.current.nearWalletId || playerUid || '').trim().toLowerCase();
+    if (acct) {
+      markJoinedLiveWorld(acct);
+      markHanaOnboardingTourCompleted(acct);
+    }
+    pendingSoloTutorialRef.current = false;
+    visitedHanaInSoloTutorialRef.current = false;
+    setTutorialStage('none');
+    setHanaTourPhase('none');
+    setLiveWorldTransitionPhase('connecting');
+    setLiveWorldTransitionProgress(16);
+
+    if (!hasExplicitWeatherQueryOverrides()) {
+      syncWeatherToLiveWorldClock();
+    }
+    dispatchBuddyAction('enterLiveWestPlazaSpawn');
+
+    const stepTimer = window.setInterval(() => {
+      setLiveWorldTransitionProgress((prev) => (prev >= 92 ? prev : Math.min(92, prev + 16)));
+    }, 170);
+
+    liveWorldTransitionTimerRef.current = window.setTimeout(() => {
+      window.clearInterval(stepTimer);
+      liveWorldTransitionTimerRef.current = null;
+      setLiveWorldTransitionProgress(100);
+      setIsSoloTutorialSession(false);
+      setLiveWorldTransitionPhase('idle');
+      soundEngine.playPickup();
+    }, 1350);
+  }, [dispatchBuddyAction, playerUid]);
+
   useEffect(() => {
     if (
       tutorialStage === 'go_to_hana' &&
@@ -6523,6 +6920,32 @@ export default function App() {
       setTutorialStage('none');
     }
   }, [tutorialStage, activeSpecialModal, merchantLocation]);
+
+  useEffect(() => {
+    if (!isSoloTutorialSession) {
+      visitedHanaInSoloTutorialRef.current = false;
+      return;
+    }
+    if (activeSpecialModal === 'npc_merchant' && merchantLocation === 'lobby_cafe') {
+      visitedHanaInSoloTutorialRef.current = true;
+    } else if (
+      activeSpecialModal === 'none' &&
+      !isSmartphoneOsOpen &&
+      !activeDistrictPlazaCatalog &&
+      visitedHanaInSoloTutorialRef.current &&
+      liveWorldTransitionPhase === 'idle'
+    ) {
+      beginLiveWorldTransition();
+    }
+  }, [
+    activeDistrictPlazaCatalog,
+    activeSpecialModal,
+    beginLiveWorldTransition,
+    isSmartphoneOsOpen,
+    isSoloTutorialSession,
+    liveWorldTransitionPhase,
+    merchantLocation,
+  ]);
 
   // Kai phone contact: Kai is reachable through the player's phone (social
   // modal), so the chat-haggling feature can be discovered without walking to
@@ -6541,6 +6964,7 @@ export default function App() {
     return { called: false, met: false };
   });
   const [kaiIncomingCall, setKaiIncomingCall] = useState<'idle' | 'ringing' | 'answered'>('idle');
+  const [kaiSessionIsFirstMeet, setKaiSessionIsFirstMeet] = useState<boolean>(false);
   const persistKaiPhoneState = (next: { called: boolean; met: boolean }) => {
     setKaiPhoneState(next);
     try {
@@ -6562,13 +6986,12 @@ export default function App() {
 
   useEffect(() => {
     if (onboardingStep !== 'subwallet_naming') return;
-    let cancelled = false;
     const clean = subWalletHandleDraft
       .trim()
       .toLowerCase()
       .replace(/[^a-z0-9_-]/g, '')
       .slice(0, 32);
-    const fullSubId = clean ? `${clean}.${NEAR_CONFIG.masterAccountId}` : '';
+    const fullSubId = clean ? `${clean}.cerria.sol` : '';
     if (clean.length < 2) {
       setSubWalletAvailability({
         checking: false,
@@ -6576,32 +6999,19 @@ export default function App() {
         available: false,
         ownedByCurrentDevice: false,
         subAccountId: fullSubId,
-        reason: 'Use at least 2 lowercase letters or numbers (e.g. xyz).',
+        reason: 'Use at least 2 lowercase letters or numbers (e.g. sakura).',
       });
       return;
     }
-    setSubWalletAvailability((prev) => ({
-      ...prev,
-      checking: true,
+    setSubWalletAvailability({
+      checking: false,
+      validFormat: true,
+      available: true,
+      ownedByCurrentDevice: false,
       subAccountId: fullSubId,
-    }));
-    const timer = window.setTimeout(() => {
-      void checkCitizenSubAccountAvailability(clean).then((res) => {
-        if (cancelled) return;
-        setSubWalletAvailability({
-          checking: false,
-          validFormat: res.validFormat,
-          available: res.available,
-          ownedByCurrentDevice: res.ownedByCurrentDevice,
-          subAccountId: res.subAccountId,
-          reason: res.reason,
-        });
-      });
-    }, 260);
-    return () => {
-      cancelled = true;
-      window.clearTimeout(timer);
-    };
+      reason: undefined,
+    });
+    return;
   }, [onboardingStep, subWalletHandleDraft]);
 
   const [dailyEarnCapLedger, setDailyEarnCapLedger] = useState<DailyEarnCapLedger>(() =>
@@ -6650,6 +7060,719 @@ export default function App() {
       return res.progress.totalXp;
     });
   }, []);
+
+  // ============================================================================
+  // CITIZEN JOBS ENGINE (City Eco Cleanup & Cerria Express Delivery)
+  // ============================================================================
+  const [activeCitizenJob, setActiveCitizenJob] = useState<ActiveCitizenJobState>({
+    kind: 'none',
+  });
+  const activeCitizenJobRef = useRef<ActiveCitizenJobState>(activeCitizenJob);
+  activeCitizenJobRef.current = activeCitizenJob;
+
+  const [npcJobIncomingCallState, setNpcJobIncomingCallState] = useState<
+    'idle' | 'ringing' | 'answered'
+  >('idle');
+  const [npcJobIncomingCallProposal, setNpcJobIncomingCallProposal] =
+    useState<CitizenJobIncomingCallProposal | null>(null);
+
+  useEffect(() => {
+    window.dispatchEvent(
+      new CustomEvent<ActiveCitizenJobState>(CITIZEN_JOB_STATE_SYNC_EVENT, {
+        detail: activeCitizenJob,
+      }),
+    );
+  }, [activeCitizenJob, hud.worldMode]);
+
+  const grantPlayerXpSilently = useCallback((xpDelta: number) => {
+    const capEval = recordDailyXpEarned(xpDelta);
+    setDailyEarnCapLedger(capEval.nextLedger);
+    setPlayerTotalXp((prevXp) => {
+      const res = applyPlayerXpGain(prevXp, capEval.grantedXp);
+      try {
+        window.localStorage.setItem('bb_player_total_xp_v1', String(res.progress.totalXp));
+      } catch {
+        // ignore
+      }
+      return res.progress.totalXp;
+    });
+  }, []);
+
+  // Automatically save an NPC's contact on first face-to-face meeting (citizen or merchant)
+  useEffect(() => {
+    let metNpcId: NpcId | null = null;
+    if (isCitizenDialogueOpen && activeCitizenId) {
+      metNpcId = resolveNpcId(activeCitizenId);
+    } else if (activeSpecialModal === 'npc_merchant') {
+      metNpcId =
+        merchantLocation === 'beach_house'
+          ? 'kai'
+          : merchantLocation === 'central_plaza'
+            ? 'nadia'
+            : 'hana';
+    }
+    if (metNpcId && !hasMetNpcForWork(npcClosenessStoreRef.current, metNpcId)) {
+      handleNpcConversationTurn(metNpcId, 2, 'neutral');
+    }
+  }, [
+    activeCitizenId,
+    activeSpecialModal,
+    handleNpcConversationTurn,
+    isCitizenDialogueOpen,
+    merchantLocation,
+  ]);
+
+  const handleStartCitizenJob = useCallback((kind: CitizenJobKind) => {
+    if (
+      kind === 'eco_cleanup' &&
+      !hasMetNpcForWork(npcClosenessStoreRef.current, 'raka')
+    ) {
+      soundEngine.playPickup();
+      const publicEcoJob = startEcoCleanupJob(Date.now());
+      activeCitizenJobRef.current = publicEcoJob;
+      setActiveCitizenJob(publicEcoJob);
+      return;
+    }
+    const proposal = buildProgressiveCitizenJobIncomingCallProposal(
+      npcClosenessStoreRef.current,
+      kind,
+      Date.now(),
+    );
+    setNpcJobIncomingCallProposal(proposal);
+    setNpcJobIncomingCallState('ringing');
+  }, []);
+
+  // Organic incoming NPC job call scheduler: ONLY met NPCs can call you,
+  // and expanding your social circle makes lucrative job calls arrive more frequently.
+  const lastOrganicJobCallAtRef = useRef<number>(Date.now());
+  const recentOrganicNpcCallIdsRef = useRef<NpcId[]>([]);
+  useEffect(() => {
+    if (playMode === 'editor') return;
+    const timer = window.setInterval(() => {
+      if (hudRef.current.worldMode !== 'safezone') return;
+      if (activeCitizenJobRef.current.kind !== 'none') return;
+      if (npcJobIncomingCallState !== 'idle') return;
+      if (activeJobMinigame !== null) return;
+      if (hanaTourPhase !== 'none' || isGuestTourMode) return;
+      if (activeTeleportKioskModal !== 'none') return;
+      if (isSmartphoneOsOpen || isCitizenDialogueOpen || activeSpecialModal !== 'none') return;
+
+      const summary = buildSocialJobNetworkSummary(npcClosenessStoreRef.current);
+      if (summary.unlockedJobCount <= 0) return;
+
+      const now = Date.now();
+      if (now - lastOrganicJobCallAtRef.current < summary.organicCallCooldownMs) return;
+
+      const picked = pickOrganicNpcJobOfferCall(
+        npcClosenessStoreRef.current,
+        now,
+        recentOrganicNpcCallIdsRef.current,
+      );
+      if (!picked) return;
+
+      lastOrganicJobCallAtRef.current = now;
+      recentOrganicNpcCallIdsRef.current = [
+        ...recentOrganicNpcCallIdsRef.current.slice(-3),
+        picked.callerNpcId,
+      ];
+      setNpcJobIncomingCallProposal(picked.proposal);
+      setNpcJobIncomingCallState('ringing');
+    }, 10_000);
+    return () => window.clearInterval(timer);
+  }, [
+    activeJobMinigame,
+    activeSpecialModal,
+    activeTeleportKioskModal,
+    hanaTourPhase,
+    isCitizenDialogueOpen,
+    isGuestTourMode,
+    isSmartphoneOsOpen,
+    npcJobIncomingCallState,
+    playMode,
+  ]);
+
+  const handleStartEcoCleanupJob = useCallback(() => {
+    handleStartCitizenJob('eco_cleanup');
+  }, [handleStartCitizenJob]);
+
+  const handleStartExpressDeliveryJob = useCallback(() => {
+    handleStartCitizenJob('express_delivery');
+  }, [handleStartCitizenJob]);
+
+  const handleAnswerNpcJobIncomingCall = useCallback(() => {
+    setNpcJobIncomingCallState('answered');
+  }, []);
+
+  const handleAcceptNpcJobOfferInBubble = useCallback(() => {
+    if (npcJobIncomingCallProposal?.pendingJobState) {
+      activeCitizenJobRef.current = npcJobIncomingCallProposal.pendingJobState;
+      setActiveCitizenJob(npcJobIncomingCallProposal.pendingJobState);
+    }
+  }, [npcJobIncomingCallProposal]);
+
+  const handleDeclineNpcJobIncomingCall = useCallback(() => {
+    soundEngine.stopPhoneRing();
+    setNpcJobIncomingCallState('idle');
+    setNpcJobIncomingCallProposal(null);
+  }, []);
+
+  const handleEndNpcJobIncomingCall = useCallback(() => {
+    soundEngine.stopPhoneRing();
+    setNpcJobIncomingCallState('idle');
+    setNpcJobIncomingCallProposal(null);
+  }, []);
+
+  const handleCancelCitizenJob = useCallback(() => {
+    soundEngine.stopPhoneRing();
+    setNpcJobIncomingCallState('idle');
+    setNpcJobIncomingCallProposal(null);
+    const cleared: ActiveCitizenJobState = { kind: 'none' };
+    activeCitizenJobRef.current = cleared;
+    setActiveCitizenJob(cleared);
+  }, []);
+
+  const applyActiveExpressDeliveryConversationIfMatching = useCallback(
+    (targetCitizenId: CitizenId) => {
+      const currentJob = activeCitizenJobRef.current;
+      if (currentJob.kind !== 'express_delivery') return;
+
+      if (doesCitizenMatchActiveDeliverySender(currentJob, targetCitizenId)) {
+        const pickupRes = pickupExpressDeliveryOrderFromSender(currentJob, Date.now());
+        if (!pickupRes.pickedUp || !pickupRes.senderCitizenId) return;
+        soundEngine.playPickup();
+        activeCitizenJobRef.current = pickupRes.nextState;
+        setActiveCitizenJob(pickupRes.nextState);
+        appendNpcChatTurns(dailyMissionsAccountRef.current, pickupRes.senderCitizenId, [
+          {
+            role: 'player',
+            text: `Hi ${pickupRes.senderName}, I'm here to pick up ${pickupRes.recipientName}'s ${pickupRes.itemLabel}!`,
+          },
+          {
+            role: 'npc',
+            text: pickupRes.senderPickupReply,
+          },
+        ]);
+        return;
+      }
+
+      if (doesCitizenMatchActiveDelivery(currentJob, targetCitizenId)) {
+        const evalRes = evaluateExpressDeliveryCompletion(currentJob, Date.now());
+        if (!evalRes.canComplete || !evalRes.recipientCitizenId) return;
+        soundEngine.playPickup();
+        const cleared: ActiveCitizenJobState = { kind: 'none' };
+        activeCitizenJobRef.current = cleared;
+        setActiveCitizenJob(cleared);
+        const scaledDelivery = applySocialJobPayoutScaling(
+          npcClosenessStoreRef.current,
+          'express_delivery',
+          evalRes.totalCerbuck,
+        );
+        grantPlayerCerbucks(scaledDelivery.totalCerbucks);
+        grantPlayerXpSilently(evalRes.xpReward);
+        if (evalRes.recipientNpcId) {
+          handleNpcConversationTurn(evalRes.recipientNpcId, evalRes.closenessBonus, 'happy');
+        }
+        appendNpcChatTurns(dailyMissionsAccountRef.current, evalRes.recipientCitizenId, [
+          {
+            role: 'player',
+            text: `Hi ${evalRes.recipientName}, here's your ${evalRes.itemLabel} from ${evalRes.originLabel}!`,
+          },
+          {
+            role: 'npc',
+            text: evalRes.thankYouReply,
+          },
+        ]);
+      }
+    },
+    [grantPlayerCerbucks, grantPlayerXpSilently, handleNpcConversationTurn],
+  );
+  onNpcModalOpeningExpressDeliveryCheckRef.current =
+    applyActiveExpressDeliveryConversationIfMatching;
+
+  const handlePickupExpressDelivery = useCallback(() => {
+    const currentJob = activeCitizenJobRef.current;
+    if (currentJob.kind !== 'express_delivery' || currentJob.stage !== 'pickup_from_sender') return;
+    openCitizenDialogueForId(currentJob.senderCitizenId, 'sesi_chat');
+  }, [openCitizenDialogueForId]);
+
+  const handleCompleteExpressDelivery = useCallback(
+    (fromChatModal = false) => {
+      const currentJob = activeCitizenJobRef.current;
+      if (currentJob.kind !== 'express_delivery') return;
+      if (!fromChatModal) {
+        openCitizenDialogueForId(currentJob.recipientCitizenId, 'sesi_chat');
+        return;
+      }
+      const evalRes = evaluateExpressDeliveryCompletion(currentJob, Date.now());
+      if (!evalRes.canComplete) return;
+
+      soundEngine.playPickup();
+      const cleared: ActiveCitizenJobState = { kind: 'none' };
+      activeCitizenJobRef.current = cleared;
+      setActiveCitizenJob(cleared);
+
+      const scaledDelivery = applySocialJobPayoutScaling(
+        npcClosenessStoreRef.current,
+        'express_delivery',
+        evalRes.totalCerbuck,
+      );
+      grantPlayerCerbucks(scaledDelivery.totalCerbucks);
+      grantPlayerXpSilently(evalRes.xpReward);
+
+      if (evalRes.recipientNpcId) {
+        handleNpcConversationTurn(evalRes.recipientNpcId, evalRes.closenessBonus, 'happy');
+      }
+    },
+    [grantPlayerCerbucks, grantPlayerXpSilently, handleNpcConversationTurn, openCitizenDialogueForId],
+  );
+
+  const handleJobMinigamePass = useCallback(
+    (session: ActiveJobMinigameSession, outcome: JobMinigameOutcome) => {
+      setActiveJobMinigame(null);
+      const current = activeCitizenJobRef.current;
+
+      if (session.kind === 'eco_waste_sorting') {
+        const evalRes = evaluateEcoCleanupCompletion(current);
+        if (!evalRes.canComplete) return;
+        soundEngine.playPickup();
+        const cleared: ActiveCitizenJobState = { kind: 'none' };
+        activeCitizenJobRef.current = cleared;
+        setActiveCitizenJob(cleared);
+        const rawEco = evalRes.cerbuckReward + outcome.skillBonusCerbuck;
+        const scaledEco = applySocialJobPayoutScaling(
+          npcClosenessStoreRef.current,
+          'eco_cleanup',
+          rawEco,
+        );
+        grantPlayerCerbucks(scaledEco.totalCerbucks);
+        grantPlayerXpSilently(evalRes.xpReward);
+        setRakaEcoCleanedBefore(true);
+        try {
+          window.localStorage.setItem('bb_eco_cleaned_v1', '1');
+        } catch {
+          // ignore storage errors
+        }
+        if (hasMetNpcForWork(npcClosenessStoreRef.current, 'raka')) {
+          handleNpcConversationTurn('raka', 6, 'happy');
+          const completionCall = buildBimaEcoCleanupCompletionCallProposal(scaledEco.totalCerbucks);
+          setNpcJobIncomingCallProposal(completionCall);
+          setNpcJobIncomingCallState('ringing');
+        }
+      } else if (
+        (session.kind === 'botanist_watering' || session.kind === 'botanist_lamp_fuse') &&
+        session.spotId
+      ) {
+        const res = completeParkBotanistSpot(current, session.spotId);
+        if (!res.justCompleted) return;
+        soundEngine.playPickup();
+        if (res.allCompleted) {
+          const cleared: ActiveCitizenJobState = { kind: 'none' };
+          activeCitizenJobRef.current = cleared;
+          setActiveCitizenJob(cleared);
+          const rawBotanist = res.cerbuckReward + outcome.skillBonusCerbuck;
+          const scaledBotanist = applySocialJobPayoutScaling(
+            npcClosenessStoreRef.current,
+            'park_botanist',
+            rawBotanist,
+          );
+          grantPlayerCerbucks(scaledBotanist.totalCerbucks);
+          grantPlayerXpSilently(res.xpReward);
+          handleNpcConversationTurn('kenji', res.closenessBonus, 'happy');
+          const bonusParts: string[] = [];
+          if (outcome.skillBonusCerbuck > 0) {
+            bonusParts.push(`+${outcome.skillBonusCerbuck} CB Precision Care`);
+          }
+          if (scaledBotanist.tierBonusCerbucks > 0) {
+            bonusParts.push(`+${scaledBotanist.tierBonusCerbucks} CB ${scaledBotanist.contractBadgeLabel}`);
+          }
+          const bonusNote = bonusParts.length > 0 ? `including ${bonusParts.join(' & ')}` : undefined;
+          setNpcJobIncomingCallProposal(
+            buildCitizenJobCompletionCallProposal(
+              'park_botanist',
+              scaledBotanist.totalCerbucks,
+              bonusNote,
+            ),
+          );
+          setNpcJobIncomingCallState('ringing');
+        } else {
+          if (outcome.skillBonusCerbuck > 0) {
+            grantPlayerCerbucks(outcome.skillBonusCerbuck);
+          }
+          activeCitizenJobRef.current = res.nextState;
+          setActiveCitizenJob(res.nextState);
+        }
+      } else if (session.kind === 'scooter_tuneup') {
+        const evalRes = evaluateScooterRedistributionCompletion(current, Date.now());
+        if (!evalRes.canComplete) return;
+        soundEngine.playPickup();
+        const cleared: ActiveCitizenJobState = { kind: 'none' };
+        activeCitizenJobRef.current = cleared;
+        setActiveCitizenJob(cleared);
+        const rawScooter = evalRes.totalCerbuck + outcome.skillBonusCerbuck;
+        const scaledScooter = applySocialJobPayoutScaling(
+          npcClosenessStoreRef.current,
+          'scooter_redistribution',
+          rawScooter,
+        );
+        grantPlayerCerbucks(scaledScooter.totalCerbucks);
+        grantPlayerXpSilently(evalRes.xpReward);
+        handleNpcConversationTurn('bima', evalRes.closenessBonus, 'happy');
+        const bonusParts: string[] = [];
+        if (evalRes.swiftBonusCerbuck > 0) {
+          bonusParts.push(`+${evalRes.swiftBonusCerbuck} CB Swift Return`);
+        }
+        if (outcome.skillBonusCerbuck > 0) {
+          bonusParts.push(`+${outcome.skillBonusCerbuck} CB Mechanic Bonus`);
+        }
+        if (scaledScooter.tierBonusCerbucks > 0) {
+          bonusParts.push(`+${scaledScooter.tierBonusCerbucks} CB ${scaledScooter.contractBadgeLabel}`);
+        }
+        const bonusNote = bonusParts.length > 0 ? `including ${bonusParts.join(' & ')}` : undefined;
+        setNpcJobIncomingCallProposal(
+          buildCitizenJobCompletionCallProposal(
+            'scooter_redistribution',
+            scaledScooter.totalCerbucks,
+            bonusNote,
+          ),
+        );
+        setNpcJobIncomingCallState('ringing');
+      } else if (session.kind === 'boutique_style_match') {
+        const evalRes = evaluateBoutiqueInventoryCompletion(current, Date.now());
+        if (!evalRes.canComplete) return;
+        soundEngine.playPickup();
+        const cleared: ActiveCitizenJobState = { kind: 'none' };
+        activeCitizenJobRef.current = cleared;
+        setActiveCitizenJob(cleared);
+        const rawBoutique = evalRes.totalCerbuck + outcome.skillBonusCerbuck;
+        const scaledBoutique = applySocialJobPayoutScaling(
+          npcClosenessStoreRef.current,
+          'boutique_inventory_runner',
+          rawBoutique,
+        );
+        grantPlayerCerbucks(scaledBoutique.totalCerbucks);
+        grantPlayerXpSilently(evalRes.xpReward);
+        handleNpcConversationTurn('nadia', evalRes.closenessBonus, 'happy');
+        const bonusParts: string[] = [];
+        if (evalRes.auditBonusCerbuck > 0) {
+          bonusParts.push(`+${evalRes.auditBonusCerbuck} CB Merchandising`);
+        }
+        if (outcome.skillBonusCerbuck > 0) {
+          bonusParts.push(`+${outcome.skillBonusCerbuck} CB Stylist Bonus`);
+        }
+        if (scaledBoutique.tierBonusCerbucks > 0) {
+          bonusParts.push(`+${scaledBoutique.tierBonusCerbucks} CB ${scaledBoutique.contractBadgeLabel}`);
+        }
+        const bonusNote = bonusParts.length > 0 ? `including ${bonusParts.join(' & ')}` : undefined;
+        setNpcJobIncomingCallProposal(
+          buildCitizenJobCompletionCallProposal(
+            'boutique_inventory_runner',
+            scaledBoutique.totalCerbucks,
+            bonusNote,
+          ),
+        );
+        setNpcJobIncomingCallState('ringing');
+      } else if (session.kind === 'residence_calibration' && session.spotId) {
+        const res = completeResidenceInspectorSpot(current, session.spotId);
+        if (!res.justCompleted) return;
+        soundEngine.playPickup();
+        if (res.allCompleted) {
+          const cleared: ActiveCitizenJobState = { kind: 'none' };
+          activeCitizenJobRef.current = cleared;
+          setActiveCitizenJob(cleared);
+          const rawRes = res.cerbuckReward + outcome.skillBonusCerbuck;
+          const scaledRes = applySocialJobPayoutScaling(
+            npcClosenessStoreRef.current,
+            'residence_inspector',
+            rawRes,
+          );
+          grantPlayerCerbucks(scaledRes.totalCerbucks);
+          grantPlayerXpSilently(res.xpReward);
+          handleNpcConversationTurn('hana', res.closenessBonus, 'happy');
+          const bonusParts: string[] = [];
+          if (outcome.skillBonusCerbuck > 0) {
+            bonusParts.push(`+${outcome.skillBonusCerbuck} CB Calibration Bonus`);
+          }
+          if (scaledRes.tierBonusCerbucks > 0) {
+            bonusParts.push(`+${scaledRes.tierBonusCerbucks} CB ${scaledRes.contractBadgeLabel}`);
+          }
+          const bonusNote = bonusParts.length > 0 ? `including ${bonusParts.join(' & ')}` : undefined;
+          setNpcJobIncomingCallProposal(
+            buildCitizenJobCompletionCallProposal(
+              'residence_inspector',
+              scaledRes.totalCerbucks,
+              bonusNote,
+            ),
+          );
+          setNpcJobIncomingCallState('ringing');
+        } else {
+          if (outcome.skillBonusCerbuck > 0) {
+            grantPlayerCerbucks(outcome.skillBonusCerbuck);
+          }
+          activeCitizenJobRef.current = res.nextState;
+          setActiveCitizenJob(res.nextState);
+        }
+      }
+    },
+    [grantPlayerCerbucks, grantPlayerXpSilently, handleNpcConversationTurn],
+  );
+
+  const handleJobMinigameFail = useCallback(
+    (_session: ActiveJobMinigameSession, _outcome: JobMinigameOutcome) => {
+      // Failed after 3 attempts: close cleanly without marking task done or awarding payout
+      setActiveJobMinigame(null);
+    },
+    [],
+  );
+
+  useEffect(() => {
+    const onCitizenJobAction = (ev: Event) => {
+      const detail = (ev as CustomEvent<CitizenJobActionDetail>).detail;
+      if (!detail?.type) return;
+      if (detail.type === 'pickup_trash_spot') {
+        const current = activeCitizenJobRef.current;
+        const collectRes = collectEcoCleanupTrashSpot(current, detail.spotId);
+        if (collectRes.justCollected) {
+          soundEngine.playPickup();
+          activeCitizenJobRef.current = collectRes.nextState;
+          setActiveCitizenJob(collectRes.nextState);
+        }
+      } else if (detail.type === 'deposit_recycle_bin') {
+        const current = activeCitizenJobRef.current;
+        const evalRes = evaluateEcoCleanupCompletion(current);
+        if (!evalRes.canComplete || current.kind !== 'eco_cleanup') return;
+        soundEngine.playUiClick();
+        const collectedSpots = current.spots.filter((s) =>
+          current.collectedSpotIds.includes(s.id),
+        );
+        setActiveJobMinigame(buildEcoWasteSortingMinigameSession({ collectedSpots }));
+      } else if (detail.type === 'collect_harbor_supply') {
+        const current = activeCitizenJobRef.current;
+        const collectRes = collectHarborSupplySpot(current, detail.spotId);
+        if (collectRes.justCollected) {
+          soundEngine.playPickup();
+          activeCitizenJobRef.current = collectRes.nextState;
+          setActiveCitizenJob(collectRes.nextState);
+        }
+      } else if (detail.type === 'deliver_harbor_supply') {
+        const current = activeCitizenJobRef.current;
+        const evalRes = evaluateHarborSeafoodCompletion(current);
+        if (!evalRes.canComplete) return;
+        soundEngine.playPickup();
+        const cleared: ActiveCitizenJobState = { kind: 'none' };
+        activeCitizenJobRef.current = cleared;
+        setActiveCitizenJob(cleared);
+        const scaledHarbor = applySocialJobPayoutScaling(
+          npcClosenessStoreRef.current,
+          'harbor_seafood_supply',
+          evalRes.totalCerbuck,
+        );
+        grantPlayerCerbucks(scaledHarbor.totalCerbucks);
+        grantPlayerXpSilently(evalRes.xpReward);
+        handleNpcConversationTurn('kai', evalRes.closenessBonus, 'happy');
+        const bonusParts: string[] = [];
+        if (evalRes.freshCatchBonusCerbuck > 0) {
+          bonusParts.push(`+${evalRes.freshCatchBonusCerbuck} CB Fresh Catch Bonus`);
+        }
+        if (scaledHarbor.tierBonusCerbucks > 0) {
+          bonusParts.push(`+${scaledHarbor.tierBonusCerbucks} CB ${scaledHarbor.contractBadgeLabel}`);
+        }
+        const bonusNote = bonusParts.length > 0 ? `including ${bonusParts.join(' & ')}` : undefined;
+        setNpcJobIncomingCallProposal(
+          buildCitizenJobCompletionCallProposal(
+            'harbor_seafood_supply',
+            scaledHarbor.totalCerbucks,
+            bonusNote,
+          ),
+        );
+        setNpcJobIncomingCallState('ringing');
+      } else if (detail.type === 'open_photo_camera_for_landmark') {
+        setIsSelfieCameraOpen(true);
+      } else if (detail.type === 'tend_botanist_spot') {
+        const current = activeCitizenJobRef.current;
+        if (current.kind !== 'park_botanist') return;
+        if (current.completedSpotIds.includes(detail.spotId)) return;
+        const spot = current.spots.find((s) => s.id === detail.spotId);
+        if (!spot) return;
+        soundEngine.playUiClick();
+        setActiveJobMinigame(
+          buildParkBotanistMinigameSession({
+            spotId: spot.id,
+            spotLabel: spot.label,
+            districtLabel: spot.districtLabel,
+            taskKind: spot.taskKind,
+          }),
+        );
+      } else if (detail.type === 'retrieve_stray_scooter') {
+        const current = activeCitizenJobRef.current;
+        const res = retrieveStrayScooterSpot(current, detail.spotId);
+        if (res.justRetrieved) {
+          soundEngine.playPickup();
+          activeCitizenJobRef.current = res.nextState;
+          setActiveCitizenJob(res.nextState);
+        }
+      } else if (detail.type === 'return_scooters_to_hub') {
+        const current = activeCitizenJobRef.current;
+        const evalRes = evaluateScooterRedistributionCompletion(current, Date.now());
+        if (!evalRes.canComplete || current.kind !== 'scooter_redistribution') return;
+        soundEngine.playUiClick();
+        setActiveJobMinigame(
+          buildScooterTuneupMinigameSession({
+            scooterCount: current.retrievedSpotIds.length,
+          }),
+        );
+      } else if (detail.type === 'complete_boutique_spot') {
+        const current = activeCitizenJobRef.current;
+        const res = completeBoutiqueInventorySpot(current, detail.spotId);
+        if (res.justCompleted) {
+          soundEngine.playPickup();
+          activeCitizenJobRef.current = res.nextState;
+          setActiveCitizenJob(res.nextState);
+        }
+      } else if (detail.type === 'report_boutique_inventory') {
+        const current = activeCitizenJobRef.current;
+        const evalRes = evaluateBoutiqueInventoryCompletion(current, Date.now());
+        if (!evalRes.canComplete || current.kind !== 'boutique_inventory_runner') return;
+        soundEngine.playUiClick();
+        setActiveJobMinigame(buildBoutiqueStyleMatchMinigameSession());
+      } else if (detail.type === 'inspect_residence_spot') {
+        const current = activeCitizenJobRef.current;
+        if (current.kind !== 'residence_inspector') return;
+        if (current.inspectedSpotIds.includes(detail.spotId)) return;
+        const spot = current.spots.find((s) => s.id === detail.spotId);
+        if (!spot) return;
+        soundEngine.playUiClick();
+        setActiveJobMinigame(
+          buildResidenceCalibrationMinigameSession({
+            spotId: spot.id,
+            spotLabel: spot.label,
+            districtLabel: spot.districtLabel,
+            taskKind: spot.taskKind,
+          }),
+        );
+      } else if (detail.type === 'pickup_express_delivery') {
+        handlePickupExpressDelivery();
+      } else if (detail.type === 'complete_express_delivery') {
+        handleCompleteExpressDelivery(false);
+      } else if (detail.type === 'start_citizen_job') {
+        handleStartCitizenJob(detail.kind);
+      } else if (detail.type === 'start_eco_cleanup') {
+        handleStartEcoCleanupJob();
+      } else if (detail.type === 'start_express_delivery') {
+        handleStartExpressDeliveryJob();
+      } else if (detail.type === 'cancel_active_job') {
+        setActiveJobMinigame(null);
+        handleCancelCitizenJob();
+      }
+    };
+    window.addEventListener(CITIZEN_JOB_ACTION_EVENT, onCitizenJobAction as EventListener);
+    return () => {
+      window.removeEventListener(CITIZEN_JOB_ACTION_EVENT, onCitizenJobAction as EventListener);
+    };
+  }, [
+    grantPlayerCerbucks,
+    grantPlayerXpSilently,
+    handleCancelCitizenJob,
+    handleCompleteExpressDelivery,
+    handleNpcConversationTurn,
+    handlePickupExpressDelivery,
+    handleStartCitizenJob,
+    handleStartEcoCleanupJob,
+    handleStartExpressDeliveryJob,
+  ]);
+
+  const [citizenJobTimerTick, setCitizenJobTimerTick] = useState(0);
+  useEffect(() => {
+    const isTimedJob =
+      activeCitizenJob.kind === 'express_delivery' ||
+      activeCitizenJob.kind === 'scooter_redistribution' ||
+      activeCitizenJob.kind === 'boutique_inventory_runner';
+    if (!isTimedJob) return;
+    const timer = window.setInterval(() => {
+      setCitizenJobTimerTick((t) => t + 1);
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [activeCitizenJob.kind]);
+
+  const activeCitizenJobHudSummary = useMemo(
+    () => formatJobTrackerHudSummary(activeCitizenJob, Date.now()),
+    // citizenJobTimerTick intentionally refreshes timed bonus countdowns
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [activeCitizenJob, citizenJobTimerTick],
+  );
+
+  const activePhotoJobStatus: CitySelfiePhotoJobStatus | null = useMemo(() => {
+    if (activeCitizenJob.kind !== 'city_photojournalist') return null;
+    const px = hud.playerWorldX ?? 0;
+    const pz = hud.playerWorldZ ?? 0;
+    const nearest = findNearestUncapturedPhotoLandmark(activeCitizenJob, px, pz);
+    if (!nearest) return null;
+    return {
+      landmarkLabel: nearest.landmark.label,
+      districtLabel: nearest.landmark.districtLabel,
+      distanceM: nearest.distanceM,
+      inRange: nearest.inRange,
+      capturedCount: activeCitizenJob.capturedLandmarkIds.length,
+      totalCount: activeCitizenJob.landmarks.length,
+      requestedTimeLabel: formatPhotoTimeWindowLabel(activeCitizenJob.requestedTimeWindow),
+      isBonusLightingNow: doesLightingMatchPhotoWindow(
+        lightingPreset,
+        activeCitizenJob.requestedTimeWindow,
+      ),
+    };
+  }, [activeCitizenJob, hud.playerWorldX, hud.playerWorldZ, lightingPreset]);
+
+  const handlePhotoJobCaptured = useCallback(() => {
+    const current = activeCitizenJobRef.current;
+    if (current.kind !== 'city_photojournalist') return;
+    const px = hudRef.current.playerWorldX ?? 0;
+    const pz = hudRef.current.playerWorldZ ?? 0;
+    const res = recordPhotojournalistSnap(current, px, pz, lightingPreset);
+    if (!res.capturedLandmark) return { captured: false };
+    soundEngine.playPickup();
+    if (res.allCaptured) {
+      const cleared: ActiveCitizenJobState = { kind: 'none' };
+      activeCitizenJobRef.current = cleared;
+      setActiveCitizenJob(cleared);
+      setIsSelfieCameraOpen(false);
+      const scaledPhoto = applySocialJobPayoutScaling(
+        npcClosenessStoreRef.current,
+        'city_photojournalist',
+        res.totalCerbuck,
+      );
+      grantPlayerCerbucks(scaledPhoto.totalCerbucks);
+      grantPlayerXpSilently(res.xpReward);
+      handleNpcConversationTurn('mira', res.closenessBonus, 'happy');
+      const bonusParts: string[] = [];
+      if (res.timeBonusCerbuck > 0) {
+        bonusParts.push(`+${res.timeBonusCerbuck} CB Golden Shot Bonus`);
+      }
+      if (scaledPhoto.tierBonusCerbucks > 0) {
+        bonusParts.push(`+${scaledPhoto.tierBonusCerbucks} CB ${scaledPhoto.contractBadgeLabel}`);
+      }
+      const bonusNote = bonusParts.length > 0 ? `including ${bonusParts.join(' & ')}` : undefined;
+      setNpcJobIncomingCallProposal(
+        buildCitizenJobCompletionCallProposal(
+          'city_photojournalist',
+          scaledPhoto.totalCerbucks,
+          bonusNote,
+        ),
+      );
+      setNpcJobIncomingCallState('ringing');
+      return {
+        captured: true,
+        completed: true,
+        message: `All landmarks captured! Mira is calling with ${scaledPhoto.totalCerbucks} CB.`,
+      };
+    }
+    activeCitizenJobRef.current = res.nextState;
+    setActiveCitizenJob(res.nextState);
+    const bonusText = res.earnedTimeBonus ? ' (+20 CB Golden Shot!)' : '';
+    return {
+      captured: true,
+      completed: false,
+      message: `Captured ${res.capturedLandmark.label}${bonusText}`,
+    };
+  }, [grantPlayerCerbucks, grantPlayerXpSilently, handleNpcConversationTurn, lightingPreset]);
 
   const saveDailyMissions = useCallback((nextState: DailyMissionsState) => {
     dailyMissionsStateRef.current = nextState;
@@ -6798,7 +7921,11 @@ export default function App() {
     if (cafeShiftState.totalOrdersServedEver > prevCafeOrdersServedRef.current) {
       completeDailyMission('work_cafe');
       if (!tariCafeOnboardingRef.current.shiftCompleted) {
-        persistTariCafeOnboarding({ metInCafe: true, shiftCompleted: true });
+        persistTariCafeOnboarding({
+          metInCafe: true,
+          shiftCompleted: true,
+          thankedAfterShift: false,
+        });
         // Unlock progressive closeness with Tari permanently + award shift-buddy opening warmth.
         const boostRes = recordNpcConversation(npcClosenessStoreRef.current, 'tari', {
           closenessDelta: 12,
@@ -7495,6 +8622,7 @@ export default function App() {
       ownedHouseStyle,
       placement: interiorPlacement,
       onboardingCompleted: onboardingStep === 'completed',
+      isSoloTutorial: isSoloTutorialSession,
       characterGender,
       playerDisplayName: playerDisplayName.trim() || 'CITIZEN',
       characterSelectPreviewName:
@@ -7536,6 +8664,7 @@ export default function App() {
     hud.nearWalletId,
     playerUid,
     worldTransitionCount,
+    isSoloTutorialSession,
   ]);
 
   useEffect(() => {
@@ -7621,9 +8750,25 @@ export default function App() {
     }
     setIsLoadingDeedLedger(true);
     try {
-      const ledger = await fetchNftSubAccountLedgerFromChain(cleanToken, 'optimistic');
+      const ledger = await fetchGamepassNftLedgerFromSupabase(cleanToken);
       if (ledger) {
-        setOnChainDeedLedger(ledger);
+        setOnChainDeedLedger({
+          token_id: ledger.tokenId || cleanToken,
+          sub_account_id: ledger.embeddedWalletAddress || hudRef.current.nearWalletId || '',
+          pending_payout_respite: String(ledger.pendingPayoutRespite ?? 0),
+          total_earned_respite: String(ledger.totalEarnedRespite ?? 0),
+          total_paid_out_respite: String(ledger.totalPaidOutRespite ?? 0),
+          key_epoch: 1,
+          ownership_history: (ledger.ownershipHistory ?? []).map((entry, idx) => ({
+            from_account: entry.fromWallet,
+            to_account: entry.toWallet,
+            tx_hash: entry.txSignature,
+            timestamp_ms: Date.parse(entry.timestampIso) || Date.now(),
+            settled_payout_respite: String(entry.settledPayoutRespite ?? 0),
+            transferred_treasury_respite: String(entry.transferredTreasuryRespite ?? 0),
+            new_key_epoch: idx + 1,
+          })),
+        });
       }
     } finally {
       setIsLoadingDeedLedger(false);
@@ -7632,110 +8777,25 @@ export default function App() {
 
   const refreshOnChainBalances = useCallback(
     async (accountOverride?: string) => {
-      const targetAccount = (accountOverride || hudRef.current.nearWalletId || playerUid || '')
-        .trim()
-        .toLowerCase();
-      if (!targetAccount) return;
-
-      const nep245Ids = MERCHANT_CATALOG_ITEMS.filter((i) => i.tokenId.startsWith('nep245:')).map(
-        (i) => i.tokenId,
+      const targetAccount = normalizeSolanaAddress(
+        accountOverride || hudRef.current.nearWalletId || playerUid || '',
       );
-      const [
-        accountView,
-        liveRespiteStr,
-        hanaStatus,
-        liveEstate,
-        nep245Counts,
-        liveGamepassVerify,
-      ] = await Promise.all([
-        fetchNearAccountView(targetAccount, 'optimistic'),
-        fetchNep141Balance(NEAR_CONFIG.nep141RespiteContractId, targetAccount, 'optimistic'),
-        fetchHanaTreasuryStatus(targetAccount, 'optimistic'),
-        fetchCerriaMarketEstate(targetAccount, 'optimistic').catch(() => null),
-        fetchOwnedNep245CatalogCounts(targetAccount, nep245Ids, 'optimistic').catch(() => null),
-        verifyNep171GamepassOwnership(targetAccount).catch(() => null),
-      ]);
+      if (!targetAccount || !isValidSolanaAddress(targetAccount)) return;
 
-      const floor = pendingPostClaimFloorRef.current;
-      const floorActive =
-        floor !== null &&
-        floor.accountId === targetAccount &&
-        Date.now() < floor.expiresAtMs;
+      const balances = await fetchSolanaBalances(targetAccount, {
+        cluster: walletClusterChoice,
+      }).catch(() => null);
 
-      if (accountView) {
-        const liveNear = Number(accountView.amount) / 1e24;
-        if (Number.isFinite(liveNear)) {
-          const roundedNear = Number(liveNear.toFixed(4));
-          if (floorActive && roundedNear < floor.expectedMinNear) {
-            // Asynchronous NEAR transfer receipt is still settling; keep optimistic display.
-          } else {
-            if (floor && floor.accountId === targetAccount && roundedNear >= floor.expectedMinNear) {
-              pendingPostClaimFloorRef.current = null;
-            }
-            setNearTestnetBalance(roundedNear);
-          }
-        }
-      }
-
-      if (liveRespiteStr !== null) {
-        const parsedRespite = Number(liveRespiteStr);
-        if (Number.isFinite(parsedRespite)) {
-          const adjusted = Math.max(
-            0,
-            Math.round((parsedRespite + readCasinoRespiteDelta(targetAccount)) * 100) / 100,
-          );
-          respiteBalanceRef.current = adjusted;
-          setRespiteBalance(adjusted);
-        }
-      }
-
-      if (hanaStatus.verified) {
-        if (hanaStatus.callerAlreadyClaimed) {
-          setHanaWelcomeNearClaimed(true);
-        } else if (!floorActive) {
-          setHanaWelcomeNearClaimed(false);
-        }
-      }
-
-      const activeWalletNow = (hudRef.current.nearWalletId || '').trim().toLowerCase();
-      if (activeWalletNow && activeWalletNow === targetAccount) {
-        const deedTokenId =
-          liveGamepassVerify?.token?.tokenId || liveEstate?.house_deed?.deed_token_id || null;
-        if (liveGamepassVerify?.verified || liveEstate?.owns_house || deedTokenId) {
-          setHasHouseOwnership(true);
-          const { resolvedStyle, isOnChainLocked } = resolveOwnedHouseStyle({
-            onChainHouseStyle: liveGamepassVerify?.houseStyle ?? null,
-            localSavedStyle: ownedHouseStyleRef.current ?? readHouseStyleLocally(targetAccount),
-          });
-          setOwnedHouseStyle(resolvedStyle);
-          setIsOnChainHouseStyleLocked(isOnChainLocked);
-          if (isOnChainLocked || !ownedHouseStyleRef.current) {
-            setHouseArchitectureStyle(resolvedStyle);
-          }
-          persistHouseStyleLocally(targetAccount, resolvedStyle);
-          if (deedTokenId) {
-            setHud((prev) =>
-              prev.nearHasGamepassNft && prev.nearGamepassTokenId === deedTokenId
-                ? prev
-                : { ...prev, nearHasGamepassNft: true, nearGamepassTokenId: deedTokenId },
-            );
-          }
-          dispatchBuddyAction(
-            `nearSyncWalletSession:${targetAccount}:1:${deedTokenId || ''}:${resolvedStyle}`,
-          );
-        }
-        if (nep245Counts) {
-          setOwnedMerchantItemIds((prev) => {
-            const next = mergeOwnedCatalogWithChainNep245(prev, nep245Counts);
-            return next.length === prev.length && next.every((v, i) => v === prev[i])
-              ? prev
-              : next;
-          });
-        }
+      if (balances) {
+        const roundedSol = Number(balances.sol.toFixed(4));
+        nearTestnetBalanceRef.current = roundedSol;
+        setNearTestnetBalance(roundedSol);
+        setUsdcBalance(Number(balances.usdc.toFixed(2)));
       }
     },
-    [dispatchBuddyAction, persistHouseStyleLocally, playerUid, readHouseStyleLocally],
+    [playerUid, walletClusterChoice],
   );
+  refreshOnChainBalancesRef.current = refreshOnChainBalances;
 
   useEffect(() => {
     const unsub = subscribeToMarketTransactions(() => {
@@ -7798,12 +8858,16 @@ export default function App() {
         return;
       }
 
-      // Guest Mode = City Tour + Talk to NPCs only: hide/lock Wallet, My Things, Missions, Social Chat, etc.
-      if (isGuestTourMode && app !== 'home' && app !== 'settings') {
+      // Guest Mode = City Tour + Talk to NPCs + Token Check; lock Wallet, My Things, Missions, Social Chat, etc.
+      if (isGuestTourMode && app !== 'home' && app !== 'settings' && app !== 'token_check') {
         soundEngine.playUiClick();
         closeSmartphone();
         setOnboardingStep('auth_choice');
         return;
+      }
+
+      if (app === 'token_check') {
+        completeDailyMission('check_market_pulse' as DailyMissionId);
       }
 
       setIsQuickPoseModalOpen(false);
@@ -7861,6 +8925,7 @@ export default function App() {
       }
     },
     [
+      isGuestTourMode,
       isSmartphoneOsOpen,
       activeSmartphoneApp,
       closeSmartphone,
@@ -7949,7 +9014,7 @@ export default function App() {
         silentRestore?: boolean;
         googleEmail?: string;
         onboardingMode?: 'social_invisible' | 'wallet_selector';
-        preverifiedResult?: NearWalletConnectionResult;
+        walletSource?: SolanaWalletSource;
       },
     ) => {
       if (!options?.silentRestore) {
@@ -7957,7 +9022,8 @@ export default function App() {
       }
       const wasGuestBeforeLogin = !hudRef.current.nearWalletId;
       setWalletConnectError(null);
-      const cleanInput = rawWalletInput.trim().toLowerCase();
+      // Strictly preserve Solana Base58 character casing!
+      const cleanInput = normalizeSolanaAddress(rawWalletInput);
       if (!cleanInput) {
         setIsNearWalletSelectorOpen(true);
         return;
@@ -7968,7 +9034,7 @@ export default function App() {
         explicitGoogleEmail && explicitGoogleEmail.includes('@')
           ? explicitGoogleEmail
           : cleanInput.includes('@')
-            ? cleanInput
+            ? cleanInput.toLowerCase()
             : typeof window !== 'undefined'
               ? window.localStorage.getItem('bb_connected_google_email_v2') || ''
               : '';
@@ -7981,42 +9047,57 @@ export default function App() {
         setConnectedGoogleEmail(resolvedEmail);
       }
 
-      const normalizedWallet = options?.preverifiedResult?.accountId
-        ? options.preverifiedResult.accountId.trim().toLowerCase()
-        : cleanInput;
-
-      pendingPostClaimFloorRef.current = null;
-      setIsVerifyingNearWallet(true);
-      const detectedNet: NearNetworkId = normalizedWallet.endsWith('.near')
-        ? 'mainnet'
-        : walletNetworkChoice;
+      const normalizedWallet = cleanInput;
       const isCitizenInvisible = options?.onboardingMode === 'social_invisible';
-      const accountView = await fetchNearAccountView(normalizedWallet, 'optimistic');
-      setNearOnChainAccountView(accountView);
+      const resolvedSource: SolanaWalletSource =
+        options?.walletSource ??
+        (isCitizenInvisible ? 'privy_embedded' : 'external_wallet_standard');
 
-      if (!accountView && !isCitizenInvisible) {
-        setIsVerifyingNearWallet(false);
+      if (!isValidSolanaAddress(normalizedWallet) && !isCitizenInvisible) {
         if (!options?.silentRestore) {
           setWalletConnectError(
-            `Account "${normalizedWallet}" was not found on NEAR ${detectedNet} RPC.`,
+            'Enter or connect a valid Solana wallet address (32–44 Base58 characters).',
           );
         }
         return;
       }
 
-      const rawNearTokens = accountView ? Number(accountView.amount) / 1e24 : isCitizenInvisible ? 0.08 : 0;
-      const resolvedConnectNear = Number.isFinite(rawNearTokens) ? Number(rawNearTokens.toFixed(4)) : 0;
-      nearTestnetBalanceRef.current = resolvedConnectNear;
-      setNearTestnetBalance(resolvedConnectNear);
-      if (isCitizenInvisible && !accountView) {
-        for (const delayMs of [1500, 3200]) {
-          window.setTimeout(() => {
-            void refreshOnChainBalances(normalizedWallet);
-          }, delayMs);
-        }
+      pendingPostClaimFloorRef.current = null;
+      setIsVerifyingSolanaWallet(true);
+      setActiveWalletSource(resolvedSource);
+      if (isValidSolanaAddress(normalizedWallet)) {
+        saveActiveSolanaWalletRecord({
+          walletAddress: normalizedWallet,
+          providerKind:
+            resolvedSource === 'privy_embedded'
+              ? 'privy_embedded'
+              : resolvedSource === 'read_only'
+                ? 'read_only'
+                : 'solana',
+          providerName:
+            resolvedSource === 'privy_embedded'
+              ? 'Google Wallet'
+              : resolvedSource === 'read_only'
+                ? 'View Only'
+                : 'Solana Wallet',
+        });
       }
 
-      const normalizedDefaultName = normalizedWallet.split('.')[0].toUpperCase();
+      const solBalances = isValidSolanaAddress(normalizedWallet)
+        ? await fetchSolanaBalances(normalizedWallet, { cluster: walletClusterChoice }).catch(
+            () => null,
+          )
+        : null;
+
+      const resolvedConnectSol = solBalances ? Number(solBalances.sol.toFixed(4)) : 0;
+      const resolvedConnectUsdc = solBalances ? Number(solBalances.usdc.toFixed(2)) : 0;
+      nearTestnetBalanceRef.current = resolvedConnectSol;
+      setNearTestnetBalance(resolvedConnectSol);
+      setUsdcBalance(resolvedConnectUsdc);
+
+      const normalizedDefaultName = isValidSolanaAddress(normalizedWallet)
+        ? formatShortSolanaAddress(normalizedWallet, 4, 4)
+        : normalizedWallet.split('.')[0].toUpperCase();
       let savedLocalProfile: { displayName: string; gender: 'male' | 'female' } | null = null;
       if (typeof window !== 'undefined') {
         try {
@@ -8026,8 +9107,9 @@ export default function App() {
               string,
               { displayName: string; gender: 'male' | 'female' }
             >;
-            if (parsed[normalizedWallet]) {
-              savedLocalProfile = parsed[normalizedWallet];
+            const entry = parsed[normalizedWallet] ?? parsed[normalizedWallet.toLowerCase()];
+            if (entry) {
+              savedLocalProfile = entry;
             }
           }
         } catch {
@@ -8035,80 +9117,47 @@ export default function App() {
         }
       }
 
-      const nep245TokenIds = MERCHANT_CATALOG_ITEMS.filter((i) =>
-        i.tokenId.startsWith('nep245:'),
-      ).map((i) => i.tokenId);
-      const [
-        onChainRespiteRaw,
-        onChainEstate,
-        gamepassVerify,
-        hanaStatus,
-        remoteProfile,
-        onChainNep245Counts,
-        loginMarketTxs,
-      ] = await Promise.all([
-        fetchNep141Balance(NEAR_CONFIG.nep141RespiteContractId, normalizedWallet, 'optimistic'),
-        fetchCerriaMarketEstate(normalizedWallet, 'optimistic'),
-        verifyNep171GamepassOwnership(normalizedWallet),
-        fetchHanaTreasuryStatus(normalizedWallet, 'optimistic'),
+      const [remoteProfile, loginMarketTxs] = await Promise.all([
         fetchOrCreatePlayerProfile({
           nearAccountId: normalizedWallet,
           displayName: savedLocalProfile?.displayName || normalizedDefaultName,
           authMode: isCitizenInvisible ? 'social_invisible' : 'wallet_selector',
           email: resolvedEmail || undefined,
         }),
-        fetchOwnedNep245CatalogCounts(normalizedWallet, nep245TokenIds, 'optimistic').catch(
-          () => null,
-        ),
         fetchMarketTransactionsFromSupabase(normalizedWallet, 30).catch(() => []),
       ]);
-      // Only a VERIFIED treasury read may move the claimed flag: the
-      // status helper falls back to callerAlreadyClaimed=false when the
-      // RPC view fails, and trusting that fallback resurrected the
-      // starter-bonus card for players who had already claimed.
+
       const hasOffChainTesterClaim = loginMarketTxs.some(
         (tx) =>
-          (tx.action_type === 'claim_tester_welcome_pass' &&
-            Number(tx.amount || 0) > 0 &&
-            Boolean(tx.near_tx_hash)) ||
+          (tx.action_type === 'claim_tester_welcome_pass' && Number(tx.amount || 0) > 0) ||
           tx.action_type === 'claim_starter_pack' ||
           tx.action_type === 'claim_starter_near',
       );
-      if (hanaStatus.verified || hasOffChainTesterClaim) {
-        const verifiedClaimed = Boolean(hanaStatus.callerAlreadyClaimed || hasOffChainTesterClaim);
-        setHanaWelcomeNearClaimed(verifiedClaimed);
-        if (verifiedClaimed) {
-          try {
-            window.localStorage.setItem(`bb_hana_tester_pass_claimed_v2:${normalizedWallet}`, '1');
-          } catch {
-            // ignore storage failures
-          }
+      if (hasOffChainTesterClaim) {
+        setHanaWelcomeNearClaimed(true);
+        try {
+          window.localStorage.setItem(`bb_hana_tester_pass_claimed_v2:${normalizedWallet}`, '1');
+        } catch {
+          // ignore storage failures
         }
       }
-      const hasAuthoritativeOnChainBalance =
-        Boolean(accountView) || onChainRespiteRaw !== null || onChainEstate !== null;
-      const estateRespite = Number(onChainEstate?.respite_balance || '0') || 0;
-      const onChainRespite = Math.max(0, Number(onChainEstate?.respite_balance || '0') || 0, estateRespite, Number(onChainRespiteRaw || '0') || 0);
-      if (hasAuthoritativeOnChainBalance) {
-        const adjustedOnChainRespite = Math.max(
-          0,
-          Math.round((onChainRespite + readCasinoRespiteDelta(normalizedWallet)) * 100) / 100,
-        );
-        respiteBalanceRef.current = adjustedOnChainRespite;
-        setRespiteBalance(adjustedOnChainRespite);
-      }
+
+      const baseRespite = Number(remoteProfile?.respite_balance ?? 0) || 0;
+      const adjustedRespite = Math.max(
+        0,
+        Math.round((baseRespite + readCasinoRespiteDelta(normalizedWallet)) * 100) / 100,
+      );
+      respiteBalanceRef.current = adjustedRespite;
+      setRespiteBalance(adjustedRespite);
 
       const ownsCercoinGlassHouse = Boolean(
         remoteProfile?.owned_token_ids?.includes('private_house_deed') ||
           remoteProfile?.unlocked_skins?.includes('house_style:glass_modern') ||
           loginMarketTxs.some((tx) => tx.item_id === 'private_house_deed'),
       );
-      const ownsHouseVerified = Boolean(
-        gamepassVerify.verified || onChainEstate?.owns_house || ownsCercoinGlassHouse,
-      );
-      const verifiedTokenId =
-        gamepassVerify.token?.tokenId ?? onChainEstate?.house_deed?.deed_token_id ?? null;
-      setIsVerifyingNearWallet(false);
+      const ownsHouseVerified = ownsCercoinGlassHouse;
+      const verifiedTokenId: string | null = ownsHouseVerified ? 'sol:deed:ownership' : null;
+      setIsVerifyingSolanaWallet(false);
 
       const dbGenderTag = remoteProfile?.unlocked_skins?.find(
         (s) => s === 'gender:male' || s === 'gender:female',
@@ -8146,7 +9195,7 @@ export default function App() {
 
       const { resolvedStyle: restoredHouseStyle, isOnChainLocked: isHouseStyleOnChainLocked } =
         resolveOwnedHouseStyle({
-          onChainHouseStyle: gamepassVerify.houseStyle,
+          onChainHouseStyle: null,
           unlockedSkins: remoteProfile?.unlocked_skins,
           marketTransactions: loginMarketTxs,
           localSavedStyle: readHouseStyleLocally(normalizedWallet),
@@ -8169,10 +9218,9 @@ export default function App() {
         nearGamepassTokenId: verifiedTokenId,
       }));
 
-      const reconciledOwnedIds = mergeOwnedCatalogWithChainNep245(
-        Array.isArray(remoteProfile?.owned_token_ids) ? remoteProfile.owned_token_ids : [],
-        onChainNep245Counts,
-      );
+      const reconciledOwnedIds = Array.isArray(remoteProfile?.owned_token_ids)
+        ? remoteProfile.owned_token_ids
+        : [];
       if (remoteProfile) {
         setSupabaseConnected(true);
         const restoredIdentity = parseProfileIdentityFromSkinsTags(remoteProfile.unlocked_skins);
@@ -8234,7 +9282,6 @@ export default function App() {
             window.dispatchEvent(new CustomEvent(SOCIAL_GRAPH_UPDATED_EVENT));
           }
         }
-        // Reconcile any friend request acceptance letters delivered while offline
         void fetchLettersForAccount(normalizedWallet).then((inboxLetters) => {
           if (!inboxLetters || inboxLetters.length === 0) return;
           const { nextGraph, newlyAddedFriends } = reconcileAcceptedFriendLetters(
@@ -8255,9 +9302,7 @@ export default function App() {
               nearAccountId: normalizedWallet,
               cerbuckBalance: remoteProfile.cerbuck_balance,
               cercoinBalance: remoteProfile.cercoin_balance,
-              respiteBalance: hasAuthoritativeOnChainBalance
-                ? onChainRespite
-                : remoteProfile.respite_balance,
+              respiteBalance: remoteProfile.respite_balance,
               unlockedSkins: buildProfileUnlockedSkins(
                 finalGender,
                 restoredHouseStyle,
@@ -8277,37 +9322,19 @@ export default function App() {
             (!Array.isArray(remoteProfile.unlocked_skins) ||
               !remoteProfile.unlocked_skins.includes(expectedHouseSkinTag)),
         );
-        if (!hasAuthoritativeOnChainBalance) {
-          setRespiteBalance(remoteProfile.respite_balance);
-        }
-        if ((hasAuthoritativeOnChainBalance && remoteProfile.respite_balance !== onChainRespite) || needsHouseSkinSync) {
+        if (needsHouseSkinSync) {
           void syncPlayerBalancesToSupabase({
             nearAccountId: normalizedWallet,
             cerbuckBalance: remoteProfile.cerbuck_balance,
             cercoinBalance: remoteProfile.cercoin_balance,
-            respiteBalance: hasAuthoritativeOnChainBalance ? onChainRespite : remoteProfile.respite_balance,
-            unlockedSkins: needsHouseSkinSync
-              ? buildProfileUnlockedSkins(finalGender, restoredHouseStyle, remoteProfile.unlocked_skins)
-              : undefined,
+            respiteBalance: remoteProfile.respite_balance,
+            unlockedSkins: buildProfileUnlockedSkins(
+              finalGender,
+              restoredHouseStyle,
+              remoteProfile.unlocked_skins,
+            ),
           });
         }
-        const hasServerSoulboundPass = reconciledOwnedIds.includes(
-          CERRIA_TESTER_WELCOME_PASS_ITEM_ID,
-        );
-        if (hasServerSoulboundPass) {
-          setHanaWelcomeNearClaimed(true);
-          try {
-            window.localStorage.setItem(`bb_hana_tester_pass_claimed_v2:${normalizedWallet}`, '1');
-          } catch {
-            // ignore storage failures
-          }
-        }
-        setOwnedMerchantItemIds(
-          QA_UNLOCK_ALL_PURCHASABLE_ITEMS
-            ? Array.from(new Set([...QA_ALL_UNLOCKED_MERCHANT_IDS, ...reconciledOwnedIds]))
-            : reconciledOwnedIds,
-        );
-      } else if (onChainNep245Counts) {
         const hasServerSoulboundPass = reconciledOwnedIds.includes(
           CERRIA_TESTER_WELCOME_PASS_ITEM_ID,
         );
@@ -8330,9 +9357,41 @@ export default function App() {
         persistWalletProfileLocally(normalizedWallet, finalName, finalGender, resolvedEmail);
       }
 
+      const skipOnboardingUrl =
+        hasExplicitWeatherQueryOverrides() ||
+        (typeof window !== 'undefined' &&
+          new URLSearchParams(window.location.search).get('skipOnboarding') === '1');
+      const verifiedWelcomeClaimedForTutorial = Boolean(
+        hasOffChainTesterClaim ||
+          reconciledOwnedIds.includes(CERRIA_TESTER_WELCOME_PASS_ITEM_ID),
+      );
+      const hasVeteranProgress = Boolean(
+        hasJoinedLiveWorld(normalizedWallet.toLowerCase()) ||
+          hasCompletedHanaOnboardingTour(normalizedWallet.toLowerCase()) ||
+          verifiedWelcomeClaimedForTutorial ||
+          ownsHouseVerified ||
+          (remoteProfile?.cercoin_balance ?? 0) > 0 ||
+          reconciledOwnedIds.length > 0,
+      );
+      const shouldEnterSoloTutorial = !skipOnboardingUrl && !hasVeteranProgress;
+      pendingSoloTutorialRef.current = shouldEnterSoloTutorial;
+
       setIsNearWalletSelectorOpen(false);
       if (onboardingStepRef.current !== 'completed' || wasGuestBeforeLogin) {
-        // Fly camera smoothly from live city tour (or guest tour location) back into West Plaza spawn!
+        if (shouldEnterSoloTutorial) {
+          setIsSoloTutorialSession(true);
+          visitedHanaInSoloTutorialRef.current = false;
+          if (!hasExplicitWeatherQueryOverrides()) {
+            lockWeatherForSoloTutorial();
+          }
+        } else {
+          markJoinedLiveWorld(normalizedWallet.toLowerCase());
+          setIsSoloTutorialSession(false);
+          setTutorialStage('none');
+          if (!hasExplicitWeatherQueryOverrides()) {
+            syncWeatherToLiveWorldClock();
+          }
+        }
         beginPlazaFlyToOnboarding(entryDecision.flyTargetMode, entryDecision.nextStepAfterFly);
       } else {
         setOnboardingStep('completed');
@@ -8342,7 +9401,26 @@ export default function App() {
       void fetchGamepassNftLedgerFromSupabase(verifiedTokenId || undefined).then(
         (remoteLedger) => {
           if (remoteLedger) {
-            setNep171Ledger(remoteLedger);
+            setNep171Ledger({
+              ...EMPTY_CITIZEN_PASS_LEDGER,
+              tokenId: remoteLedger.tokenId,
+              ownerNearAccount: remoteLedger.ownerWalletAddress || normalizedWallet,
+              subAccountId: remoteLedger.embeddedWalletAddress || normalizedWallet,
+              network: remoteLedger.cluster ?? walletClusterChoice,
+              treasuryRespite: remoteLedger.treasuryRespite,
+              totalEarnedRespite: remoteLedger.totalEarnedRespite,
+              totalPaidOutRespite: remoteLedger.totalPaidOutRespite,
+              pendingPayoutRespite: remoteLedger.pendingPayoutRespite,
+              lastTransferTxHash: remoteLedger.lastTransferTxSignature,
+              ownershipHistory: (remoteLedger.ownershipHistory ?? []).map((entry) => ({
+                fromAccount: entry.fromWallet,
+                toAccount: entry.toWallet,
+                txHash: entry.txSignature,
+                timestampIso: entry.timestampIso,
+                settledPayoutRespite: entry.settledPayoutRespite,
+                transferredTreasuryRespite: entry.transferredTreasuryRespite,
+              })),
+            });
           } else {
             setNep171Ledger((prev) => ({
               ...prev,
@@ -8362,8 +9440,7 @@ export default function App() {
       persistHouseStyleLocally,
       persistWalletProfileLocally,
       readHouseStyleLocally,
-      refreshOnChainBalances,
-      walletNetworkChoice,
+      walletClusterChoice,
     ],
   );
 
@@ -8372,7 +9449,11 @@ export default function App() {
     authenticated: privyAuthenticated,
     user: privyUser,
     logout: privyLogout,
+    solanaWalletAddress: privySolanaWalletAddress,
+    createSolanaWallet: createPrivySolanaWallet,
+    signAndSendSolanaTransaction: signAndSendPrivySolanaTransaction,
   } = useSafePrivy();
+  signAndSendPrivySolanaTxRef.current = signAndSendPrivySolanaTransaction;
   const pendingPrivyGoogleFlowRef = useRef<boolean>(false);
 
   const resolveAndRestoreExistingGoogleWallet = useCallback(
@@ -8386,30 +9467,27 @@ export default function App() {
           // ignore
         }
         setConnectedGoogleEmail(cleanEmail);
+      }
 
+      // 1. Prefer Privy's live Embedded Solana Wallet (auto-created on Google login, zero seed phrase!)
+      if (privySolanaWalletAddress && isValidSolanaAddress(privySolanaWalletAddress)) {
+        await handleConnectWalletAndEnterLobby(privySolanaWalletAddress, {
+          silentRestore: true,
+          googleEmail: cleanEmail || undefined,
+          onboardingMode: 'social_invisible',
+          walletSource: 'privy_embedded',
+        });
+        return true;
+      }
+
+      if (cleanEmail && cleanEmail.includes('@') && typeof window !== 'undefined') {
         const remoteProfile = await fetchPlayerProfileByEmail(cleanEmail);
-        if (remoteProfile && remoteProfile.near_account_id) {
-          if (remoteProfile.near_account_id.endsWith('.buddiesblitz.testnet')) {
-            // Heal the invisible-wallet key for this browser/origin: the
-            // relayer co-key registers the current session key as FullAccess
-            // when it is missing, so signing never detours to an external
-            // wallet. Fast no-op when the key is already registered.
-            try {
-              await Promise.race([
-                spawnSubAccountOnChainViaMaster({
-                  handle: remoteProfile.near_account_id.split('.')[0],
-                  email: cleanEmail,
-                }),
-                new Promise((resolve) => window.setTimeout(resolve, 4000)),
-              ]);
-            } catch {
-              // ignore — restore continues regardless
-            }
-          }
+        if (remoteProfile?.near_account_id && isValidSolanaAddress(remoteProfile.near_account_id)) {
           await handleConnectWalletAndEnterLobby(remoteProfile.near_account_id, {
             silentRestore: true,
             googleEmail: cleanEmail,
             onboardingMode: 'social_invisible',
+            walletSource: 'privy_embedded',
           });
           return true;
         }
@@ -8418,11 +9496,12 @@ export default function App() {
           const rawEmailMap = window.localStorage.getItem('bb_wallet_by_google_email_v2');
           const emailMap: Record<string, string> = rawEmailMap ? JSON.parse(rawEmailMap) : {};
           const localMappedWallet = emailMap[cleanEmail];
-          if (localMappedWallet) {
+          if (localMappedWallet && isValidSolanaAddress(localMappedWallet)) {
             await handleConnectWalletAndEnterLobby(localMappedWallet, {
               silentRestore: true,
               googleEmail: cleanEmail,
               onboardingMode: 'social_invisible',
+              walletSource: 'privy_embedded',
             });
             return true;
           }
@@ -8454,8 +9533,38 @@ export default function App() {
       beginPlazaFlyToOnboarding('character_select', 'guest_character_select');
       return false;
     },
-    [beginPlazaFlyToOnboarding, handleConnectWalletAndEnterLobby, isCustomGuestNameEdited],
+    [
+      beginPlazaFlyToOnboarding,
+      handleConnectWalletAndEnterLobby,
+      isCustomGuestNameEdited,
+      privySolanaWalletAddress,
+    ],
   );
+
+  // When Privy finishes creating the embedded Solana wallet after Google OAuth, bind it immediately
+  useEffect(() => {
+    if (
+      privyAuthenticated &&
+      privySolanaWalletAddress &&
+      isValidSolanaAddress(privySolanaWalletAddress) &&
+      !hudRef.current.nearWalletId &&
+      onboardingStepRef.current === 'auth_choice'
+    ) {
+      const email = privyUser?.google?.email || privyUser?.email?.address || connectedGoogleEmail;
+      void handleConnectWalletAndEnterLobby(privySolanaWalletAddress, {
+        silentRestore: true,
+        googleEmail: email || undefined,
+        onboardingMode: 'social_invisible',
+        walletSource: 'privy_embedded',
+      });
+    }
+  }, [
+    connectedGoogleEmail,
+    handleConnectWalletAndEnterLobby,
+    privyAuthenticated,
+    privySolanaWalletAddress,
+    privyUser,
+  ]);
 
   const {
     initGoogleOAuth,
@@ -8470,7 +9579,7 @@ export default function App() {
 
       if (pendingPrivyGoogleFlowRef.current || hasPendingRedirect || !wasAlreadyAuthenticated) {
         pendingPrivyGoogleFlowRef.current = false;
-        setIsVerifyingNearWallet(false);
+        setIsVerifyingSolanaWallet(false);
         void resolveAndRestoreExistingGoogleWallet(googleEmail);
       } else if (googleEmail) {
         setConnectedGoogleEmail(googleEmail);
@@ -8485,7 +9594,7 @@ export default function App() {
     },
     onError: (err) => {
       pendingPrivyGoogleFlowRef.current = false;
-      setIsVerifyingNearWallet(false);
+      setIsVerifyingSolanaWallet(false);
       if (typeof window !== 'undefined') {
         try {
           window.sessionStorage.removeItem('bb_pending_privy_google_login');
@@ -8523,7 +9632,7 @@ export default function App() {
 
       if (privyReady && !privyAuthenticated) {
         pendingPrivyGoogleFlowRef.current = true;
-        setIsVerifyingNearWallet(true);
+        setIsVerifyingSolanaWallet(true);
         if (typeof window !== 'undefined') {
           try {
             window.sessionStorage.setItem('bb_pending_privy_google_login', '1');
@@ -8536,7 +9645,7 @@ export default function App() {
           return;
         } catch (err) {
           pendingPrivyGoogleFlowRef.current = false;
-          setIsVerifyingNearWallet(false);
+          setIsVerifyingSolanaWallet(false);
           const oauthRes = await signInWithSupabaseGoogle();
           if (oauthRes.started) {
             return;
@@ -8550,15 +9659,15 @@ export default function App() {
         }
       }
 
-      setIsVerifyingNearWallet(true);
+      setIsVerifyingSolanaWallet(true);
       const oauthRes = await signInWithSupabaseGoogle();
-      setIsVerifyingNearWallet(false);
+      setIsVerifyingSolanaWallet(false);
       if (oauthRes.started) {
         return;
       }
       setWalletConnectError(
         oauthRes.error ||
-          'Google OAuth is not available in this session. Select your character and Citizen Username below.',
+          'Google OAuth is not available in this session. Connect Phantom or Solflare, or continue as Guest.',
       );
     },
     [
@@ -8571,43 +9680,36 @@ export default function App() {
     ],
   );
 
-  const handleDirectConnectExternalNearWallet = useCallback(async () => {
+  const handleDirectConnectExternalSolanaWallet = useCallback(async () => {
     soundEngine.playUiClick();
     setWalletConnectError(null);
-    setIsOpeningExternalNearWallet(true);
-    try {
-      const result = await connectWithNearConnectorModal('testnet');
-      await handleConnectWalletAndEnterLobby(result.accountId, {
-        onboardingMode: 'wallet_selector',
-      });
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err ?? '');
-      const lower = msg.toLowerCase();
-      if (
-        msg &&
-        !lower.includes('cancel') &&
-        !lower.includes('closed') &&
-        !lower.includes('dismiss')
-      ) {
-        setWalletConnectError(msg);
-      }
-    } finally {
-      setIsOpeningExternalNearWallet(false);
-    }
-  }, [handleConnectWalletAndEnterLobby]);
-
-  useEffect(() => {
-    const unsubSigningWallet = onNearSigningWalletConnected((walletRes) => {
-      if (walletRes?.accountId) {
-        void handleConnectWalletAndEnterLobby(walletRes.accountId, {
-          silentRestore: true,
-          preverifiedResult: walletRes,
+    const installed = detectInstalledSolanaWallets().filter((w) => w.installed);
+    if (installed.length === 1) {
+      setIsOpeningExternalSolanaWallet(true);
+      try {
+        const res = await connectExternalSolanaWallet(installed[0].kind);
+        await handleConnectWalletAndEnterLobby(res.walletAddress, {
+          onboardingMode: 'wallet_selector',
+          walletSource: 'external_wallet_standard',
         });
+        return;
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err ?? '');
+        const lower = msg.toLowerCase();
+        if (
+          msg &&
+          !lower.includes('cancel') &&
+          !lower.includes('closed') &&
+          !lower.includes('reject')
+        ) {
+          setWalletConnectError(msg);
+        }
+      } finally {
+        setIsOpeningExternalSolanaWallet(false);
       }
-    });
-    return () => {
-      unsubSigningWallet();
-    };
+      return;
+    }
+    setIsNearWalletSelectorOpen(true);
   }, [handleConnectWalletAndEnterLobby]);
 
   useEffect(() => {
@@ -8615,27 +9717,19 @@ export default function App() {
     if (typeof window !== 'undefined') {
       void (async () => {
         try {
-          const params = new URLSearchParams(window.location.search);
-          const callbackAccountId = params.get('account_id');
-          if (callbackAccountId) {
-            await handleConnectWalletAndEnterLobby(callbackAccountId, { silentRestore: true });
-            return;
-          }
-
-          // Keep Live Landing Page visible on fresh visit; only verify signer state quietly
           const explicitlyLoggedOut =
             window.localStorage.getItem('bb_explicit_logged_out_v1') === '1';
           if (explicitlyLoggedOut) return;
 
-          const restoredSigner = await restoreConnectedNearSigningWallet('testnet');
-          if (!cancelled && restoredSigner?.accountId) {
-            const acc = restoredSigner.accountId.trim().toLowerCase();
+          const activeRec = getActiveSolanaWalletRecord();
+          if (!cancelled && activeRec && isValidSolanaAddress(activeRec.walletAddress)) {
+            const acc = activeRec.walletAddress;
             setSavedWalletSummary((prev) =>
-              prev && prev.walletId === acc
+              prev && sameSolanaAddress(prev.walletId, acc)
                 ? prev
                 : {
                     walletId: acc,
-                    displayName: acc.split('.')[0].toUpperCase(),
+                    displayName: formatShortSolanaAddress(acc, 4, 4),
                     gender: 'male',
                   },
             );
@@ -9228,67 +10322,52 @@ export default function App() {
         setSubWalletHandleDraft('');
       }
       setOnboardingStep('provisioning_subwallet');
-      setOnboardingLoadingProgress(22);
-      setSubWalletProvisionStageLabel('Creating your player account...');
+      setOnboardingLoadingProgress(25);
+      setSubWalletProvisionStageLabel('Setting up your Solana citizen wallet...');
 
-      const stageTimer1 = window.setTimeout(() => {
-        setOnboardingLoadingProgress(56);
-        setSubWalletProvisionStageLabel(
-          isAutoProvision || !cleanHandle
-            ? 'Activating your player account...'
-            : `Activating ${cleanHandle}.${NEAR_CONFIG.masterAccountId}...`,
-        );
-      }, 380);
+      let resolvedSolanaWallet =
+        privySolanaWalletAddress && isValidSolanaAddress(privySolanaWalletAddress)
+          ? privySolanaWalletAddress
+          : '';
 
-      const provisioned = isAutoProvision
-        ? await provisionUniqueCitizenSubAccount({
-            displayName: cleanCitizenName,
-            email: activeEmail || undefined,
-          })
-        : await spawnSubAccountOnChainViaMaster({
-            handle: cleanHandle,
-            email: activeEmail || undefined,
-            strictUniqueHandle: true,
-          });
-      window.clearTimeout(stageTimer1);
+      if (!resolvedSolanaWallet && privyAuthenticated) {
+        try {
+          setOnboardingLoadingProgress(55);
+          resolvedSolanaWallet = await createPrivySolanaWallet();
+        } catch {
+          // Fallback to opening SolanaWalletModal if Privy embedded wallet is not configured in local dev
+        }
+      }
 
-      if (!provisioned.ok || !provisioned.subAccountId) {
+      if (!resolvedSolanaWallet) {
         soundEngine.playHit();
-        setOnboardingStep(isAutoProvision ? 'guest_character_select' : 'subwallet_naming');
+        setOnboardingStep('auth_choice');
+        setIsNearWalletSelectorOpen(true);
         setWalletConnectError(
-          provisioned.error ||
-            'Could not finish setting up your account. Please try again.',
+          'Connect Phantom or Solflare, or configure Privy Google Embedded Wallet to continue.',
         );
         return;
       }
 
-      const walletId = provisioned.subAccountId.toLowerCase();
-      cleanHandle = walletId.split('.')[0] || cleanHandle;
-      setSubWalletHandleDraft(cleanHandle);
+      const walletId = normalizeSolanaAddress(resolvedSolanaWallet);
       pendingPostClaimFloorRef.current = null;
       setOnboardingLoadingProgress(85);
       setSubWalletProvisionStageLabel('Loading Central Plaza...');
 
-      const [accountView, hanaStatus] = await Promise.all([
-        fetchNearAccountView(walletId, 'optimistic'),
-        fetchHanaTreasuryStatus(walletId, 'optimistic'),
-      ]);
-      const nearTokens = accountView ? Number(accountView.amount) / 1e24 : 0.08;
-      const resolvedInitialNear = Number.isFinite(nearTokens) ? Number(nearTokens.toFixed(4)) : 0.08;
-      nearTestnetBalanceRef.current = resolvedInitialNear;
-      setNearTestnetBalance(resolvedInitialNear);
+      const solBalances = await fetchSolanaBalances(walletId, {
+        cluster: walletClusterChoice,
+      }).catch(() => null);
+      const resolvedInitialSol = solBalances ? Number(solBalances.sol.toFixed(4)) : 0;
+      const resolvedInitialUsdc = solBalances ? Number(solBalances.usdc.toFixed(2)) : 0;
+      nearTestnetBalanceRef.current = resolvedInitialSol;
+      setNearTestnetBalance(resolvedInitialSol);
+      setUsdcBalance(resolvedInitialUsdc);
+      setActiveWalletSource('privy_embedded');
       setRespiteBalance(0);
       setCercoinBalance(0);
       setHasHouseOwnership(false);
       setOwnedHouseStyle(null);
       setIsOnChainHouseStyleLocked(false);
-      if (hanaStatus.verified) {
-        setHanaWelcomeNearClaimed(Boolean(hanaStatus.callerAlreadyClaimed));
-      }
-
-      window.setTimeout(() => {
-        void refreshOnChainBalances(walletId);
-      }, 2000);
 
       setPlayerUid(walletId);
       setWalletConnectInput(walletId);
@@ -9312,8 +10391,6 @@ export default function App() {
       }).then((profile) => {
         if (profile) {
           setSupabaseConnected(true);
-          // Restore the stored balances locally and write back the SAME
-          // values: signing in on a new browser must never wipe CERBUCK/CERCOIN.
           setCercoinBalance(profile.cercoin_balance);
           restoreCerbuckFromProfile(profile.cerbuck_balance);
           void loadSavedHouseInterior(walletId, profile.owned_token_ids ?? []);
@@ -9334,24 +10411,49 @@ export default function App() {
 
       setOnboardingLoadingProgress(100);
       soundEngine.playPickup();
+      const skipOnboardingUrl =
+        hasExplicitWeatherQueryOverrides() ||
+        (typeof window !== 'undefined' &&
+          new URLSearchParams(window.location.search).get('skipOnboarding') === '1');
+      if (skipOnboardingUrl) {
+        pendingSoloTutorialRef.current = false;
+        setIsSoloTutorialSession(false);
+        setTutorialStage('none');
+        markJoinedLiveWorld(walletId.toLowerCase());
+        if (!hasExplicitWeatherQueryOverrides()) {
+          syncWeatherToLiveWorldClock();
+        }
+      } else {
+        pendingSoloTutorialRef.current = true;
+        setIsSoloTutorialSession(true);
+        visitedHanaInSoloTutorialRef.current = false;
+        if (!hasExplicitWeatherQueryOverrides()) {
+          lockWeatherForSoloTutorial();
+        }
+      }
       setOnboardingStep('completed');
       setGameState('playing');
-      if (!hasCompletedHanaOnboardingTour(walletId)) {
-        setHanaTourPhase('welcome');
-        setHanaTourStepIdx(0);
-      } else {
-        setTutorialStage('go_to_hana');
+      if (!skipOnboardingUrl) {
+        if (!hasCompletedHanaOnboardingTour(walletId.toLowerCase())) {
+          setHanaTourPhase('welcome');
+          setHanaTourStepIdx(0);
+        } else {
+          setTutorialStage('go_to_hana');
+        }
       }
     },
     [
       buildProfileUnlockedSkins,
       characterGender,
       connectedGoogleEmail,
+      createPrivySolanaWallet,
       dispatchBuddyAction,
       persistWalletProfileLocally,
       playerDisplayName,
-      refreshOnChainBalances,
+      privyAuthenticated,
+      privySolanaWalletAddress,
       subWalletHandleDraft,
+      walletClusterChoice,
     ],
   );
 
@@ -9386,7 +10488,7 @@ export default function App() {
       return;
     }
 
-    // Google Login Flow: automatically provision `<displayName>.buddiesblitz.testnet` behind the scenes
+    // Google Login Flow: automatically activate Privy Embedded Solana Wallet behind the scenes
     if (onboardingAuthMode === 'wallet') {
       void handleProvisionSubWalletAndShowWelcome({
         autoFromDisplayName: true,
@@ -9407,6 +10509,12 @@ export default function App() {
     setIsOnChainHouseStyleLocked(false);
     setHanaWelcomeNearClaimed(false);
     setTutorialStage('none');
+    pendingSoloTutorialRef.current = false;
+    setIsSoloTutorialSession(false);
+    visitedHanaInSoloTutorialRef.current = false;
+    if (!hasExplicitWeatherQueryOverrides()) {
+      syncWeatherToLiveWorldClock();
+    }
     setOnboardingAuthMode('guest');
     setOnboardingLoadingProgress(10);
     setOnboardingStep('entering_lobby');
@@ -9437,7 +10545,7 @@ export default function App() {
   ]);
 
   const handleClaimHanaWelcomeNear = useCallback(async () => {
-    const actorAccount = (hudRef.current.nearWalletId || playerUid || '').trim().toLowerCase();
+    const actorAccount = normalizeSolanaAddress(hudRef.current.nearWalletId || playerUid || '');
     if (!actorAccount) {
       return {
         ok: false,
@@ -9448,30 +10556,23 @@ export default function App() {
       };
     }
 
-    const preClaimNear = nearTestnetBalanceRef.current;
-
-    // Bound the wait: the wallet/RPC signing path can hang indefinitely,
-    // which left the claim button stuck on "Claiming..." forever. On
-    // timeout the player gets a clear message and the button frees up;
-    // if the transaction did land, the next verified sync shows the
-    // pack as claimed.
-    const claimRes = await Promise.race([
-      claimHanaWelcomeNearOnChain(actorAccount),
-      new Promise<Awaited<ReturnType<typeof claimHanaWelcomeNearOnChain>>>((resolve) => {
-        window.setTimeout(() => {
-          resolve({
-            ok: false,
-            txHash: '',
-            explorerUrl: '',
-            amountNear: 0,
-            error:
-              'The claim took too long to answer. If your wallet completed it, the bonus will show as claimed shortly — please reopen this panel in a moment.',
-          });
-        }, 90000);
-      }),
-    ]);
-    if (!claimRes.ok) {
-      return claimRes;
+    const actionRes = await executeSolanaMarketAction({
+      signerAccountId: actorAccount,
+      methodName: 'buy_starter_pack',
+      args: { item_id: CERRIA_TESTER_WELCOME_PASS_ITEM_ID },
+      lamports: solToLamports(0.05),
+      tokenAmountUi: 0.05,
+      tokenSymbol: 'SOL',
+      amountUsd: 0.05 * liveSolUsdPrice,
+    });
+    if (!actionRes.ok) {
+      return {
+        ok: false,
+        txHash: '',
+        explorerUrl: '',
+        amountNear: 0,
+        error: actionRes.error || 'Starter pack claim was cancelled.',
+      };
     }
 
     setHanaWelcomeNearClaimed(true);
@@ -9488,71 +10589,39 @@ export default function App() {
     ownedMerchantItemIdsRef.current = nextOwnedTokensWithPass;
     setOwnedMerchantItemIds(nextOwnedTokensWithPass);
 
-    if (claimRes.alreadyClaimed) {
-      void syncPlayerBalancesToSupabase({
-        nearAccountId: actorAccount,
-        cerbuckBalance: hudRef.current.gold,
-        cercoinBalance: cercoinBalanceRef.current,
-        respiteBalance: respiteBalanceRef.current,
-        ownedTokenIds: nextOwnedTokensWithPass,
-      });
-      return claimRes;
-    }
-
-    const updatedView = await fetchNearAccountView(actorAccount, 'optimistic');
-    const observedNear =
-      updatedView && Number.isFinite(Number(updatedView.amount) / 1e24)
-        ? Number(updatedView.amount) / 1e24
-        : null;
-    const reconciled = resolvePostClaimNearBalance({
-      previousNearBalance: preClaimNear,
-      observedNearBalance: observedNear,
-      grantAmountNear: claimRes.amountNear,
-    });
-    if (!reconciled.receiptConfirmedOnChain && claimRes.amountNear > 0) {
-      pendingPostClaimFloorRef.current = {
-        accountId: actorAccount,
-        expectedMinNear: reconciled.pendingFloorNear,
-        expiresAtMs: Date.now() + 12000,
-      };
-      for (const delayMs of [1200, 2800, 5000]) {
-        window.setTimeout(() => {
-          void refreshOnChainBalances(actorAccount);
-        }, delayMs);
-      }
-    } else {
-      pendingPostClaimFloorRef.current = null;
-    }
-    nearTestnetBalanceRef.current = reconciled.nextNearBalance;
-    setNearTestnetBalance(reconciled.nextNearBalance);
-
-    // Gasless Cerria Tester Welcome Pass: +1.50 NEAR on-chain + 1,000 CerBucks + 350 CerCoins + Soulbound Pass (1x per account).
-    const starterCerbuck = claimRes.amountCerbuck ?? 1000;
-    const starterCercoin = claimRes.amountCercoin ?? 350;
+    // Cerria Solana Citizen Starter Pass: +1,000 CerBucks + 350 CerCoins + 100 RESPITE (1x per wallet).
+    const starterCerbuck = 1000;
+    const starterCercoin = 350;
+    const starterRespite = 100;
     const prevCerbuck = Math.max(0, Math.floor(hudRef.current.gold || 0));
-    const nextCerbuck = Math.max(
-      prevCerbuck + starterCerbuck,
-      typeof claimRes.cerbuckBalance === 'number' ? Math.floor(claimRes.cerbuckBalance) : 0,
-    );
+    const nextCerbuck = prevCerbuck + starterCerbuck;
     restoreCerbuckFromProfile(nextCerbuck);
 
-    const nextCercoin = Math.max(
-      cercoinBalanceRef.current + starterCercoin,
-      typeof claimRes.cercoinBalance === 'number' ? Math.floor(claimRes.cercoinBalance) : 0,
-    );
+    const nextCercoin = cercoinBalanceRef.current + starterCercoin;
     cercoinBalanceRef.current = nextCercoin;
     setCercoinBalance(nextCercoin);
+
+    const nextRespite = respiteBalanceRef.current + starterRespite;
+    respiteBalanceRef.current = nextRespite;
+    setRespiteBalance(nextRespite);
 
     void syncPlayerBalancesToSupabase({
       nearAccountId: actorAccount,
       cerbuckBalance: nextCerbuck,
       cercoinBalance: nextCercoin,
-      respiteBalance: respiteBalanceRef.current,
+      respiteBalance: nextRespite,
       ownedTokenIds: nextOwnedTokensWithPass,
     });
 
-    return claimRes;
-  }, [playerUid, connectedGoogleEmail, refreshOnChainBalances, restoreCerbuckFromProfile]);
+    return {
+      ok: true,
+      txHash: actionRes.txHash,
+      explorerUrl: actionRes.explorerUrl,
+      amountNear: 0.05,
+      amountCerbuck: starterCerbuck,
+      amountCercoin: starterCercoin,
+    };
+  }, [executeSolanaMarketAction, liveSolUsdPrice, playerUid, restoreCerbuckFromProfile]);
 
   // Starter-seed repair (30 Nov 2026): the on-chain Hana claim is
   // permanent, but its off-chain seed (+100 CerBucks, +20 CerCoins) is
@@ -9642,11 +10711,31 @@ export default function App() {
       setOnboardingLoadingProgress(100);
       setOnboardingStep('completed');
       const tourAcct = (hudRef.current.nearWalletId || playerUid || '').trim().toLowerCase();
-      if (tourAcct && !hasCompletedHanaOnboardingTour(tourAcct) && !hanaWelcomeNearClaimed) {
-        setHanaTourPhase('welcome');
-        setHanaTourStepIdx(0);
+      if (
+        onboardingAuthModeRef.current === 'wallet' &&
+        tourAcct &&
+        pendingSoloTutorialRef.current
+      ) {
+        setIsSoloTutorialSession(true);
+        visitedHanaInSoloTutorialRef.current = false;
+        if (!hasExplicitWeatherQueryOverrides()) {
+          lockWeatherForSoloTutorial();
+        }
+        if (!hasCompletedHanaOnboardingTour(tourAcct) && !hanaWelcomeNearClaimedRef.current) {
+          setHanaTourPhase('welcome');
+          setHanaTourStepIdx(0);
+        } else {
+          setTutorialStage('go_to_hana');
+        }
       } else {
-        setTutorialStage('go_to_hana');
+        if (tourAcct) {
+          markJoinedLiveWorld(tourAcct);
+        }
+        setIsSoloTutorialSession(false);
+        setTutorialStage('none');
+        if (!hasExplicitWeatherQueryOverrides()) {
+          syncWeatherToLiveWorldClock();
+        }
       }
     }, 1150);
     return () => {
@@ -9855,10 +10944,13 @@ export default function App() {
     if (activeSpecialModal === 'npc_merchant' && merchantLocation === 'beach_house') {
       completeDailyMission('meet_kai');
       if (!kaiPhoneState.met) {
+        setKaiSessionIsFirstMeet(true);
         persistKaiPhoneState({ ...kaiPhoneState, met: true });
         setKaiIncomingCall('idle');
         soundEngine.stopPhoneRing();
       }
+    } else if (activeSpecialModal !== 'npc_merchant') {
+      setKaiSessionIsFirstMeet(false);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeSpecialModal, merchantLocation, kaiPhoneState.met, completeDailyMission]);
@@ -9901,6 +10993,8 @@ export default function App() {
 
   const fishingCastTimersRef = useRef<number[]>([]);
   const lastCastLaunchAtRef = useRef<number>(0);
+  const requireManualRecastReleaseRef = useRef<boolean>(false);
+  const recastLockedUntilMsRef = useRef<number>(0);
   const clearFishingCastTimers = useCallback(() => {
     for (const tid of fishingCastTimersRef.current) {
       window.clearTimeout(tid);
@@ -10018,6 +11112,12 @@ export default function App() {
       });
       setCaughtFishBucket((prev) => [caught, ...prev].slice(0, 20));
       completeDailyMission('go_fishing');
+      // Flexible Harbor Seafood Supply integration: catching a fish counts as a supply pack + Fresh Catch Bonus!
+      const harborFishRes = recordHarborFreshFishCatch(activeCitizenJobRef.current);
+      if (harborFishRes.counted) {
+        activeCitizenJobRef.current = harborFishRes.nextState;
+        setActiveCitizenJob(harborFishRes.nextState);
+      }
       setFishingHintMessage(null);
       window.dispatchEvent(
         new CustomEvent('shoreline-fishing-landed', {
@@ -10038,6 +11138,10 @@ export default function App() {
           'The fish broke free! Keep tension inside the Green Band (30%-85%).',
       );
     }
+    // Require a fresh manual [E] press to cast again — never auto-recast after landing or losing a fish
+    requireManualRecastReleaseRef.current = true;
+    recastLockedUntilMsRef.current = performance.now() + FISHING_MANUAL_RECAST_COOLDOWN_MS;
+    setIsChargingCast(false);
     setIsHoldingReel(false);
     setFishingMinigame(null);
     setFishingPhase('idle');
@@ -10129,7 +11233,7 @@ export default function App() {
       const tExpire = window.setTimeout(() => {
         setFishingPhase((curr) => {
           if (curr !== 'bite') return curr;
-          setFishingHintMessage('Missed the bite. Press [F] to cast again.');
+          setFishingHintMessage('Missed the bite. Press [E] to cast again.');
           return 'idle';
         });
       }, expireDelayMs);
@@ -10305,21 +11409,25 @@ export default function App() {
       }
       const listingId = `kai-${serverSessionId}`;
       const cleanPrice = Math.max(1, Math.round(agreedPriceRespite));
-      const listRes = await executeMarketContractCallOnChain({
+      const listRes = await executeSolanaMarketAction({
         signerAccountId: actorAccount || undefined,
         methodName: 'list_fish_nft',
         args: {
           listing_id: listingId,
           token_id: fish.nftTokenId,
-          price_respite: String(cleanPrice),
+          price: String(cleanPrice),
         },
+        tokenAmountUi: cleanPrice,
+        tokenSymbol: 'RESPITE',
+        amountUsd: respiteToUsd(cleanPrice),
       });
       if (!listRes.ok) return { ok: false as const, reason: 'failed' };
       const pullListingBack = async () => {
-        await executeMarketContractCallOnChain({
+        await executeSolanaMarketAction({
           signerAccountId: actorAccount || undefined,
           methodName: 'unlist_fish_nft',
           args: { listing_id: listingId },
+          skipConfirm: true,
         }).catch(() => null);
       };
       try {
@@ -10345,20 +11453,11 @@ export default function App() {
         await pullListingBack();
         return { ok: false as const, reason: 'failed' };
       }
-      // Kai owns the fish now and the RESPITE landed in the player's
-      // contract balance — re-read it from chain (wallet principle).
       setCaughtFishBucket((prev) => prev.filter((f) => f.id !== fish.id));
-      const resolvedActor = listRes.signerAccountId || actorAccount;
-      const liveRespiteStr = await fetchNep141Balance(
-        NEAR_CONFIG.nep141RespiteContractId,
-        resolvedActor,
-      ).catch(() => null);
-      if (liveRespiteStr !== null) {
-        setRespiteBalance(Math.max(0, Number(liveRespiteStr) || 0));
-      }
+      setRespiteBalance((prev) => Math.max(0, prev + cleanPrice));
       return { ok: true as const };
     },
-    [playerUid],
+    [executeSolanaMarketAction, playerUid],
   );
 
   const getKaiTradeContext = useCallback(
@@ -10514,9 +11613,9 @@ export default function App() {
         }
       }
       if (!attestation) return false;
-      const res = await executeMarketContractCallOnChain({
+      const res = await executeSolanaMarketAction({
         signerAccountId: actorAccount || undefined,
-        methodName: 'mint_fish_nft_attested',
+        methodName: 'certify_fish_collectible',
         args: {
           token_id: nftTokenId,
           species_id: fish.speciesId,
@@ -10575,15 +11674,22 @@ export default function App() {
     [cercoinBalance, ownedMerchantItemIds, playerUid, respiteBalance],
   );
 
-  // Keyboard support (KeyF or Space while fishing) for Shoreline Hold-to-Charge, Strike & Hold-to-Reel
+  // Keyboard support (KeyE primary, KeyF fallback, or Space during active fishing)
+  // for Shoreline Hold-to-Charge, Strike & Hold-to-Reel with strict manual re-cast after catch
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (!isPreloadComplete) return;
       const tag = (document.activeElement as HTMLElement | null)?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
-      if (lastCaughtFishToast && (e.code === 'Space' || e.code === 'Enter' || e.code === 'KeyF')) {
+      if (
+        lastCaughtFishToast &&
+        (e.code === 'KeyE' || e.code === 'KeyF' || e.code === 'Space' || e.code === 'Enter')
+      ) {
+        if (e.repeat) return;
         e.preventDefault();
         soundEngine.playUiClick();
+        requireManualRecastReleaseRef.current = true;
+        recastLockedUntilMsRef.current = performance.now() + 260;
         setLastCaughtFishToast(null);
         return;
       }
@@ -10594,7 +11700,7 @@ export default function App() {
       ) {
         return;
       }
-      if (e.code === 'KeyF' || (fishingPhase !== 'idle' && e.code === 'Space')) {
+      if (isFishingControlKeyCode(e.code, fishingPhase)) {
         if (e.repeat) return;
         if (fishingPhase === 'fighting') {
           e.preventDefault();
@@ -10602,7 +11708,19 @@ export default function App() {
         } else if (fishingPhase === 'bite' || fishingPhase === 'nibble') {
           e.preventDefault();
           handleTriggerFishingAction();
-        } else if (fishingPhase === 'idle' && e.code === 'KeyF' && caughtFishBucket.length < 20) {
+        } else if (
+          fishingPhase === 'idle' &&
+          isFishingManualCastKeyCode(e.code) &&
+          canStartManualFishingCast({
+            fishingPhase,
+            canCastWithEquippedRod,
+            bucketCount: caughtFishBucket.length,
+            hasCatchModalOpen: Boolean(lastCaughtFishToast),
+            requireManualRecastRelease: requireManualRecastReleaseRef.current,
+            nowMs: performance.now(),
+            recastLockedUntilMs: recastLockedUntilMsRef.current,
+          })
+        ) {
           e.preventDefault();
           ensureFishingRodEquipped();
           setIsChargingCast(true);
@@ -10611,10 +11729,15 @@ export default function App() {
       }
     };
     const onKeyUp = (e: KeyboardEvent) => {
-      if (e.code === 'KeyF' || e.code === 'Space') {
+      if (e.code === 'KeyE' || e.code === 'KeyF' || e.code === 'Space') {
+        if (requireManualRecastReleaseRef.current) {
+          requireManualRecastReleaseRef.current = false;
+          setIsHoldingReel(false);
+          return;
+        }
         if (fishingPhase === 'fighting') {
           setIsHoldingReel(false);
-        } else if (fishingPhase === 'charging') {
+        } else if (fishingPhase === 'charging' && isFishingManualCastKeyCode(e.code)) {
           launchShorelineCast(fishingCastPower);
         }
       }
@@ -10641,6 +11764,7 @@ export default function App() {
 
   const currentAtmosphereViewportTint = evaluateWeatherAndTimeState({
     timeOfDayHours,
+    visualLightingOverride,
     weatherCondition,
     rainIntensityTier,
     cityLightsScale,
@@ -10811,32 +11935,23 @@ export default function App() {
     const priceRespite = HOUSE_OWNERSHIP_PRICE_RESPITE;
     if (respiteBalance < priceRespite) return false;
     const actorAccount = hud.nearWalletId || playerUid;
-    const res = await executeMarketContractCallOnChain({
+    const res = await executeSolanaMarketAction({
       signerAccountId: actorAccount || undefined,
       methodName: 'purchase_citizen_asset',
       args: {
         asset_id: 'house_ownership',
         plan_id: chosenStyle,
-        order_id: null,
+        price: priceRespite,
       },
+      tokenAmountUi: priceRespite,
+      tokenSymbol: 'RESPITE',
+      amountUsd: respiteToUsd(priceRespite),
     });
     if (!res.ok || !res.txHash) return false;
     handleRecordMerchantPurchaseCloseness('hana', priceRespite, 'RESPITE');
     const resolvedActor = res.signerAccountId || hudRef.current.nearWalletId || actorAccount;
-    let nextRespite = Math.max(0, respiteBalance - priceRespite);
-    let deedTokenId = 'nep171:house:ownership';
-    if (resolvedActor) {
-      const [liveRespiteStr, liveEstate] = await Promise.all([
-        fetchNep141Balance(NEAR_CONFIG.nep141RespiteContractId, resolvedActor),
-        fetchCerriaMarketEstate(resolvedActor),
-      ]);
-      if (liveRespiteStr !== null) {
-        nextRespite = Math.max(0, Number(liveRespiteStr) || 0);
-      }
-      if (liveEstate?.house_deed?.deed_token_id) {
-        deedTokenId = liveEstate.house_deed.deed_token_id;
-      }
-    }
+    const nextRespite = Math.max(0, respiteBalance - priceRespite);
+    const deedTokenId = `sol:deed:${chosenStyle}`;
     setRespiteBalance(nextRespite);
     setHasHouseOwnership(true);
     setOwnedHouseStyle(chosenStyle);
@@ -10851,14 +11966,14 @@ export default function App() {
         payload: {
           buyerAccount: resolvedActor,
           sellerName: 'Cerria',
-          sellerAccount: 'buddiesblitz.testnet',
+          sellerAccount: SOLANA_CONFIG.treasuryWallet || 'Cerria Treasury',
           itemName: 'House Ownership Certificate',
           assetKind: 'house',
           houseStyle: chosenStyle,
           deedTokenId,
           priceAmount: priceRespite,
           priceCurrency: 'RESPITE',
-          settlementContract: NEAR_CONFIG.marketContractId,
+          settlementContract: SOLANA_CONFIG.treasuryWallet || 'Solana',
         },
         txHash: res.txHash,
       });
@@ -10913,13 +12028,14 @@ export default function App() {
     const price = Math.floor(Number(priceRespite) || 0);
     if (price < 1 || price > 100000) return false;
     if (assetKind === 'house') {
-      const estate = await fetchCerriaMarketEstate(seller).catch(() => null);
-      const deedId = estate?.house_deed?.deed_token_id || '';
-      if (!deedId) return false;
-      const res = await executeMarketContractCallOnChain({
+      const deedId = hud.nearGamepassTokenId || `sol:deed:${ownedHouseStyle || 'glass_modern'}`;
+      const res = await executeSolanaMarketAction({
         signerAccountId: seller,
         methodName: 'list_property_deed',
-        args: { token_id: deedId, price_respite: String(price) },
+        args: { token_id: deedId, price: String(price) },
+        tokenAmountUi: price,
+        tokenSymbol: 'RESPITE',
+        amountUsd: respiteToUsd(price),
       });
       if (!res.ok) return false;
       setHasHouseOwnership(false);
@@ -10928,10 +12044,13 @@ export default function App() {
     } else {
       const item = MERCHANT_CATALOG_ITEMS.find((i) => i.id === assetId);
       if (!item?.tokenId) return false;
-      const res = await executeMarketContractCallOnChain({
+      const res = await executeSolanaMarketAction({
         signerAccountId: seller,
         methodName: 'list_property_furniture',
-        args: { token_id: item.tokenId, amount: '1', price_respite: String(price) },
+        args: { token_id: item.tokenId, amount: '1', price: String(price) },
+        tokenAmountUi: price,
+        tokenSymbol: 'RESPITE',
+        amountUsd: respiteToUsd(price),
       });
       if (!res.ok) return false;
       setOwnedMerchantItemIds((prev) => {
@@ -10947,10 +12066,10 @@ export default function App() {
     const listing = propertyListings.find((l) => l.id === listingId);
     if (!listing || listing.status !== 'active') return;
     const seller = hud.nearWalletId || '';
-    if (!seller || listing.seller_account.toLowerCase() !== seller.toLowerCase()) return;
+    if (!seller || !sameSolanaAddress(listing.seller_account, seller)) return;
     setBusyPropertyListingId(listing.id);
     try {
-      const res = await executeMarketContractCallOnChain({
+      const res = await executeSolanaMarketAction({
         signerAccountId: seller,
         methodName: 'cancel_property_listing',
         args: { listing_id: listing.id },
@@ -10971,24 +12090,19 @@ export default function App() {
   const handleBuyPropertyListing = async (listing: DbPropertyListingRow): Promise<boolean> => {
     const buyer = hud.nearWalletId || '';
     if (!buyer || listing.status !== 'active') return false;
-    if (listing.seller_account.toLowerCase() === buyer.toLowerCase()) return false;
+    if (sameSolanaAddress(listing.seller_account, buyer)) return false;
     setBusyPropertyListingId(listing.id);
     try {
-      const res = await executeMarketContractCallOnChain({
+      const res = await executeSolanaMarketAction({
         signerAccountId: buyer,
         methodName: 'buy_property',
-        args: { listing_id: listing.id },
+        args: { listing_id: listing.id, price: listing.price_respite },
+        tokenAmountUi: listing.price_respite,
+        tokenSymbol: 'RESPITE',
+        amountUsd: respiteToUsd(listing.price_respite),
       });
       if (!res.ok || !res.txHash) return false;
-      const liveBal = await fetchNep141Balance(
-        NEAR_CONFIG.nep141RespiteContractId,
-        buyer,
-      ).catch(() => null);
-      if (liveBal !== null) {
-        setRespiteBalance(Math.max(0, Number(liveBal) || 0));
-      } else {
-        setRespiteBalance((prev) => Math.max(0, prev - listing.price_respite));
-      }
+      setRespiteBalance((prev) => Math.max(0, prev - listing.price_respite));
       if (listing.asset_kind === 'house') {
         setHasHouseOwnership(true);
         void refreshOnChainBalances(buyer);
@@ -11019,7 +12133,7 @@ export default function App() {
           deedTokenId: listing.asset_kind === 'house' ? listing.asset_id : undefined,
           priceAmount: listing.price_respite,
           priceCurrency: 'RESPITE',
-          settlementContract: NEAR_CONFIG.marketContractId,
+          settlementContract: SOLANA_CONFIG.treasuryWallet || 'Solana',
           paymentTx: res.txHash,
         },
         txHash: res.txHash,
@@ -11081,14 +12195,18 @@ export default function App() {
       setCercoinBalance(nextCercoin);
     } else {
       if (respiteBalance < finalPrice) return { ok: false };
-      const buyRes = await executeMarketContractCallOnChain({
+      const buyRes = await executeSolanaMarketAction({
         signerAccountId: actorAccount || undefined,
         methodName: 'buy_merchant_item',
         args: {
           token_id: item.tokenId,
+          item_id: item.id,
           amount: '1',
-          price_respite: String(finalPrice),
+          price: String(finalPrice),
         },
+        tokenAmountUi: finalPrice,
+        tokenSymbol: 'RESPITE',
+        amountUsd: respiteToUsd(finalPrice),
       });
       if (!buyRes.ok || !buyRes.txHash) return { ok: false };
       onChainBuyReceipt = { txHash: buyRes.txHash, explorerUrl: buyRes.explorerUrl };
@@ -11104,27 +12222,18 @@ export default function App() {
               : merchantLocation === 'central_plaza'
                 ? 'Nadia Central Plaza Hub'
                 : 'Hana Property & Housing',
-          sellerAccount: 'buddiesblitz.testnet',
+          sellerAccount: SOLANA_CONFIG.treasuryWallet || 'Cerria Treasury',
           itemName: item.name,
           itemId: item.id,
           tokenId: item.tokenId,
           assetKind: item.category,
           priceAmount: finalPrice,
           priceCurrency: 'RESPITE',
-          settlementContract: NEAR_CONFIG.marketContractId,
+          settlementContract: SOLANA_CONFIG.treasuryWallet || 'Solana',
         },
         txHash: buyRes.txHash,
       });
-      const resolvedActor = buyRes.signerAccountId || actorAccount;
       nextRespite = Math.max(0, respiteBalance - finalPrice);
-      const liveRespiteStr = await fetchNep141Balance(
-        NEAR_CONFIG.nep141RespiteContractId,
-        resolvedActor,
-        'optimistic',
-      );
-      if (liveRespiteStr !== null) {
-        nextRespite = Math.max(0, Number(liveRespiteStr) || 0);
-      }
       setRespiteBalance(nextRespite);
     }
     const nextOwned = [...ownedMerchantItemIds, item.id];
@@ -11211,88 +12320,218 @@ export default function App() {
     return { ok: true, ...onChainBuyReceipt };
   };
 
+  const handleSwapSolAndRespite = async (
+    direction: 'sol_to_respite' | 'respite_to_sol' | 'usdc_to_respite',
+    inputAmount: number,
+  ) => {
+    const actorAccount = normalizeSolanaAddress(hud.nearWalletId || playerUid || '');
+    const safeIn = Math.max(0, Number(inputAmount) || 0);
+    if (!actorAccount || safeIn <= 0) return null;
+
+    const solToRespiteRate = computeRespitePerSol(liveSolUsdPrice);
+    const isUsdc = direction === 'usdc_to_respite';
+    const isSolToRespite = direction === 'sol_to_respite';
+    const respiteAmount = isUsdc
+      ? Math.max(1, Math.round(safeIn / DEFAULT_RESPITE_USD_ANCHOR))
+      : isSolToRespite
+        ? Math.max(1, Math.round(safeIn * solToRespiteRate))
+        : Math.max(1, Math.round(safeIn));
+    const solAmount = isUsdc
+      ? Number((safeIn / Math.max(1, liveSolUsdPrice)).toFixed(4))
+      : isSolToRespite
+        ? Number(safeIn.toFixed(4))
+        : Number((safeIn / solToRespiteRate).toFixed(4));
+
+    const methodName = isUsdc
+      ? 'swap_usdc_for_respite'
+      : isSolToRespite
+        ? 'swap_sol_for_respite'
+        : 'swap_respite_for_sol';
+
+    const actionRes = await executeSolanaMarketAction({
+      signerAccountId: actorAccount,
+      methodName,
+      args: { amount: String(safeIn), respite_out: String(respiteAmount) },
+      tokenAmountUi: safeIn,
+      tokenSymbol: isUsdc ? 'USDC' : isSolToRespite ? 'SOL' : 'RESPITE',
+      lamports: isSolToRespite ? solToLamports(safeIn) : undefined,
+      amountUsd: isUsdc
+        ? safeIn
+        : isSolToRespite
+          ? safeIn * liveSolUsdPrice
+          : respiteToUsd(safeIn),
+    });
+    if (!actionRes.ok || !actionRes.txHash) return null;
+
+    const resolvedActor = actionRes.signerAccountId || actorAccount;
+    pendingPostClaimFloorRef.current = null;
+    if ((isSolToRespite || isUsdc) && !onboardingSwapDone) {
+      setOnboardingSwapDone(true);
+      try {
+        window.localStorage.setItem(`bb_onboarding_swap_v1:${resolvedActor}`, '1');
+      } catch {
+        // ignore storage failures
+      }
+    }
+
+    const nextSol = isUsdc
+      ? nearTestnetBalance
+      : isSolToRespite
+        ? Math.max(0, Number((nearTestnetBalance - solAmount).toFixed(4)))
+        : Number((nearTestnetBalance + solAmount).toFixed(4));
+    const nextUsdc = isUsdc
+      ? Math.max(0, Number((usdcBalance - safeIn).toFixed(2)))
+      : usdcBalance;
+    const nextRespite =
+      isSolToRespite || isUsdc
+        ? respiteBalance + respiteAmount
+        : Math.max(0, respiteBalance - respiteAmount);
+
+    nearTestnetBalanceRef.current = nextSol;
+    setNearTestnetBalance(nextSol);
+    setUsdcBalance(nextUsdc);
+    setRespiteBalance(nextRespite);
+
+    void syncPlayerBalancesToSupabase({
+      nearAccountId: resolvedActor,
+      cerbuckBalance: hud.gold,
+      cercoinBalance,
+      respiteBalance: nextRespite,
+    });
+    void logMarketTransactionToSupabase({
+      merchant_id: merchantLocation === 'beach_house' ? 'beach_house' : 'lobby_cafe',
+      actor_near_account: resolvedActor,
+      action_type: 'exchange',
+      nep245_token_id: SOLANA_CONFIG.usdcMint,
+      currency: 'RESPITE',
+      amount: respiteAmount,
+      unit_price: isUsdc ? safeIn : solAmount,
+      reasoning_summary: isUsdc
+        ? `Swapped ${safeIn} USDC -> +${respiteAmount} RESPITE on Solana`
+        : isSolToRespite
+          ? `Swapped ${solAmount} SOL -> +${respiteAmount} RESPITE on Solana`
+          : `Swapped ${respiteAmount} RESPITE -> +${solAmount} SOL on Solana`,
+      near_tx_hash: actionRes.txHash,
+    });
+
+    return {
+      ok: true as const,
+      txHash: actionRes.txHash,
+      explorerUrl: actionRes.explorerUrl,
+      accountId: resolvedActor,
+      tokenContractId: SOLANA_CONFIG.usdcMint,
+      nearAmount: solAmount,
+      solAmount,
+      respiteAmount,
+      direction:
+        direction === 'respite_to_sol'
+          ? ('respite_to_near' as const)
+          : ('near_to_respite' as const),
+    };
+  };
+
   const handleSwapNearAndRespite = async (
     direction: 'near_to_respite' | 'respite_to_near',
     inputAmount: number,
   ) => {
-    const actorAccount = hud.nearWalletId || playerUid;
-    const receipt = await executeNearTestnetAndRespiteSwap({
-      direction,
-      signerAccountId: actorAccount || undefined,
+    return handleSwapSolAndRespite(
+      direction === 'near_to_respite' ? 'sol_to_respite' : 'respite_to_sol',
       inputAmount,
-      networkId: walletNetworkChoice,
-    });
-    if (!receipt || !receipt.txHash) return null;
-    const resolvedActor = receipt.accountId || hudRef.current.nearWalletId || actorAccount;
-    pendingPostClaimFloorRef.current = null;
-    if (direction === 'near_to_respite' && !onboardingSwapDone) {
-      setOnboardingSwapDone(true);
-      const swapAccount = (resolvedActor || '').trim().toLowerCase();
-      if (swapAccount) {
-        try {
-          window.localStorage.setItem(`bb_onboarding_swap_v1:${swapAccount}`, '1');
-        } catch {
-          // ignore storage failures
-        }
-      }
-    }
-
-    let nextNear =
-      direction === 'near_to_respite'
-        ? Math.max(0, Number((nearTestnetBalance - receipt.nearAmount).toFixed(4)))
-        : Number((nearTestnetBalance + receipt.nearAmount).toFixed(4));
-    let nextRespite =
-      direction === 'near_to_respite'
-        ? respiteBalance + receipt.respiteAmount
-        : Math.max(0, respiteBalance - receipt.respiteAmount);
-
-    if (resolvedActor) {
-      const [liveAccountView, liveRespiteStr] = await Promise.all([
-        fetchNearAccountView(resolvedActor, 'optimistic'),
-        fetchNep141Balance(NEAR_CONFIG.nep141RespiteContractId, resolvedActor, 'optimistic'),
-      ]);
-      if (liveAccountView) {
-        const liveNear = Number(liveAccountView.amount) / 1e24;
-        if (Number.isFinite(liveNear)) {
-          nextNear = Number(liveNear.toFixed(4));
-        }
-      }
-      if (liveRespiteStr !== null) {
-        const parsedRespite = Number(liveRespiteStr);
-        if (Number.isFinite(parsedRespite)) {
-          nextRespite = parsedRespite;
-        }
-      }
-    }
-
-    nearTestnetBalanceRef.current = nextNear;
-    setNearTestnetBalance(nextNear);
-    setRespiteBalance(nextRespite);
-
-    if (resolvedActor) {
-      void syncPlayerBalancesToSupabase({
-        nearAccountId: resolvedActor,
-        cerbuckBalance: hud.gold,
-        cercoinBalance,
-        respiteBalance: nextRespite,
-      });
-      void logMarketTransactionToSupabase({
-        merchant_id: merchantLocation === 'beach_house' ? 'beach_house' : 'lobby_cafe',
-        actor_near_account: resolvedActor,
-        action_type: 'exchange',
-        nep245_token_id: receipt.tokenContractId,
-        currency: 'RESPITE',
-        amount: receipt.respiteAmount,
-        unit_price: receipt.nearAmount,
-        reasoning_summary:
-          direction === 'near_to_respite'
-            ? `Swapped ${receipt.nearAmount} NEAR Testnet -> +${receipt.respiteAmount} RESPITE (${receipt.tokenContractId})`
-            : `Swapped ${receipt.respiteAmount} RESPITE -> +${receipt.nearAmount} NEAR Testnet (${receipt.tokenContractId})`,
-        near_tx_hash: receipt.txHash,
-      });
-    }
-    return receipt;
+    );
   };
+
+  const handleExecuteSolanaJupiterSwap = useCallback(
+    async (params: {
+      inputMint: string;
+      outputMint: string;
+      inputAmount: number;
+      side: 'buy' | 'sell';
+      symbol: string;
+      quote: { rawQuote?: unknown };
+    }): Promise<{ ok: boolean; txSignature?: string; error?: string }> => {
+      const walletAddress = normalizeSolanaAddress(hudRef.current.nearWalletId || playerUid || '');
+      if (!walletAddress || !isValidSolanaAddress(walletAddress)) {
+        setIsNearWalletSelectorOpen(true);
+        return { ok: false, error: 'Connect a Solana wallet to swap tokens via Jupiter.' };
+      }
+      if (activeWalletSource === 'read_only') {
+        return {
+          ok: false,
+          error: 'View-only mode cannot sign swaps. Connect Google Wallet or Phantom/Solflare.',
+        };
+      }
+      const rawQuoteObj =
+        params.quote?.rawQuote && typeof params.quote.rawQuote === 'object'
+          ? (params.quote.rawQuote as Record<string, unknown>)
+          : null;
+      if (!rawQuoteObj) {
+        return { ok: false, error: 'Missing Jupiter quote payload. Refresh quote and try again.' };
+      }
+
+      const approved = await requestWalletActionConfirmation({
+        signerAccountId: walletAddress,
+        receiverId: SOLANA_CONFIG.treasuryWallet || walletAddress,
+        methodName: 'swap_jupiter',
+        args: { item_id: `${params.side.toUpperCase()} ${params.symbol}` },
+        tokenAmountUi: params.inputAmount,
+        tokenSymbol: params.side === 'buy' ? 'USDC' : params.symbol,
+        tokenMint: params.side === 'buy' ? params.outputMint : params.inputMint,
+      });
+      if (!approved) {
+        return { ok: false, error: 'Swap cancelled.' };
+      }
+
+      try {
+        const { swapTransaction } = await buildJupiterSwap({
+          quoteResponse: rawQuoteObj,
+          userPublicKey: walletAddress,
+        });
+        const txBytes = base64ToBytes(swapTransaction);
+
+        let txSignature = '';
+        if (activeWalletSource === 'privy_embedded') {
+          const sent = await signAndSendPrivySolanaTransaction(txBytes, {
+            address: walletAddress,
+            chain: SOLANA_CONFIG.privyChainId,
+          });
+          txSignature = sent.signatureBase58;
+        } else {
+          const sent = await signAndSendTransactionWithExternalSolanaWallet(txBytes, {
+            cluster: walletClusterChoice,
+          });
+          txSignature = sent.txSignature;
+        }
+
+        void refreshOnChainBalances(walletAddress);
+        void logMarketTransactionToSupabase({
+          merchant_id: 'lobby_cafe',
+          actor_near_account: walletAddress,
+          action_type: 'exchange',
+          item_id: params.symbol,
+          nep245_token_id: params.outputMint,
+          currency: 'RESPITE',
+          amount: params.inputAmount,
+          unit_price: 1,
+          reasoning_summary: `Jupiter ${params.side.toUpperCase()} ${params.symbol} on Solana`,
+          near_tx_hash: txSignature,
+        });
+        return { ok: true, txSignature };
+      } catch (err) {
+        return {
+          ok: false,
+          error: err instanceof Error ? err.message : 'Jupiter swap could not be broadcast.',
+        };
+      }
+    },
+    [
+      activeWalletSource,
+      playerUid,
+      refreshOnChainBalances,
+      requestWalletActionConfirmation,
+      signAndSendPrivySolanaTransaction,
+      walletClusterChoice,
+    ],
+  );
 
   const handleListFishNftOnMarket = async (
     fish: CaughtFishItem,
@@ -11302,14 +12541,17 @@ export default function App() {
     const actorAccount = hud.nearWalletId || playerUid;
     const cleanRespitePrice = Math.max(1, Math.round(priceRespiteInput));
     const listingId = `listing-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`;
-    const res = await executeMarketContractCallOnChain({
+    const res = await executeSolanaMarketAction({
       signerAccountId: actorAccount || undefined,
       methodName: 'list_fish_nft',
       args: {
         listing_id: listingId,
         token_id: fish.nftTokenId,
-        price_respite: String(cleanRespitePrice),
+        price: String(cleanRespitePrice),
       },
+      tokenAmountUi: cleanRespitePrice,
+      tokenSymbol: 'RESPITE',
+      amountUsd: respiteToUsd(cleanRespitePrice),
     });
     if (!res.ok || !res.txHash) return false;
     const resolvedActor = res.signerAccountId || hudRef.current.nearWalletId || actorAccount;
@@ -11363,8 +12605,7 @@ export default function App() {
   ): Promise<boolean> => {
     const actorAccount = hud.nearWalletId || playerUid;
     const isOwnListing =
-      Boolean(actorAccount) &&
-      listing.sellerNearAccount.toLowerCase() === actorAccount.toLowerCase();
+      Boolean(actorAccount) && sameSolanaAddress(listing.sellerNearAccount, actorAccount);
     const listingPriceRespite = Math.max(
       1,
       listing.priceRespite ||
@@ -11375,45 +12616,29 @@ export default function App() {
     if (
       !isOwnListing &&
       actorAccount &&
-      !isActiveWalletReadOnlyObserver() &&
+      activeWalletSource !== 'read_only' &&
       respiteBalance < listingPriceRespite
     ) {
       return false;
     }
 
-    const res = await executeMarketContractCallOnChain({
+    const res = await executeSolanaMarketAction({
       signerAccountId: actorAccount || undefined,
       methodName: isOwnListing ? 'unlist_fish_nft' : 'buy_fish_nft',
       args: {
         listing_id: listing.listingId,
+        price: isOwnListing ? '0' : String(listingPriceRespite),
       },
+      tokenAmountUi: isOwnListing ? undefined : listingPriceRespite,
+      tokenSymbol: 'RESPITE',
+      amountUsd: isOwnListing ? undefined : respiteToUsd(listingPriceRespite),
     });
     if (!res.ok || !res.txHash) return false;
     const resolvedActor = res.signerAccountId || hudRef.current.nearWalletId || actorAccount;
 
     if (!isOwnListing) {
-      let nextRespite = Math.max(0, respiteBalance - listingPriceRespite);
-      if (resolvedActor) {
-        const liveRespiteStr = await fetchNep141Balance(
-          NEAR_CONFIG.nep141RespiteContractId,
-          resolvedActor,
-        );
-        if (liveRespiteStr !== null) {
-          nextRespite = Math.max(0, Number(liveRespiteStr) || 0);
-        }
-      }
+      const nextRespite = Math.max(0, respiteBalance - listingPriceRespite);
       setRespiteBalance(nextRespite);
-      void fetchNep141Balance(
-        NEAR_CONFIG.nep141RespiteContractId,
-        listing.sellerNearAccount,
-      ).then((sellerChainBal) => {
-        if (sellerChainBal !== null) {
-          void mirrorRecipientOnChainRespiteCacheInSupabase(
-            listing.sellerNearAccount,
-            Math.max(0, Number(sellerChainBal) || 0),
-          );
-        }
-      });
       if (resolvedActor) {
         void syncPlayerBalancesToSupabase({
           nearAccountId: resolvedActor,
@@ -11477,11 +12702,13 @@ export default function App() {
   };
 
   const handleLogOutAccount = (shouldCloseSmartphone: boolean) => {
-    void disconnectNearWallet();
+    void disconnectExternalSolanaWallet();
     void signOutSupabaseAuth();
     if (privyAuthenticated) {
       void privyLogout();
     }
+    setActiveWalletSource(null);
+    setUsdcBalance(0);
     setConnectedGoogleEmail("");
     setNearTestnetBalance(0);
     setRespiteBalance(0);
@@ -11531,10 +12758,12 @@ export default function App() {
       walletId={hud.nearWalletId || ""}
       playerUid={playerUid}
       walletConnected={Boolean(hud.nearWalletConnected)}
-      isReadOnlyWallet={isActiveWalletReadOnlyObserver()}
+      isReadOnlyWallet={activeWalletSource === 'read_only'}
       hideBalancesDefault={playerPrivacySettings.hideBalances}
       respiteBalance={respiteBalance}
-      nearBalance={nearTestnetBalance}
+      solBalance={nearTestnetBalance}
+      usdcBalance={usdcBalance}
+      solUsdPrice={liveSolUsdPrice}
       cerbuckBalance={effectiveGold}
       cercoinBalance={cercoinBalance}
       onLogOut={() => handleLogOutAccount(embeddedInPhone)}
@@ -11560,25 +12789,22 @@ export default function App() {
       }}
       respiteTransferStatus={respiteTransferStatus}
       onSendRespite={async () => {
-        const senderId = hud.nearWalletId || playerUid;
+        const senderId = normalizeSolanaAddress(hud.nearWalletId || playerUid || "");
         if (!senderId) {
           setRespiteTransferStatus({
             type: "error",
-            text: "Connect a wallet before sending RESPITE.",
+            text: "Connect a Solana wallet before sending RESPITE.",
           });
           return;
         }
-        const rawTarget = respiteTransferRecipient.trim().toLowerCase();
-        if (!rawTarget) {
+        const targetWallet = normalizeSolanaAddress(respiteTransferRecipient);
+        if (!targetWallet || !isValidSolanaAddress(targetWallet)) {
           setRespiteTransferStatus({
             type: "error",
-            text: "Enter a valid recipient wallet.",
+            text: "Enter a valid Solana wallet address (32–44 Base58 characters).",
           });
           return;
         }
-        const targetWallet = rawTarget.includes(".")
-          ? rawTarget
-          : `${rawTarget}.${NEAR_CONFIG.masterAccountId}`;
         const amt = Math.floor(Number(respiteTransferAmount));
         if (!Number.isFinite(amt) || amt <= 0) {
           setRespiteTransferStatus({
@@ -11595,11 +12821,17 @@ export default function App() {
           return;
         }
         const cleanNote = respiteTransferNote.trim().slice(0, 140);
-        const res = await transferRespiteOnChain({
+        const res = await executeSolanaMarketAction({
           signerAccountId: senderId,
-          receiverId: targetWallet,
-          amountRespite: amt,
-          memo: cleanNote || "Cerria P2P RESPITE Transfer",
+          methodName: "transfer_respite",
+          args: {
+            receiver_id: targetWallet,
+            amount: String(amt),
+            memo: cleanNote || "Cerria P2P RESPITE Transfer",
+          },
+          tokenAmountUi: amt,
+          tokenSymbol: "RESPITE",
+          amountUsd: respiteToUsd(amt),
         });
         if (!res.ok || !res.txHash) {
           setRespiteTransferStatus({
@@ -11608,33 +12840,15 @@ export default function App() {
           });
           return;
         }
-        const liveSenderBal = await fetchNep141Balance(
-          NEAR_CONFIG.nep141RespiteContractId,
-          senderId,
-        );
-        const nextRespite =
-          liveSenderBal !== null
-            ? Math.max(0, Number(liveSenderBal) || 0)
-            : Math.max(0, respiteBalance - amt);
+        const nextRespite = Math.max(0, respiteBalance - amt);
         setRespiteBalance(nextRespite);
-        void fetchNep141Balance(
-          NEAR_CONFIG.nep141RespiteContractId,
-          targetWallet,
-        ).then((recipientChainBal) => {
-          if (recipientChainBal !== null) {
-            void mirrorRecipientOnChainRespiteCacheInSupabase(
-              targetWallet,
-              Math.max(0, Number(recipientChainBal) || 0),
-            );
-          }
-        });
         void syncPlayerBalancesToSupabase({
           nearAccountId: senderId,
           cerbuckBalance: hud.gold,
           cercoinBalance,
           respiteBalance: nextRespite,
         });
-        const senderDisplay = simplifyDisplayName(playerDisplayName || senderId.split(".")[0] || "Citizen") || "Citizen";
+        const senderDisplay = simplifyDisplayName(playerDisplayName || formatShortSolanaAddress(senderId) || "Citizen") || "Citizen";
         void logMarketTransactionToSupabase({
           actorNearAccount: senderId,
           actionType: "SEND_RESPITE",
@@ -11643,11 +12857,11 @@ export default function App() {
           amount: amt,
           unitPrice: 1,
           reasoningSummary: cleanNote
-            ? `Sent ${amt} RESPITE to ${targetWallet} · "${cleanNote}"`
-            : `Sent ${amt} RESPITE to ${targetWallet}`,
+            ? `Sent ${amt} RESPITE to ${formatShortSolanaAddress(targetWallet)} · "${cleanNote}"`
+            : `Sent ${amt} RESPITE to ${formatShortSolanaAddress(targetWallet)}`,
           nearTxHash: res.txHash,
         });
-        if (targetWallet !== senderId.trim().toLowerCase()) {
+        if (!sameSolanaAddress(targetWallet, senderId)) {
           void logMarketTransactionToSupabase({
             actorNearAccount: targetWallet,
             actionType: "RECEIVE_RESPITE",
@@ -11656,8 +12870,8 @@ export default function App() {
             amount: amt,
             unitPrice: 1,
             reasoningSummary: cleanNote
-              ? `Received +${amt} RESPITE from ${senderDisplay} (${senderId}) · "${cleanNote}"`
-              : `Received +${amt} RESPITE from ${senderDisplay} (${senderId})`,
+              ? `Received +${amt} RESPITE from ${senderDisplay} (${formatShortSolanaAddress(senderId)}) · "${cleanNote}"`
+              : `Received +${amt} RESPITE from ${senderDisplay} (${formatShortSolanaAddress(senderId)})`,
             nearTxHash: res.txHash,
           });
           void createLetterForAccount({
@@ -11694,15 +12908,21 @@ export default function App() {
       onChangeHistoryFilter={(f) => setWalletHistoryFilter(f)}
       historyItems={walletTransactions.map((tx) => {
         const displayAmount = formatWalletHistoryAmountDisplay(tx);
+        const normalizedBadge =
+          (displayAmount.badgeCurrency as string) === 'NEAR' ||
+          (displayAmount.badgeCurrency as string) === 'USDC'
+            ? 'SOL'
+            : (displayAmount.badgeCurrency as 'RESPITE' | 'SOL' | 'CERBUCK' | 'CERCOIN');
         return {
           id: tx.id,
           action_type: tx.action_type,
           item_id: tx.item_id,
           reasoning_summary: tx.reasoning_summary,
           created_at: tx.created_at,
+          tx_signature: tx.near_tx_hash,
           near_tx_hash: tx.near_tx_hash,
           amountText: displayAmount.amountText,
-          badgeCurrency: displayAmount.badgeCurrency,
+          badgeCurrency: normalizedBadge,
           actionLabel: formatWalletHistoryActionLabel(tx.action_type),
         };
       })}
@@ -11779,13 +12999,13 @@ export default function App() {
           }
         }
       }}
-      onSwapNearAndRespite={async (direction, amountIn) => {
-        const receipt = await handleSwapNearAndRespite(direction, amountIn);
+      onSwapSolAndRespite={async (direction, amountIn) => {
+        const receipt = await handleSwapSolAndRespite(direction, amountIn);
         if (!receipt) {
           return {
             ok: false,
             error:
-              getLastNearTransactionError() ||
+              lastWalletActionErrorRef.current ||
               'Swap could not be completed. Check your wallet connection and balance.',
             amountOut: 0,
           };
@@ -11793,11 +13013,11 @@ export default function App() {
         return {
           ok: true,
           txHash: receipt.txHash,
-          amountOut: direction === 'near_to_respite' ? receipt.respiteAmount : receipt.nearAmount,
+          amountOut: direction === 'respite_to_sol' ? receipt.solAmount : receipt.respiteAmount,
         };
       }}
-      hanaWelcomeNearClaimed={hanaWelcomeNearClaimed}
-      onClaimHanaWelcomeNear={handleClaimHanaWelcomeNear}
+      starterPassClaimed={hanaWelcomeNearClaimed}
+      onClaimStarterPass={handleClaimHanaWelcomeNear}
       showSwapGuide={showWalletSwapGuide}
       onDismissSwapGuide={() => setShowWalletSwapGuide(false)}
     />
@@ -11895,7 +13115,7 @@ export default function App() {
                 type: deedLedgerActionFeedback.type,
                 text: deedLedgerActionFeedback.text,
                 receiptUrl: deedLedgerActionFeedback.txHash
-                  ? getNearBlocksTxUrl(deedLedgerActionFeedback.txHash)
+                  ? getSolscanTxUrl(deedLedgerActionFeedback.txHash, walletClusterChoice)
                   : undefined,
               }
             : null
@@ -11909,10 +13129,13 @@ export default function App() {
             setIsDeedLedgerTxBusy(true);
             setDeedLedgerActionFeedback(null);
             try {
-              const tx = await executeMarketContractCallOnChain({
+              const tx = await executeSolanaMarketAction({
                 signerAccountId: signer,
                 methodName: "fund_deed_royalty",
                 args: { token_id: deedTokenId, amount: "5" },
+                tokenAmountUi: 5,
+                tokenSymbol: "RESPITE",
+                amountUsd: respiteToUsd(5),
               });
               if (!tx.ok) {
                 setDeedLedgerActionFeedback({
@@ -11955,7 +13178,7 @@ export default function App() {
             setIsDeedLedgerTxBusy(true);
             setDeedLedgerActionFeedback(null);
             try {
-              const tx = await executeMarketContractCallOnChain({
+              const tx = await executeSolanaMarketAction({
                 signerAccountId: signer,
                 methodName: "claim_deed_payout",
                 args: {
@@ -12351,6 +13574,11 @@ export default function App() {
     onOpenPlayerProfile: (user: NearbyEntityUser) => {
       openSmartphoneApp('profile', { profileTarget: user });
     },
+    npcClosenessStore,
+    onCallNpcForJob: (kind: CitizenJobKind) => {
+      closeSmartphone();
+      handleStartCitizenJob(kind);
+    },
   };
 
   const playerListedFishCount = fishMarketListings.filter(
@@ -12401,6 +13629,16 @@ export default function App() {
     onSendFriendRequest: handleSendFriendRequest,
     onRemoveFriend: handleRemoveFriend,
     onToggleFollowPlayer: handleToggleFollowPlayer,
+    onTalkNpc: (user: NearbyEntityUser) => {
+      soundEngine.playUiClick();
+      window.dispatchEvent(
+        new CustomEvent('npc-attention-pause', { detail: { id: user.id } }),
+      );
+      closeSmartphone();
+      setIsProfileModalOpen(false);
+      setProfileTargetUser(null);
+      openCitizenDialogueForId(String(user.id), 'sesi_chat');
+    },
   };
 
   const ownHouseAvailable = Boolean(hasHouseOwnership || hud.nearHasGamepassNft);
@@ -12437,6 +13675,66 @@ export default function App() {
     playerDisplayName,
     effectiveOwnHouseStyle,
   ]);
+
+  const showWorldChatTopFeed = shouldShowWorldChatTopFeed({
+    isPreloadComplete,
+    onboardingStep,
+    westPlazaIntroLoading: liveWorldTransitionPhase !== 'idle' || hanaTourPhase !== 'none',
+    playMode,
+    worldMode,
+    isInsidePrivateHouse,
+    isInsideGlasshouseCafe,
+    isInsideGrandCasino,
+    activeSpecialModal,
+    activeTeleportKioskModal,
+    hasDistrictCatalogOpen: activeDistrictPlazaCatalog !== null,
+    isCitizenDialogueOpen,
+    isSmartphoneOsOpen,
+    isSocialChatModalOpen,
+    isWardrobeStudioOpen,
+    isTramRideCutsceneActive: Boolean(tramRideCutsceneUi?.active),
+    cameraMode: onboardingStep === 'fly_to_plaza' ? 'fly_to_plaza' : 'none',
+  });
+
+  const [worldChatFeedNowMs, setWorldChatFeedNowMs] = useState<number>(() => Date.now());
+
+  useEffect(() => {
+    setWorldChatFeedNowMs(Date.now());
+  }, [chatMessages]);
+
+  const worldChatTopFeedItems = useMemo(
+    () =>
+      buildWorldChatTopFeedItems({
+        chatMessages,
+        blockedPlayers: playerPrivacySettings.blockedPlayers,
+        localPlayerName: playerDisplayName || 'Cerria Citizen',
+        localPlayerUid: hud.nearWalletId || playerUid,
+        maxItems: 3,
+        nowMs: worldChatFeedNowMs,
+        maxAgeMs: WORLD_CHAT_HUD_TTL_MS,
+      }),
+    [
+      chatMessages,
+      playerPrivacySettings.blockedPlayers,
+      playerDisplayName,
+      hud.nearWalletId,
+      playerUid,
+      worldChatFeedNowMs,
+    ],
+  );
+
+  useEffect(() => {
+    if (worldChatTopFeedItems.length === 0) return;
+    const oldestVisibleMs = worldChatTopFeedItems.reduce(
+      (min, item) => Math.min(min, item.orderMs),
+      worldChatTopFeedItems[0].orderMs,
+    );
+    const msUntilExpiry = Math.max(80, oldestVisibleMs + WORLD_CHAT_HUD_TTL_MS - Date.now() + 40);
+    const timer = window.setTimeout(() => {
+      setWorldChatFeedNowMs(Date.now());
+    }, msUntilExpiry);
+    return () => window.clearTimeout(timer);
+  }, [worldChatTopFeedItems]);
 
   return (
     <main
@@ -12520,6 +13818,41 @@ export default function App() {
           <p className="text-xs sm:text-sm font-black tracking-widest uppercase text-amber-200/90">
             Preparing Luxury Grand Casino Interior
           </p>
+        </div>
+      )}
+
+      {/* Solo Tutorial -> Live West Plaza Synchronization Loading Overlay */}
+      {isPreloadComplete && liveWorldTransitionPhase === 'connecting' && (
+        <div
+          data-live-world-transition="true"
+          className="fixed inset-0 z-[99990] flex flex-col items-center justify-center bg-[#090d16]/94 backdrop-blur-md text-white pointer-events-auto select-none px-4"
+        >
+          <div className="w-full max-w-sm rounded-3xl bg-[#0e1525]/95 border border-white/16 shadow-[0_24px_64px_rgba(0,0,0,0.65)] p-6 flex flex-col items-center text-center gap-3.5">
+            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-emerald-400/15 border border-emerald-400/35 text-emerald-200 text-[10px] font-bold uppercase tracking-wider">
+              <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
+              <span>Syncing Live World</span>
+            </div>
+            <h2 className="text-lg font-extrabold tracking-tight text-white">
+              Entering Live West Plaza
+            </h2>
+            <p className="text-xs text-slate-300 leading-relaxed">
+              Syncing the shared 24h city clock ({formatClock24h(timeOfDayHours)} ·{' '}
+              {lightingPreset === 'dawn'
+                ? 'Dawn'
+                : lightingPreset === 'dusk'
+                  ? 'Dusk'
+                  : lightingPreset === 'night'
+                    ? 'Night'
+                    : 'Day'}
+              ) and joining online citizens...
+            </p>
+            <div className="w-full h-2.5 rounded-full bg-white/10 overflow-hidden mt-1">
+              <div
+                className="h-full rounded-full bg-gradient-to-r from-[#38bdf8] to-[#b8ff3c] transition-all duration-200"
+                style={{ width: `${liveWorldTransitionProgress}%` }}
+              />
+            </div>
+          </div>
         </div>
       )}
 
@@ -12708,7 +14041,7 @@ export default function App() {
                   </text>
                 </g>
 
-                {/* Lower Plate: NEAR Chain Badge (Official NEAR Logo Mark + NEAR Wordmark) */}
+                {/* Lower Plate: Solana + CoinGecko Chain Badge */}
                 <g transform="translate(116, 134) skewX(-10)">
                   <rect x="10" y="10" width="420" height="82" fill="#000000" />
                   <rect
@@ -12716,7 +14049,7 @@ export default function App() {
                     y="0"
                     width="420"
                     height="82"
-                    fill="url(#bb-lime-grad)"
+                    fill="#111626"
                     stroke="#000000"
                     strokeWidth="6"
                   />
@@ -12726,42 +14059,30 @@ export default function App() {
                     width="410"
                     height="72"
                     fill="none"
-                    stroke="#ffffff"
+                    stroke="#14F195"
                     strokeWidth="2.5"
-                    strokeOpacity="0.65"
+                    strokeOpacity="0.72"
                   />
-                  <svg
-                    x="89"
-                    y="15"
-                    width="52"
-                    height="52"
-                    viewBox="106 106 355 355"
+                  <image
+                    href={SOLANA_WORDMARK_DATA_URI}
+                    x="74"
+                    y="6"
+                    width="272"
+                    height="54"
                     aria-hidden="true"
+                  />
+                  <text
+                    x="210"
+                    y="70"
+                    textAnchor="middle"
+                    fill="#8dfce0"
+                    fontSize="11"
+                    fontWeight="800"
+                    letterSpacing="2.8"
+                    fontFamily="system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif"
                   >
-                    <image
-                      href={NEAR_PROTOCOL_LOGO_DATA_URI}
-                      x="0"
-                      y="0"
-                      width="1656"
-                      height="567"
-                    />
-                  </svg>
-                  <svg
-                    x="169"
-                    y="20"
-                    width="161"
-                    height="42"
-                    viewBox="565 155 984 257"
-                    aria-hidden="true"
-                  >
-                    <image
-                      href={NEAR_PROTOCOL_LOGO_DATA_URI}
-                      x="0"
-                      y="0"
-                      width="1656"
-                      height="567"
-                    />
-                  </svg>
+                    POWERED BY COINGECKO
+                  </text>
                 </g>
               </svg>
 
@@ -12782,6 +14103,15 @@ export default function App() {
                   <span>PLAY NOW</span>
                 </span>
               </button>
+
+              <EntryScreenInfoButtons
+                activePanel={activeEntryInfoPanel}
+                compact={adaptiveViewport.isCompactHeight}
+                onSelectPanel={(panel) => {
+                  soundEngine.playUiClick();
+                  setActiveEntryInfoPanel(panel);
+                }}
+              />
             </div>
           </div>
 
@@ -12794,6 +14124,14 @@ export default function App() {
               {CERRIA_OFFICIAL_TICKER}
             </div>
           </footer>
+
+          <EntryScreenInfoModal
+            activePanel={activeEntryInfoPanel}
+            onClose={() => {
+              soundEngine.playUiClick();
+              setActiveEntryInfoPanel(null);
+            }}
+          />
         </section>
       )}
 
@@ -12961,17 +14299,14 @@ export default function App() {
                     <div className="flex-1 flex flex-col justify-center space-y-4 py-4">
                       {/* 1. Primary CTAs: Google OAuth & Play as Guest */}
                       <div className="space-y-3">
-                        {savedWalletSummary &&
-                          savedWalletSummary.walletId !== 'player1.buddiesblitz-master.testnet' &&
-                          savedWalletSummary.walletId !== 'testnet' &&
-                          savedWalletSummary.walletId !== 'testnet.near' && (
+                        {savedWalletSummary && isValidSolanaAddress(savedWalletSummary.walletId) && (
                             <div className="p-2.5 rounded-2xl bg-white/[0.08] border border-[#38bdf8]/40 text-[11px] font-bold text-slate-200 flex items-center justify-between gap-2">
                               <div className="min-w-0">
                                 <div className="truncate font-black text-[#facc15]">
                                   {savedWalletSummary.displayName}
                                 </div>
                                 <div className="truncate font-mono text-[10px] text-[#38bdf8]">
-                                  {savedWalletSummary.walletId}
+                                  {formatShortSolanaAddress(savedWalletSummary.walletId, 6, 6)}
                                 </div>
                               </div>
                               <button
@@ -12996,7 +14331,7 @@ export default function App() {
                           <button
                             type="button"
                             data-connect-wallet-enter-btn="true"
-                            disabled={isVerifyingNearWallet || privyOAuthLoading}
+                            disabled={isVerifyingSolanaWallet || privyOAuthLoading}
                             onClick={() => void handleStartGoogleLoginAndOpenWalletNaming()}
                             className="w-full py-3 px-4 rounded-2xl bg-white hover:bg-slate-100 disabled:opacity-60 text-black font-extrabold text-xs sm:text-sm uppercase tracking-wider shadow-[0_8px_20px_rgba(0,0,0,0.28)] cursor-pointer active:scale-[0.985] transition-all"
                           >
@@ -13020,7 +14355,7 @@ export default function App() {
                                 />
                               </svg>
                               <span>
-                                {isVerifyingNearWallet || privyOAuthLoading
+                                {isVerifyingSolanaWallet || privyOAuthLoading
                                   ? 'SIGNING IN...'
                                   : 'CONTINUE WITH GOOGLE'}
                               </span>
@@ -13083,24 +14418,24 @@ export default function App() {
                         <div className="flex-1 h-px bg-white/12" />
                       </div>
 
-                      {/* 2. External Account Link */}
+                      {/* 2. External Solana Wallet Link */}
                       <div className="pt-0.5 pb-1 text-center">
                         <button
                           type="button"
-                          data-open-near-wallet-selector-start-btn="true"
+                          data-open-solana-wallet-selector-start-btn="true"
                           disabled={
-                            isVerifyingNearWallet ||
+                            isVerifyingSolanaWallet ||
                             privyOAuthLoading ||
-                            isOpeningExternalNearWallet
+                            isOpeningExternalSolanaWallet
                           }
-                          onClick={() => void handleDirectConnectExternalNearWallet()}
+                          onClick={() => void handleDirectConnectExternalSolanaWallet()}
                           className="inline-flex items-center justify-center gap-2 text-xs font-semibold text-white/80 hover:text-white disabled:opacity-60 cursor-pointer transition-colors"
                         >
-                          <Wallet className="w-4 h-4 text-white/70 shrink-0" aria-hidden="true" />
+                          <Wallet className="w-4 h-4 text-[#14F195] shrink-0" aria-hidden="true" />
                           <span className="underline underline-offset-4">
-                            {isOpeningExternalNearWallet
-                              ? 'Opening NEAR wallet...'
-                              : 'Have a NEAR wallet? Connect it here'}
+                            {isOpeningExternalSolanaWallet
+                              ? 'Opening Solana wallet...'
+                              : 'Have a Solana wallet? Connect it here'}
                           </span>
                         </button>
                       </div>
@@ -13308,7 +14643,7 @@ export default function App() {
                             className="w-full min-w-0 px-3 py-2.5 bg-transparent text-white placeholder:text-white/35 font-mono font-bold text-sm focus:outline-none"
                           />
                           <div className="px-2.5 py-2 bg-white/[0.08] text-white/70 border-l border-white/15 font-mono font-semibold text-[10.5px] flex items-center shrink-0">
-                            .{NEAR_CONFIG.masterAccountId}
+                            .cerria.sol
                           </div>
                         </div>
 
@@ -13338,8 +14673,7 @@ export default function App() {
                             data-subwallet-full-preview="true"
                             className="font-mono text-xs font-bold text-[#38bdf8] break-all"
                           >
-                            {(subWalletHandleDraft.trim() || 'username') +
-                              `.${NEAR_CONFIG.masterAccountId}`}
+                            {(subWalletHandleDraft.trim() || 'username') + '.cerria.sol'}
                           </div>
                         </div>
 
@@ -13390,9 +14724,9 @@ export default function App() {
                       </div>
 
                       <div className="w-full p-2.5 rounded-xl bg-white/[0.06] border border-white/15 font-mono text-xs font-bold text-[#b8ff3c] break-all">
-                        {subWalletHandleDraft
-                          ? `${subWalletHandleDraft}.${NEAR_CONFIG.masterAccountId}`
-                          : playerDisplayName.trim() || 'Preparing your player ID...'}
+                        {privySolanaWalletAddress
+                          ? formatShortSolanaAddress(privySolanaWalletAddress, 6, 6)
+                          : playerDisplayName.trim() || 'Setting up your Solana wallet...'}
                       </div>
 
                       <div className="text-[11px] font-semibold text-white/80">
@@ -13455,6 +14789,7 @@ export default function App() {
         !isInsidePrivateHouse &&
         activeSpecialModal === 'none' &&
         activeTeleportKioskModal === 'none' &&
+        !activeCitizenJobHudSummary.active &&
         !tramRideCutsceneUi?.active && (
           <div
             data-tutorial-objective-hud="true"
@@ -13473,7 +14808,11 @@ export default function App() {
                 type="button"
                 onClick={() => {
                   soundEngine.playUiClick();
-                  setTutorialStage('none');
+                  if (isSoloTutorialSession) {
+                    beginLiveWorldTransition();
+                  } else {
+                    setTutorialStage('none');
+                  }
                 }}
                 className="px-2.5 py-0.5 rounded-full bg-white/[0.08] hover:bg-white/[0.18] border border-white/12 text-[10px] font-medium text-white/80 cursor-pointer shrink-0 transition-colors"
               >
@@ -13622,23 +14961,51 @@ export default function App() {
             }}
             className="fixed z-30 flex flex-col items-start gap-2 pointer-events-none select-none"
           >
-            {/* Frameless Location Readout (Hidden inside Private House where the inZOI top-left pill owns this corner) */}
+            {/* Frameless Location Readout + Inline QA Director Toggle */}
             {!isInsidePrivateHouse && (
-              <div className="flex items-center gap-1.5 text-white/95 drop-shadow-[0_1px_5px_rgba(0,0,0,0.85)]">
-                <MapPin className="w-3.5 h-3.5 stroke-[2] text-white/85 shrink-0" aria-hidden="true" />
-                <span className="text-xs font-medium tracking-tight">
-                  {worldMode === 'warzone'
-                    ? 'Warzone Arena'
-                    : isInsideGlasshouseCafe
-                      ? 'Glasshouse Cafe'
-                      : isInsideGrandCasino
-                        ? 'Grand Casino'
-                        : resolveCityDistrictLabelAtPosition(
-                            hud.playerWorldX ?? -85,
-                            hud.playerWorldZ ?? 0,
-                          )}
-                </span>
+              <div className="flex items-center gap-2 flex-wrap">
+                <div className="flex items-center gap-1.5 text-white/95 drop-shadow-[0_1px_5px_rgba(0,0,0,0.85)]">
+                  <MapPin className="w-3.5 h-3.5 stroke-[2] text-white/85 shrink-0" aria-hidden="true" />
+                  <span className="text-xs font-medium tracking-tight">
+                    {worldMode === 'warzone'
+                      ? 'Warzone Arena'
+                      : isInsideGlasshouseCafe
+                        ? 'Glasshouse Cafe'
+                        : isInsideGrandCasino
+                          ? 'Grand Casino'
+                          : resolveCityDistrictLabelAtPosition(
+                              hud.playerWorldX ?? -85,
+                              hud.playerWorldZ ?? 0,
+                            )}
+                  </span>
+                </div>
+                {qaDirectorAvailable && !qaDirectorState.drawerOpen && (
+                  <button
+                    type="button"
+                    data-qa-director-toggle="true"
+                    onClick={() => handleQaUpdateState({ drawerOpen: true })}
+                    title="Open Dev QA Director (Ctrl+Shift+Q)"
+                    className="pointer-events-auto flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#0d121d]/88 hover:bg-[#161f33] text-slate-100 border border-emerald-400/40 shadow-md text-[10.5px] font-semibold tracking-tight cursor-pointer transition-colors"
+                  >
+                    <Sparkles className="w-3 h-3 text-emerald-400 shrink-0" aria-hidden="true" />
+                    <span>QA Director</span>
+                    <span className="text-[9.5px] font-mono text-slate-400">
+                      {qaDirectorState.enabled ? 'ON' : 'OFF'}
+                      <span className="hidden sm:inline"> · Ctrl+Shift+Q</span>
+                    </span>
+                  </button>
+                )}
               </div>
+            )}
+
+            {/* Compact Live World Chat & Story Ticker (1-tap opens Smartphone Public Chat) */}
+            {showWorldChatTopFeed && (
+              <WorldChatTopFeed
+                items={worldChatTopFeedItems}
+                onOpenPublicChat={() =>
+                  openSmartphoneApp(isGuestTourMode ? 'home' : 'public')
+                }
+              />
             )}
 
             {/* LIVE MAP PREVIEW FREE-CAMERA BANNER & EXIT PREVIEW BUTTON (No Editor Sidebar/Modal) */}
@@ -13680,10 +15047,11 @@ export default function App() {
               const activeWalkTop = clickToWalkSync ?? hud.clickToWalk ?? null;
               if (!activeWalkTop?.active) return null;
               const hasTopObjectiveBanner = Boolean(
-                isPreloadComplete &&
+                (isPreloadComplete &&
                   onboardingStep === 'completed' &&
                   tutorialStage === 'go_to_hana' &&
-                  activeTeleportKioskModal === 'none',
+                  activeTeleportKioskModal === 'none') ||
+                  activeCitizenJobHudSummary.active,
               );
               return (
                 <div
@@ -14068,6 +15436,52 @@ export default function App() {
             </div>
           )}
 
+          {/* Active Citizen Job Guide Pill (matches HANA tutorial pill 1:1 with "Cancel Job" button) */}
+          {activeCitizenJobHudSummary.active &&
+            hud.worldMode !== 'warzone' &&
+            worldMode !== 'warzone' && (
+            <div
+              data-citizen-job-hud-pill="true"
+              className="fixed top-3.5 left-1/2 -translate-x-1/2 z-30 w-[92%] max-w-lg pointer-events-auto select-none"
+            >
+              <div className="rounded-full bg-[#111622]/86 text-white border border-white/22 shadow-[0_12px_32px_rgba(0,0,0,0.48)] px-3.5 py-1.5 flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2 min-w-0">
+                  <span
+                    className={`px-2 py-0.5 rounded-full text-[9.5px] font-semibold uppercase tracking-wide shrink-0 text-slate-950 ${
+                      activeCitizenJobHudSummary.accentColor === 'cyan'
+                        ? 'bg-cyan-400/90'
+                        : activeCitizenJobHudSummary.accentColor === 'rose'
+                          ? 'bg-rose-400/90'
+                          : activeCitizenJobHudSummary.accentColor === 'violet'
+                            ? 'bg-violet-400/90'
+                            : activeCitizenJobHudSummary.accentColor === 'amber'
+                              ? 'bg-amber-400/90'
+                              : activeCitizenJobHudSummary.accentColor === 'sky'
+                                ? 'bg-sky-400/90'
+                                : 'bg-emerald-400/90'
+                    }`}
+                  >
+                    {activeCitizenJobHudSummary.callerBadgeName}
+                  </span>
+                  <span className="text-[11px] font-medium text-white/90 truncate">
+                    {activeCitizenJobHudSummary.guideText}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    soundEngine.playUiClick();
+                    handleCancelCitizenJob();
+                  }}
+                  data-cancel-citizen-job-hud-btn="true"
+                  className="px-2.5 py-0.5 rounded-full bg-white/[0.08] hover:bg-white/[0.18] border border-white/12 text-[10px] font-medium text-white/80 cursor-pointer shrink-0 transition-colors"
+                >
+                  Cancel Job
+                </button>
+              </div>
+            </div>
+          )}
+
           {/* =================================================================
               3D. TOP-RIGHT: FRAMELESS CONTROL HINT (LOGGED-IN) + WARZONE HP/LIVES OR COMPACT WEATHER PILL
              ================================================================= */}
@@ -14136,11 +15550,14 @@ export default function App() {
                     popoverAlign="right"
                     compactPill={adaptiveViewport.isPhone}
                     lightingPreset={lightingPreset}
+                    visualLightingOverride={visualLightingOverride}
+                    isSoloTutorial={isSoloTutorialSession}
                     timeOfDayHours={timeOfDayHours}
                     weatherCondition={weatherCondition}
                     rainIntensityTier={rainIntensityTier}
                     autoCycleEnabled={autoTimeCycle}
                     cityLightsScale={cityLightsScale}
+                    onSelectVisualLighting={handleSelectVisualLighting}
                     onSelectTimePhase={handleSelectTimePhase}
                     onCycleTimePhase={handleCycleLighting}
                     onChangeTimeOfDayHours={handleChangeTimeOfDayHours}
@@ -14217,11 +15634,14 @@ export default function App() {
                   contextId="warzone"
                   popoverPlacement="top"
                   lightingPreset={lightingPreset}
+                  visualLightingOverride={visualLightingOverride}
+                  isSoloTutorial={isSoloTutorialSession}
                   timeOfDayHours={timeOfDayHours}
                   weatherCondition={weatherCondition}
                   rainIntensityTier={rainIntensityTier}
                   autoCycleEnabled={autoTimeCycle}
                   cityLightsScale={cityLightsScale}
+                  onSelectVisualLighting={handleSelectVisualLighting}
                   onSelectTimePhase={handleSelectTimePhase}
                   onCycleTimePhase={handleCycleLighting}
                   onChangeTimeOfDayHours={handleChangeTimeOfDayHours}
@@ -14397,7 +15817,18 @@ export default function App() {
               caughtFishBucketCount={caughtFishBucket.length}
               lastCaughtFishToast={lastCaughtFishToast}
               onStartChargeCast={() => {
-                if (fishingPhase === 'idle' && caughtFishBucket.length < 20) {
+                requireManualRecastReleaseRef.current = false;
+                if (
+                  canStartManualFishingCast({
+                    fishingPhase,
+                    canCastWithEquippedRod,
+                    bucketCount: caughtFishBucket.length,
+                    hasCatchModalOpen: Boolean(lastCaughtFishToast),
+                    requireManualRecastRelease: false,
+                    nowMs: performance.now(),
+                    recastLockedUntilMs: recastLockedUntilMsRef.current,
+                  })
+                ) {
                   ensureFishingRodEquipped();
                   setIsChargingCast(true);
                   setFishingPhase('charging');
@@ -14423,10 +15854,14 @@ export default function App() {
               onTriggerFishingAction={handleTriggerFishingAction}
               onKeepCaughtFish={() => {
                 soundEngine.playUiClick();
+                requireManualRecastReleaseRef.current = false;
+                recastLockedUntilMsRef.current = performance.now() + 260;
                 setLastCaughtFishToast(null);
               }}
               onReleaseCaughtFish={(fish) => {
                 soundEngine.playUiClick();
+                requireManualRecastReleaseRef.current = false;
+                recastLockedUntilMsRef.current = performance.now() + 260;
                 setCaughtFishBucket((prev) => prev.filter((f) => f.id !== fish.id));
                 setLastCaughtFishToast(null);
               }}
@@ -14449,6 +15884,23 @@ export default function App() {
               onAccept={() => setKaiIncomingCall('answered')}
               onDecline={() => setKaiIncomingCall('idle')}
               onEndCall={() => setKaiIncomingCall('idle')}
+            />
+          )}
+
+          {playMode !== 'editor' && npcJobIncomingCallState !== 'idle' && (
+            <NpcJobSmartphoneCallOverlay
+              callState={npcJobIncomingCallState}
+              proposal={npcJobIncomingCallProposal}
+              clockLabel={(() => {
+                const wrapped = ((timeOfDayHours % 24) + 24) % 24;
+                const hh = Math.floor(wrapped);
+                const mm = Math.floor((wrapped - hh) * 60);
+                return `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`;
+              })()}
+              onAnswerCall={handleAnswerNpcJobIncomingCall}
+              onAcceptJobOffer={handleAcceptNpcJobOfferInBubble}
+              onDecline={handleDeclineNpcJobIncomingCall}
+              onEndCall={handleEndNpcJobIncomingCall}
             />
           )}
 
@@ -15280,11 +16732,14 @@ export default function App() {
                 popoverPlacement="top"
                 popoverAlign="right"
                 lightingPreset={lightingPreset}
+                visualLightingOverride={visualLightingOverride}
+                isSoloTutorial={isSoloTutorialSession}
                 timeOfDayHours={timeOfDayHours}
                 weatherCondition={weatherCondition}
                 rainIntensityTier={rainIntensityTier}
                 autoCycleEnabled={autoTimeCycle}
                 cityLightsScale={cityLightsScale}
+                onSelectVisualLighting={handleSelectVisualLighting}
                 onSelectTimePhase={handleSelectTimePhase}
                 onCycleTimePhase={handleCycleLighting}
                 onChangeTimeOfDayHours={handleChangeTimeOfDayHours}
@@ -15315,12 +16770,24 @@ export default function App() {
         activeModalMode={activeSpecialModal}
         merchantLocation={merchantLocation}
         npcOpenSeq={npcOpenSeq}
+        daytimePhase={
+          lightingPreset === 'night'
+            ? 'night'
+            : lightingPreset === 'dusk' || lightingPreset === 'dawn'
+              ? 'evening'
+              : 'day'
+        }
+        isRaining={weatherCondition === 'hujan'}
+        weatherLabel={weatherCondition === 'hujan' ? 'rainy' : 'clear'}
+        kaiFirstTimeMeet={kaiSessionIsFirstMeet}
+        merchantFirstTimeMeet={merchantSessionFirstMeet}
         isSampleHouseView={isSampleHouseView}
         marketState={marketState}
         cerbuckBalance={effectiveGold}
         cercoinBalance={cercoinBalance}
         respiteBalance={respiteBalance}
         nearTestnetBalance={nearTestnetBalance}
+        solUsdPrice={liveSolUsdPrice}
         walletConnected={Boolean(hud.nearWalletConnected)}
         hasHouseOwnership={hasHouseOwnership || Boolean(hud.nearHasGamepassNft)}
         citizenDisplayName={playerDisplayName}
@@ -15344,6 +16811,12 @@ export default function App() {
           setWestPlazaInitialDept(null);
           setDistrictStorefrontMap(loadPersistedStorefrontCatalogMap());
           setActiveDistrictPlazaCatalog('WEST-PLAZA');
+        }}
+        onOpenCentralPlazaCatalog={() => {
+          soundEngine.playUiClick();
+          setActiveSpecialModal('none');
+          setDistrictStorefrontMap(loadPersistedStorefrontCatalogMap());
+          setActiveDistrictPlazaCatalog('CENTRAL-PLAZA');
         }}
         onOpenHarborCatalog={(dept) => {
           soundEngine.playUiClick();
@@ -15518,27 +16991,21 @@ export default function App() {
             // seller and restocks the item in one transaction); local state
             // changes only after the transaction confirms.
             if (!item.tokenId) return false;
-            const res = await executeMarketContractCallOnChain({
+            const res = await executeSolanaMarketAction({
               signerAccountId: actorAccount,
               methodName: 'sell_merchant_item',
               args: {
                 token_id: item.tokenId,
                 amount: '1',
-                price_respite: String(refund),
+                price: String(refund),
               },
+              tokenAmountUi: refund,
+              tokenSymbol: 'RESPITE',
+              amountUsd: respiteToUsd(refund),
             });
             if (!res.ok) return false;
             sellTxHash = res.txHash || undefined;
-            const resolvedActor = res.signerAccountId || actorAccount;
             nextRespite = respiteBalance + refund;
-            const liveRespiteStr = await fetchNep141Balance(
-              NEAR_CONFIG.nep141RespiteContractId,
-              resolvedActor,
-              'optimistic',
-            ).catch(() => null);
-            if (liveRespiteStr !== null) {
-              nextRespite = Math.max(0, Number(liveRespiteStr) || 0);
-            }
             setRespiteBalance(nextRespite);
           }
           const removeIdx = ownedMerchantItemIds.indexOf(item.id);
@@ -15922,11 +17389,30 @@ export default function App() {
           soundEngine.playUiConfirm();
           window.dispatchEvent(new CustomEvent('enter-glasshouse-cafe'));
         }}
+        activeCitizenJob={activeCitizenJob}
+        npcClosenessStore={npcClosenessStore}
+        onStartCitizenJob={handleStartCitizenJob}
+        onStartEcoCleanupJob={handleStartEcoCleanupJob}
+        onStartExpressDeliveryJob={handleStartExpressDeliveryJob}
+        onCancelCitizenJob={handleCancelCitizenJob}
         missionTargetStationId={missionGuide?.stage === 'to_kiosk' ? missionGuide.stationId : null}
         missionAcceptedStationIds={
           missionGuide?.stage === 'to_kiosk' ? missionGuide.acceptStationIds : undefined
         }
         missionTitle={missionGuide?.stage === 'to_kiosk' ? missionGuide.title : null}
+      />
+
+      {/* =====================================================================
+          9B-1. CITIZEN JOB MECHANICAL MINI-GAME MODAL (3-Attempt Rule + Skill Bonus)
+         ===================================================================== */}
+      <CitizenJobMinigameModal
+        session={activeJobMinigame}
+        onPass={handleJobMinigamePass}
+        onFail={handleJobMinigameFail}
+        onCancel={() => {
+          soundEngine.playUiClick();
+          setActiveJobMinigame(null);
+        }}
       />
 
       {/* =====================================================================
@@ -16156,6 +17642,12 @@ export default function App() {
           closeSmartphone();
           setIsWardrobeStudioOpen(true);
         }}
+        onOpenDexForToken={(mintAddress, poolAddress) => {
+          closeSmartphone();
+          setDexInitialToken({ mint: mintAddress, pool: poolAddress ?? null });
+          setIsDexModalOpen(true);
+          completeDailyMission('check_market_pulse');
+        }}
         highlightedTourAppId={
           hanaTourPhase === 'smartphone'
             ? (HANA_SMARTPHONE_TOUR_STEPS[hanaTourStepIdx]?.targetId ?? null)
@@ -16284,6 +17776,8 @@ export default function App() {
         onStopEmote={() => {
           dispatchBuddyAction('clearEmote');
         }}
+        photoJobStatus={activePhotoJobStatus}
+        onPhotoJobCaptured={handlePhotoJobCaptured}
         onClose={() => setIsSelfieCameraOpen(false)}
       />
 
@@ -16322,7 +17816,8 @@ export default function App() {
           Boolean(pairedInteractTarget) ||
           Boolean(activeDistrictPlazaCatalog) ||
           activeSpecialModal !== 'none' ||
-          activeTeleportKioskModal !== 'none'
+          activeTeleportKioskModal !== 'none' ||
+          activeJobMinigame !== null
         }
         onTriggerBuddyAction={dispatchBuddyAction}
         forceShowJoystick={false}
@@ -16333,7 +17828,18 @@ export default function App() {
         fishingBucketFull={caughtFishBucket.length >= 20}
         isHoldingReel={isHoldingReel}
         onFishingStartCharge={() => {
-          if (fishingPhase === 'idle' && caughtFishBucket.length < 20) {
+          requireManualRecastReleaseRef.current = false;
+          if (
+            canStartManualFishingCast({
+              fishingPhase,
+              canCastWithEquippedRod,
+              bucketCount: caughtFishBucket.length,
+              hasCatchModalOpen: Boolean(lastCaughtFishToast),
+              requireManualRecastRelease: false,
+              nowMs: performance.now(),
+              recastLockedUntilMs: recastLockedUntilMsRef.current,
+            })
+          ) {
             ensureFishingRodEquipped();
             setIsChargingCast(true);
             setFishingPhase('charging');
@@ -16366,17 +17872,24 @@ export default function App() {
       />
 
       {/* =====================================================================
-          12. NEAR WALLET SELECTOR MODAL (@near-wallet-selector/modal-ui Adaptation)
+          12. SOLANA WALLET MODAL (Privy Google Embedded + Phantom / Solflare)
          ===================================================================== */}
-      <NearWalletSelectorModal
+      <SolanaWalletModal
         isOpen={isNearWalletSelectorOpen}
         onClose={() => setIsNearWalletSelectorOpen(false)}
-        currentWalletId={hud.nearWalletId || playerUid || null}
-        onConnectAccount={(accountId, mode) => {
-          void handleConnectWalletAndEnterLobby(accountId, { onboardingMode: mode });
+        currentWalletAddress={hud.nearWalletId || playerUid || null}
+        currentWalletSource={activeWalletSource}
+        cluster={walletClusterChoice}
+        onConnectWallet={(walletAddress, authMode, source) => {
+          void handleConnectWalletAndEnterLobby(walletAddress, {
+            onboardingMode: authMode === 'privy_google_solana' ? 'social_invisible' : 'wallet_selector',
+            walletSource: source,
+          });
         }}
-        onDisconnectAccount={() => {
+        onDisconnectWallet={() => {
+          setActiveWalletSource(null);
           setNearTestnetBalance(0);
+          setUsdcBalance(0);
           setRespiteBalance(0);
           setHasHouseOwnership(false);
           setOwnedHouseStyle(null);
@@ -16398,10 +17911,11 @@ export default function App() {
             }
           }
         }}
-        onSelectGoogleAutoRegister={() => {
+        onContinueWithGoogle={() => {
           setIsNearWalletSelectorOpen(false);
           void handleStartGoogleLoginAndOpenWalletNaming();
         }}
+        googleLoading={isVerifyingSolanaWallet || privyOAuthLoading}
       />
 
       {/* =====================================================================
@@ -16718,6 +18232,44 @@ export default function App() {
             },
           ];
 
+          if (
+            activeCitizenJob.kind === 'express_delivery' &&
+            doesCitizenMatchActiveDeliverySender(activeCitizenJob, String(dockEntity.id))
+          ) {
+            items.push({
+              id: 'pickup_order',
+              label: `Pick Up 📦 ${activeCitizenJob.itemLabel}`,
+              icon: <Gift className="w-3.5 h-3.5" aria-hidden="true" />,
+              iconWrapClassName: 'bg-sky-100 text-sky-700',
+              pillAccentClassName: 'border-sky-400/90 text-sky-950',
+              dataAttr: { 'data-nearby-citizen-pickup-order-btn': 'true' },
+              onSelect: () => {
+                setIsPinTargetPopupOpen(false);
+                closeSmartphone();
+                handlePickupExpressDelivery();
+              },
+            });
+          }
+
+          if (
+            activeCitizenJob.kind === 'express_delivery' &&
+            doesCitizenMatchActiveDelivery(activeCitizenJob, String(dockEntity.id))
+          ) {
+            items.push({
+              id: 'deliver_order',
+              label: `Deliver 📦 ${activeCitizenJob.itemLabel}`,
+              icon: <Gift className="w-3.5 h-3.5" aria-hidden="true" />,
+              iconWrapClassName: 'bg-sky-100 text-sky-700',
+              pillAccentClassName: 'border-sky-400/90 text-sky-950',
+              dataAttr: { 'data-nearby-citizen-deliver-order-btn': 'true' },
+              onSelect: () => {
+                setIsPinTargetPopupOpen(false);
+                closeSmartphone();
+                handleCompleteExpressDelivery(false);
+              },
+            });
+          }
+
           if (isMerchantEntity) {
             items.push({
               id: 'talk_merchant',
@@ -16802,6 +18354,33 @@ export default function App() {
                   window.dispatchEvent(new CustomEvent('close-teleport-kiosk-ui'));
                   setDistrictStorefrontMap(loadPersistedStorefrontCatalogMap());
                   setActiveDistrictPlazaCatalog('CENTRAL-PLAZA');
+                },
+              });
+            } else if (
+              dockEntity.id === 'npc_kai' ||
+              dockEntity.id === 'npc_beach' ||
+              dockEntity.merchantLocation === 'beach_house'
+            ) {
+              items.push({
+                id: 'open_harbor_catalog',
+                label: 'Open Harbor Catalog',
+                icon: <ShoppingBag className="w-3.5 h-3.5" aria-hidden="true" />,
+                iconWrapClassName: 'bg-teal-100 text-teal-800',
+                pillAccentClassName: 'border-teal-300/90 text-teal-950',
+                dataAttr: { 'data-nearby-kai-harbor-catalog-btn': 'true' },
+                onSelect: () => {
+                  soundEngine.playUiClick();
+                  setIsPinTargetPopupOpen(false);
+                  closeSmartphone();
+                  setIsTargetMenuExpanded(false);
+                  setIsKioskModalOpen(false);
+                  setIsSocialChatModalOpen(false);
+                  setIsPersonalWalletModalOpen(false);
+                  setIsCitizenDialogueOpen(false);
+                  setActiveSpecialModal('none');
+                  setActiveTeleportKioskModal('none');
+                  window.dispatchEvent(new CustomEvent('close-teleport-kiosk-ui'));
+                  openHarborCatalog(null);
                 },
               });
             }
@@ -17458,6 +19037,7 @@ export default function App() {
         isOpen={isScooterShowroomModalOpen && hud.worldMode !== 'warzone'}
         onClose={() => setIsScooterShowroomModalOpen(false)}
         respiteBalance={respiteBalance}
+        solUsdPrice={liveSolUsdPrice}
         walletConnected={Boolean(hud.nearWalletConnected || hud.nearWalletId || playerUid)}
         walletAccountId={hud.nearWalletId || playerUid || null}
         ownedScooterIds={effectiveOwnedScooterIds}
@@ -17487,36 +19067,29 @@ export default function App() {
               errorMessage: 'Connect your wallet to buy this scooter.',
             };
           }
-          // Real on-chain purchase from the merchant's pre-minted stock —
-          // the same buy_merchant_item path as NFT furniture. RESPITE moves
-          // buyer -> merchant and the vehicle token moves stock -> buyer in
-          // one transaction; local state only mirrors the chain afterwards.
-          const buyRes = await executeMarketContractCallOnChain({
+          const buyRes = await executeSolanaMarketAction({
             signerAccountId: actorAccount,
             methodName: 'buy_merchant_item',
             args: {
               token_id: item.tokenId,
+              item_id: item.id,
               amount: '1',
-              price_respite: String(item.priceRespite),
+              price: String(item.priceRespite),
             },
+            tokenAmountUi: item.priceRespite,
+            tokenSymbol: 'RESPITE',
+            amountUsd: respiteToUsd(item.priceRespite),
           });
           if (!buyRes.ok || !buyRes.txHash) {
             return {
               ok: false,
               errorMessage:
-                'Purchase did not settle on-chain. Your RESPITE was not charged — please try again.',
+                buyRes.error ||
+                'Purchase did not complete. Your RESPITE was not charged — please try again.',
             };
           }
           const resolvedActor = buyRes.signerAccountId || actorAccount;
-          let nextRespite = Math.max(0, respiteBalance - item.priceRespite);
-          const liveRespiteStr = await fetchNep141Balance(
-            NEAR_CONFIG.nep141RespiteContractId,
-            resolvedActor,
-            'optimistic',
-          );
-          if (liveRespiteStr !== null) {
-            nextRespite = Math.max(0, Number(liveRespiteStr) || 0);
-          }
+          const nextRespite = Math.max(0, respiteBalance - item.priceRespite);
           setRespiteBalance(nextRespite);
           const nextOwned = [...ownedScooterIds, item.id];
           setOwnedScooterIds(nextOwned);
@@ -17560,14 +19133,14 @@ export default function App() {
             payload: {
               buyerAccount: resolvedActor,
               sellerName: 'Urban Scooter Showroom',
-              sellerAccount: 'buddiesblitz.testnet',
+              sellerAccount: SOLANA_CONFIG.treasuryWallet || 'Cerria Treasury',
               itemName: item.name,
               itemId: item.id,
               tokenId: item.tokenId,
               assetKind: item.kind,
               priceAmount: item.priceRespite,
               priceCurrency: 'RESPITE',
-              settlementContract: NEAR_CONFIG.marketContractId,
+              settlementContract: SOLANA_CONFIG.treasuryWallet || 'Solana',
             },
             txHash: buyRes.txHash,
           });
@@ -17611,6 +19184,7 @@ export default function App() {
         respiteBalance={respiteBalance}
         cercoinBalance={cercoinBalance}
         nearTestnetBalance={nearTestnetBalance}
+        solUsdPrice={liveSolUsdPrice}
         walletConnected={Boolean(hud.nearWalletConnected)}
         playerNearAccount={hud.nearWalletId || playerUid || ''}
         hasHouseOwnership={effectiveHasHouseOwnership}
@@ -17649,6 +19223,7 @@ export default function App() {
         accountId={(hud.nearWalletId || playerUid || '').trim()}
         ownedMerchantItemIds={effectiveOwnedMerchantItemIds}
         respiteBalance={respiteBalance}
+        solUsdPrice={liveSolUsdPrice}
         previewBuildingFormId={
           selectedRentalLotId ? previewBuildingFormByLotId[selectedRentalLotId] ?? null : null
         }
@@ -17768,6 +19343,7 @@ export default function App() {
             visitorAccountId={(hud.nearWalletId || playerUid || 'guest').trim()}
             respiteBalance={respiteBalance}
             cercoinBalance={cercoinBalance}
+            solUsdPrice={liveSolUsdPrice}
             ownedMerchantItemIds={effectiveOwnedMerchantItemIds}
             ownedApparelIds={effectiveOwnedApparelIds}
             playerAvatarGender={characterGender}
@@ -17789,6 +19365,7 @@ export default function App() {
                     playerAccountId: hud.nearWalletId || playerUid || '',
                     cerbuckBalance: hud.gold,
                     respiteBalance,
+                    solUsdPrice: liveSolUsdPrice,
                     caughtFishBucket,
                     fishMarketListings,
                     onConnectWallet: () => {
@@ -17826,12 +19403,6 @@ export default function App() {
               let confirmedTxHash = '';
               let confirmedExplorerUrl = '';
               let serverVerifiedLiveRespite: number | undefined;
-              const districtMerchantId: 'lobby_cafe' | 'central_plaza' | 'beach_house' =
-                plazaId === 'WEST-PLAZA'
-                  ? 'lobby_cafe'
-                  : plazaId === 'BEACHFRONT-HARBOR'
-                    ? 'beach_house'
-                    : 'central_plaza';
               const lineTxHashesByItemId: Record<string, string> = {};
               if (purchase.grossRespite > 0) {
                 if (!buyerAccount) {
@@ -17844,12 +19415,18 @@ export default function App() {
                   const lineRespite = line.unitPriceRespite * line.quantity;
                   if (lineRespite <= 0) continue;
                   const resolvedSkuId = line.item.linkedInventoryItemId || line.item.id;
-                  const txRes = await purchaseCatalogItemOnChain({
-                    skuId: resolvedSkuId,
-                    quantity: line.quantity,
-                    amountRespite: lineRespite,
+                  const txRes = await executeSolanaMarketAction({
                     signerAccountId: buyerAccount,
-                    confirmedInCatalog: true,
+                    methodName: 'buy_merchant_item',
+                    args: {
+                      item_id: resolvedSkuId,
+                      amount: String(line.quantity),
+                      price: String(lineRespite),
+                    },
+                    tokenAmountUi: lineRespite,
+                    tokenSymbol: 'RESPITE',
+                    amountUsd: respiteToUsd(lineRespite),
+                    skipConfirm: true,
                   });
                   if (!txRes.ok || !txRes.txHash) {
                     return {
@@ -17858,26 +19435,6 @@ export default function App() {
                         txRes.error ||
                         'Something went wrong while confirming your order. Your RESPITE was not charged.',
                     };
-                  }
-                  const verifyRes = await verifyCatalogPurchaseOnBackend({
-                    txHash: txRes.txHash,
-                    buyerAccountId: buyerAccount,
-                    skuId: resolvedSkuId,
-                    itemTitle: line.item.title,
-                    quantity: line.quantity,
-                    expectedRespite: lineRespite,
-                    merchantId: districtMerchantId,
-                  });
-                  if (!verifyRes.ok) {
-                    return {
-                      ok: false,
-                      error:
-                        verifyRes.error ||
-                        'Payment could not be verified. Please contact support with your receipt.',
-                    };
-                  }
-                  if (typeof verifyRes.liveRespiteBalance === 'number') {
-                    serverVerifiedLiveRespite = verifyRes.liveRespiteBalance;
                   }
                   confirmedTxHash = txRes.txHash;
                   confirmedExplorerUrl = txRes.explorerUrl;
@@ -17995,13 +19552,13 @@ export default function App() {
                     payload: {
                       buyerAccount: respiteBuyerAccount,
                       sellerName: sellerDisplayName,
-                      sellerAccount: NEAR_CONFIG.masterAccountId,
+                      sellerAccount: SOLANA_CONFIG.treasuryWallet || 'Cerria Treasury',
                       itemName: line.quantity > 1 ? `${line.item.title} ×${line.quantity}` : line.item.title,
                       itemId: invId,
                       assetKind: line.item.categoryLabel,
                       priceAmount: lineTotal,
                       priceCurrency: 'RESPITE',
-                      settlementContract: NEAR_CONFIG.nep141RespiteContractId,
+                      settlementContract: SOLANA_CONFIG.treasuryWallet || 'Solana',
                     },
                     txHash: lineTxHashesByItemId[line.item.id] || confirmedTxHash || undefined,
                   }).then((delivered) => {
@@ -18294,7 +19851,10 @@ export default function App() {
       })()}
       <DexMarketplaceModal
         isOpen={isDexModalOpen && hud.worldMode !== 'warzone'}
-        onClose={() => setIsDexModalOpen(false)}
+        onClose={() => {
+          setIsDexModalOpen(false);
+          setDexInitialToken(null);
+        }}
         walletConnected={Boolean(hud.nearWalletConnected)}
         playerNearAccount={hud.nearWalletId || playerUid || ''}
         nearTestnetBalance={nearTestnetBalance}
@@ -18322,6 +19882,11 @@ export default function App() {
           void refreshOnChainBalances();
           void refreshFishMarketplaceFromChainAndDb();
         }}
+        initialTokenMint={dexInitialToken?.mint ?? null}
+        initialPoolAddress={dexInitialToken?.pool ?? null}
+        solBalance={nearTestnetBalance}
+        usdcBalance={usdcBalance}
+        onExecuteSolanaSwap={handleExecuteSolanaJupiterSwap}
       />
       {dockGiftPickerTarget && hud.worldMode !== 'warzone' && (
         <NpcDockGiftModal
@@ -18453,6 +20018,9 @@ export default function App() {
         tariCafeShiftCompleted={
           tariCafeOnboarding.shiftCompleted || cafeShiftState.totalOrdersServedEver >= 1
         }
+        npcFirstTimeMeet={citizenSessionFirstMeet}
+        tariShiftStage={tariSessionShiftStage}
+        rakaEcoCleanedBefore={rakaEcoCleanedBefore}
         onOpenCafeOrderMenu={() => {
           window.dispatchEvent(new CustomEvent('open-cafe-order-modal'));
         }}
@@ -18478,6 +20046,25 @@ export default function App() {
         talkedBonusJustAwarded={citizenTalkedBonusJustAwarded}
         playerBubbleBgColor={chatBubbleBgColor}
         playerBubbleTextColor={chatBubbleTextColor}
+        activeDeliveryOrder={
+          activeCitizenJob.kind === 'express_delivery' &&
+          doesCitizenMatchActiveDelivery(activeCitizenJob, activeCitizenId)
+            ? (() => {
+                const evalPreview = evaluateExpressDeliveryCompletion(
+                  activeCitizenJob,
+                  Date.now(),
+                );
+                return {
+                  itemLabel: activeCitizenJob.itemLabel,
+                  originLabel: activeCitizenJob.originLabel,
+                  totalCerbuck: evalPreview.totalCerbuck,
+                  closenessBonus: evalPreview.closenessBonus,
+                  thankYouReply: activeCitizenJob.thankYouReply,
+                };
+              })()
+            : null
+        }
+        onDeliverOrderInChat={() => handleCompleteExpressDelivery(true)}
         onClose={() => setIsCitizenDialogueOpen(false)}
         onGiveCatalogGift={(citizenId, giftId) => {
           const giftRes = recordCitizenDailyGift(citizenFriendshipStoreRef.current, citizenId, {
@@ -19266,11 +20853,14 @@ export default function App() {
                 popoverPlacement="top"
                 compactPill={adaptiveViewport.isPhone}
                 lightingPreset={lightingPreset}
+                visualLightingOverride={visualLightingOverride}
+                isSoloTutorial={isSoloTutorialSession}
                 timeOfDayHours={timeOfDayHours}
                 weatherCondition={weatherCondition}
                 rainIntensityTier={rainIntensityTier}
                 autoCycleEnabled={autoTimeCycle}
                 cityLightsScale={cityLightsScale}
+                onSelectVisualLighting={handleSelectVisualLighting}
                 onSelectTimePhase={handleSelectTimePhase}
                 onCycleTimePhase={handleCycleLighting}
                 onChangeTimeOfDayHours={handleChangeTimeOfDayHours}
@@ -19343,6 +20933,17 @@ export default function App() {
             }}
             hanaTourPhase={hanaTourPhase}
             hanaTourStepIdx={hanaTourStepIdx}
+            hideFloatingToggle={Boolean(
+              isPreloadComplete &&
+                gameState === 'playing' &&
+                !isFullMapOverview &&
+                !cityViewActive &&
+                !isSelfieCameraOpen &&
+                activeTeleportKioskModal === 'none' &&
+                onboardingStep === 'completed' &&
+                !tramRideCutsceneUi?.active &&
+                !isInsidePrivateHouse,
+            )}
             onQaSimulateNewPlayerTour={(phase) => {
               const acct = (hudRef.current.nearWalletId || playerUid || '').trim().toLowerCase();
               resetHanaOnboardingTourCompleted(acct);
@@ -19476,11 +21077,11 @@ export default function App() {
             >
               <div className="w-full max-w-sm rounded-3xl bg-[#121622] text-white border border-white/15 shadow-2xl p-5 space-y-4">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-[11px] font-bold uppercase tracking-widest text-emerald-300">
+                  <span className="text-[11px] font-bold uppercase tracking-widest text-[#14F195]">
                     Confirm Wallet Transaction
                   </span>
-                  <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-white/10 text-white/75">
-                    NEAR
+                  <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-white/10 text-[#14F195]">
+                    {summary.networkLabel}
                   </span>
                 </div>
                 <div className="space-y-1">
@@ -19494,6 +21095,16 @@ export default function App() {
                     <div className="flex items-center justify-between">
                       <span className="text-white/60">Amount</span>
                       <span className="font-bold text-emerald-300">{summary.amountLabel}</span>
+                    </div>
+                  )}
+                  {summary.usdEstimateLabel && (
+                    <div className="text-[10.5px] text-emerald-200/80 text-right">
+                      {summary.usdEstimateLabel}
+                    </div>
+                  )}
+                  {summary.solEstimateLabel && (
+                    <div className="text-[10.5px] text-sky-200/85 text-right">
+                      {summary.solEstimateLabel}
                     </div>
                   )}
                   <div className="flex items-center justify-between gap-2">

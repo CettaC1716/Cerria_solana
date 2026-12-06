@@ -290,7 +290,7 @@ test('Shop Building QA placement, lease lifecycle simulation, and billboard UV p
   const placed = applyQaShopPlaceBuilding({
     store: realStore,
     lotId: 'lot-n-01',
-    accountId: 'tester.near',
+    accountId: '4NUaCQCzAERHmzkJacanV7wE7Fr9zRuaCBpvaXZ1gpuH',
     formId: 'brick_rooftop_deck',
     nowMs,
   });
@@ -302,7 +302,7 @@ test('Shop Building QA placement, lease lifecycle simulation, and billboard UV p
   const graceStore = applyQaShopLotStateMutation({
     store: placed,
     lotId: 'lot-n-01',
-    accountId: 'tester.near',
+    accountId: '4NUaCQCzAERHmzkJacanV7wE7Fr9zRuaCBpvaXZ1gpuH',
     preset: 'grace_3d',
     nowMs,
   });
@@ -314,7 +314,7 @@ test('Shop Building QA placement, lease lifecycle simulation, and billboard UV p
   const expiredStore = applyQaShopLotStateMutation({
     store: placed,
     lotId: 'lot-n-01',
-    accountId: 'tester.near',
+    accountId: '4NUaCQCzAERHmzkJacanV7wE7Fr9zRuaCBpvaXZ1gpuH',
     preset: 'expired_freeing',
     nowMs,
   });
@@ -331,7 +331,7 @@ test('Shop Building QA placement, lease lifecycle simulation, and billboard UV p
   const withBillboard = applyQaShopBillboardPreset({
     store: realStore,
     lotId: 'lot-s-04',
-    accountId: 'tester.near',
+    accountId: '4NUaCQCzAERHmzkJacanV7wE7Fr9zRuaCBpvaXZ1gpuH',
     preset: 'neon_night',
     nowMs,
   });

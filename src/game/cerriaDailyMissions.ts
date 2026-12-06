@@ -5,6 +5,7 @@ export type DailyMissionId =
   | 'work_cafe'
   | 'go_fishing'
   | 'meet_kai'
+  | 'check_market_pulse'
   | 'buy_scooter'
   | 'buy_house'
   | 'claim_plot_house'
@@ -110,6 +111,18 @@ export const DAILY_MISSIONS_CATALOG: readonly DailyMissionDefinition[] = [
     shortcutLabel: 'Go to Kai',
   },
   {
+    id: 'check_market_pulse',
+    category: 'daily',
+    title: "Check Today's Solana Pulse",
+    description: 'Open your CERRIA OS Smartphone and check live Solana market prices or run a Token Check.',
+    hintText: 'Open your Smartphone, tap the Solana Pulse card or Token Check app, and inspect any Solana token.',
+    targetCount: 1,
+    rewardCerbuck: 20,
+    rewardXp: 25,
+    shortcutStationId: 'central_plaza',
+    shortcutLabel: 'Open Pulse',
+  },
+  {
     id: 'buy_scooter',
     category: 'milestone',
     title: 'Upgrade to Electric Scooter Bike',
@@ -172,10 +185,11 @@ const MISSION_MAP: Record<DailyMissionId, DailyMissionDefinition> = {
   work_cafe: DAILY_MISSIONS_CATALOG[1],
   go_fishing: DAILY_MISSIONS_CATALOG[2],
   meet_kai: DAILY_MISSIONS_CATALOG[3],
-  buy_scooter: DAILY_MISSIONS_CATALOG[4],
-  buy_house: DAILY_MISSIONS_CATALOG[5],
-  claim_plot_house: DAILY_MISSIONS_CATALOG[6],
-  visit_claimed_house: DAILY_MISSIONS_CATALOG[7],
+  check_market_pulse: DAILY_MISSIONS_CATALOG[4],
+  buy_scooter: DAILY_MISSIONS_CATALOG[5],
+  buy_house: DAILY_MISSIONS_CATALOG[6],
+  claim_plot_house: DAILY_MISSIONS_CATALOG[7],
+  visit_claimed_house: DAILY_MISSIONS_CATALOG[8],
 };
 
 function createEmptyEntry(): DailyMissionProgressEntry {
@@ -215,7 +229,7 @@ export function formatDailyResetCountdown(now: Date = new Date()): string {
 }
 
 export function getDailyMissionsStorageKey(accountKey?: string | null): string {
-  const clean = (accountKey || '').trim().toLowerCase();
+  const clean = (accountKey || '').trim();
   return `bb_daily_missions_v1:${clean || 'guest'}`;
 }
 
@@ -229,6 +243,7 @@ export function createInitialDailyMissionsState(
       work_cafe: createEmptyEntry(),
       go_fishing: createEmptyEntry(),
       meet_kai: createEmptyEntry(),
+      check_market_pulse: createEmptyEntry(),
       buy_scooter: createEmptyEntry(),
       buy_house: createEmptyEntry(),
       claim_plot_house: createEmptyEntry(),

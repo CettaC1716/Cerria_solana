@@ -120,6 +120,7 @@ export interface QaDirectorDrawerProps {
   onQaOpenApartmentsCatalog?: () => void;
   hanaTourPhase?: 'none' | 'welcome' | 'smartphone' | 'bottom_dock';
   hanaTourStepIdx?: number;
+  hideFloatingToggle?: boolean;
   onQaSimulateNewPlayerTour?: (phase: QaNewPlayerSimPhase) => void;
   onQaStopOnboardingTour?: () => void;
 }
@@ -156,6 +157,7 @@ export const QaDirectorDrawer: React.FC<QaDirectorDrawerProps> = ({
   onQaOpenApartmentsCatalog,
   hanaTourPhase = 'none',
   hanaTourStepIdx = 0,
+  hideFloatingToggle = false,
   onQaSimulateNewPlayerTour,
   onQaStopOnboardingTour,
 }) => {
@@ -197,32 +199,31 @@ export const QaDirectorDrawer: React.FC<QaDirectorDrawerProps> = ({
     qaState.previewCafeGifts;
 
   if (!qaState.drawerOpen) {
+    if (hideFloatingToggle) {
+      return null;
+    }
     return (
-      <div className="fixed bottom-3 left-3 z-[65] pointer-events-auto select-none flex items-center gap-1.5">
+      <div
+        style={{
+          top: 'max(0.65rem, var(--safe-top))',
+          left: 'max(0.75rem, var(--safe-left))',
+        }}
+        className="fixed z-[65] pointer-events-auto select-none flex items-center"
+      >
         <button
           type="button"
           data-qa-director-toggle="true"
           onClick={() => onUpdateQaState({ drawerOpen: true })}
           title="Open Dev QA Director (Ctrl+Shift+Q)"
-          className="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-[#0d121d]/95 hover:bg-[#161f33] text-slate-100 border border-emerald-400/40 shadow-lg text-[11px] font-semibold tracking-tight cursor-pointer transition-colors"
+          className="flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#0d121d]/90 hover:bg-[#161f33] text-slate-100 border border-emerald-400/40 shadow-lg text-[10.5px] font-semibold tracking-tight cursor-pointer transition-colors"
         >
-          <Sparkles className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+          <Sparkles className="w-3 h-3 text-emerald-400 shrink-0" />
           <span>QA Director</span>
-          <span className="text-[10px] font-mono text-slate-400">
-            {qaState.enabled ? 'ON' : 'OFF'} · Ctrl+Shift+Q
+          <span className="text-[9.5px] font-mono text-slate-400">
+            {qaState.enabled ? 'ON' : 'OFF'}
+            <span className="hidden sm:inline"> · Ctrl+Shift+Q</span>
           </span>
         </button>
-        {onQaSimulateNewPlayerTour && (
-          <button
-            type="button"
-            data-qa-quick-new-player-sim="true"
-            onClick={() => onQaSimulateNewPlayerTour('welcome')}
-            title="Reset & replay full New Player Onboarding Tour from Hana's Welcome greeting"
-            className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 text-amber-200 border border-amber-400/50 shadow-lg text-[11px] font-bold tracking-tight cursor-pointer transition-colors"
-          >
-            <span>▶ New Player Sim</span>
-          </button>
-        )}
       </div>
     );
   }
@@ -231,7 +232,11 @@ export const QaDirectorDrawer: React.FC<QaDirectorDrawerProps> = ({
     <aside
       data-qa-director-drawer="true"
       aria-label="Dev QA Director"
-      className="fixed bottom-3 left-3 z-[65] w-[min(450px,calc(100vw-1.5rem))] max-h-[min(80vh,670px)] flex flex-col rounded-xl bg-[#0c111b]/96 text-slate-100 border border-slate-700/90 shadow-2xl overflow-hidden select-none pointer-events-auto"
+      style={{
+        top: 'max(2.5rem, calc(var(--safe-top) + 1.95rem))',
+        left: 'max(0.75rem, var(--safe-left))',
+      }}
+      className="fixed z-[65] w-[min(450px,calc(100vw-1.5rem))] max-h-[min(80vh,670px)] flex flex-col rounded-xl bg-[#0c111b]/96 text-slate-100 border border-slate-700/90 shadow-2xl overflow-hidden select-none pointer-events-auto"
     >
       {/* Header */}
       <div className="shrink-0 flex items-center justify-between gap-2 px-3.5 py-2.5 bg-[#111827] border-b border-slate-700/80">
@@ -353,7 +358,7 @@ export const QaDirectorDrawer: React.FC<QaDirectorDrawerProps> = ({
                 }}
                 className="px-2.5 py-1.5 rounded bg-amber-500/25 hover:bg-amber-500/35 text-amber-100 border border-amber-400/60 text-[10.5px] font-bold cursor-pointer transition-colors"
               >
-                ▶ Simulate New Player
+                ▶ New Player Sim
               </button>
             </div>
 

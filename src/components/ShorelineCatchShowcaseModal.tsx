@@ -1,5 +1,6 @@
 import React, { useEffect, useRef } from 'react';
 import * as THREE from 'three';
+import { getSolscanTxUrl } from '../lib/solanaConfig';
 import type {
   CaughtFishItem,
   FishingPhaseState,
@@ -1306,15 +1307,15 @@ export const ShorelineFishingHudAndShowcase: React.FC<ShorelineFishingHudAndModa
 
               {lastCaughtFishToast.isMintedNft && (
                 <span className="px-4 py-2 rounded-full text-[12px] font-mono font-semibold bg-emerald-500/20 border border-emerald-400/50 text-emerald-200">
-                  Minted NFT{' '}
+                  Certified Trophy{' '}
                   {lastCaughtFishToast.nearTxHash && (
                     <a
-                      href={`https://testnet.nearblocks.io/txns/${lastCaughtFishToast.nearTxHash}`}
+                      href={getSolscanTxUrl(lastCaughtFishToast.nearTxHash)}
                       target="_blank"
                       rel="noreferrer"
                       className="underline ml-1 text-teal-300"
                     >
-                      Receipt
+                      Solscan
                     </a>
                   )}
                 </span>

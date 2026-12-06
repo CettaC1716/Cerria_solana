@@ -15,14 +15,14 @@ import {
 test('WS16 friend ring: mutual friend gets blue radial ring, disappears live when removed', () => {
   const empty = DEFAULT_PLAYER_SOCIAL_GRAPH;
   const withFriend = addFriendEntry(empty, {
-    id: 'alice.near',
+    id: 'FjTwb92GSFnikFHogRtU22tnbvHoJo1XdrrT9gX1Auru',
     name: 'Alice',
   });
 
   const friendRing = resolveRemoteAvatarFriendRing({
     isLocalPlayer: false,
     socialGraph: withFriend,
-    peerNearAccountId: 'alice.near',
+    peerNearAccountId: 'FjTwb92GSFnikFHogRtU22tnbvHoJo1XdrrT9gX1Auru',
     peerSessionId: 'sess_alice',
     peerDisplayName: 'Alice',
   });
@@ -30,11 +30,11 @@ test('WS16 friend ring: mutual friend gets blue radial ring, disappears live whe
   assert.equal(friendRing.colorHex, FRIEND_WORLD_RING_COLOR_HEX);
 
   // Removing friend clears the ring immediately without reconnect
-  const afterRemove = removeFriendEntry(withFriend, 'alice.near');
+  const afterRemove = removeFriendEntry(withFriend, 'FjTwb92GSFnikFHogRtU22tnbvHoJo1XdrrT9gX1Auru');
   const removedRing = resolveRemoteAvatarFriendRing({
     isLocalPlayer: false,
     socialGraph: afterRemove,
-    peerNearAccountId: 'alice.near',
+    peerNearAccountId: 'FjTwb92GSFnikFHogRtU22tnbvHoJo1XdrrT9gX1Auru',
     peerSessionId: 'sess_alice',
     peerDisplayName: 'Alice',
   });
@@ -45,18 +45,18 @@ test('WS16 friend ring: mutual friend gets blue radial ring, disappears live whe
 test('WS16 friend ring: one-way follow and pending friend request are NOT marked', () => {
   const empty = DEFAULT_PLAYER_SOCIAL_GRAPH;
   const withFollowOnly = addFollowingEntry(empty, {
-    id: 'bob.near',
+    id: 'DUGqKqDb51pcUaP93tBGtdRybsWpu1sWDhzrp5gr6gwz',
     name: 'Bob',
   });
   const withPendingOnly = addPendingOutgoingFriendRequest(withFollowOnly, {
-    id: 'carol.near',
+    id: '31jFyKabojxmrDqP43WSVCMwy3UxYa79pqDZwESjbQNS',
     name: 'Carol',
   });
 
   const followDecision = resolveRemoteAvatarFriendRing({
     isLocalPlayer: false,
     socialGraph: withPendingOnly,
-    peerNearAccountId: 'bob.near',
+    peerNearAccountId: 'DUGqKqDb51pcUaP93tBGtdRybsWpu1sWDhzrp5gr6gwz',
     peerDisplayName: 'Bob',
   });
   assert.equal(followDecision.visible, false);
@@ -65,7 +65,7 @@ test('WS16 friend ring: one-way follow and pending friend request are NOT marked
   const pendingDecision = resolveRemoteAvatarFriendRing({
     isLocalPlayer: false,
     socialGraph: withPendingOnly,
-    peerNearAccountId: 'carol.near',
+    peerNearAccountId: '31jFyKabojxmrDqP43WSVCMwy3UxYa79pqDZwESjbQNS',
     peerDisplayName: 'Carol',
   });
   assert.equal(pendingDecision.visible, false);
@@ -74,14 +74,14 @@ test('WS16 friend ring: one-way follow and pending friend request are NOT marked
 
 test('WS16 friend ring: stranger gets no ring and local player avatar is never ringed', () => {
   const graph = addFriendEntry(DEFAULT_PLAYER_SOCIAL_GRAPH, {
-    id: 'self.near',
+    id: 'F2BqyB7T2CyKzEWGF4cPXna9ekQzLcy8EiKdQiR8g8Wh',
     name: 'SelfPlayer',
   });
 
   const strangerDecision = resolveRemoteAvatarFriendRing({
     isLocalPlayer: false,
     socialGraph: graph,
-    peerNearAccountId: 'stranger.near',
+    peerNearAccountId: 'Bnqzvy3vFLkzwLSdBwfcsAdEkjQRhGiovYZZsVMc7fyf',
     peerDisplayName: 'Stranger',
   });
   assert.equal(strangerDecision.visible, false);
@@ -91,7 +91,7 @@ test('WS16 friend ring: stranger gets no ring and local player avatar is never r
   const localDecision = resolveRemoteAvatarFriendRing({
     isLocalPlayer: true,
     socialGraph: graph,
-    peerNearAccountId: 'self.near',
+    peerNearAccountId: 'F2BqyB7T2CyKzEWGF4cPXna9ekQzLcy8EiKdQiR8g8Wh',
     peerDisplayName: 'SelfPlayer',
   });
   assert.equal(localDecision.visible, false);

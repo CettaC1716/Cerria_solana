@@ -4,8 +4,8 @@ import crypto from 'node:crypto';
  * Vercel Serverless Function: `/api/live-ops`
  * ============================================================================
  * Self-contained (zero `../src/` imports for Vercel Node ESM safety).
- * Strictly Web2 Live-Ops ONLY — NEVER imports or accesses NEAR private keys,
- * Treasury wallets, or smart contract signing credentials.
+ * Strictly Web2 Live-Ops ONLY — NEVER imports or accesses Solana private keys,
+ * Treasury wallets, or signing credentials.
  *
  * - GET  `/api/live-ops`  -> public read of active Live-Ops config (Maintenance,
  *                            Announcement banner, Catalog item visibility map).

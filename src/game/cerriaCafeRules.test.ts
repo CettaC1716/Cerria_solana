@@ -55,6 +55,23 @@ import {
   isInsideSouthPlazaGlasshouseFootprint,
 } from './cerriaWorldBuilder';
 import { buildSouthEastCoastalBeachfront3D } from './cerriaCoastalBeachBuilder';
+import {
+  FISHING_ACTIVE_WAIT_RIGHT_HAND_HANDLE_OFFSET_M,
+  FISHING_CARRY_RIGHT_HAND_HANDLE_OFFSET_M,
+  FISHING_CAST_RIGHT_HAND_HANDLE_OFFSET_M,
+  FISHING_REEL_ROTOR_GEAR_RATIO,
+  FISHING_ROD_LOWER_HANDLE_Z_SHIFT_M,
+  resolveFishingRodCarryAndAnchorState,
+} from './cerriaShadersAndAssets';
+import {
+  FISHING_MANUAL_RECAST_COOLDOWN_MS,
+  FISH_SPECIES_CATALOG,
+  canStartManualFishingCast,
+  createShorelineMinigameState,
+  isFishingControlKeyCode,
+  isFishingManualCastKeyCode,
+  stepShorelineMinigame,
+} from './cerriaFishingMarket';
 
 test('Botanical Glasshouse Cafe menu contains 9 distinct food & drink items matching PESAN SESUATU', () => {
   assert.equal(CAFE_MENU_ITEMS.length, 9);
@@ -2038,5 +2055,219 @@ test('House visit seat spots cover static Glass Modern, Spring Villa 1F/2F, and 
     [],
   );
 });
+
+test('Fishing rod carry, walk, run, and jump keep shoulder-carry pose and anchor Right Hand onto rear handle', () => {
+  assert.ok(
+    FISHING_CARRY_RIGHT_HAND_HANDLE_OFFSET_M <= -0.08 &&
+      FISHING_CARRY_RIGHT_HAND_HANDLE_OFFSET_M >= -0.15,
+    `Right-hand handle anchor offset (${FISHING_CARRY_RIGHT_HAND_HANDLE_OFFSET_M}m) should sit on the smooth rear handle behind Left Palm and clear of the reel seat`,
+  );
+
+  // Upright carry idle & walk anchor Right Hand to handle with pre-pose from fishing_carry_run.001
+  for (const clip of ['fishing_carry_idle.001', 'fishing_carry_walk.001']) {
+    const state = resolveFishingRodCarryAndAnchorState({
+      activeClipName: clip,
+      fishingCastTimer: 0,
+      fishingPhase: 'idle',
+      isReeling: false,
+    });
+    assert.equal(state.mode, 'carry', `${clip} stays in carry mode`);
+    assert.equal(state.isCarryPose, true);
+    assert.equal(state.isSittingCarry, false);
+    assert.equal(state.anchorRightHandToHandle, true, `${clip} anchors Right Hand to handle`);
+    assert.equal(state.applyLeftCarryOverlay, false, `${clip} already carries Left Arm natively`);
+    assert.equal(state.applyRightCarryPrePose, true, `${clip} pre-poses Right Arm for handle IK`);
+  }
+
+  // Carry run already pre-poses both arms natively while still locking Right Hand IK onto handle
+  const runState = resolveFishingRodCarryAndAnchorState({
+    activeClipName: 'fishing_carry_run.001',
+    fishingCastTimer: 0,
+    fishingPhase: 'idle',
+    isReeling: false,
+  });
+  assert.equal(runState.mode, 'carry');
+  assert.equal(runState.anchorRightHandToHandle, true);
+  assert.equal(runState.applyLeftCarryOverlay, false);
+  assert.equal(runState.applyRightCarryPrePose, false);
+
+  // Jumping / falling / landing while carrying fishing rod must stay in carry mode,
+  // preserve Left Arm shoulder-carry overlay, pre-pose Right Arm, and anchor Right Hand onto handle
+  for (const jumpClip of [
+    'unarmed_jump.001',
+    'unarmed_jump_idle.001',
+    'jump_up.001',
+    'jumping_down.001',
+    'fall.001',
+  ]) {
+    const jumpState = resolveFishingRodCarryAndAnchorState({
+      activeClipName: jumpClip,
+      fishingCastTimer: 0,
+      fishingPhase: 'idle',
+      isReeling: false,
+    });
+    assert.equal(jumpState.mode, 'carry', `${jumpClip} stays in shoulder-carry mode mid-air`);
+    assert.equal(jumpState.isCarryPose, true);
+    assert.equal(jumpState.anchorRightHandToHandle, true, `${jumpClip} anchors Right Hand to handle`);
+    assert.equal(jumpState.applyLeftCarryOverlay, true, `${jumpClip} preserves Left Arm shoulder carry`);
+    assert.equal(jumpState.applyRightCarryPrePose, true, `${jumpClip} pre-poses Right Arm for handle IK`);
+  }
+
+  // Seated / non-upright carry skips upright Right-Hand handle IK
+  for (const sitClip of ['fishing_carry_sit.001', 'sitting.001', 'chair_casual.001']) {
+    const sitState = resolveFishingRodCarryAndAnchorState({
+      activeClipName: sitClip,
+      fishingCastTimer: 0,
+      fishingPhase: 'idle',
+      isReeling: false,
+    });
+    assert.equal(sitState.mode, 'carry');
+    assert.equal(sitState.isSittingCarry, true, `${sitClip} recognized as seated carry`);
+    assert.equal(sitState.anchorRightHandToHandle, false, `${sitClip} does not force upright Right-Hand IK`);
+    assert.equal(sitState.applyLeftCarryOverlay, false);
+    assert.equal(sitState.applyRightCarryPrePose, false);
+  }
+
+  // Active fishing modes (cast, wait/charging/nibble, bite/fighting/reel) remain unaffected
+  const castState = resolveFishingRodCarryAndAnchorState({
+    activeClipName: 'fishing_cast.001',
+    fishingCastTimer: 0.4,
+    fishingPhase: 'casting',
+  });
+  assert.equal(castState.mode, 'cast');
+  assert.equal(castState.isCarryPose, false);
+  assert.equal(castState.anchorRightHandToHandle, false);
+
+  const waitState = resolveFishingRodCarryAndAnchorState({
+    activeClipName: 'fishing_idle.001',
+    fishingCastTimer: 0,
+    fishingPhase: 'waiting',
+  });
+  assert.equal(waitState.mode, 'wait');
+  assert.equal(waitState.isCarryPose, false);
+  assert.equal(waitState.anchorRightHandToHandle, false);
+
+  const reelState = resolveFishingRodCarryAndAnchorState({
+    activeClipName: 'fishing_reel.001',
+    fishingCastTimer: 0,
+    fishingPhase: 'fighting',
+    isReeling: true,
+  });
+  assert.equal(reelState.mode, 'reel');
+  assert.equal(reelState.isCarryPose, false);
+  assert.equal(reelState.anchorRightHandToHandle, false);
+});
+
+test('Fishing uses [E] to cast/hook/reel, prevents automatic recast after catch, lowers handle grip, and syncs reel crank only while reeling', () => {
+  // 1. KeyE (primary) & KeyF work across all fishing phases; Space only works during active fishing (never steals idle jump)
+  assert.equal(isFishingControlKeyCode('KeyE', 'idle'), true);
+  assert.equal(isFishingControlKeyCode('KeyE', 'bite'), true);
+  assert.equal(isFishingControlKeyCode('KeyE', 'fighting'), true);
+  assert.equal(isFishingControlKeyCode('KeyF', 'idle'), true);
+  assert.equal(isFishingControlKeyCode('Space', 'idle'), false);
+  assert.equal(isFishingControlKeyCode('Space', 'fighting'), true);
+  assert.equal(isFishingManualCastKeyCode('KeyE'), true);
+  assert.equal(isFishingManualCastKeyCode('KeyF'), true);
+  assert.equal(isFishingManualCastKeyCode('Space'), false);
+
+  // 2. Strict manual re-cast guard after catching a fish
+  const now = 10_000;
+  assert.equal(
+    canStartManualFishingCast({
+      fishingPhase: 'idle',
+      canCastWithEquippedRod: true,
+      bucketCount: 3,
+      hasCatchModalOpen: true,
+      requireManualRecastRelease: false,
+      nowMs: now,
+      recastLockedUntilMs: 0,
+    }),
+    false,
+    'Must not auto-recast while catch showcase modal is still open',
+  );
+  assert.equal(
+    canStartManualFishingCast({
+      fishingPhase: 'idle',
+      canCastWithEquippedRod: true,
+      bucketCount: 3,
+      hasCatchModalOpen: false,
+      requireManualRecastRelease: true,
+      nowMs: now + 1000,
+      recastLockedUntilMs: now,
+    }),
+    false,
+    'Must require fresh manual key release/press after catching a fish',
+  );
+  assert.equal(
+    canStartManualFishingCast({
+      fishingPhase: 'idle',
+      canCastWithEquippedRod: true,
+      bucketCount: 3,
+      hasCatchModalOpen: false,
+      requireManualRecastRelease: false,
+      nowMs: now + 100,
+      recastLockedUntilMs: now + FISHING_MANUAL_RECAST_COOLDOWN_MS,
+    }),
+    false,
+    'Cooldown window prevents accidental recast immediately after catch/dismissal',
+  );
+  assert.equal(
+    canStartManualFishingCast({
+      fishingPhase: 'idle',
+      canCastWithEquippedRod: true,
+      bucketCount: 3,
+      hasCatchModalOpen: false,
+      requireManualRecastRelease: false,
+      nowMs: now + FISHING_MANUAL_RECAST_COOLDOWN_MS + 10,
+      recastLockedUntilMs: now + FISHING_MANUAL_RECAST_COOLDOWN_MS,
+    }),
+    true,
+    'Fresh manual [E] press after catch dismissal and cooldown starts casting cleanly',
+  );
+
+  // 3. Lower handle grip placement keeps both hands lower down on the black handle (clear of reel stem & inside butt cap)
+  assert.ok(
+    FISHING_ROD_LOWER_HANDLE_Z_SHIFT_M >= 0.18 && FISHING_ROD_LOWER_HANDLE_Z_SHIFT_M <= 0.22,
+    `Lower handle z-shift (${FISHING_ROD_LOWER_HANDLE_Z_SHIFT_M}m) moves Left Palm lower below spinning reel seat`,
+  );
+  assert.ok(
+    FISHING_ACTIVE_WAIT_RIGHT_HAND_HANDLE_OFFSET_M < -0.09 &&
+      FISHING_ACTIVE_WAIT_RIGHT_HAND_HANDLE_OFFSET_M >= -0.15,
+    'Active waiting Right-Hand grip sits lower down on the black rear handle instead of floating near the upper collar',
+  );
+  assert.ok(
+    FISHING_CAST_RIGHT_HAND_HANDLE_OFFSET_M < -0.1 &&
+      FISHING_CARRY_RIGHT_HAND_HANDLE_OFFSET_M < -0.1,
+    'Carry and cast Right-Hand grips sit lower down on the rear handle',
+  );
+  assert.ok(FISHING_REEL_ROTOR_GEAR_RATIO > 1.5 && FISHING_REEL_ROTOR_GEAR_RATIO <= 4.0);
+
+  // 4. Reel crank advances smoothly when reeling and stops cleanly when player is NOT reeling (and not surging)
+  const species = FISH_SPECIES_CATALOG[0];
+  const initialFight = createShorelineMinigameState(species, 0.7);
+  const pausedStep = stepShorelineMinigame(
+    { ...initialFight, isSurging: false, surgeIntensity: 0, surgeRemainingSec: 0, timeToNextSurgeSec: 5 },
+    0.05,
+    false,
+    () => 0.5,
+  );
+  assert.equal(
+    pausedStep.reelAngle,
+    initialFight.reelAngle,
+    'Reel crank must stop turning when player is not holding reel and fish is not surging',
+  );
+  const reelingStep = stepShorelineMinigame(
+    { ...initialFight, isSurging: false, surgeIntensity: 0, surgeRemainingSec: 0, timeToNextSurgeSec: 5 },
+    0.05,
+    true,
+    () => 0.5,
+  );
+  assert.ok(
+    Math.abs(reelingStep.reelAngle - initialFight.reelAngle - 6.8 * 0.05) < 1e-4,
+    'Reel crank advances at exact 6.8 rad/s matching the 60fps hand cranking rotation',
+  );
+});
+
+
 
 

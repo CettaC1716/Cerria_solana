@@ -9,7 +9,7 @@ import {
   type WeatherConditionKey,
 } from '../game/cerriaRules';
 import { clampAudioVolumePct } from '../game/cerriaRealEstateKioskRules';
-import { formatClock24h } from '../game/cerriaWeatherSystem';
+import { formatClock24h, type VisualLightingOverride } from '../game/cerriaWeatherSystem';
 import { soundEngine } from '../game/audio';
 
 export interface HudWeatherAudioControls {
@@ -28,12 +28,15 @@ export interface HudWeatherAndTimeControlProps {
   popoverPlacement?: 'top' | 'bottom';
   popoverAlign?: 'left' | 'right';
   lightingPreset: LightingPresetKey;
+  visualLightingOverride?: VisualLightingOverride;
   timeOfDayHours: number;
   weatherCondition: WeatherConditionKey;
   rainIntensityTier: RainIntensityTier;
   autoCycleEnabled: boolean;
+  isSoloTutorial?: boolean;
   cityLightsScale: number;
   onSelectTimePhase: (phase: LightingPresetKey) => void;
+  onSelectVisualLighting?: (mode: VisualLightingOverride) => void;
   onCycleTimePhase: () => void;
   onChangeTimeOfDayHours: (hours: number) => void;
   onSelectWeatherCondition: (condition: WeatherConditionKey) => void;
@@ -99,17 +102,20 @@ export function HudWeatherAndTimeControl({
   popoverPlacement = 'top',
   popoverAlign = 'right',
   lightingPreset,
+  visualLightingOverride = 'auto',
   timeOfDayHours,
   weatherCondition,
   rainIntensityTier,
   autoCycleEnabled,
+  isSoloTutorial = false,
   cityLightsScale,
   onSelectTimePhase,
+  onSelectVisualLighting,
   onCycleTimePhase,
-  onChangeTimeOfDayHours,
+  onChangeTimeOfDayHours: _onChangeTimeOfDayHours,
   onSelectWeatherCondition,
   onSelectRainIntensityTier,
-  onToggleAutoCycle,
+  onToggleAutoCycle: _onToggleAutoCycle,
   onChangeCityLightsScale,
   audioControls,
   compactPill = false,
@@ -176,6 +182,9 @@ export function HudWeatherAndTimeControl({
   }, [isOpen]);
 
   const timeMeta = getTimePhaseMeta(lightingPreset);
+  const effectiveVisualPhase: LightingPresetKey =
+    visualLightingOverride !== 'auto' ? visualLightingOverride : lightingPreset;
+  const visualMeta = getTimePhaseMeta(effectiveVisualPhase);
   const weatherMeta = getWeatherMeta(weatherCondition);
   const clockLabel = formatClock24h(timeOfDayHours);
   const cityLightsPct = Math.round(
@@ -201,6 +210,15 @@ export function HudWeatherAndTimeControl({
         ? Volume1
         : Volume2;
 
+  const handleChooseVisualMode = (mode: VisualLightingOverride) => {
+    soundEngine.playUiClick();
+    if (onSelectVisualLighting) {
+      onSelectVisualLighting(mode);
+    } else if (mode !== 'auto') {
+      onSelectTimePhase(mode);
+    }
+  };
+
   return (
     <div
       ref={rootRef}
@@ -208,6 +226,7 @@ export function HudWeatherAndTimeControl({
       data-weather-popover-open={isOpen ? 'true' : 'false'}
       data-weather-condition={weatherCondition}
       data-time-phase={lightingPreset}
+      data-visual-lighting={visualLightingOverride}
       className="relative flex items-center select-none pointer-events-auto"
     >
       {isOpen && (
@@ -220,7 +239,7 @@ export function HudWeatherAndTimeControl({
           onKeyDown={(e) => e.stopPropagation()}
           className={`cerria-popover-enter absolute ${popoverAlign === 'left' ? 'left-0' : 'right-0'} ${
             popoverPlacement === 'bottom' ? 'top-full mt-2' : 'bottom-full mb-2'
-          } z-50 w-[256px] max-h-[76vh] overflow-y-auto rounded-[20px] bg-gradient-to-b from-[#171d2c]/86 via-[#111622]/84 to-[#0c101a]/88 text-white border border-white/22 shadow-[inset_0_1px_0_rgba(255,255,255,0.16),0_24px_70px_rgba(0,0,0,0.58)]`}
+          } z-50 w-[264px] max-h-[76vh] overflow-y-auto rounded-[20px] bg-gradient-to-b from-[#171d2c]/86 via-[#111622]/84 to-[#0c101a]/88 text-white border border-white/22 shadow-[inset_0_1px_0_rgba(255,255,255,0.16),0_24px_70px_rgba(0,0,0,0.58)]`}
         >
           {/* Compact Top Clock + Weather Header */}
           <div className="px-3 pt-2.5 pb-2 border-b border-white/10">
@@ -244,11 +263,11 @@ export function HudWeatherAndTimeControl({
                     soundEngine.playUiClick();
                     onCycleTimePhase();
                   }}
-                  title="Cycle Time Phase [L]"
+                  title="Cycle Visual Eye Comfort [L]"
                   className="inline-flex items-center gap-1 h-5 px-2 rounded-full bg-white/12 hover:bg-white/22 text-[9.5px] font-semibold text-amber-200 border border-white/18 cursor-pointer transition-colors active:scale-95"
                 >
                   <RefreshCw className="w-2.5 h-2.5 stroke-[2.2]" aria-hidden="true" />
-                  <span>Phase</span>
+                  <span>View</span>
                 </button>
                 <button
                   type="button"
@@ -267,58 +286,62 @@ export function HudWeatherAndTimeControl({
 
           {/* Compact Flat Sections separated by subtle hairlines */}
           <div className="px-3 pb-2.5 divide-y divide-white/10">
-            {/* Auto Cycle Toggle */}
-            <label className="py-1.5 flex items-center justify-between gap-2 cursor-pointer">
-              <span className="text-[11px] font-semibold text-white/88">Auto Cycle (24h)</span>
-              <span className="relative inline-flex items-center shrink-0">
-                <input
-                  type="checkbox"
-                  data-weather-autocycle-checkbox="true"
-                  checked={autoCycleEnabled}
-                  onChange={(e) => {
-                    soundEngine.playUiClick();
-                    onToggleAutoCycle(e.currentTarget.checked);
-                  }}
-                  className="sr-only peer"
-                />
-                <span
-                  aria-hidden="true"
-                  className={`w-8 h-4 rounded-full transition-colors duration-200 flex items-center px-0.5 border ${
-                    autoCycleEnabled
-                      ? 'bg-emerald-400/90 border-emerald-300/60'
-                      : 'bg-white/15 border-white/20'
-                  }`}
-                >
-                  <span
-                    className={`w-3 h-3 rounded-full bg-white shadow-sm transition-transform duration-200 ${
-                      autoCycleEnabled ? 'translate-x-3.5' : 'translate-x-0'
-                    }`}
-                  />
-                </span>
+            {/* Live Cycle World Clock Status */}
+            <div className="py-1.5 flex items-center justify-between gap-2">
+              <span className="text-[10.5px] font-semibold text-white/85">
+                {isSoloTutorial ? 'Tutorial Daylight' : 'City Clock (24h Cycle)'}
               </span>
-            </label>
+              <span
+                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9.5px] font-bold ${
+                  isSoloTutorial
+                    ? 'bg-amber-400/20 text-amber-200 border border-amber-300/35'
+                    : autoCycleEnabled
+                      ? 'bg-emerald-400/20 text-emerald-200 border border-emerald-300/35'
+                      : 'bg-white/10 text-white/75 border border-white/15'
+                }`}
+              >
+                {autoCycleEnabled && !isSoloTutorial && (
+                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+                )}
+                <span>{isSoloTutorial ? 'Solo Tutorial' : autoCycleEnabled ? 'Live Auto' : 'Custom'}</span>
+              </span>
+            </div>
 
-            {/* Time of Day */}
+            {/* Eye Comfort Visual Lighting (does NOT pause or alter 24h NPC / city cycle) */}
             <div className="py-2 space-y-1.5">
               <div className="flex items-center justify-between text-[10px]">
-                <span className="font-semibold text-white/70">Time ({timeMeta.label})</span>
-                <span className="font-mono tabular-nums font-semibold text-amber-300">
-                  {clockLabel}
+                <span className="font-semibold text-white/80">Eye Comfort · View</span>
+                <span className="font-semibold text-amber-300">
+                  {visualLightingOverride === 'auto'
+                    ? `Auto (${timeMeta.label})`
+                    : `${visualMeta.label} Comfort`}
                 </span>
               </div>
-              <div className="grid grid-cols-4 gap-1">
+              <div className="grid grid-cols-5 gap-1">
+                <button
+                  type="button"
+                  data-weather-time-btn="auto"
+                  onClick={() => handleChooseVisualMode('auto')}
+                  className={`py-1.5 px-1 rounded-[10px] border text-[9px] flex flex-col items-center justify-center gap-0.5 cursor-pointer transition-all active:scale-95 ${
+                    visualLightingOverride === 'auto'
+                      ? 'bg-gradient-to-br from-emerald-400 to-teal-500 text-slate-950 border-emerald-200/70 font-bold shadow-[0_4px_12px_rgba(16,185,129,0.28)]'
+                      : 'bg-white/[0.08] hover:bg-white/[0.15] text-white/85 border-white/12 font-medium'
+                  }`}
+                >
+                  <span aria-hidden="true" className="text-[11px] leading-none">
+                    🔄
+                  </span>
+                  <span className="leading-none">Auto</span>
+                </button>
                 {TIME_PHASE_ITEMS.map((item) => {
-                  const isActive = lightingPreset === item.key;
+                  const isActive = visualLightingOverride === item.key;
                   return (
                     <button
                       key={item.key}
                       type="button"
                       data-weather-time-btn={item.key}
-                      onClick={() => {
-                        soundEngine.playUiClick();
-                        onSelectTimePhase(item.key);
-                      }}
-                      className={`py-1.5 px-1 rounded-[10px] border text-[9.5px] flex flex-col items-center justify-center gap-0.5 cursor-pointer transition-all active:scale-95 ${
+                      onClick={() => handleChooseVisualMode(item.key)}
+                      className={`py-1.5 px-1 rounded-[10px] border text-[9px] flex flex-col items-center justify-center gap-0.5 cursor-pointer transition-all active:scale-95 ${
                         isActive
                           ? 'bg-gradient-to-br from-amber-300 to-orange-500 text-slate-950 border-amber-200/70 font-bold shadow-[0_4px_12px_rgba(245,158,11,0.3)]'
                           : 'bg-white/[0.08] hover:bg-white/[0.15] text-white/85 border-white/12 font-medium'
@@ -332,17 +355,6 @@ export function HudWeatherAndTimeControl({
                   );
                 })}
               </div>
-              <input
-                type="range"
-                min={0}
-                max={24}
-                step={0.25}
-                aria-label="World Clock (24h)"
-                data-weather-hour-slider="true"
-                value={Number(timeOfDayHours.toFixed(2))}
-                onChange={(e) => onChangeTimeOfDayHours(Number(e.currentTarget.value))}
-                className="w-full h-1 accent-amber-400 bg-white/18 rounded-full cursor-pointer"
-              />
             </div>
 
             {/* Weather + City Lights */}
@@ -580,8 +592,8 @@ export function HudWeatherAndTimeControl({
         }}
         title={
           audioControls
-            ? `Weather, Time & Audio: ${timeMeta.label} (${clockLabel}) · ${weatherMeta.label} · Sound ${effectiveSfxPct}%`
-            : `Weather & Time: ${timeMeta.label} (${clockLabel}) · ${weatherMeta.label} (Press [L] to cycle phase)`
+            ? `Weather, Time & Audio: ${timeMeta.label} (${clockLabel}) · View ${visualMeta.label} · ${weatherMeta.label} · Sound ${effectiveSfxPct}%`
+            : `Weather & Time: ${timeMeta.label} (${clockLabel}) · View ${visualMeta.label} · ${weatherMeta.label} (Press [L] for eye comfort)`
         }
         className={`${compactPill ? 'h-8 px-2.5 gap-1.5' : 'h-9 px-3 gap-2'} rounded-full flex items-center border shadow-[0_6px_20px_rgba(0,0,0,0.35)] cursor-pointer active:scale-95 transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-300/70 ${
           isOpen
@@ -594,14 +606,18 @@ export function HudWeatherAndTimeControl({
             {clockLabel}
           </span>
           <span className="text-white/25">·</span>
-          <span aria-hidden="true" className="text-xs leading-none">{timeMeta.icon}</span>
-          {!compactPill && <span className="text-white/80 hidden sm:inline">{timeMeta.label}</span>}
+          <span aria-hidden="true" className="text-xs leading-none">{visualMeta.icon}</span>
+          {!compactPill && (
+            <span className="text-white/80 hidden sm:inline">
+              {visualLightingOverride !== 'auto' ? `${visualMeta.label} View` : timeMeta.label}
+            </span>
+          )}
           {!compactPill && <span className="text-white/25 hidden sm:inline">·</span>}
-          {(!compactPill || weatherMeta.icon !== timeMeta.icon) && (
+          {(!compactPill || weatherMeta.icon !== visualMeta.icon) && (
             <span aria-hidden="true" className="text-xs leading-none">{weatherMeta.icon}</span>
           )}
           {!compactPill && <span className="text-sky-200/95">{weatherMeta.label}</span>}
-          {autoCycleEnabled && (
+          {autoCycleEnabled && !isSoloTutorial && (
             <span
               aria-hidden="true"
               className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"

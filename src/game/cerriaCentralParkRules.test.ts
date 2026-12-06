@@ -208,14 +208,25 @@ test('Central Urban Plaza masterplan geometry, buildings, fountain, pergola pond
   );
 
   for (const bed of CENTRAL_PARK_BOTANICAL_BEDS) {
-    const nearRelocatedPond =
-      Math.hypot(bed.x - mp.pergolaPond.centerX, bed.z - mp.pergolaPond.centerZ) <= 6.5;
+    const distToPond = Math.hypot(bed.x - mp.pergolaPond.centerX, bed.z - mp.pergolaPond.centerZ);
+    const nearRelocatedPond = distToPond <= 6.5;
     if (nearRelocatedPond) {
+      assert.ok(distToPond >= 4.0, `${bed.id} overlaps pergola pond cobble apron (r=${distToPond.toFixed(2)})`);
       assert.ok(evaluateRoadNetworkSdf(bed.x, bed.z) >= 2.0, `${bed.id} too close to asphalt road`);
       assert.ok(evaluateHaltePlatformSdf(bed.x, bed.z) >= 1.5, `${bed.id} too close to North Halte platform`);
     } else {
       checkInsideAndClear(bed.id, bed.x, bed.z, 1.4);
     }
+  }
+  const bench521 = DEFAULT_ARENA_MAP_LAYOUT.props.find((p) => p.id === 521 && p.kind === 'bench');
+  assert.ok(bench521, 'Expected park bench #521 in DEFAULT_ARENA_MAP_LAYOUT');
+  for (const fc of DEFAULT_ARENA_MAP_LAYOUT.props.filter((p) => p.kind === 'flower_cluster')) {
+    const d = Math.hypot(fc.x - bench521.x, fc.z - bench521.z);
+    assert.ok(d >= 2.5, `Flower cluster #${fc.id} sits too close/underneath bench #521 (${d.toFixed(2)}m)`);
+  }
+  for (const bed of CENTRAL_PARK_BOTANICAL_BEDS) {
+    const d = Math.hypot(bed.x - bench521.x, bed.z - bench521.z);
+    assert.ok(d >= 2.5, `Botanical bed ${bed.id} crowds underneath bench #521 (${d.toFixed(2)}m)`);
   }
   assert.ok(CENTRAL_PARK_BOTANICAL_BEDS.some((b) => b.species === 'english_rose'));
   assert.ok(CENTRAL_PARK_BOTANICAL_BEDS.some((b) => b.species === 'hydrangea'));

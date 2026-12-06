@@ -3,15 +3,55 @@ import react from '@vitejs/plugin-react';
 import fs from 'node:fs';
 import path from 'node:path';
 import { defineConfig, loadEnv, type Plugin } from 'vite';
+import coingeckoHandler from './api/coingecko.ts';
+import solanaActionHandler from './api/actions/[kind].ts';
 import { handleFishAttestRequest } from './api/fish-attest.ts';
+import liveOpsHandler from './api/live-ops.ts';
 import { handleNpcAgentRequest } from './api/npc-agent.ts';
 import { handleNpcChatRequest } from './api/npc-chat.ts';
 import { handleNpcTradeRequest } from './api/npc-trade.ts';
-import { createRemoteAssetsProxyMiddleware } from './api/remote-assets-proxy.ts';
+import { createRemoteAssetsProxyMiddleware } from './api/_remote-assets-proxy.ts';
 import { handleCityFeedActionRequest, handleCityFeedGetRequest } from './api/city-feed.ts';
 import { handleShopRentQuoteRequest } from './api/shop-rent-quote.ts';
+import solanaHandler from './api/solana.ts';
 import { handleWardrobePurchaseRequest } from './api/wardrobe-purchase.ts';
 import { isValidPrivyAppId } from './src/lib/privyAuthConfig.ts';
+
+const SERVER_ENV_KEYS = [
+  'GEMINI_API_KEY',
+  'APP_URL',
+  'REMOTE_ASSETS_BASE_URL',
+  'COINGECKO_API_KEY',
+  'COINGECKO_API_TIER',
+  'JUPITER_API_KEY',
+  'SOLANA_RPC_URL',
+  'SOLANA_TREASURY_WALLET',
+  'SOLANA_ATTESTER_PRIVATE_KEY',
+  'KAI_SOLANA_PRIVATE_KEY',
+  'WARDROBE_SIGNING_SECRET',
+  'SESSION_SIGNING_SECRET',
+  'SUPER_ADMIN_WALLET',
+  'SUPER_ADMIN_API_KEY',
+  'LIVE_OPS_ADMIN_EMAILS',
+  'SUPABASE_URL',
+  'SUPABASE_ANON_KEY',
+  'SUPABASE_SERVICE_ROLE_KEY',
+  'VITE_SUPABASE_URL',
+  'VITE_SUPABASE_ANON_KEY',
+] as const;
+
+const SERVER_ENV_PREFIX_RE = /^(SOLANA_|COINGECKO_|JUPITER_|SUPABASE_|LIVE_OPS_)/;
+
+function propagateServerEnv(env: Record<string, string>): void {
+  const keySet = new Set<string>(SERVER_ENV_KEYS);
+  for (const key of Object.keys(env)) {
+    if (keySet.has(key) || SERVER_ENV_PREFIX_RE.test(key)) {
+      if (env[key] && !process.env[key]) {
+        process.env[key] = env[key];
+      }
+    }
+  }
+}
 
 function remoteAssetsSameOriginProxyPlugin(): Plugin {
   const middleware = createRemoteAssetsProxyMiddleware({ stripPrefix: true });
@@ -28,50 +68,6 @@ function remoteAssetsSameOriginProxyPlugin(): Plugin {
 
 function privyUnusedOptionalPeerStubPlugin(options: { stubInactivePrivyInDev: boolean }): Plugin {
   const stubs: Record<string, string> = {
-    '@solana-program/system': [
-      'export const SYSTEM_PROGRAM_ADDRESS = "11111111111111111111111111111111";',
-      'export function getTransferSolInstruction() { return {}; }',
-    ].join('\n'),
-    '@solana-program/token': [
-      'export const TOKEN_PROGRAM_ADDRESS = "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA";',
-      'export async function findAssociatedTokenPda() { return [""]; }',
-      'export function getCreateAssociatedTokenIdempotentInstruction() { return {}; }',
-      'export function getTransferInstruction() { return {}; }',
-      'export function getApproveInstruction() { return {}; }',
-      'export async function fetchMaybeToken() { return { exists: false }; }',
-    ].join('\n'),
-    '@solana-program/memo': [
-      'export const MEMO_PROGRAM_ADDRESS = "MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr";',
-      'export function getAddMemoInstruction() { return {}; }',
-    ].join('\n'),
-    '@solana/kit': [
-      'const noop = () => ({});',
-      'export const address = (v) => v;',
-      'export const appendTransactionMessageInstruction = noop;',
-      'export const appendTransactionMessageInstructions = noop;',
-      'export const blockhash = (v) => v;',
-      'export const compileTransaction = noop;',
-      'export const createSolanaRpc = noop;',
-      'export const createSolanaRpcSubscriptions = noop;',
-      'export const createTransactionMessage = noop;',
-      'export const decompileTransactionMessage = noop;',
-      'export const fetchAddressesForLookupTables = async () => ({});',
-      'export const getAddressEncoder = () => ({ encode: () => new Uint8Array() });',
-      'export const getBase58Decoder = () => ({ decode: () => "" });',
-      'export const getBase64Decoder = () => ({ decode: () => "" });',
-      'export const getCompiledTransactionMessageDecoder = () => ({ decode: () => ({}) });',
-      'export const getProgramDerivedAddress = async () => ["", 0];',
-      'export const getTransactionDecoder = () => ({ decode: () => ({}) });',
-      'export const getTransactionEncoder = () => ({ encode: () => new Uint8Array() });',
-      'export const getU64Encoder = () => ({ encode: () => new Uint8Array() });',
-      'export const getUtf8Encoder = () => ({ encode: () => new Uint8Array() });',
-      'export const isAddress = () => false;',
-      'export const isSome = (v) => Boolean(v && v.__option === "Some");',
-      'export const pipe = (v, ...fns) => fns.reduce((acc, fn) => fn(acc), v);',
-      'export const setTransactionMessageFeePayer = noop;',
-      'export const setTransactionMessageFeePayerSigner = noop;',
-      'export const setTransactionMessageLifetimeUsingBlockhash = noop;',
-    ].join('\n'),
     '@stripe/stripe-js': 'export async function loadStripe() { return null; }',
   };
 
@@ -83,6 +79,30 @@ function privyUnusedOptionalPeerStubPlugin(options: { stubInactivePrivyInDev: bo
       '}',
       'export function useLoginWithOAuth() {',
       '  return { initOAuth: async () => {}, loading: false, state: { status: "initial" } };',
+      '}',
+    ].join('\n');
+
+    stubs['@privy-io/react-auth/solana'] = [
+      'export function toSolanaWalletConnectors() { return {}; }',
+      'export function defaultSolanaRpcsPlugin() { return {}; }',
+      'export function useWallets() { return { wallets: [], ready: false }; }',
+      'export function useStandardWallets() { return { wallets: [], ready: false }; }',
+      'export function useCreateWallet() {',
+      '  return { createWallet: async () => { throw new Error("Privy Solana wallet is not configured."); } };',
+      '}',
+      'export function useSignMessage() {',
+      '  return { signMessage: async () => { throw new Error("Privy Solana wallet is not configured."); } };',
+      '}',
+      'export function useSignTransaction() {',
+      '  return { signTransaction: async () => { throw new Error("Privy Solana wallet is not configured."); } };',
+      '}',
+      'export function useSignAndSendTransaction() {',
+      '  return { signAndSendTransaction: async () => { throw new Error("Privy Solana wallet is not configured."); } };',
+      '}',
+      'export function useExportWallet() { return { exportWallet: async () => {} }; }',
+      'export function useFundWallet() { return { fundWallet: async () => {} }; }',
+      'export function useImportWallet() {',
+      '  return { importWallet: async () => { throw new Error("Privy Solana wallet is not configured."); } };',
       '}',
     ].join('\n');
   }
@@ -106,9 +126,9 @@ function privyUnusedOptionalPeerStubPlugin(options: { stubInactivePrivyInDev: bo
   };
 }
 
-function nearSubAccountRelayerDevPlugin(): Plugin {
+function cerriaApiDevPlugin(): Plugin {
   return {
-    name: 'near-subaccount-relayer-dev',
+    name: 'cerria-api-dev',
     configureServer(server) {
       const mountJsonPostRoute = (
         routePath: string,
@@ -156,6 +176,152 @@ function nearSubAccountRelayerDevPlugin(): Plugin {
         });
       };
 
+      server.middlewares.use('/api/coingecko', (req, res, next) => {
+        if (req.method !== 'GET' && req.method !== 'OPTIONS') {
+          next();
+          return;
+        }
+        void Promise.resolve(coingeckoHandler(req, res)).catch((err) => {
+          if (res.writableEnded) return;
+          res.statusCode = 500;
+          res.setHeader('Content-Type', 'application/json');
+          res.end(
+            JSON.stringify({
+              ok: false,
+              error: err instanceof Error ? err.message : 'CoinGecko middleware error',
+            }),
+          );
+        });
+      });
+
+      server.middlewares.use('/api/solana', (req, res, next) => {
+        if (req.method !== 'GET' && req.method !== 'POST' && req.method !== 'OPTIONS') {
+          next();
+          return;
+        }
+        void Promise.resolve(solanaHandler(req, res)).catch((err) => {
+          if (res.writableEnded) return;
+          res.statusCode = 500;
+          res.setHeader('Content-Type', 'application/json');
+          res.end(
+            JSON.stringify({
+              ok: false,
+              error: err instanceof Error ? err.message : 'Solana API middleware error',
+            }),
+          );
+        });
+      });
+
+      server.middlewares.use('/api/actions', (req, res, next) => {
+        if (req.method !== 'GET' && req.method !== 'POST' && req.method !== 'OPTIONS') {
+          next();
+          return;
+        }
+        const parsedUrl = new URL(req.url || '/', 'http://localhost');
+        const kind = parsedUrl.pathname.split('/').filter(Boolean)[0] || '';
+        const reqWithQuery = req as typeof req & { query?: Record<string, string> };
+        reqWithQuery.query = { ...(reqWithQuery.query || {}), kind };
+        void Promise.resolve(solanaActionHandler(req, res)).catch((err) => {
+          if (res.writableEnded) return;
+          res.statusCode = 500;
+          res.setHeader('Content-Type', 'application/json');
+          res.end(
+            JSON.stringify({
+              error: err instanceof Error ? err.message : 'Solana Actions middleware error',
+            }),
+          );
+        });
+      });
+
+      server.middlewares.use('/api/live-ops', (req, res, next) => {
+        if (req.method !== 'GET' && req.method !== 'POST' && req.method !== 'OPTIONS') {
+          next();
+          return;
+        }
+
+        const invokeLiveOps = (parsedBody?: unknown) => {
+          const parsedUrl = new URL(req.url || '/', 'http://localhost');
+          const query: Record<string, string> = {};
+          parsedUrl.searchParams.forEach((value, key) => {
+            query[key] = value;
+          });
+
+          const vercelReq = {
+            method: req.method,
+            headers: req.headers,
+            url: req.url,
+            query,
+            body: parsedBody,
+          };
+
+          const vercelRes = {
+            setHeader(name: string, value: string) {
+              if (!res.writableEnded) {
+                res.setHeader(name, value);
+              }
+            },
+            status(code: number) {
+              return {
+                json(data: unknown) {
+                  if (res.writableEnded) return;
+                  res.statusCode = code;
+                  res.setHeader('Content-Type', 'application/json');
+                  res.end(JSON.stringify(data));
+                },
+                end() {
+                  if (res.writableEnded) return;
+                  res.statusCode = code;
+                  res.end();
+                },
+              };
+            },
+          };
+
+          void Promise.resolve(liveOpsHandler(vercelReq, vercelRes)).catch((err) => {
+            if (res.writableEnded) return;
+            res.statusCode = 500;
+            res.setHeader('Content-Type', 'application/json');
+            res.end(
+              JSON.stringify({
+                ok: false,
+                error: err instanceof Error ? err.message : 'Live-Ops middleware error',
+              }),
+            );
+          });
+        };
+
+        if (req.method !== 'POST') {
+          invokeLiveOps();
+          return;
+        }
+
+        let rawBody = '';
+        req.on('error', () => {
+          if (!res.writableEnded) {
+            res.statusCode = 400;
+            res.end();
+          }
+        });
+        req.on('data', (chunk) => {
+          rawBody += String(chunk);
+        });
+        req.on('end', () => {
+          if (res.writableEnded) return;
+          try {
+            const parsed = rawBody ? JSON.parse(rawBody) : {};
+            invokeLiveOps(parsed);
+          } catch (err) {
+            res.statusCode = 400;
+            res.setHeader('Content-Type', 'application/json');
+            res.end(
+              JSON.stringify({
+                ok: false,
+                error: err instanceof Error ? err.message : 'Invalid JSON body',
+              }),
+            );
+          }
+        });
+      });
 
       mountJsonPostRoute(
         '/api/npc-agent',
@@ -227,9 +393,7 @@ function nearSubAccountRelayerDevPlugin(): Plugin {
 
 export default defineConfig(({ command, mode }) => {
   const env = loadEnv(mode, process.cwd(), '');
-  if (env.GEMINI_API_KEY && !process.env.GEMINI_API_KEY) {
-    process.env.GEMINI_API_KEY = env.GEMINI_API_KEY;
-  }
+  propagateServerEnv(env);
   const hasValidPrivyAppId = isValidPrivyAppId(
     env.VITE_PRIVY_APP_ID || process.env.VITE_PRIVY_APP_ID,
   );
@@ -241,7 +405,7 @@ export default defineConfig(({ command, mode }) => {
       react(),
       tailwindcss(),
       remoteAssetsSameOriginProxyPlugin(),
-      nearSubAccountRelayerDevPlugin(),
+      cerriaApiDevPlugin(),
       {
         name: 'copy-unbundled-src-assets',
         apply: 'build',
@@ -285,8 +449,17 @@ export default defineConfig(({ command, mode }) => {
         'three/addons/utils/BufferGeometryUtils.js',
         'three/addons/utils/SkeletonUtils.js',
         '@supabase/supabase-js',
-        '@hot-labs/near-connect',
-        ...(hasValidPrivyAppId ? ['@privy-io/react-auth'] : []),
+        '@solana/kit',
+        '@solana/wallet-adapter-react',
+        '@solana/wallet-adapter-react-ui',
+        '@solana/wallet-adapter-wallets',
+        '@solana-program/system',
+        '@solana-program/token',
+        '@solana-program/memo',
+        'bs58',
+        ...(hasValidPrivyAppId
+          ? ['@privy-io/react-auth', '@privy-io/react-auth/solana']
+          : []),
       ],
     },
     build: {
@@ -300,11 +473,11 @@ export default defineConfig(({ command, mode }) => {
               if (id.includes('/@supabase/')) return 'vendor-supabase';
               if (
                 id.includes('/@privy-io/') ||
-                id.includes('/@hot-labs/') ||
+                id.includes('/@solana/') ||
+                id.includes('/@solana-program/') ||
                 id.includes('/viem/') ||
                 id.includes('/@noble/') ||
-                id.includes('/bs58/') ||
-                id.includes('/borsh/')
+                id.includes('/bs58/')
               ) {
                 return 'vendor-web3';
               }

@@ -41,7 +41,16 @@ import {
 } from '../game/shopStorefrontCatalogEngine';
 import { ShopStorefrontTabletModal } from './ShopStorefrontTabletModal';
 import { soundEngine } from '../game/audio';
-import { NEAR_CONFIG } from '../lib/nearClient';
+import {
+  DEFAULT_FALLBACK_SOL_USD,
+  SOLANA_CONFIG,
+  formatShortSolanaAddress,
+  respiteToSol,
+  respiteToUsd,
+} from '../lib/solanaConfig';
+import { fetchSolanaSimplePrices } from '../lib/coingecko';
+import { buildCerriaBlinkShareUrl } from '../lib/solanaPay';
+import { CoinGeckoAttributionBadge } from './CoinGeckoAttributionBadge';
 import {
   clearWalletPinUnlockSession,
   DEFAULT_WALLET_PIN_SESSION_DURATION,
@@ -66,6 +75,8 @@ export interface LotRentalModalProps {
   ownedMerchantItemIds: readonly string[];
   /** Connected wallet RESPITE balance for instant atomic settlement in the Storefront Tablet. */
   respiteBalance?: number;
+  /** Optional live CoinGecko SOL/USD spot price. */
+  solUsdPrice?: number;
   /** Currently previewed ShopBuildingFormId projected onto the 3D kiosk hologram. */
   previewBuildingFormId: ShopBuildingFormId | null;
   /** Updates the 3D kiosk hologram to reflect the chosen shop building form. */
@@ -131,6 +142,7 @@ export const LotRentalModal: React.FC<LotRentalModalProps> = ({
   accountId,
   ownedMerchantItemIds,
   respiteBalance = 0,
+  solUsdPrice: solUsdPriceProp,
   previewBuildingFormId,
   onPreviewBuildingForm,
   onOpenShopCatalog,
@@ -171,6 +183,32 @@ export const LotRentalModal: React.FC<LotRentalModalProps> = ({
     DEFAULT_WALLET_PIN_SESSION_DURATION,
   );
   const [pinSessionNonce, setPinSessionNonce] = useState<number>(0);
+  const [liveSolUsd, setLiveSolUsd] = useState<number>(
+    solUsdPriceProp && solUsdPriceProp > 0 ? solUsdPriceProp : DEFAULT_FALLBACK_SOL_USD,
+  );
+  useEffect(() => {
+    if (!open) return;
+    if (solUsdPriceProp && solUsdPriceProp > 0) {
+      setLiveSolUsd(solUsdPriceProp);
+      return;
+    }
+    let cancelled = false;
+    void fetchSolanaSimplePrices(['solana'])
+      .then((map) => {
+        const usd = map.solana?.usd;
+        if (!cancelled && typeof usd === 'number' && Number.isFinite(usd) && usd > 0) {
+          setLiveSolUsd(usd);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [open, solUsdPriceProp]);
+  const effectiveSolUsd =
+    solUsdPriceProp && solUsdPriceProp > 0 ? solUsdPriceProp : liveSolUsd;
+  const networkLabel =
+    SOLANA_CONFIG.cluster === 'devnet' ? 'Solana Devnet' : 'Solana Mainnet';
 
   const spec = useMemo(
     () => (lotId ? CITY_RENTAL_LOTS.find((lot) => lot.slotId === lotId) ?? null : null),
@@ -379,7 +417,9 @@ export const LotRentalModal: React.FC<LotRentalModalProps> = ({
               <span className="font-mono font-semibold text-[11px] text-white/85 truncate max-w-[215px]">
                 {qaFreeSimActive
                   ? 'Local QA Memory (No On-Chain Tx)'
-                  : NEAR_CONFIG.marketContractId}
+                  : SOLANA_CONFIG.treasuryWallet
+                    ? formatShortSolanaAddress(SOLANA_CONFIG.treasuryWallet, 6, 6)
+                    : 'Cerria Solana Treasury'}
               </span>
             </div>
             <div className="px-3.5 py-2.5 flex items-center justify-between gap-2">
@@ -391,16 +431,31 @@ export const LotRentalModal: React.FC<LotRentalModalProps> = ({
               </span>
             </div>
             <div className="px-3.5 py-3 flex items-center justify-between gap-2 bg-white/[0.03]">
-              <span className="font-bold text-white/90">Total Fee</span>
-              <span
-                className={`font-extrabold text-sm tabular-nums ${
-                  qaFreeSimActive ? 'text-cyan-300' : 'text-amber-300'
-                }`}
-              >
-                {qaFreeSimActive
-                  ? '0 RESPITE (QA Free)'
-                  : `${rentFee.toLocaleString()} RESPITE`}
-              </span>
+              <div>
+                <span className="font-bold text-white/90">Total Fee</span>
+                {!qaFreeSimActive && (
+                  <div className="text-[10px] text-white/60 mt-0.5 tabular-nums">
+                    ≈ ${respiteToUsd(rentFee).toFixed(2)} USD ·{' '}
+                    {respiteToSol(rentFee, effectiveSolUsd).toFixed(4)} SOL
+                  </div>
+                )}
+              </div>
+              <div className="text-right">
+                <span
+                  className={`font-extrabold text-sm tabular-nums ${
+                    qaFreeSimActive ? 'text-cyan-300' : 'text-amber-300'
+                  }`}
+                >
+                  {qaFreeSimActive
+                    ? '0 RESPITE (QA Free)'
+                    : `${rentFee.toLocaleString()} RESPITE`}
+                </span>
+                {!qaFreeSimActive && (
+                  <div className="mt-1 flex justify-end">
+                    <CoinGeckoAttributionBadge variant="coingecko" compact />
+                  </div>
+                )}
+              </div>
             </div>
           </div>
 
@@ -595,6 +650,12 @@ export const LotRentalModal: React.FC<LotRentalModalProps> = ({
                         ? `Unlock & Pay ${rentFee} R`
                         : `Confirm & Pay ${rentFee} R`}
             </button>
+            {!qaFreeSimActive && (
+              <p className="col-span-2 text-center text-[10px] text-white/50 pt-0.5">
+                Confirming signs a real {networkLabel} on-chain SOL transfer + memo · Verifiable
+                Solscan receipt.
+              </p>
+            )}
           </div>
         </div>
       </div>
@@ -630,6 +691,7 @@ export const LotRentalModal: React.FC<LotRentalModalProps> = ({
           ownerAccountId={record.renterAccountId}
           visitorAccountId={accountId || 'guest'}
           respiteBalance={respiteBalance > 0 ? respiteBalance : qaFreeSimActive ? 1250 : 0}
+          solUsdPrice={effectiveSolUsd}
           ownedMerchantItemIds={ownedMerchantItemIds}
           billboardLogoUrl={record.billboardLogoUrl}
           leaseExpiresText={formatDateTimeShort(isGrace ? graceEndMs : record.expiresAtMs)}
@@ -828,9 +890,16 @@ export const LotRentalModal: React.FC<LotRentalModalProps> = ({
                   {qaFreeSimActive ? (
                     <span className="font-semibold text-emerald-300">Free (QA Mode)</span>
                   ) : (
-                    <span className="font-bold text-amber-300 tabular-nums">
-                      {commercialConfig.rentPriceRespite.toLocaleString()} RESPITE
-                    </span>
+                    <div className="text-right tabular-nums">
+                      <div className="font-bold text-amber-300">
+                        {commercialConfig.rentPriceRespite.toLocaleString()} RESPITE
+                      </div>
+                      <div className="text-[10px] text-white/55">
+                        ≈ ${respiteToUsd(commercialConfig.rentPriceRespite).toFixed(2)} USD ·{' '}
+                        {respiteToSol(commercialConfig.rentPriceRespite, effectiveSolUsd).toFixed(4)}{' '}
+                        SOL
+                      </div>
+                    </div>
                   )}
                 </div>
                 {!qaFreeSimActive && accountId && (
@@ -858,19 +927,39 @@ export const LotRentalModal: React.FC<LotRentalModalProps> = ({
               </p>
 
               {accountId || qaFreeSimActive ? (
-                <button
-                  type="button"
-                  data-lot-rental-rent="true"
-                  onClick={() => {
-                    soundEngine.playUiClick();
-                    setPendingWalletConfirm({ mode: 'rent' });
-                  }}
-                  className="w-full py-3 rounded-2xl bg-gradient-to-r from-emerald-400 to-cyan-400 hover:brightness-110 active:scale-[0.99] text-slate-950 text-sm font-extrabold tracking-tight shadow-[0_10px_28px_rgba(16,185,129,0.28)] transition-all cursor-pointer"
-                >
-                  {qaFreeSimActive
-                    ? `Rent Lot ${spec.shortCode} — Free (QA)`
-                    : `Rent Lot ${spec.shortCode} — ${commercialConfig.rentPriceRespite.toLocaleString()} RESPITE`}
-                </button>
+                <div className="space-y-2">
+                  <button
+                    type="button"
+                    data-lot-rental-rent="true"
+                    onClick={() => {
+                      soundEngine.playUiClick();
+                      setPendingWalletConfirm({ mode: 'rent' });
+                    }}
+                    className="w-full py-3 rounded-2xl bg-gradient-to-r from-emerald-400 to-cyan-400 hover:brightness-110 active:scale-[0.99] text-slate-950 text-sm font-extrabold tracking-tight shadow-[0_10px_28px_rgba(16,185,129,0.28)] transition-all cursor-pointer"
+                  >
+                    {qaFreeSimActive
+                      ? `Rent Lot ${spec.shortCode} — Free (QA)`
+                      : `Rent Lot ${spec.shortCode} — ${commercialConfig.rentPriceRespite.toLocaleString()} RESPITE (≈ $${respiteToUsd(commercialConfig.rentPriceRespite).toFixed(2)} · ${respiteToSol(commercialConfig.rentPriceRespite, effectiveSolUsd).toFixed(4)} SOL)`}
+                  </button>
+                  <div className="flex items-center justify-between gap-2 px-1">
+                    <CoinGeckoAttributionBadge variant="coingecko" compact />
+                    <a
+                      href={buildCerriaBlinkShareUrl({
+                        kind: 'pay',
+                        query: {
+                          item: `lot_${spec.shortCode}`,
+                          title: `Cerria Lot ${spec.shortCode} Lease`,
+                          amountUsdc: respiteToUsd(commercialConfig.rentPriceRespite).toFixed(2),
+                        },
+                      })}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="px-2.5 py-1 rounded-full bg-white/10 hover:bg-white/18 border border-white/15 text-[10px] font-semibold text-emerald-200 transition-colors"
+                    >
+                      Share Blink ↗
+                    </a>
+                  </div>
+                </div>
               ) : (
                 <div className="space-y-2">
                   <button
@@ -885,7 +974,7 @@ export const LotRentalModal: React.FC<LotRentalModalProps> = ({
                     Connect Wallet to Rent ({commercialConfig.rentPriceRespite.toLocaleString()} RESPITE)
                   </button>
                   <p className="text-center text-[11px] text-white/50">
-                    Connect a NEAR wallet or Citizen Subaccount to lease this plot
+                    Sign in with Google or connect a Solana wallet to lease this plot
                   </p>
                 </div>
               )}

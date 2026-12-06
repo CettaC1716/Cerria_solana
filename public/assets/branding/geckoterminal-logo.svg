@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="32" height="32" role="img" aria-label="GeckoTerminal">
+  <defs>
+    <linearGradient id="gt-bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0F172A" />
+      <stop offset="100%" stop-color="#064E3B" />
+    </linearGradient>
+    <linearGradient id="gt-accent" x1="0%" y1="100%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#34D399" />
+      <stop offset="100%" stop-color="#A3E635" />
+    </linearGradient>
+  </defs>
+  <rect x="1.2" y="1.2" width="29.6" height="29.6" rx="7.5" fill="url(#gt-bg)" stroke="#34D399" stroke-width="1.4" />
+  <path
+    d="M7.2 21.5l5.1-5.2 3.8 3.2 7.5-8.4"
+    fill="none"
+    stroke="url(#gt-accent)"
+    stroke-width="2.4"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+  />
+  <path
+    d="M19.3 11.1h4.3v4.3"
+    fill="none"
+    stroke="#A3E635"
+    stroke-width="2.2"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+  />
+  <circle cx="12.3" cy="16.3" r="1.5" fill="#FFFFFF" />
+  <circle cx="16.1" cy="19.5" r="1.5" fill="#34D399" />
+  <rect x="7" y="24.2" width="18" height="1.6" rx="0.8" fill="#10B981" opacity="0.55" />
+</svg>

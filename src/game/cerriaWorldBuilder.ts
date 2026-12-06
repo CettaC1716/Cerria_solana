@@ -183,7 +183,7 @@ export const DEFAULT_ARENA_MAP_LAYOUT: ArenaMapLayout = {
     { id: 355, kind: 'flower_cluster', x: -12.5, z: -25.5, rotY: -0.75, scale: 1.32 },
     { id: 356, kind: 'flower_cluster', x: -5.8, z: -29.5, rotY: 1.35, scale: 1.34 },
     { id: 357, kind: 'flower_cluster', x: 2.0, z: -24.5, rotY: -0.45, scale: 1.32 },
-    { id: 358, kind: 'flower_cluster', x: 5.0, z: -30.5, rotY: 0.85, scale: 1.34 },
+    { id: 358, kind: 'flower_cluster', x: 9.2, z: -30.5, rotY: 0.85, scale: 1.34 },
     { id: 359, kind: 'flower_cluster', x: -12.5, z: 26.5, rotY: -0.60, scale: 1.35 },
     { id: 360, kind: 'flower_cluster', x: -4.5, z: 31.0, rotY: 0.75, scale: 1.34 },
     { id: 361, kind: 'flower_cluster', x: 2.5, z: 23.5, rotY: -1.25, scale: 1.32 },
@@ -256,8 +256,8 @@ export const DEFAULT_ARENA_MAP_LAYOUT: ArenaMapLayout = {
     { id: 625, kind: 'hydrant', x: 74.6, z: 8.0, rotY: 3.1416, scale: 1.05 },
     { id: 626, kind: 'hydrant', x: 74.6, z: 32.0, rotY: 3.1416, scale: 1.05 },
     // 7. Kai Beach / SE Beachfront Walkway
-    { id: 627, kind: 'hydrant', x: 75.85, z: 69.5, rotY: 3.1416, scale: 1.05 },
-    { id: 628, kind: 'hydrant', x: 75.85, z: 84.0, rotY: 3.1416, scale: 1.05 },
+    { id: 627, kind: 'hydrant', x: 74.98, z: 66.0, rotY: 3.1416, scale: 1.05 },
+    { id: 628, kind: 'hydrant', x: 74.98, z: 79.0, rotY: 3.1416, scale: 1.05 },
   ],
 };
 
@@ -285,17 +285,23 @@ export function loadSavedArenaLayout(): ArenaMapLayout {
     if (raw) {
       const parsed = JSON.parse(raw) as ArenaMapLayout;
       if (parsed && Array.isArray(parsed.props) && parsed.blueHq && parsed.redHq) {
-        parsed.props = parsed.props.filter(
-          (p) =>
-            p.id !== 491 &&
-            p.id !== 530 &&
-            p.id !== 531 &&
-            !isInsideSouthPlazaGlasshouseFootprint(p.x, p.z) &&
-            !isInsideEastCoastalBeachClubFootprint(p.x, p.z) &&
-            !isInsideNorthGrandCasinoFootprint(p.x, p.z) &&
-            !isPointInsideCentralIslandEnvelope(p.x, p.z) &&
-            Math.hypot(p.x - -1.0, p.z - -30.0) >= 4.4,
-        );
+        parsed.props = parsed.props
+          .filter(
+            (p) =>
+              p.id !== 491 &&
+              p.id !== 530 &&
+              p.id !== 531 &&
+              !isInsideSouthPlazaGlasshouseFootprint(p.x, p.z) &&
+              !isInsideEastCoastalBeachClubFootprint(p.x, p.z) &&
+              !isInsideNorthGrandCasinoFootprint(p.x, p.z) &&
+              !isPointInsideCentralIslandEnvelope(p.x, p.z) &&
+              Math.hypot(p.x - -1.0, p.z - -30.0) >= 4.4,
+          )
+          .map((p) =>
+            p.id === 358 && Math.hypot(p.x - 4.5, p.z - -29.8) < 2.5
+              ? { ...p, x: 9.2, z: -30.5 }
+              : p,
+          );
         if (Array.isArray(parsed.sculptData) && parsed.sculptData.length > 0) {
           restoreTerrainSculptGrid(parsed.sculptData);
         }
@@ -784,10 +790,10 @@ export function buildStaticWorldStructuresList(params: {
     { id: 'beach_planter_w2', x: 78.55, z: 66.2, halfX: 0.52, halfZ: 3.28, rotY: 0, heightY: 2.2, mat: 'concrete' },
     { id: 'beach_planter_w3', x: 78.55, z: 80.5, halfX: 0.52, halfZ: 3.28, rotY: 0, heightY: 2.2, mat: 'concrete' },
     { id: 'beach_planter_w4', x: 78.55, z: 96.0, halfX: 0.52, halfZ: 3.28, rotY: 0, heightY: 2.2, mat: 'concrete' },
-    { id: 'beach_lamp_1', x: 75.85, z: 49.5, halfX: 0.24, halfZ: 0.24, rotY: 0, heightY: 5.05, mat: 'metal' },
-    { id: 'beach_lamp_2', x: 75.85, z: 63.0, halfX: 0.24, halfZ: 0.24, rotY: 0, heightY: 5.05, mat: 'metal' },
-    { id: 'beach_lamp_3', x: 75.85, z: 76.5, halfX: 0.24, halfZ: 0.24, rotY: 0, heightY: 5.05, mat: 'metal' },
-    { id: 'beach_lamp_4', x: 75.85, z: 91.5, halfX: 0.24, halfZ: 0.24, rotY: 0, heightY: 5.05, mat: 'metal' },
+    { id: 'beach_lamp_1', x: 74.98, z: 59.5, halfX: 0.24, halfZ: 0.24, rotY: 0, heightY: 5.05, mat: 'metal' },
+    { id: 'beach_lamp_2', x: 74.98, z: 72.5, halfX: 0.24, halfZ: 0.24, rotY: 0, heightY: 5.05, mat: 'metal' },
+    { id: 'beach_lamp_3', x: 74.98, z: 85.5, halfX: 0.24, halfZ: 0.24, rotY: 0, heightY: 5.05, mat: 'metal' },
+    { id: 'beach_lamp_4', x: 74.98, z: 95.5, halfX: 0.24, halfZ: 0.24, rotY: 0, heightY: 5.05, mat: 'metal' },
 
     // Pergola Pavilion: Rear Trellis & 3 Rear Columns, 3 Front Columns, Lounger Bench, 2 Café Table+Chair Sets & 5 Ceramic Flower Pots
     { id: 'beach_pergola_pavilion', x: 80.22, z: 88.5, halfX: 0.44, halfZ: 7.25, rotY: 0, heightY: 5.8, mat: 'wood' },
@@ -988,7 +994,7 @@ export function buildStaticWorldStructuresList(params: {
       });
 
       // 2. Building, Fence, Gate, Planter, Parking Pillar, and Skyshield Bastion colliders
-      //    are ONLY emitted if this plot is the permanent Model Estate (blue plot 0) OR actively claimed via NEAR Gamepass!
+      //    are ONLY emitted if this plot is the permanent Model Estate (blue plot 0) OR actively claimed via Solana Gamepass!
       if (!isCommanderBasePlotActive(plot)) {
         continue;
       }

@@ -64,19 +64,28 @@ describe('lettersRules (official inbox email model)', () => {
     assert.equal(isLetterReadOnly('friend_request'), false);
 
     assert.equal(
-      canReplyToLetter({ kind: 'announcement', payload: { senderAccount: 'city.testnet' } }),
+      canReplyToLetter({ kind: 'announcement', payload: { senderAccount: 'cerria_city_hall' } }),
       false,
     );
     assert.equal(
-      canReplyToLetter({ kind: 'certificate', payload: { sellerAccount: 'buddiesblitz.testnet' } }),
+      canReplyToLetter({
+        kind: 'certificate',
+        payload: { sellerAccount: 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v' },
+      }),
       false,
     );
     assert.equal(
-      canReplyToLetter({ kind: 'message', payload: { senderAccount: 'alex.testnet' } }),
+      canReplyToLetter({
+        kind: 'message',
+        payload: { senderAccount: 'So11111111111111111111111111111111111111112' },
+      }),
       true,
     );
     assert.equal(
-      canReplyToLetter({ kind: 'invitation', payload: { senderAccount: 'hana.testnet' } }),
+      canReplyToLetter({
+        kind: 'invitation',
+        payload: { senderAccount: 'JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN' },
+      }),
       true,
     );
   });
@@ -161,8 +170,8 @@ describe('lettersRules (official inbox email model)', () => {
       'Urban Scooter Showroom',
     );
     assert.equal(
-      getLetterReplyRecipientAccount({ payload: { senderAccount: 'Alex.testnet' } }),
-      'alex.testnet',
+      getLetterReplyRecipientAccount({ payload: { senderAccount: 'Alex_Cerria' } }),
+      'alex_cerria',
     );
     assert.equal(getLetterKindLabel('announcement'), 'City Notice');
   });

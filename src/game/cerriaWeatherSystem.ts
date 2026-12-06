@@ -21,9 +21,13 @@ import { createGpuRainSystem, type DynamicRainController } from './cerriaRainSys
  * so parallel systems (e.g. streetlamps, building facade glow, vehicle headlights/brakelights)
  * react smoothly to time-of-day, storms, fog, wetness, and the user's City Lights slider.
  */
+export type VisualLightingOverride = 'auto' | LightingPresetKey;
+
 export interface WeatherEnvState {
   timeOfDayHours: number;
   phase: LightingPresetKey;
+  visualLightingOverride?: VisualLightingOverride;
+  visualPhase?: LightingPresetKey;
   weatherCondition: WeatherConditionKey;
   rainIntensityTier: RainIntensityTier;
   autoCycleEnabled: boolean;
@@ -52,10 +56,12 @@ export interface WeatherEnvState {
 export interface WeatherControlConfig {
   timeOfDayHours: number;
   phase: LightingPresetKey;
+  visualLightingOverride?: VisualLightingOverride;
   weatherCondition: WeatherConditionKey;
   rainIntensityTier: RainIntensityTier;
   autoCycleEnabled: boolean;
   cityLightsScale: number;
+  clockSnapNonce?: number;
   configRevision: number;
 }
 
@@ -76,6 +82,7 @@ export interface AnimeSkyUniformsLike {
 export interface WeatherRuntimeState {
   currentHours: number;
   targetHours: number;
+  visualHours?: number;
   rainFactor01: number;
   fogFactor01: number;
   windStrength: number;
@@ -84,6 +91,7 @@ export interface WeatherRuntimeState {
   petalDrift01: number;
   windAngleRad: number;
   lastAppliedRevision: number;
+  lastClockSnapNonce?: number;
 }
 
 export interface EvaluatedAtmosphereState {
@@ -172,7 +180,45 @@ export interface WeatherSystem3DHandle {
   dispose(): void;
 }
 
-export const AUTO_CYCLE_HOURS_PER_SEC = 0.2; // 1 full 24h cycle every 120 seconds
+export const AUTO_CYCLE_HOURS_PER_SEC = 0.05; // 1 full 24h cycle every 480 seconds (8 minutes real-time)
+export const LIVE_WORLD_CYCLE_PERIOD_SEC = 24 / AUTO_CYCLE_HOURS_PER_SEC;
+export const SOLO_TUTORIAL_MORNING_HOUR = 9.5; // 09:30 crisp morning daylight for solo new-player tutorial
+export const VISUAL_LIGHTING_STORAGE_KEY = 'bb_visual_lighting_override_v1';
+
+/**
+ * Deterministic shared 24-hour world clock computed from Unix epoch time so all online players
+ * entering Live World share the exact same time-of-day zone (dawn / day / dusk / night).
+ */
+export function computeLiveWorldClockHours(nowWallMs: number = Date.now()): number {
+  const safeMs = Number.isFinite(nowWallMs) ? nowWallMs : 0;
+  return normalizeHours24((safeMs / 1000) * AUTO_CYCLE_HOURS_PER_SEC);
+}
+
+export function readSavedVisualLightingOverride(): VisualLightingOverride {
+  if (typeof window === 'undefined') return 'auto';
+  try {
+    const raw = (window.localStorage.getItem(VISUAL_LIGHTING_STORAGE_KEY) || '').trim().toLowerCase();
+    if (raw === 'dawn' || raw === 'day' || raw === 'dusk' || raw === 'night') {
+      return raw;
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return 'auto';
+}
+
+export function writeSavedVisualLightingOverride(mode: VisualLightingOverride): VisualLightingOverride {
+  const normalized: VisualLightingOverride =
+    mode === 'dawn' || mode === 'day' || mode === 'dusk' || mode === 'night' ? mode : 'auto';
+  if (typeof window !== 'undefined') {
+    try {
+      window.localStorage.setItem(VISUAL_LIGHTING_STORAGE_KEY, normalized);
+    } catch {
+      // ignore storage errors
+    }
+  }
+  return normalized;
+}
 
 function clamp01(v: number): number {
   return Math.max(0, Math.min(1, v));
@@ -657,9 +703,15 @@ function createInitialRuntimeState(config: WeatherControlConfig): WeatherRuntime
   const preset = WEATHER_PRESETS[config.weatherCondition] ?? WEATHER_PRESETS.cerah;
   const rainScale =
     config.weatherCondition === 'hujan' && config.rainIntensityTier === 'ringan' ? 0.58 : 1.0;
+  const initVisualOverride = config.visualLightingOverride ?? 'auto';
+  const initVisualHours =
+    initVisualOverride !== 'auto'
+      ? TIME_PHASE_DEFAULT_HOURS[initVisualOverride]
+      : normalizeHours24(config.timeOfDayHours);
   return {
     currentHours: normalizeHours24(config.timeOfDayHours),
     targetHours: normalizeHours24(config.timeOfDayHours),
+    visualHours: initVisualHours,
     rainFactor01: preset.rainRate01 * rainScale,
     fogFactor01:
       config.weatherCondition === 'hujan'
@@ -679,6 +731,7 @@ function createInitialRuntimeState(config: WeatherControlConfig): WeatherRuntime
     petalDrift01: preset.petalDrift01,
     windAngleRad: Math.PI * 0.25,
     lastAppliedRevision: config.configRevision,
+    lastClockSnapNonce: config.clockSnapNonce ?? 0,
   };
 }
 
@@ -690,7 +743,15 @@ export function stepWeatherRuntimeState(
   snapImmediate = false,
 ): WeatherRuntimeState {
   const safeDt = clampRange(Number.isFinite(dt) ? dt : 0, 0, 0.1);
-  if (config.autoCycleEnabled) {
+  if (
+    config.clockSnapNonce !== undefined &&
+    config.clockSnapNonce !== (runtime.lastClockSnapNonce ?? 0)
+  ) {
+    runtime.currentHours = normalizeHours24(config.timeOfDayHours);
+    runtime.targetHours = runtime.currentHours;
+    runtime.lastClockSnapNonce = config.clockSnapNonce;
+    runtime.lastAppliedRevision = config.configRevision;
+  } else if (config.autoCycleEnabled) {
     runtime.currentHours = normalizeHours24(runtime.currentHours + safeDt * AUTO_CYCLE_HOURS_PER_SEC);
     runtime.targetHours = runtime.currentHours;
     runtime.lastAppliedRevision = config.configRevision;
@@ -706,6 +767,19 @@ export function stepWeatherRuntimeState(
       const delta = shortestHoursDelta24(runtime.currentHours, runtime.targetHours);
       runtime.currentHours = normalizeHours24(runtime.currentHours + delta * hourAlpha);
     }
+  }
+
+  const visualOverride = config.visualLightingOverride ?? 'auto';
+  const targetVisualHours =
+    visualOverride !== 'auto'
+      ? TIME_PHASE_DEFAULT_HOURS[visualOverride]
+      : runtime.currentHours;
+  if (snapImmediate || runtime.visualHours === undefined) {
+    runtime.visualHours = targetVisualHours;
+  } else {
+    const visualAlpha = 1 - Math.exp(-safeDt * 9.0);
+    const visualDelta = shortestHoursDelta24(runtime.visualHours, targetVisualHours);
+    runtime.visualHours = normalizeHours24(runtime.visualHours + visualDelta * visualAlpha);
   }
 
   const preset = WEATHER_PRESETS[config.weatherCondition] ?? WEATHER_PRESETS.cerah;
@@ -764,9 +838,11 @@ export function createReusableEvaluatedAtmosphereState(): EvaluatedAtmosphereSta
     envState: {
       timeOfDayHours: TIME_PHASE_DEFAULT_HOURS.day,
       phase: 'day',
+      visualLightingOverride: 'auto',
+      visualPhase: 'day',
       weatherCondition: 'cerah',
       rainIntensityTier: 'deras',
-      autoCycleEnabled: false,
+      autoCycleEnabled: true,
       nightFactor01: 0,
       duskDawnFactor01: 0,
       fogFactor01: 0,
@@ -910,6 +986,8 @@ export function evaluateLinearFogParams(params: {
 export function evaluateWeatherAndTimeState(
   params: {
     timeOfDayHours: number;
+    visualLightingOverride?: VisualLightingOverride;
+    visualHours?: number;
     weatherCondition: WeatherConditionKey;
     rainIntensityTier?: RainIntensityTier;
     autoCycleEnabled?: boolean;
@@ -928,7 +1006,15 @@ export function evaluateWeatherAndTimeState(
   },
   out: EvaluatedAtmosphereState = createReusableEvaluatedAtmosphereState(),
 ): EvaluatedAtmosphereState {
-  const hours = normalizeHours24(params.timeOfDayHours);
+  const scheduleHours = normalizeHours24(params.timeOfDayHours);
+  const schedulePhase = resolvePhaseFromHours(scheduleHours);
+  const visualOverride: VisualLightingOverride = params.visualLightingOverride ?? 'auto';
+  const hours =
+    params.visualHours !== undefined
+      ? normalizeHours24(params.visualHours)
+      : visualOverride !== 'auto'
+        ? TIME_PHASE_DEFAULT_HOURS[visualOverride]
+        : scheduleHours;
   const phase = resolvePhaseFromHours(hours);
   const weatherCondition = params.weatherCondition;
   const rainIntensityTier = params.rainIntensityTier ?? 'deras';
@@ -1147,8 +1233,12 @@ export function evaluateWeatherAndTimeState(
             : 0;
 
   // 7. Cross-system illumination contract (`scene.userData.weatherEnvState`)
-  out.envState.timeOfDayHours = hours;
-  out.envState.phase = phase;
+  // `timeOfDayHours` & `phase` always represent the authoritative 24h world/NPC cycle clock;
+  // `visualLightingOverride` & `visualPhase` reflect optional eye-comfort visual ambience.
+  out.envState.timeOfDayHours = scheduleHours;
+  out.envState.phase = schedulePhase;
+  out.envState.visualLightingOverride = visualOverride;
+  out.envState.visualPhase = phase;
   out.envState.weatherCondition = weatherCondition;
   out.envState.rainIntensityTier = rainIntensityTier;
   out.envState.autoCycleEnabled = Boolean(params.autoCycleEnabled);
@@ -1181,6 +1271,8 @@ export function evaluateWeatherAndTimeState(
 // SHARED WEATHER CONTROL & SYNC BRIDGE (App <-> 3D Engine)
 // ============================================================================
 
+let explicitWeatherQueryOverridesPresent = false;
+
 function parseInitialWeatherConfigFromQuery(): Partial<WeatherControlConfig> {
   if (typeof window === 'undefined') return {};
   try {
@@ -1203,15 +1295,23 @@ function parseInitialWeatherConfigFromQuery(): Partial<WeatherControlConfig> {
     if (qTime === 'dawn' || qTime === 'fajar') {
       out.phase = 'dawn';
       out.timeOfDayHours = TIME_PHASE_DEFAULT_HOURS.dawn;
+      out.autoCycleEnabled = false;
+      explicitWeatherQueryOverridesPresent = true;
     } else if (qTime === 'day' || qTime === 'siang') {
       out.phase = 'day';
       out.timeOfDayHours = TIME_PHASE_DEFAULT_HOURS.day;
+      out.autoCycleEnabled = false;
+      explicitWeatherQueryOverridesPresent = true;
     } else if (qTime === 'dusk' || qTime === 'senja') {
       out.phase = 'dusk';
       out.timeOfDayHours = TIME_PHASE_DEFAULT_HOURS.dusk;
+      out.autoCycleEnabled = false;
+      explicitWeatherQueryOverridesPresent = true;
     } else if (qTime === 'night' || qTime === 'malam') {
       out.phase = 'night';
       out.timeOfDayHours = TIME_PHASE_DEFAULT_HOURS.night;
+      out.autoCycleEnabled = false;
+      explicitWeatherQueryOverridesPresent = true;
     }
     const qHour = params.get('hour');
     if (qHour !== null && qHour.trim() !== '') {
@@ -1219,11 +1319,17 @@ function parseInitialWeatherConfigFromQuery(): Partial<WeatherControlConfig> {
       if (Number.isFinite(parsed)) {
         out.timeOfDayHours = normalizeHours24(parsed);
         out.phase = resolvePhaseFromHours(out.timeOfDayHours);
+        out.autoCycleEnabled = false;
+        explicitWeatherQueryOverridesPresent = true;
       }
     }
     const qAuto = params.get('autocycle');
     if (qAuto === '1' || qAuto === 'true') {
       out.autoCycleEnabled = true;
+      explicitWeatherQueryOverridesPresent = true;
+    } else if (qAuto === '0' || qAuto === 'false') {
+      out.autoCycleEnabled = false;
+      explicitWeatherQueryOverridesPresent = true;
     }
     const qLights = params.get('citylights');
     if (qLights !== null && qLights.trim() !== '') {
@@ -1242,15 +1348,25 @@ function parseInitialWeatherConfigFromQuery(): Partial<WeatherControlConfig> {
   }
 }
 
+export function hasExplicitWeatherQueryOverrides(): boolean {
+  return explicitWeatherQueryOverridesPresent;
+}
+
 const initialQueryWeather = parseInitialWeatherConfigFromQuery();
+const defaultLiveHours = computeLiveWorldClockHours();
+const initialResolvedHours = initialQueryWeather.timeOfDayHours ?? defaultLiveHours;
 
 let sharedWeatherControlConfig: WeatherControlConfig = {
-  timeOfDayHours: initialQueryWeather.timeOfDayHours ?? TIME_PHASE_DEFAULT_HOURS.day,
-  phase: initialQueryWeather.phase ?? 'day',
+  timeOfDayHours: initialResolvedHours,
+  phase: initialQueryWeather.phase ?? resolvePhaseFromHours(initialResolvedHours),
+  visualLightingOverride: explicitWeatherQueryOverridesPresent
+    ? 'auto'
+    : readSavedVisualLightingOverride(),
   weatherCondition: initialQueryWeather.weatherCondition ?? 'cerah',
   rainIntensityTier: initialQueryWeather.rainIntensityTier ?? 'deras',
-  autoCycleEnabled: initialQueryWeather.autoCycleEnabled ?? false,
+  autoCycleEnabled: initialQueryWeather.autoCycleEnabled ?? true,
   cityLightsScale: initialQueryWeather.cityLightsScale ?? CITY_LIGHTS_SCALE_BOUNDS.default,
+  clockSnapNonce: 0,
   configRevision: 1,
 };
 
@@ -1262,7 +1378,7 @@ export function getWeatherControlConfig(): WeatherControlConfig {
 }
 
 export function setWeatherControlConfig(
-  patch: Partial<Omit<WeatherControlConfig, 'configRevision'>>,
+  patch: Partial<Omit<WeatherControlConfig, 'configRevision'>> & { snapClockImmediate?: boolean },
 ): WeatherControlConfig {
   const nextHours =
     patch.timeOfDayHours !== undefined
@@ -1271,9 +1387,14 @@ export function setWeatherControlConfig(
         ? TIME_PHASE_DEFAULT_HOURS[patch.phase]
         : sharedWeatherControlConfig.timeOfDayHours;
   const nextPhase = patch.phase ?? resolvePhaseFromHours(nextHours);
+  const nextSnapNonce = patch.snapClockImmediate
+    ? (sharedWeatherControlConfig.clockSnapNonce ?? 0) + 1
+    : (patch.clockSnapNonce ?? sharedWeatherControlConfig.clockSnapNonce ?? 0);
   sharedWeatherControlConfig = {
     timeOfDayHours: nextHours,
     phase: nextPhase,
+    visualLightingOverride:
+      patch.visualLightingOverride ?? sharedWeatherControlConfig.visualLightingOverride ?? 'auto',
     weatherCondition: patch.weatherCondition ?? sharedWeatherControlConfig.weatherCondition,
     rainIntensityTier: patch.rainIntensityTier ?? sharedWeatherControlConfig.rainIntensityTier,
     autoCycleEnabled: patch.autoCycleEnabled ?? sharedWeatherControlConfig.autoCycleEnabled,
@@ -1282,10 +1403,53 @@ export function setWeatherControlConfig(
       CITY_LIGHTS_SCALE_BOUNDS.min,
       CITY_LIGHTS_SCALE_BOUNDS.max,
     ),
+    clockSnapNonce: nextSnapNonce,
     configRevision: sharedWeatherControlConfig.configRevision + 1,
   };
   controlListeners.forEach((cb) => cb(sharedWeatherControlConfig));
   return sharedWeatherControlConfig;
+}
+
+export function setVisualLightingOverride(mode: VisualLightingOverride): WeatherControlConfig {
+  const saved = writeSavedVisualLightingOverride(mode);
+  return setWeatherControlConfig({ visualLightingOverride: saved });
+}
+
+export function syncWeatherToLiveWorldClock(options?: {
+  respectSavedEyeComfort?: boolean;
+}): WeatherControlConfig {
+  if (explicitWeatherQueryOverridesPresent) {
+    return sharedWeatherControlConfig;
+  }
+  const liveHours = computeLiveWorldClockHours();
+  const savedEyeComfort = readSavedVisualLightingOverride();
+  const preservedEyeComfort =
+    savedEyeComfort !== 'auto'
+      ? savedEyeComfort
+      : (sharedWeatherControlConfig.visualLightingOverride ?? 'auto');
+  return setWeatherControlConfig({
+    timeOfDayHours: liveHours,
+    phase: resolvePhaseFromHours(liveHours),
+    autoCycleEnabled: true,
+    weatherCondition: 'cerah',
+    visualLightingOverride:
+      options?.respectSavedEyeComfort === false ? 'auto' : preservedEyeComfort,
+    snapClockImmediate: true,
+  });
+}
+
+export function lockWeatherForSoloTutorial(): WeatherControlConfig {
+  if (explicitWeatherQueryOverridesPresent) {
+    return sharedWeatherControlConfig;
+  }
+  return setWeatherControlConfig({
+    timeOfDayHours: SOLO_TUTORIAL_MORNING_HOUR,
+    phase: resolvePhaseFromHours(SOLO_TUTORIAL_MORNING_HOUR),
+    autoCycleEnabled: false,
+    weatherCondition: 'cerah',
+    visualLightingOverride: 'auto',
+    snapClockImmediate: true,
+  });
 }
 
 export function subscribeWeatherControlConfig(
@@ -2079,6 +2243,7 @@ export function buildDynamicWeatherSystem3D(params: {
   };
 
   let lastNotifiedPhase: LightingPresetKey = evaluated.envState.phase;
+  let lastNotifiedVisualPhase: LightingPresetKey = evaluated.envState.visualPhase ?? evaluated.envState.phase;
   let lastNotifiedHours = runtimeState.currentHours;
   let lastNotifyTimeSec = -10;
 
@@ -2086,6 +2251,8 @@ export function buildDynamicWeatherSystem3D(params: {
     evaluateWeatherAndTimeState(
       {
         timeOfDayHours: runtimeState.currentHours,
+        visualLightingOverride: sharedWeatherControlConfig.visualLightingOverride ?? 'auto',
+        visualHours: runtimeState.visualHours,
         weatherCondition: sharedWeatherControlConfig.weatherCondition,
         rainIntensityTier: sharedWeatherControlConfig.rainIntensityTier,
         autoCycleEnabled: sharedWeatherControlConfig.autoCycleEnabled,
@@ -2126,22 +2293,15 @@ export function buildDynamicWeatherSystem3D(params: {
     });
     runtimeState.currentHours = targetHours;
     runtimeState.targetHours = targetHours;
+    runtimeState.visualHours = targetHours;
     runtimeState.lastAppliedRevision = sharedWeatherControlConfig.configRevision;
     applyCurrentEvaluated(windUniforms);
   };
 
   const syncExternalPresetProp = (
-    preset: LightingPresetKey,
+    _preset: LightingPresetKey,
     windUniforms?: BlitzWindUniforms | null,
   ) => {
-    if (sharedWeatherControlConfig.phase !== preset) {
-      setWeatherControlConfig({
-        phase: preset,
-        timeOfDayHours: TIME_PHASE_DEFAULT_HOURS[preset] ?? TIME_PHASE_DEFAULT_HOURS.day,
-      });
-      runtimeState.targetHours = sharedWeatherControlConfig.timeOfDayHours;
-      runtimeState.lastAppliedRevision = sharedWeatherControlConfig.configRevision;
-    }
     applyCurrentEvaluated(windUniforms);
   };
 
@@ -2150,6 +2310,8 @@ export function buildDynamicWeatherSystem3D(params: {
   evaluateWeatherAndTimeState(
     {
       timeOfDayHours: runtimeState.currentHours,
+      visualLightingOverride: sharedWeatherControlConfig.visualLightingOverride ?? 'auto',
+      visualHours: runtimeState.visualHours,
       weatherCondition: sharedWeatherControlConfig.weatherCondition,
       rainIntensityTier: sharedWeatherControlConfig.rainIntensityTier,
       autoCycleEnabled: sharedWeatherControlConfig.autoCycleEnabled,
@@ -2212,6 +2374,8 @@ export function buildDynamicWeatherSystem3D(params: {
       evaluateWeatherAndTimeState(
         {
           timeOfDayHours: runtimeState.currentHours,
+          visualLightingOverride: cfg.visualLightingOverride ?? 'auto',
+          visualHours: runtimeState.visualHours,
           weatherCondition: cfg.weatherCondition,
           rainIntensityTier: cfg.rainIntensityTier,
           autoCycleEnabled: cfg.autoCycleEnabled,
@@ -2245,15 +2409,18 @@ export function buildDynamicWeatherSystem3D(params: {
         pivotZ,
       });
 
-      // Notify UI subscribers throttled (~5 Hz or on phase shift) when auto-cycle advances
+      // Notify UI subscribers throttled (~5 Hz or on phase shift) when auto-cycle or visual blend advances
+      const curVisualPhase = evaluated.envState.visualPhase ?? evaluated.envState.phase;
       if (
-        cfg.autoCycleEnabled &&
         displayListeners.size > 0 &&
         (evaluated.envState.phase !== lastNotifiedPhase ||
-          (Math.abs(shortestHoursDelta24(lastNotifiedHours, runtimeState.currentHours)) >= 0.05 &&
+          curVisualPhase !== lastNotifiedVisualPhase ||
+          (cfg.autoCycleEnabled &&
+            Math.abs(shortestHoursDelta24(lastNotifiedHours, runtimeState.currentHours)) >= 0.05 &&
             timeSec - lastNotifyTimeSec >= 0.2))
       ) {
         lastNotifiedPhase = evaluated.envState.phase;
+        lastNotifiedVisualPhase = curVisualPhase;
         lastNotifiedHours = runtimeState.currentHours;
         lastNotifyTimeSec = timeSec;
         sharedWeatherControlConfig = {

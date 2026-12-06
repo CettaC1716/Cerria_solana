@@ -6,6 +6,7 @@ import {
   Bike,
   Camera,
   Check,
+  Clock,
   Copy,
   Crown,
   Edit3,
@@ -91,6 +92,10 @@ import {
   resolveNpcPhotoUrl,
   useNpcPortraitVersion,
 } from '../game/npcPortraitRegistry';
+import { getCitizenProfile, type CitizenProfile } from '../game/cerriaCitizenRoles';
+import { ensureAllNpcPersonasRegistered } from '../game/personas';
+import { getNpcPersona, type NpcScheduleSlot } from '../game/npcPersonaRegistry';
+import { getCityLifeAnchor } from '../game/npcTogetherness';
 
 export interface StatusFeedPost {
   id: string;
@@ -254,6 +259,162 @@ function formatRelativeFeedTime(createdAtMs: number, nowMs: number): string {
   return `${diffDay}d ago`;
 }
 
+export interface NpcProfileDisplayInfo {
+  displayName: string;
+  headerRoleLabel: string;
+  roleTitle: string;
+  shortDistrict: string;
+  districtLabel: string;
+  aboutBio: string;
+  scheduleSummary: string;
+  workScheduleLine: string;
+  breakScheduleLine: string;
+  favoriteTags: readonly string[];
+}
+
+const CITIZEN_BADGE_LABELS: Readonly<Record<string, string>> = {
+  SECURITY: 'Security',
+  DANCER: 'Dancer',
+  'CAFE STAFF': 'Cafe Staff',
+  CITIZEN: 'Resident',
+  'WEST PLAZA MANAGER': 'Merchant',
+  'FISH MARKET': 'Merchant',
+  'CENTRAL PLAZA MANAGER': 'Merchant',
+};
+
+function formatScheduleHour(hour: number): string {
+  const norm = ((Math.round(hour) % 24) + 24) % 24;
+  return `${String(norm).padStart(2, '0')}:00`;
+}
+
+function simplifyScheduleAnchorPlace(anchorId?: string): string {
+  const id = (anchorId || '').trim().toLowerCase();
+  if (!id) return '';
+  if (
+    id.startsWith('hana_cafe') ||
+    id.startsWith('interior_studio') ||
+    id.startsWith('fashion_boutique') ||
+    id.startsWith('plaza_bench') ||
+    id.startsWith('clock_tower')
+  ) {
+    return 'West Plaza';
+  }
+  if (id.startsWith('glasshouse_cafe')) return 'Glasshouse Cafe';
+  if (id.startsWith('central_')) return 'Central Plaza';
+  if (id.startsWith('kai_fish_market')) return 'Fish Market Pier';
+  if (id.startsWith('beach_club')) return 'Beach Club';
+  if (id.startsWith('nw_lake') || id.startsWith('oasis_bench')) return 'Oasis Lake';
+  if (id.startsWith('north_shops')) return 'North Shops';
+  if (id.startsWith('south_shops')) return 'South Shops';
+  if (id.startsWith('scooter_')) return 'Scooter Hub';
+  if (id.startsWith('grand_casino') || id.startsWith('casino_bench')) return 'Grand Casino';
+  if (id.startsWith('tennis_')) return 'Tennis Club';
+  return getCityLifeAnchor(id)?.label || '';
+}
+
+function summarizeShiftSlots(slots: readonly NpcScheduleSlot[]): string {
+  if (slots.length === 0) return '';
+  const ranges: Array<{ start: number; end: number }> = [];
+  const placeHours = new Map<string, number>();
+
+  for (const slot of slots) {
+    if (typeof slot.startHour !== 'number' || typeof slot.endHour !== 'number') continue;
+    const start = slot.startHour;
+    const end = slot.endHour;
+    const duration = end > start ? end - start : 24 - start + end;
+    const place = simplifyScheduleAnchorPlace(slot.anchorId || slot.waypointId);
+    if (place) {
+      placeHours.set(place, (placeHours.get(place) ?? 0) + duration);
+    }
+
+    const last = ranges[ranges.length - 1];
+    if (last && last.end === start && start < end) {
+      last.end = end;
+    } else {
+      ranges.push({ start, end });
+    }
+  }
+
+  const timeText = ranges
+    .map((r) => `${formatScheduleHour(r.start)}–${formatScheduleHour(r.end)}`)
+    .join(', ');
+  const topPlaces = Array.from(placeHours.entries())
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 2)
+    .map(([place]) => place)
+    .join(', ');
+
+  if (topPlaces && timeText) return `${topPlaces} · ${timeText}`;
+  return timeText || topPlaces;
+}
+
+export function buildNpcCompactScheduleLines(
+  citizenId?: string | null,
+  fallbackDistrict = '',
+): { workScheduleLine: string; breakScheduleLine: string } {
+  if (citizenId) {
+    ensureAllNpcPersonasRegistered();
+    const persona = getNpcPersona(citizenId);
+    const slots = persona?.schedule ?? [];
+    if (slots.length > 0) {
+      const workSlots = slots.filter((s) => (s.shiftKind ?? 'work') === 'work');
+      const breakSlots = slots.filter((s) => s.shiftKind === 'off_duty');
+      return {
+        workScheduleLine: summarizeShiftSlots(workSlots) || fallbackDistrict || 'On duty daily',
+        breakScheduleLine: summarizeShiftSlots(breakSlots) || 'Around the city',
+      };
+    }
+  }
+  return {
+    workScheduleLine: fallbackDistrict || `${CERRIA_CITY_NAME}`,
+    breakScheduleLine: '',
+  };
+}
+
+export function buildNpcProfileDisplay(
+  citizenProfile: CitizenProfile | null,
+  targetUser: NearbyEntityUser | null,
+  cleanTargetName: string,
+  isMerchantNpc: boolean,
+): NpcProfileDisplayInfo {
+  const displayName = citizenProfile?.name || cleanTargetName || 'Resident';
+  const rawBadge = citizenProfile?.roleBadge?.trim().toUpperCase() || '';
+  const headerRoleLabel = isMerchantNpc
+    ? 'Merchant'
+    : CITIZEN_BADGE_LABELS[rawBadge] || 'Resident';
+  const districtLabel = citizenProfile?.districtLabel?.trim() || '';
+  const shortDistrict = districtLabel
+    ? districtLabel.split(' · ')[0].trim()
+    : '';
+  const roleTitle =
+    citizenProfile?.title ||
+    targetUser?.status?.trim() ||
+    (isMerchantNpc ? `${CERRIA_CITY_NAME} Merchant` : `${CERRIA_CITY_NAME} Resident`);
+  const aboutBio =
+    citizenProfile?.bio ||
+    targetUser?.status?.trim() ||
+    `Friendly resident living in ${CERRIA_CITY_NAME}.`;
+  const scheduleSummary = citizenProfile?.scheduleSummary?.trim() || '';
+  const { workScheduleLine, breakScheduleLine } = buildNpcCompactScheduleLines(
+    citizenProfile?.id || (targetUser?.id ? String(targetUser.id) : null),
+    shortDistrict,
+  );
+  const favoriteTags = citizenProfile?.favoriteTags ?? [];
+
+  return {
+    displayName,
+    headerRoleLabel,
+    roleTitle,
+    shortDistrict,
+    districtLabel,
+    aboutBio,
+    scheduleSummary,
+    workScheduleLine,
+    breakScheduleLine,
+    favoriteTags,
+  };
+}
+
 export interface CharacterProfileModalProps {
   isOpen: boolean;
   onClose: () => void;
@@ -287,6 +448,7 @@ export interface CharacterProfileModalProps {
   onToggleFollowPlayer?: (user: NearbyEntityUser) => void;
   onSendGift?: (user: NearbyEntityUser) => void;
   onStartWhisper?: (user: NearbyEntityUser) => void;
+  onTalkNpc?: (user: NearbyEntityUser) => void;
   embeddedInPhone?: boolean;
 }
 
@@ -321,6 +483,7 @@ export const CharacterProfileModal: React.FC<CharacterProfileModalProps> = ({
   onToggleFollowPlayer,
   onSendGift,
   onStartWhisper,
+  onTalkNpc,
   embeddedInPhone = false,
 }) => {
   // Re-render automatically when an NPC's 3D selfie & full-body cover finish capturing
@@ -419,6 +582,7 @@ export const CharacterProfileModal: React.FC<CharacterProfileModalProps> = ({
   const statusFileInputRef = useRef<HTMLInputElement | null>(null);
   const avatarFileInputRef = useRef<HTMLInputElement | null>(null);
   const feedUploadInputRef = useRef<HTMLInputElement | null>(null);
+  const scrollBodyRef = useRef<HTMLDivElement | null>(null);
 
   const cleanTargetName = (targetUser?.name || 'CITIZEN')
     .replace(/\s*\((ANDA|YOU|KAMU)\)/gi, '')
@@ -434,6 +598,9 @@ export const CharacterProfileModal: React.FC<CharacterProfileModalProps> = ({
       setActivePhotoPicker('none');
       setFriendRequestNotice(null);
       setNowMs(Date.now());
+      if (scrollBodyRef.current) {
+        scrollBodyRef.current.scrollTop = 0;
+      }
     }
   }, [targetUser, isOpen]);
 
@@ -544,19 +711,44 @@ export const CharacterProfileModal: React.FC<CharacterProfileModalProps> = ({
         targetUser.name.toUpperCase().includes('(ANDA)')),
   );
 
+  const npcCitizenId = useMemo(
+    () => (targetUser && !isSelfProfile ? resolveNpcCitizenIdFromEntity(targetUser) : null),
+    [targetUser, isSelfProfile],
+  );
+
+  const npcCitizenProfile = useMemo(
+    () => (npcCitizenId ? getCitizenProfile(npcCitizenId) : null),
+    [npcCitizenId],
+  );
+
   const isNpcProfile = Boolean(
     targetUser &&
-      (targetUser.isNpc || String(targetUser.id).toLowerCase().startsWith('npc_')),
+      !isSelfProfile &&
+      (targetUser.isNpc ||
+        targetUser.isMerchant ||
+        npcCitizenId ||
+        String(targetUser.id).toLowerCase().startsWith('npc_')),
   );
 
   const isMerchantNpc = Boolean(
     targetUser &&
       (targetUser.isMerchant ||
+        npcCitizenId === 'npc_hana' ||
+        npcCitizenId === 'npc_kai' ||
+        npcCitizenId === 'city_plaza_nadia' ||
         targetUser.id === 'npc_hana' ||
         targetUser.id === 'npc_cafe' ||
         targetUser.id === 'npc_kai' ||
-        targetUser.id === 'npc_beach'),
+        targetUser.id === 'npc_beach' ||
+        targetUser.id === 'city_plaza_nadia'),
   );
+
+  const npcDisplay = useMemo(
+    () => buildNpcProfileDisplay(npcCitizenProfile, targetUser, cleanTargetName, isMerchantNpc),
+    [npcCitizenProfile, targetUser, cleanTargetName, isMerchantNpc],
+  );
+
+  const profileDisplayName = isNpcProfile ? npcDisplay.displayName : cleanTargetName;
 
   const effectiveTeam: 'blue' | 'red' = isSelfProfile
     ? playerTeam
@@ -1029,7 +1221,9 @@ export const CharacterProfileModal: React.FC<CharacterProfileModalProps> = ({
         <div className="flex items-center gap-1.5 flex-wrap min-w-0">
           <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/10 border border-white/20 text-[11px] font-semibold text-white/95">
             <User className="w-3.5 h-3.5 text-sky-400 stroke-[2.2]" aria-hidden="true" />
-            <span>{isSelfProfile ? 'Citizen Profile' : 'Player Profile'}</span>
+            <span>
+              {isSelfProfile ? 'Citizen Profile' : isNpcProfile ? 'NPC Profile' : 'Player Profile'}
+            </span>
           </div>
 
           {/* Role Badge Pill in header */}
@@ -1037,21 +1231,34 @@ export const CharacterProfileModal: React.FC<CharacterProfileModalProps> = ({
             data-profile-emblem-badge="true"
             className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-[10.5px] font-semibold bg-white/10 text-white/95 border-white/20"
           >
-            <RoleBadgeCircle
-              roleId={effectiveRoleBadgeId}
-              isNpcMerchant={isMerchantNpc}
-              size="xs"
-            />
-            <span className="truncate max-w-[110px]">{effectiveRoleSpec.label}</span>
+            {isNpcProfile && !isMerchantNpc ? (
+              <>
+                <Sparkles className="w-3 h-3 text-sky-300 stroke-[2.2]" aria-hidden="true" />
+                <span className="truncate max-w-[110px]">{npcDisplay.headerRoleLabel}</span>
+              </>
+            ) : (
+              <>
+                <RoleBadgeCircle
+                  roleId={effectiveRoleBadgeId}
+                  isNpcMerchant={isMerchantNpc}
+                  size="xs"
+                />
+                <span className="truncate max-w-[110px]">
+                  {isNpcProfile ? npcDisplay.headerRoleLabel : effectiveRoleSpec.label}
+                </span>
+              </>
+            )}
           </div>
 
-          {/* Level Badge (Lv X for Players, NPC for NPCs) */}
-          <div
-            data-profile-level-badge="true"
-            className="inline-flex items-center px-2.5 py-1 rounded-full bg-emerald-500/20 text-emerald-200 border border-emerald-400/35 text-[10.5px] font-semibold"
-          >
-            <span>{isNpcProfile ? 'NPC' : `Lv ${playerLevel}`}</span>
-          </div>
+          {/* Level Badge (Shown for Players only; NPCs already show NPC Profile & role) */}
+          {!isNpcProfile && (
+            <div
+              data-profile-level-badge="true"
+              className="inline-flex items-center px-2.5 py-1 rounded-full bg-emerald-500/20 text-emerald-200 border border-emerald-400/35 text-[10.5px] font-semibold"
+            >
+              <span>{`Lv ${playerLevel}`}</span>
+            </div>
+          )}
         </div>
 
         {!embeddedInPhone && (
@@ -1072,6 +1279,7 @@ export const CharacterProfileModal: React.FC<CharacterProfileModalProps> = ({
 
       {/* SCROLLABLE BODY */}
       <div
+        ref={scrollBodyRef}
         className={`flex-1 overflow-y-auto overflow-x-hidden pr-0.5 min-h-0 ${
           embeddedInPhone ? 'mt-2.5 space-y-2.5' : 'mt-3 space-y-3'
         }`}
@@ -1082,21 +1290,23 @@ export const CharacterProfileModal: React.FC<CharacterProfileModalProps> = ({
           <div
             data-profile-status-photo-frame="true"
             className={`relative w-full bg-slate-200 overflow-hidden ${
-              embeddedInPhone ? 'h-[116px]' : 'h-[132px]'
+              embeddedInPhone ? (isNpcProfile ? 'h-[92px]' : 'h-[108px]') : 'h-[132px]'
             }`}
           >
             <img
               src={resolvedStatusPhotoUrl}
-              alt={`${cleanTargetName} Status Showcase`}
+              alt={`${profileDisplayName} Status Showcase`}
               draggable={false}
               className={`w-full h-full select-none ${getPhotoCropClassName(resolvedStatusPhotoUrl)}`}
             />
             <div className="absolute inset-0 bg-gradient-to-t from-slate-900/45 via-transparent to-black/20 pointer-events-none" />
 
-            {/* Top-left Status Cover Label */}
-            <div className="absolute top-2.5 left-2.5 px-2.5 py-0.5 rounded-full bg-white/85 backdrop-blur-md text-slate-800 border border-white text-[10px] font-semibold tracking-wide shadow-xs">
-              <span>Status cover</span>
-            </div>
+            {/* Top-left Status Cover Label (Players only) */}
+            {!isNpcProfile && (
+              <div className="absolute top-2.5 left-2.5 px-2.5 py-0.5 rounded-full bg-white/85 backdrop-blur-md text-slate-800 border border-white text-[10px] font-semibold tracking-wide shadow-xs">
+                <span>Status cover</span>
+              </div>
+            )}
 
             {/* Top-right Customize Cover Photo Button (Self Only) */}
             {isSelfProfile && (
@@ -1172,8 +1382,8 @@ export const CharacterProfileModal: React.FC<CharacterProfileModalProps> = ({
                     </button>
                   )}
                 </div>
-                {/* Role Name Under Avatar */}
-                {(!isNpcProfile || isMerchantNpc) && (
+                {/* Role Name Under Avatar (Players only; NPC header + title already display role cleanly) */}
+                {!isNpcProfile && (
                   <span
                     data-profile-avatar-role-label="true"
                     className="mt-1 text-[10.5px] font-semibold text-slate-700 leading-none"
@@ -1232,14 +1442,14 @@ export const CharacterProfileModal: React.FC<CharacterProfileModalProps> = ({
                   </button>
                 </div>
               ) : (
-                <div className="flex items-center gap-2 min-w-0">
+                <div className="flex items-center gap-2 flex-wrap min-w-0">
                   <h2
                     data-profile-display-name="true"
-                    className={`font-bold tracking-tight text-slate-900 truncate ${
+                    className={`font-bold tracking-normal text-slate-900 leading-tight break-words min-w-0 ${
                       embeddedInPhone ? 'text-[17px]' : 'text-lg'
                     }`}
                   >
-                    {cleanTargetName}
+                    {profileDisplayName}
                   </h2>
                   <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-100 border border-emerald-200 text-[10px] font-semibold text-emerald-800 shrink-0">
                     <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
@@ -1260,7 +1470,7 @@ export const CharacterProfileModal: React.FC<CharacterProfileModalProps> = ({
                 </div>
               )}
 
-              {/* NEAR Account Handle (Copyable) */}
+              {/* Solana Wallet Address (Copyable) */}
               {effectiveNearHandle && (
                 <div
                   data-profile-near-handle="true"
@@ -1510,12 +1720,14 @@ export const CharacterProfileModal: React.FC<CharacterProfileModalProps> = ({
                   <div className="flex items-center justify-between gap-2">
                     <div
                       data-profile-status-caption="true"
-                      className="text-[11.5px] font-medium text-slate-700 truncate"
+                      className={`text-[11.5px] font-medium text-slate-700 ${
+                        isNpcProfile ? 'leading-snug' : 'truncate'
+                      }`}
                     >
                       {isSelfProfile
                         ? statusCaption || 'Just visiting'
                         : isNpcProfile
-                          ? 'Official shopkeeper in The City'
+                          ? npcDisplay.roleTitle
                           : targetUser?.status || 'Just visiting'}
                     </div>
                     {isSelfProfile && (
@@ -1533,8 +1745,14 @@ export const CharacterProfileModal: React.FC<CharacterProfileModalProps> = ({
                 )}
               </div>
 
-              <div className="flex items-center gap-1.5 text-[10.5px] font-medium text-slate-500 pt-0.5">
+              <div className="flex items-center gap-1.5 text-[10.5px] font-medium text-slate-500 pt-0.5 flex-wrap">
                 <span>{effectiveGenderLabel === 'FEMALE' ? 'Female' : 'Male'}</span>
+                {isNpcProfile && npcDisplay.shortDistrict && (
+                  <>
+                    <span aria-hidden="true">·</span>
+                    <span>{npcDisplay.shortDistrict}</span>
+                  </>
+                )}
                 {isSelfProfile && (
                   <>
                     <span aria-hidden="true">·</span>
@@ -1634,7 +1852,54 @@ export const CharacterProfileModal: React.FC<CharacterProfileModalProps> = ({
           </div>
         </div>
 
-        {/* 2. STATUS FEED COMPOSER & TIMELINE */}
+        {/* 2. COMPACT SCHEDULE (FOR NPC) OR STATUS FEED COMPOSER & TIMELINE (FOR PLAYERS) */}
+        {isNpcProfile ? (
+          <div
+            data-profile-npc-schedule="true"
+            className={`rounded-2xl bg-[#eef0f4]/92 border border-white/80 shadow-[0_8px_22px_rgba(15,23,42,0.16)] text-slate-900 space-y-2 ${
+              embeddedInPhone ? 'p-3' : 'p-3.5'
+            }`}
+          >
+            <div className="flex items-center gap-1.5">
+              <Clock className="w-3.5 h-3.5 text-sky-600 stroke-[2.2]" aria-hidden="true" />
+              <span className="text-[11.5px] font-semibold text-slate-900">Schedule</span>
+            </div>
+            <div className="space-y-1.5 text-[11px]">
+              {npcDisplay.workScheduleLine && (
+                <div className="flex items-start gap-2">
+                  <span className="px-1.5 py-0.5 rounded-md bg-emerald-100 text-emerald-800 border border-emerald-200 text-[9.5px] font-bold shrink-0">
+                    Work
+                  </span>
+                  <span className="text-slate-700 font-medium leading-snug">
+                    {npcDisplay.workScheduleLine}
+                  </span>
+                </div>
+              )}
+              {npcDisplay.breakScheduleLine && (
+                <div className="flex items-start gap-2">
+                  <span className="px-1.5 py-0.5 rounded-md bg-amber-100 text-amber-800 border border-amber-200 text-[9.5px] font-bold shrink-0">
+                    Break
+                  </span>
+                  <span className="text-slate-600 font-medium leading-snug">
+                    {npcDisplay.breakScheduleLine}
+                  </span>
+                </div>
+              )}
+            </div>
+            {npcDisplay.favoriteTags.length > 0 && (
+              <div className="flex items-center gap-1 flex-wrap pt-0.5">
+                {npcDisplay.favoriteTags.map((tag) => (
+                  <span
+                    key={tag}
+                    className="px-2 py-0.5 rounded-lg bg-[#dfe4ec]/85 border border-slate-300/60 text-[10px] font-medium text-slate-700"
+                  >
+                    {tag}
+                  </span>
+                ))}
+              </div>
+            )}
+          </div>
+        ) : (
         <div
           data-profile-status-feed="true"
           className={`rounded-2xl bg-[#eef0f4]/92 border border-white/80 shadow-[0_8px_22px_rgba(15,23,42,0.16)] text-slate-900 space-y-2.5 ${
@@ -1907,6 +2172,7 @@ export const CharacterProfileModal: React.FC<CharacterProfileModalProps> = ({
             })()
           )}
         </div>
+        )}
 
         {/* 3. OWNED THINGS SUMMARY TILES (FOR SELF PROFILE, RESPECTING PRIVACY) */}
         {showProfileAssetTiles && (
@@ -1945,7 +2211,8 @@ export const CharacterProfileModal: React.FC<CharacterProfileModalProps> = ({
           </div>
         )}
 
-        {/* 4. ACCOUNT & NEAR WALLET IDENTITY DETAILS */}
+        {/* 4. ACCOUNT & SOLANA WALLET IDENTITY (FOR PLAYERS ONLY — NPC ALREADY SHOWS COMPACT SCHEDULE ABOVE) */}
+        {!isNpcProfile && (
         <div
           className={`rounded-2xl bg-[#eef0f4]/92 border border-white/80 shadow-[0_8px_22px_rgba(15,23,42,0.16)] text-slate-900 space-y-2.5 ${
             embeddedInPhone ? 'p-3' : 'p-3.5'
@@ -1959,9 +2226,7 @@ export const CharacterProfileModal: React.FC<CharacterProfileModalProps> = ({
               <div className="text-xs font-semibold text-slate-900 truncate mt-0.5">
                 {isSelfProfile
                   ? connectedAccountEmail || (playerUid ? 'Connected Citizen Account' : 'Guest Session')
-                  : isNpcProfile
-                    ? 'System Autonomous Merchant'
-                    : cleanTargetName}
+                  : cleanTargetName}
               </div>
             </div>
             <span className="px-2.5 py-0.5 rounded-full bg-white border border-slate-200/90 text-[10px] font-semibold text-slate-700 shrink-0 shadow-xs">
@@ -1969,9 +2234,7 @@ export const CharacterProfileModal: React.FC<CharacterProfileModalProps> = ({
                 ? playerUid
                   ? 'Registered'
                   : 'Guest mode'
-                : isNpcProfile
-                  ? 'Official NPC'
-                  : 'Live peer'}
+                : 'Live peer'}
             </span>
           </div>
 
@@ -2013,6 +2276,7 @@ export const CharacterProfileModal: React.FC<CharacterProfileModalProps> = ({
             </div>
           )}
         </div>
+        )}
 
         {/* 5. REMOTE REAL PLAYER ACTIONS: FRIEND, FOLLOW, PRIVATE MESSAGE, GIFT, BLOCK/UNBLOCK */}
         {!isSelfProfile && !isNpcProfile && targetUser && (
@@ -2181,15 +2445,20 @@ export const CharacterProfileModal: React.FC<CharacterProfileModalProps> = ({
           </div>
         )}
 
-        {/* 6. NPC MERCHANT NOTICE (When inspecting an NPC) */}
-        {isNpcProfile && (
-          <div className="p-3.5 rounded-2xl bg-[#eef0f4]/92 border border-amber-300/80 shadow-sm flex items-center gap-2.5">
-            <Shield className="w-4 h-4 text-amber-600 stroke-[2.2] shrink-0" aria-hidden="true" />
-            <div className="text-[11.5px] font-medium text-slate-700 leading-snug">
-              {cleanTargetName} is an official NPC merchant in The City. Interact using the{' '}
-              <span className="font-semibold text-slate-900">TALK</span> action to open the exchange counter.
-            </div>
-          </div>
+        {/* 6. NPC DIRECT ACTION (When inspecting an NPC) */}
+        {isNpcProfile && targetUser && onTalkNpc && (
+          <button
+            type="button"
+            data-profile-talk-npc-btn="true"
+            onClick={() => {
+              soundEngine.playUiClick();
+              onTalkNpc(targetUser);
+            }}
+            className="w-full py-2.5 px-4 rounded-full bg-white hover:bg-slate-50 text-slate-900 border border-white/90 shadow-[0_6px_18px_rgba(15,23,42,0.18)] font-semibold text-xs flex items-center justify-center gap-2 cursor-pointer active:scale-[0.99] transition-all"
+          >
+            <MessageCircle className="w-4 h-4 text-sky-600 stroke-[2.2]" aria-hidden="true" />
+            <span>Talk to {profileDisplayName}</span>
+          </button>
         )}
       </div>
     </div>

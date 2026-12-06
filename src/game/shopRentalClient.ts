@@ -2,7 +2,7 @@ import {
   DEFAULT_COMMERCIAL_CONFIG,
   type CommercialSystemConfig,
 } from './cerriaCityRentalLotsRules';
-import { resolveApiUrl } from '../lib/nearClient';
+import { resolveApiUrl } from '../lib/apiUrl';
 import type { LotRentalRecord, LotRentalStore } from './shopRentalEngine';
 
 const MS_PER_DAY = 24 * 60 * 60 * 1000;

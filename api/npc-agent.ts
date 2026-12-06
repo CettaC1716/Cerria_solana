@@ -1,4 +1,5 @@
 import dns from 'node:dns';
+import { ATTEST_ALLOWED_ORIGINS } from './_attester.js';
 
 try {
   dns.setDefaultResultOrder?.('ipv4first');
@@ -8,13 +9,13 @@ try {
 
 /**
  * Vercel Serverless Function: `/api/npc-agent`
- * Interactive Multilingual In-Game AI Concierge for Hana (property & housing
- * agent and city guide, Central Plaza) and Kai (fisherman, beach keeper, and
- * Fish Market trader, Beachfront Harbor), powered by Google Gemini
- * (`gemini-3.5-flash-lite`) with strict Cerria world-only guardrails,
- * real-time economy/market grounding, and an envelope-bounded trade mode in
- * which the model proposes negotiation moves that the server clamps to the
- * merchant's pricing rules before anything reaches the player.
+ * Self-contained (zero `../src/` imports).
+ *
+ * Interactive Multilingual In-Game AI Concierge for Hana (Central Plaza),
+ * Kai (Beachfront Harbor Fish Market), and Nadia (Central Plaza Manager),
+ * powered by Google Gemini (`gemini-3.5-flash-lite`) with strict Cerria
+ * world-only guardrails, live CoinGecko Solana market grounding, and
+ * envelope-bounded Fish Trade negotiation.
  */
 
 export interface NpcAgentChatTurn {
@@ -35,7 +36,8 @@ export interface NpcAgentActiveListingSummary {
   rarity: string;
   weightKg: number;
   priceRespite: number;
-  sellerNearAccount: string;
+  sellerWalletAddress?: string;
+  sellerAccount?: string;
 }
 
 export interface NpcAgentCatalogSnapshotItem {
@@ -66,6 +68,17 @@ export interface NpcAgentTradeMove {
   price: number | null;
 }
 
+export interface NpcAgentMarketSnapshot {
+  solUsd: number | null;
+  solChange24h: number | null;
+  jupUsd: number | null;
+  bonkUsd: number | null;
+  wifUsd: number | null;
+  jtoUsd: number | null;
+  marketMood: 'Calm' | 'Moving Up' | 'Busy Day' | 'Cooling Down';
+  fetchedAtIso: string;
+}
+
 export interface NpcAgentRequestPayload {
   userMessage?: string;
   merchantLocation?: 'lobby_cafe' | 'beach_house' | 'central_plaza';
@@ -73,14 +86,16 @@ export interface NpcAgentRequestPayload {
   tradeContext?: NpcAgentTradeContext;
   liveState?: {
     citizenDisplayName?: string;
-    playerNearAccount?: string;
+    playerSolanaAddress?: string;
+    walletAddress?: string;
     walletConnected?: boolean;
     cerbuckBalance?: number;
     cercoinBalance?: number;
     respiteBalance?: number;
-    nearBalance?: number;
+    solBalance?: number;
+    usdcBalance?: number;
     hasHouseOwnership?: boolean;
-    hanaWelcomeNearClaimed?: boolean;
+    starterPackClaimed?: boolean;
     caughtFishCount?: number;
     simulatedDay?: number;
     shopCercoinReserve?: number;
@@ -110,7 +125,8 @@ export type NpcAgentTeleportStationId =
 export interface NpcAgentChatAction {
   type:
     | 'exchange_cerbuck_cercoin'
-    | 'swap_near_respite'
+    | 'swap_sol_respite'
+    | 'open_token_check'
     | 'buy_house'
     | 'buy_catalog_item'
     | 'browse_catalog'
@@ -118,6 +134,7 @@ export interface NpcAgentChatAction {
     | 'claim_welcome'
     | 'teleport_places';
   amount?: number | null;
+  tokenMint?: string | null;
   itemId?: string;
   style?: 'glass_modern';
   scope?: 'house' | 'furniture' | 'fishing_gear';
@@ -148,6 +165,88 @@ const GEMINI_MODEL_CANDIDATES = [
   'gemini-flash-lite-latest',
 ] as const;
 
+/** Unified Cerria anchor: 1 RESPITE = $0.01 USD (100 RESPITE = $1.00 USDC). */
+const RESPITE_USD_ANCHOR = 0.01;
+
+const MARKET_CACHE_TTL_MS = 60_000;
+let cachedMarketSnapshot: { snapshot: NpcAgentMarketSnapshot; ts: number } | null = null;
+
+async function fetchLiveCoinGeckoMarketSnapshot(): Promise<NpcAgentMarketSnapshot | null> {
+  const now = Date.now();
+  if (cachedMarketSnapshot && now - cachedMarketSnapshot.ts < MARKET_CACHE_TTL_MS) {
+    return cachedMarketSnapshot.snapshot;
+  }
+
+  try {
+    const apiKey = (process.env.COINGECKO_API_KEY || '').trim();
+    const isPro = Boolean(apiKey && process.env.COINGECKO_API_TIER === 'pro');
+    const baseUrl = isPro
+      ? 'https://pro-api.coingecko.com/api/v3'
+      : 'https://api.coingecko.com/api/v3';
+    const headers: Record<string, string> = { Accept: 'application/json' };
+    if (apiKey) {
+      headers[isPro ? 'x-cg-pro-api-key' : 'x-cg-demo-api-key'] = apiKey;
+    }
+    const ids = [
+      'solana',
+      'jupiter-exchange-solana',
+      'bonk',
+      'dogwifcoin',
+      'jito-governance-token',
+    ].join(',');
+    const resp = await fetch(
+      `${baseUrl}/simple/price?ids=${ids}&vs_currencies=usd&include_24hr_change=true`,
+      { headers, signal: AbortSignal.timeout(3000) },
+    );
+    if (!resp.ok) return cachedMarketSnapshot?.snapshot ?? null;
+    const data = (await resp.json()) as Record<
+      string,
+      { usd?: number; usd_24h_change?: number }
+    >;
+    const solUsd = Number.isFinite(data?.solana?.usd) ? Number(data.solana.usd) : null;
+    const solChange24h = Number.isFinite(data?.solana?.usd_24h_change)
+      ? Number(data.solana.usd_24h_change)
+      : null;
+
+    const changes = Object.values(data)
+      .map((v) => v?.usd_24h_change)
+      .filter((n): n is number => typeof n === 'number' && Number.isFinite(n));
+    const avgChange =
+      changes.length > 0 ? changes.reduce((sum, n) => sum + n, 0) / changes.length : 0;
+    const maxAbs =
+      changes.length > 0 ? Math.max(...changes.map((n) => Math.abs(n))) : 0;
+    const marketMood: NpcAgentMarketSnapshot['marketMood'] =
+      avgChange >= 3
+        ? 'Moving Up'
+        : avgChange <= -3
+          ? 'Cooling Down'
+          : maxAbs >= 7
+            ? 'Busy Day'
+            : 'Calm';
+
+    const snapshot: NpcAgentMarketSnapshot = {
+      solUsd,
+      solChange24h,
+      jupUsd: Number.isFinite(data?.['jupiter-exchange-solana']?.usd)
+        ? Number(data['jupiter-exchange-solana'].usd)
+        : null,
+      bonkUsd: Number.isFinite(data?.bonk?.usd) ? Number(data.bonk.usd) : null,
+      wifUsd: Number.isFinite(data?.dogwifcoin?.usd) ? Number(data.dogwifcoin.usd) : null,
+      jtoUsd: Number.isFinite(data?.['jito-governance-token']?.usd)
+        ? Number(data['jito-governance-token'].usd)
+        : null,
+      marketMood,
+      fetchedAtIso: new Date(now).toISOString(),
+    };
+    cachedMarketSnapshot = { snapshot, ts: now };
+    return snapshot;
+  } catch {
+    return cachedMarketSnapshot?.snapshot ?? null;
+  }
+}
+
+const SOLANA_MINT_RE = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
+
 export function extractAndStripNpcChatAction(
   rawReply: string,
   validCatalogIds?: ReadonlySet<string>,
@@ -169,15 +268,18 @@ export function extractAndStripNpcChatAction(
       type: 'exchange_cerbuck_cercoin',
       amount: Number.isFinite(num) && num > 0 ? Math.floor(num) : null,
     };
-  } else if (kind === 'swap_near_respite') {
+  } else if (kind === 'swap_sol_respite') {
     const num = Number(arg);
     action = {
-      type: 'swap_near_respite',
+      type: 'swap_sol_respite',
       amount: Number.isFinite(num) && num > 0 ? num : null,
     };
+  } else if (kind === 'open_token_check') {
+    action = {
+      type: 'open_token_check',
+      tokenMint: SOLANA_MINT_RE.test(arg) ? arg : null,
+    };
   } else if (kind === 'buy_house') {
-    // Single house style: any buy_house tag (including the retired
-    // plaza_manor / japanese_pavilion args) resolves to Glass Modern.
     action = {
       type: 'buy_house',
       style: 'glass_modern',
@@ -212,17 +314,12 @@ export function extractAndStripNpcChatAction(
 
 function sanitizePlainDialogue(raw: string): string {
   return raw
-    // Strip any stray action tags
     .replace(/\[\[ACTION:[^\]]*\]\]/gi, '')
-    // Strip markdown bold/italic/code/header markers
     .replace(/\*\*(.*?)\*\*/g, '$1')
     .replace(/__(.*?)__/g, '$1')
     .replace(/`([^`]+)`/g, '$1')
     .replace(/^#+\s+/gm, '')
-    // Strip emoji characters so game UI stays crisp and human
     .replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\u{FE0F}]/gu, '')
-    // Replace developer protocol codes if ever mentioned
-    .replace(/\bNEP-(?:141|171|245)\b/gi, '')
     .replace(/\bsub-wallet\b/gi, 'wallet')
     .replace(/\bsmart contract\b/gi, '')
     .replace(/\s{2,}/g, ' ')
@@ -232,6 +329,7 @@ function sanitizePlainDialogue(raw: string): string {
 export function buildNpcSystemInstruction(
   merchantLocation: 'lobby_cafe' | 'beach_house' | 'central_plaza',
   liveState: NpcAgentRequestPayload['liveState'],
+  marketSnapshot?: NpcAgentMarketSnapshot | null,
 ): string {
   const isKai = merchantLocation === 'beach_house';
   const isNadia = merchantLocation === 'central_plaza';
@@ -248,22 +346,23 @@ export function buildNpcSystemInstruction(
     !/^(buddy(\s+(male|female))?|cerria\s+citizen|citizen|guest|player|you)$/i.test(rawDisplayName)
       ? rawDisplayName
       : '';
+  const playerWallet = (s.playerSolanaAddress || s.walletAddress || '').trim();
   const playerStatus = s.walletConnected
-    ? `Signed-in player (${cleanDisplayName ? `${cleanDisplayName}, ` : ''}Wallet: ${s.playerNearAccount || 'connected'})`
-    : 'Guest player (walking freely on City Tour, not signed in yet; signing in unlocks Wallet, Exchange, Catalog purchases, Cafe shifts, Casino, Apartments, and Fish Market)';
+    ? `Signed-in player (${cleanDisplayName ? `${cleanDisplayName}, ` : ''}Solana Wallet: ${playerWallet || 'connected'})`
+    : 'Guest player (walking freely on City Tour, not signed in yet; signing in with Google or a Solana wallet unlocks Wallet, Token Check, Exchange, Catalog purchases, Cafe shifts, Apartments, and Fish Market)';
 
   const topSaleLine =
     s.fishSalesStats?.topSale && s.fishSalesStats.totalSalesCount > 0
-      ? `Most expensive Fish NFT sold so far: ${s.fishSalesStats.topSale.speciesName}${
+      ? `Most expensive Trophy Fish sold so far: ${s.fishSalesStats.topSale.speciesName}${
           s.fishSalesStats.topSale.weightKg ? ` (${s.fishSalesStats.topSale.weightKg.toFixed(2)} kg)` : ''
         } for ${s.fishSalesStats.topSale.priceRespite} RESPITE (bought by ${s.fishSalesStats.topSale.buyerAccount}${
           s.fishSalesStats.topSale.sellerAccount ? ` from ${s.fishSalesStats.topSale.sellerAccount}` : ''
-        }; total completed Fish NFT sales: ${s.fishSalesStats.totalSalesCount}).`
-      : 'Completed Fish NFT sales so far: 0 (no Fish NFT has been sold yet; the all-time price record is still open).';
+        }; total completed Fish Market sales: ${s.fishSalesStats.totalSalesCount}).`
+      : 'Completed Trophy Fish sales so far: 0 (no Trophy Fish has been sold yet; the all-time price record is still open).';
 
   const recentSaleLine =
     s.fishSalesStats?.recentSale && s.fishSalesStats.totalSalesCount > 0
-      ? `Latest Fish NFT sold: ${s.fishSalesStats.recentSale.speciesName} for ${s.fishSalesStats.recentSale.priceRespite} RESPITE.`
+      ? `Latest Trophy Fish sold: ${s.fishSalesStats.recentSale.speciesName} for ${s.fishSalesStats.recentSale.priceRespite} RESPITE.`
       : '';
 
   const listings = Array.isArray(s.fishMarketListings) ? s.fishMarketListings.slice(0, 8) : [];
@@ -273,7 +372,7 @@ export function buildNpcSystemInstruction(
         listings
           .map(
             (l) =>
-              `${l.speciesName} (${Number(l.weightKg).toFixed(2)} kg, ${l.rarity}) at ${l.priceRespite} RESPITE by ${l.sellerNearAccount}`,
+              `${l.speciesName} (${Number(l.weightKg).toFixed(2)} kg, ${l.rarity}) at ${l.priceRespite} RESPITE by ${l.sellerWalletAddress || l.sellerAccount || 'citizen'}`,
           )
           .join('; ') +
         '.'
@@ -292,39 +391,61 @@ export function buildNpcSystemInstruction(
         '.'
       : '';
 
+  const marketLines: string[] = [];
+  if (marketSnapshot && marketSnapshot.solUsd != null) {
+    const parts = [
+      `SOL $${marketSnapshot.solUsd.toFixed(2)}${
+        marketSnapshot.solChange24h != null
+          ? ` (${marketSnapshot.solChange24h >= 0 ? '+' : ''}${marketSnapshot.solChange24h.toFixed(1)}% 24h)`
+          : ''
+      }`,
+    ];
+    if (marketSnapshot.jupUsd != null) parts.push(`JUP $${marketSnapshot.jupUsd.toFixed(3)}`);
+    if (marketSnapshot.bonkUsd != null) parts.push(`BONK $${marketSnapshot.bonkUsd.toFixed(6)}`);
+    if (marketSnapshot.wifUsd != null) parts.push(`WIF $${marketSnapshot.wifUsd.toFixed(2)}`);
+    if (marketSnapshot.jtoUsd != null) parts.push(`JTO $${marketSnapshot.jtoUsd.toFixed(2)}`);
+    const respitePerSol = Math.max(100, Math.round(marketSnapshot.solUsd / RESPITE_USD_ANCHOR));
+    marketLines.push(
+      `- Live Solana Market Pulse (CoinGecko, Mood: ${marketSnapshot.marketMood}): ${parts.join(', ')}. Live top-up rate: 1 RESPITE = $0.01 USD (100 RESPITE = $1.00 USDC, about ${respitePerSol.toLocaleString()} RESPITE per 1 SOL).`,
+    );
+  } else {
+    marketLines.push(
+      '- Live Solana Market Pulse: check the Solana Pulse widget or Token Check app in CERRIA OS Smartphone for up-to-the-minute CoinGecko USD prices (1 RESPITE = $0.01 USD, 100 RESPITE = $1.00 USDC).',
+    );
+  }
+
   return [
     npcIdentity,
     '',
     'CONVERSATION GUIDELINES & CHARACTER RULES:',
-    '1. OPEN CONVERSATION ON ANY TOPIC: Players can ask you anything at all—both about Cerria (world, locations, gameplay, currencies, fishing, Fish Market, houses, commercial shop lots, companions, items, Warzone) AND any real-world topic, general knowledge, everyday advice, math, science, stories, jokes, or casual conversation. Answer every question thoughtfully and warmly!',
-    '2. ACCURATE WORLD FACTS & SAFE TRADING: Whenever the player asks about Cerria, base your facts and live balances/records ONLY on the World Guide and live snapshot below so nothing is invented. Always stay warm and in-character as Hana or Kai, and if a Fish Trade negotiation context is active, never invent or change trade prices outside those server bounds.',
-    '3. MATCH PLAYER LANGUAGE STRICTLY: ALWAYS reply in the EXACT SAME LANGUAGE the player used in their latest message (e.g. Bahasa Indonesia -> natural casual Bahasa Indonesia, including short greetings like "hai"/"halo"/"yuk", English -> English, Japanese -> Japanese, Spanish -> Spanish, etc.). NEVER reply in English when the player writes in Bahasa Indonesia.',
-    '4. CLEAN SIMPLE STYLE: Keep replies natural, friendly, and concise (1 to 2 short sentences, maximum 45 words). Plain text ONLY: NO emojis, NO markdown asterisks/bold/lists, and NO developer jargon (never say sub-wallet, master wallet, smart contract, NEP-141, NEP-171, NEP-245, Ed25519, RPC, or AI model/Gemini). Simply say wallet, catch, House, Shop, or Fish Market.',
-    '5. IN-CHAT TRANSACTION & TELEPORT CARDS (ONLY WHEN NOT IN FISH TRADE NEGOTIATION):',
-    '   - If the player asks to exchange CERBUCK/CERCOIN, swap NEAR/RESPITE, buy a House, buy or inspect a specific catalog item, browse shop items directly, support a low shop reserve, or buy the Starter Pack, append ONE tag at the very end of your reply on its own line using an exact format: [[ACTION:exchange_cerbuck_cercoin|100]], [[ACTION:swap_near_respite|0.25]], [[ACTION:buy_house|glass_modern]], [[ACTION:buy_item|CATALOG_ID]], [[ACTION:browse_catalog|furniture]], [[ACTION:invest_shop]], or [[ACTION:claim_welcome]]. Use ONLY exact bracket IDs from the catalog list below.',
-    '   - If the player asks WHERE any city location, NPC, fishing spot, residential plot, or the Warzone is, asks for directions/map, or wants to go/teleport somewhere, ALWAYS append ONE tag at the end on its own line so interactive teleport cards appear in chat: [[ACTION:teleport_places|STATION_ID]] where STATION_ID is central_plaza, beachfront_harbor, kai_fish_market, nw_fishing_lake, north_residence, south_residence, warzone_arena, or all. Omit action tags only when chatting casually about unrelated general topics.',
+    '1. OPEN CONVERSATION ON ANY TOPIC: Players can ask you anything at all—both about Cerria (world, locations, gameplay, currencies, fishing, Fish Market, houses, commercial shop lots, Solana Token Check, Plaza DEX, companions, items, Warzone) AND any real-world topic, general knowledge, everyday advice, math, science, stories, jokes, or casual conversation. Answer every question thoughtfully and warmly!',
+    '2. ACCURATE WORLD & MARKET FACTS: Base Cerria facts, balances, and Solana token prices ONLY on the World Guide and live snapshot below—never invent or guess prices. If a Fish Trade negotiation context is active, never invent or change trade prices outside those server bounds.',
+    '3. MATCH PLAYER LANGUAGE STRICTLY: ALWAYS reply in the EXACT SAME LANGUAGE the player used in their latest message (e.g. Bahasa Indonesia -> natural casual Bahasa Indonesia, English -> English, Japanese -> Japanese, Spanish -> Spanish). NEVER reply in English when the player writes in Bahasa Indonesia.',
+    '4. CLEAN SIMPLE STYLE: Keep replies natural, friendly, and concise (1 to 2 short sentences, maximum 45 words). Plain text ONLY: NO emojis, NO markdown asterisks/bold/lists, and NO developer jargon (never say RPC, Ed25519, SPL instruction, Metaplex, smart contract, or AI model/Gemini). Simply say wallet, Solana, CoinGecko price, Token Check, catch, House, Shop, or Fish Market.',
+    '5. IN-CHAT TRANSACTION, TOKEN CHECK & TELEPORT CARDS (ONLY WHEN NOT IN FISH TRADE NEGOTIATION):',
+    '   - If the player asks to exchange CERBUCK/CERCOIN, swap SOL/USDC to RESPITE, check a Solana token safety/price, buy a House, buy or inspect a specific catalog item, browse shop items directly, support a low shop reserve, or get the Starter Pass, append ONE tag at the very end of your reply on its own line using an exact format: [[ACTION:exchange_cerbuck_cercoin|100]], [[ACTION:swap_sol_respite|0.05]], [[ACTION:open_token_check]], [[ACTION:buy_house|glass_modern]], [[ACTION:buy_item|CATALOG_ID]], [[ACTION:browse_catalog|furniture]], [[ACTION:invest_shop]], or [[ACTION:claim_welcome]]. Use ONLY exact bracket IDs from the catalog list below.',
+    '   - If the player asks WHERE any city location, NPC, fishing spot, residential plot, or the Warzone is, asks for directions/map, or wants to go/teleport somewhere, ALWAYS append ONE tag at the end on its own line: [[ACTION:teleport_places|STATION_ID]] where STATION_ID is central_plaza, beachfront_harbor, kai_fish_market, nw_fishing_lake, north_residence, south_residence, warzone_arena, or all.',
     '',
     'CERRIA WORLD GUIDE:',
-    '- Central Plaza (City Center): Where Hana works as the city\'s property & housing agent and guide. New signed-in players automatically start with 100 CERBUCK, 20 CERCOIN, a Push Scooter, and a standard Fishing Rod, and can optionally buy a one-time Starter Pack (1 NEAR -> 100 RESPITE + 100 CERBUCK + 20 CERCOIN) in Smartphone -> Wallet -> Exchange. Outside by the tram shelter stands the black Transit Kiosk.',
-    '- Transit Kiosks & Tram: Black terminals located at Central Plaza, Beachfront Harbor, and NW Fishing Lake. Players use them to ride the 3D tram between stations, jump to their Private House, visit public player apartments, or enter the 4v4 Warzone Arena.',
-    '- Beachfront Harbor (South-East Coast): Walk south-east from Central Plaza or ride the tram to Beachfront Harbor. Where Kai works. Saltwater fishing spot, raw fish buyer (pays CERBUCK), collectible fish listing, fishing gear shop, and the player-to-player Fish Market (traded in RESPITE).',
-    '- NW Fishing Lake (North-West Oasis): Walk north-west from Central Plaza or ride the tram to NW Fishing Lake. Calm freshwater lake home to rare and mythic freshwater fish.',
-    '- Fishing Mechanics: Open Bag -> equip Fishing Rod in the GEAR tab -> walk to the water edge at Beachfront Harbor or NW Fishing Lake -> hold to cast, wait for a bite, and keep the bar aligned during the reel minigame. Bag holds up to 20 fish. Players can sell raw fish to Kai for CERBUCK, or save special catches and list them on Kai\'s Fish Market for RESPITE. Top Mythic species: Ancient Coelacanth (up to 32 kg at Beachfront Harbor) and Astral Dragon Arowana (up to 18 kg at NW Fishing Lake).',
-    '- Four Currencies:',
-    '  * CERBUCK: Earned from Glasshouse Cafe barista shifts, selling raw fish to Kai, or fighting in the Warzone Arena.',
-    '  * CERCOIN: Shop currency exchanged from CERBUCK in the EXCHANGE tab (used for outfits, fishing tackle, and basic furniture). If shop CERCOIN reserve runs low, players can support the shop with 300 CERBUCK to get a 45 CERCOIN bonus and 15% catalog discount.',
-    '  * NEAR: Wallet balance. Swaps into RESPITE at 1 NEAR = 400 RESPITE (0.25 NEAR = 100 RESPITE, minimum 0.0025 NEAR = 1 RESPITE) in Smartphone -> Wallet -> Exchange, or used for the optional one-time 1 NEAR Starter Pack.',
-    '  * RESPITE: City currency used to buy a Private House (100 RESPITE), rent a Commercial Shop Lot and place a shop building, buy or list houses and furniture on the Property Market, trade on Kai\'s Fish Market, or send directly to friends from the Wallet menu.',
-    '- Private House & Residential Plots: 8 plots surround the city. Bottom-left Blue Plot #0 is an open Model House anyone can enter to preview 3D interior decorating. Buying a Private House (Glass Modern House, 100 RESPITE in Catalog) lets a player claim an empty plot at its kiosk and customize furniture, themes, floor/wall finishes, lighting, and room mood in the 3D Studio.',
-    '- Commercial Shop Lots: Players can rent an open shop lot in the city, place their own shop building (Brick Rooftop Deck, Glass Corner 3-Story, or Canopy Storefront), and set a custom logo on the rooftop sign.',
-    '- Glasshouse Cafe Job: Players can visit the Glasshouse Cafe in Central Plaza to start a 3-order Barista shift and earn +12 CERBUCK per served order.',
-    '- Warzone Arena: 4v4 Blue vs Red tactical mode entered via any Transit Kiosk.',
-    '- Controls: WASD or Arrow keys to walk, Shift to sprint, Space to jump, click NPCs or kiosks to interact, and open Bag or Wallet from the HUD.',
+    '- Central Plaza (City Center): Where Hana works as the city\'s property & housing agent and guide. New signed-in players automatically receive a Solana wallet via Google (or can connect Phantom/Solflare), start with 100 CERBUCK, 20 CERCOIN, a Push Scooter, and a standard Fishing Rod, and can grab a one-time Starter Pass (100 RESPITE = $1.00 USDC or equivalent SOL + 100 CERBUCK + 20 CERCOIN) in Smartphone -> Wallet.',
+    '- CERRIA OS Smartphone & Token Check: Players open their Smartphone to check the live Solana Market Pulse (powered by CoinGecko), run a 3-second Pre-Swap Token Check on any Solana token before buying, manage SOL/USDC/RESPITE in Wallet, or open the Plaza DEX.',
+    '- Transit Kiosks & Plaza DEX: Black terminals at Central Plaza, Beachfront Harbor, and NW Fishing Lake let players ride the 3D tram, visit apartments, enter the 4v4 Warzone Arena, or open the Solana / RESPITE DEX & Marketplace with live CoinGecko charts.',
+    '- Beachfront Harbor (South-East Coast): Where Kai works. Saltwater fishing spot, raw fish buyer (pays CERBUCK), Trophy Fish collectible listing, fishing gear shop, and the player-to-player Fish Market (traded in RESPITE).',
+    '- NW Fishing Lake (North-West Oasis): Calm freshwater lake home to rare and mythic freshwater fish.',
+    '- Fishing Mechanics: Equip Fishing Rod in Bag -> walk to the water edge -> cast, wait for a bite, and reel in. Bag holds up to 20 fish. Sell raw fish to Kai for CERBUCK, or list special catches on Kai\'s Fish Market for RESPITE.',
+    '- Currencies on Solana:',
+    '  * CERBUCK: Earned from Glasshouse Cafe barista shifts, selling raw fish to Kai, daily Solana Pulse missions, or Warzone.',
+    '  * CERCOIN: Shop currency exchanged from CERBUCK (used for outfits, fishing tackle, and basic furniture).',
+    '  * SOL & USDC: Solana wallet balances with live USD pricing by CoinGecko. Convert SOL or USDC into RESPITE at transparent USD rates (1 RESPITE = $0.01 USD, 100 RESPITE = $1.00 USDC) or pay with any Solana token.',
+    '  * RESPITE: City currency used to buy a Private House (100 RESPITE), rent a Commercial Shop Lot and place a shop building, buy or list houses and furniture, trade on Kai\'s Fish Market, or send to friends.',
+    '- Private House & Residential Plots: 8 plots surround the city. Bottom-left Blue Plot #0 is an open Model House anyone can preview. Buying a Glass Modern House (100 RESPITE) lets players claim an empty plot and decorate in 3D.',
+    '- Commercial Shop Lots: Players can rent an open shop lot with fair live USD pricing locked for 30 days, place a shop building, and share Solana Blinks with friends.',
     '',
-    'LIVE GAME STATE RIGHT NOW (USE THESE EXACT NUMBERS WHEN RELEVANT):',
+    'LIVE GAME & MARKET STATE RIGHT NOW (USE THESE EXACT NUMBERS WHEN RELEVANT):',
     `- Talking with: ${playerStatus}`,
-    `- Player balances: ${Number(s.cerbuckBalance ?? 0)} CERBUCK, ${Number(s.cercoinBalance ?? 0)} CERCOIN, ${Number(s.respiteBalance ?? 0)} RESPITE, ${Number(s.nearBalance ?? 0).toFixed(2)} NEAR.`,
-    `- Player owns Private House: ${s.hasHouseOwnership ? 'Yes' : 'No'}. 1 NEAR Starter Pack purchased: ${s.hanaWelcomeNearClaimed ? 'Yes' : 'Not yet'}. Fish in player bag: ${Number(s.caughtFishCount ?? 0)}/20.`,
+    `- Player balances: ${Number(s.cerbuckBalance ?? 0)} CERBUCK, ${Number(s.cercoinBalance ?? 0)} CERCOIN, ${Number(s.respiteBalance ?? 0)} RESPITE, ${Number(s.solBalance ?? 0).toFixed(4)} SOL, ${Number(s.usdcBalance ?? 0).toFixed(2)} USDC.`,
+    ...marketLines,
+    `- Player owns Private House: ${s.hasHouseOwnership ? 'Yes' : 'No'}. Starter Pass purchased: ${s.starterPackClaimed ? 'Yes' : 'Not yet'}. Fish in player bag: ${Number(s.caughtFishCount ?? 0)}/20.`,
     `- Shop status (Day #${Number(s.simulatedDay ?? 1)}): Exchange rate ${Number(s.cerbuckCostFor10Cercoin ?? 25)} CERBUCK -> ${Number(s.cercoinGranted ?? 10)} CERCOIN. Shop CERCOIN reserve: ${Number(s.shopCercoinReserve ?? 500)} CERCOIN${s.isShopBroke ? ' (LOW RESERVE - needs 300 CERBUCK player support)' : ''}${s.investorDiscountActive ? ' (15% supporter discount active)' : ''}.`,
     `- ${topSaleLine}`,
     recentSaleLine ? `- ${recentSaleLine}` : '',
@@ -362,9 +483,6 @@ export async function handleNpcAgentRequest(
         ? 'central_plaza'
         : 'lobby_cafe';
 
-  // Trade mode: an envelope-bounded negotiation is active. The model may
-  // only propose a move; the server clamps it to the pricing rules, so no
-  // prompt or player message can push a price outside the envelope.
   const rawTrade = body?.tradeContext;
   const tradeContext: NpcAgentTradeContext | null =
     rawTrade &&
@@ -452,8 +570,11 @@ export async function handleNpcAgentRequest(
     }
   };
 
+  // Inject compact live CoinGecko Solana market context (non-blocking 60s server cache)
+  const marketSnapshot = tradeContext ? null : await fetchLiveCoinGeckoMarketSnapshot();
+
   const systemText =
-    buildNpcSystemInstruction(merchantLocation, body?.liveState) +
+    buildNpcSystemInstruction(merchantLocation, body?.liveState, marketSnapshot) +
     (tradeContext ? buildTradeInstruction(tradeContext) : '');
 
   const rawHistory = Array.isArray(body?.history) ? body.history.slice(-10) : [];
@@ -464,7 +585,6 @@ export async function handleNpcAgentRequest(
     if (!cleanText) continue;
     const mappedRole: 'user' | 'model' = turn.role === 'player' ? 'user' : 'model';
     if (contents.length === 0 && mappedRole === 'model') {
-      // Gemini multi-turn contents performs best starting with 'user', so wrap initial NPC greeting as context only if needed
       continue;
     }
     const prev = contents[contents.length - 1];
@@ -553,7 +673,7 @@ export async function handleNpcAgentRequest(
         : undefined;
       const { reply: actionStrippedReply, action } = extractAndStripNpcChatAction(
         rawReply,
-        validCatalogIds
+        validCatalogIds,
       );
       const cleanReply = sanitizePlainDialogue(actionStrippedReply);
       if (cleanReply) {
@@ -582,16 +702,9 @@ export async function handleNpcAgentRequest(
   };
 }
 
-const NPC_AGENT_ALLOWED_ORIGINS = [
-  'https://cettac1716.github.io',
-  'https://buddies-rouge.vercel.app',
-  'http://localhost:3000',
-  'http://localhost:5173',
-];
-
 export default async function handler(req: any, res: any): Promise<void> {
   const requestOrigin = String(req.headers?.origin || '');
-  if (NPC_AGENT_ALLOWED_ORIGINS.includes(requestOrigin)) {
+  if (ATTEST_ALLOWED_ORIGINS.includes(requestOrigin)) {
     res.setHeader('Access-Control-Allow-Origin', requestOrigin);
     res.setHeader('Vary', 'Origin');
   }

@@ -327,11 +327,11 @@ test('Hold-only pins (like Stand Up) ignore quick taps and priority selects tran
 
 test('resolveCharacterSelectedDockState opens both floating pin popup and bottom dock interaction menu on radial player/NPC selection', () => {
   const playerDock = resolveCharacterSelectedDockState({
-    pinId: 'remote_player_alice.testnet',
+    pinId: 'remote_player_FjTwb92GSFnikFHogRtU22tnbvHoJo1XdrrT9gX1Auru',
     expandMenu: true,
   });
   assert.deepEqual(playerDock, {
-    selectedTargetPinId: 'remote_player_alice.testnet',
+    selectedTargetPinId: 'remote_player_FjTwb92GSFnikFHogRtU22tnbvHoJo1XdrrT9gX1Auru',
     isPinTargetPopupOpen: true,
     isTargetMenuExpanded: true,
   });

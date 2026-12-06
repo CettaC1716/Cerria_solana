@@ -1,3 +1,9 @@
+import {
+  ATTEST_ALLOWED_ORIGINS,
+  isValidSolanaAddress,
+  verifySolanaSessionBearer,
+} from './_attester.js';
+
 export interface CityFeedComment {
   id: string;
   authorId: string;
@@ -10,7 +16,7 @@ export interface CityFeedComment {
 export interface CityFeedPost {
   id: string;
   authorId: string;
-  authorNearAccount?: string | null;
+  authorWalletAddress?: string | null;
   authorName: string;
   authorAvatarUrl?: string;
   authorTeam: 'blue' | 'red';
@@ -27,7 +33,7 @@ export interface CityFeedPost {
 interface DbCityFeedRow {
   id: string;
   author_id: string;
-  author_near_account: string | null;
+  author_wallet_address: string | null;
   author_name: string;
   author_avatar_url: string | null;
   author_team: 'blue' | 'red';
@@ -43,6 +49,7 @@ interface DbCityFeedRow {
 
 const MAX_FEED_POSTS = 80;
 const MAX_COMMENTS_PER_POST = 30;
+const CITIZEN_HANDLE_RE = /^[A-Za-z0-9._-]{3,64}$/;
 
 // In-memory fallback ONLY when Supabase server credentials are absent (e.g. local unit tests)
 let fallbackMemoryPosts: CityFeedPost[] = [];
@@ -121,13 +128,17 @@ function normalizePost(raw: unknown): CityFeedPost | null {
   const text = sanitizeText(obj.text, 220);
   if (!id || !authorId || !authorName || !text) return null;
 
+  const rawWallet =
+    typeof obj.authorWalletAddress === 'string'
+      ? obj.authorWalletAddress
+      : typeof obj.authorNearAccount === 'string'
+        ? obj.authorNearAccount
+        : null;
+
   return {
     id,
     authorId,
-    authorNearAccount:
-      typeof obj.authorNearAccount === 'string'
-        ? sanitizeText(obj.authorNearAccount, 64) || null
-        : null,
+    authorWalletAddress: rawWallet ? sanitizeText(rawWallet, 64) || null : null,
     authorName,
     authorAvatarUrl: sanitizePhotoUrl(obj.authorAvatarUrl),
     authorTeam: obj.authorTeam === 'red' ? 'red' : 'blue',
@@ -149,7 +160,7 @@ function rowToPost(row: DbCityFeedRow): CityFeedPost {
   return {
     id: row.id,
     authorId: row.author_id,
-    authorNearAccount: row.author_near_account || null,
+    authorWalletAddress: row.author_wallet_address || null,
     authorName: row.author_name,
     authorAvatarUrl: row.author_avatar_url || undefined,
     authorTeam: row.author_team === 'red' ? 'red' : 'blue',
@@ -168,7 +179,7 @@ function postToRow(post: CityFeedPost): DbCityFeedRow {
   return {
     id: post.id,
     author_id: post.authorId,
-    author_near_account: post.authorNearAccount || null,
+    author_wallet_address: post.authorWalletAddress || null,
     author_name: post.authorName,
     author_avatar_url: post.authorAvatarUrl || null,
     author_team: post.authorTeam,
@@ -293,6 +304,12 @@ async function deletePostFromStore(postId: string): Promise<boolean> {
 }
 
 async function verifyCityFeedBearer(authHeader: string | undefined): Promise<{ id: string } | null> {
+  // 1. Accept signed Solana Ed25519 session tokens from `/api/solana`
+  const solanaSession = verifySolanaSessionBearer(authHeader);
+  if (solanaSession) {
+    return { id: solanaSession.walletAddress };
+  }
+
   if (!authHeader || !authHeader.startsWith('Bearer ')) return null;
   const token = authHeader.slice('Bearer '.length).trim();
   if (!token) return null;
@@ -311,9 +328,8 @@ async function verifyCityFeedBearer(authHeader: string | undefined): Promise<{ i
 }
 
 /**
- * Verifies that a Privy-email or NEAR-subaccount citizen actually exists in `cerria_profiles`
- * so registered Cerria citizens can publish & manage their own City Feed posts seamlessly
- * even when authenticated via Privy/NEAR rather than Supabase Auth JWT.
+ * Verifies that a Privy Embedded Solana or External Solana Wallet citizen exists
+ * in `cerria_profiles`. Strictly preserves Base58 casing (NEVER calls `.toLowerCase()`!).
  */
 async function verifyRegisteredCitizenAccount(
   candidateAccounts: ReadonlyArray<string | null | undefined>,
@@ -321,12 +337,12 @@ async function verifyRegisteredCitizenAccount(
   const cfg = getSupabaseServerConfig();
   if (!cfg) return false;
   for (const raw of candidateAccounts) {
-    const clean = typeof raw === 'string' ? raw.trim().toLowerCase() : '';
+    const clean = typeof raw === 'string' ? raw.trim() : '';
     if (!clean || clean.length < 3 || clean.length > 64) continue;
-    if (!/^[a-z0-9._-]+$/.test(clean)) continue;
+    if (!isValidSolanaAddress(clean) && !CITIZEN_HANDLE_RE.test(clean)) continue;
     try {
       const resp = await fetch(
-        `${cfg.url}/rest/v1/cerria_profiles?select=near_account_id&near_account_id=eq.${encodeURIComponent(clean)}&limit=1`,
+        `${cfg.url}/rest/v1/cerria_profiles?select=wallet_address&wallet_address=eq.${encodeURIComponent(clean)}&limit=1`,
         {
           headers: {
             apikey: cfg.serviceKey,
@@ -335,7 +351,7 @@ async function verifyRegisteredCitizenAccount(
         },
       );
       if (resp.ok) {
-        const rows = (await resp.json().catch(() => [])) as Array<{ near_account_id?: string }>;
+        const rows = (await resp.json().catch(() => [])) as Array<{ wallet_address?: string }>;
         if (Array.isArray(rows) && rows.length > 0) return true;
       }
     } catch {
@@ -373,7 +389,7 @@ export async function handleCityFeedActionRequest(
     const authedUser = await verifyCityFeedBearer(authHeader);
     const hasRegisteredProfile = authedUser
       ? true
-      : await verifyRegisteredCitizenAccount([candidate.authorNearAccount, candidate.authorId]);
+      : await verifyRegisteredCitizenAccount([candidate.authorWalletAddress, candidate.authorId]);
     if (!hasRegisteredProfile) {
       return { status: 401, payload: { ok: false, error: 'Signed-in citizen account required to publish' } };
     }
@@ -455,17 +471,19 @@ export async function handleCityFeedActionRequest(
       const posts = await fetchPostsFromStore();
       return { status: 200, payload: { ok: true, posts } };
     }
+    // Exact case-sensitive comparison for Solana Base58 wallet addresses
     const matchesAuthor =
-      target.authorId.toLowerCase() === actorId.toLowerCase() ||
-      (target.authorNearAccount &&
-        target.authorNearAccount.toLowerCase() === actorId.toLowerCase());
+      target.authorId === actorId ||
+      (target.authorWalletAddress !== null &&
+        target.authorWalletAddress !== undefined &&
+        target.authorWalletAddress === actorId);
     if (!matchesAuthor) {
       return { status: 403, payload: { ok: false, error: 'Forbidden' } };
     }
     const authedUser = await verifyCityFeedBearer(authHeader);
     const hasRegisteredProfile = authedUser
       ? true
-      : await verifyRegisteredCitizenAccount([actorId, target.authorNearAccount, target.authorId]);
+      : await verifyRegisteredCitizenAccount([actorId, target.authorWalletAddress, target.authorId]);
     if (!hasRegisteredProfile) {
       return { status: 401, payload: { ok: false, error: 'Authentication required to delete' } };
     }
@@ -477,18 +495,9 @@ export async function handleCityFeedActionRequest(
   return { status: 400, payload: { ok: false, error: 'Unsupported city-feed action' } };
 }
 
-const CITY_FEED_ALLOWED_ORIGINS = [
-  'https://cerria-social-games.vercel.app',
-  'https://cettac1716.github.io',
-  'https://buddies-rouge.vercel.app',
-  'http://localhost:3000',
-  'http://localhost:5173',
-  'http://localhost:5174',
-];
-
 export default async function handler(req: any, res: any): Promise<void> {
   const requestOrigin = String(req.headers?.origin || '');
-  if (CITY_FEED_ALLOWED_ORIGINS.includes(requestOrigin)) {
+  if (ATTEST_ALLOWED_ORIGINS.includes(requestOrigin)) {
     res.setHeader('Access-Control-Allow-Origin', requestOrigin);
     res.setHeader('Vary', 'Origin');
   }

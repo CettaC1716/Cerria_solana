@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Award, Eye, Fish, Scale, Sparkles, Tag, Trash2 } from 'lucide-react';
 import {
   getFishSpeciesRespiteStandardPrice,
@@ -6,6 +6,17 @@ import {
   type FishNftMarketplaceListing,
 } from '../game/cerriaFishingMarket';
 import { soundEngine } from '../game/audio';
+import {
+  DEFAULT_FALLBACK_SOL_USD,
+  SOLANA_CONFIG,
+  formatShortSolanaAddress,
+  isValidSolanaAddress,
+  respiteToSol,
+  respiteToUsd,
+} from '../lib/solanaConfig';
+import { fetchSolanaSimplePrices } from '../lib/coingecko';
+import { buildCerriaBlinkShareUrl } from '../lib/solanaPay';
+import { CoinGeckoAttributionBadge } from './CoinGeckoAttributionBadge';
 import {
   Fish3dPreviewModal,
   Fish3dThumbnail,
@@ -17,6 +28,7 @@ export interface HarborFishMarketPanelProps {
   playerAccountId: string;
   cerbuckBalance: number;
   respiteBalance: number;
+  solUsdPrice?: number;
   caughtFishBucket: CaughtFishItem[];
   fishMarketListings: FishNftMarketplaceListing[];
   onConnectWallet?: () => void;
@@ -36,11 +48,10 @@ export interface HarborFishMarketPanelProps {
 function formatFriendlyAnglerHandle(rawAccount: string): string {
   const clean = (rawAccount || '').trim();
   if (!clean) return 'Angler';
-  const stripped = clean
-    .replace(/\.cerria-social\.testnet$/i, '')
-    .replace(/\.testnet$/i, '')
-    .replace(/\.near$/i, '');
-  return stripped.startsWith('@') ? stripped : `@${stripped}`;
+  if (isValidSolanaAddress(clean)) {
+    return formatShortSolanaAddress(clean, 4, 4);
+  }
+  return clean.startsWith('@') ? clean : `@${clean}`;
 }
 
 function getRarityPillClass(rarity: string): string {
@@ -55,6 +66,7 @@ export const HarborFishMarketPanel: React.FC<HarborFishMarketPanelProps> = ({
   playerAccountId,
   cerbuckBalance,
   respiteBalance,
+  solUsdPrice: solUsdPriceProp,
   caughtFishBucket,
   fishMarketListings,
   onConnectWallet,
@@ -78,19 +90,44 @@ export const HarborFishMarketPanel: React.FC<HarborFishMarketPanelProps> = ({
     null,
   );
   const [preview3dFish, setPreview3dFish] = useState<Fish3dPreviewSpec | null>(null);
+  const [liveSolUsd, setLiveSolUsd] = useState<number>(
+    solUsdPriceProp && solUsdPriceProp > 0 ? solUsdPriceProp : DEFAULT_FALLBACK_SOL_USD,
+  );
+  useEffect(() => {
+    if (solUsdPriceProp && solUsdPriceProp > 0) {
+      setLiveSolUsd(solUsdPriceProp);
+      return;
+    }
+    let cancelled = false;
+    void fetchSolanaSimplePrices(['solana'])
+      .then((map) => {
+        const usd = map.solana?.usd;
+        if (!cancelled && typeof usd === 'number' && Number.isFinite(usd) && usd > 0) {
+          setLiveSolUsd(usd);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [solUsdPriceProp]);
+  const effectiveSolUsd =
+    solUsdPriceProp && solUsdPriceProp > 0 ? solUsdPriceProp : liveSolUsd;
+  const networkLabel =
+    SOLANA_CONFIG.cluster === 'devnet' ? 'Solana Devnet' : 'Solana Mainnet';
 
-  const normalizedSelf = playerAccountId.trim().toLowerCase();
+  const normalizedSelf = playerAccountId.trim();
   const otherPlayerListings = useMemo(
     () =>
       fishMarketListings.filter(
-        (l) => l.sellerNearAccount.trim().toLowerCase() !== normalizedSelf,
+        (l) => l.sellerNearAccount.trim() !== normalizedSelf,
       ),
     [fishMarketListings, normalizedSelf],
   );
   const myListings = useMemo(
     () =>
       fishMarketListings.filter(
-        (l) => l.sellerNearAccount.trim().toLowerCase() === normalizedSelf,
+        (l) => l.sellerNearAccount.trim() === normalizedSelf,
       ),
     [fishMarketListings, normalizedSelf],
   );
@@ -533,6 +570,10 @@ export const HarborFishMarketPanel: React.FC<HarborFishMarketPanelProps> = ({
                           />
                           <span className="text-xs font-bold text-[#5B3B99]">RESPITE</span>
                         </div>
+                        <div className="text-[10.5px] text-[#3B6D7B] tabular-nums">
+                          ≈ ${respiteToUsd(parsedRsp).toFixed(2)} USD ·{' '}
+                          {respiteToSol(parsedRsp, effectiveSolUsd).toFixed(4)} SOL (Live CoinGecko)
+                        </div>
                       </div>
                     )}
                   </div>
@@ -687,6 +728,10 @@ export const HarborFishMarketPanel: React.FC<HarborFishMarketPanelProps> = ({
                         <div className="font-bold text-[#5B3B99] mt-0.5 tabular-nums">
                           {listing.priceRespite} RESPITE
                         </div>
+                        <div className="text-[10px] text-[#568491] tabular-nums">
+                          ≈ ${respiteToUsd(listing.priceRespite).toFixed(2)} USD ·{' '}
+                          {respiteToSol(listing.priceRespite, effectiveSolUsd).toFixed(4)} SOL
+                        </div>
                       </div>
                     </div>
                   </div>
@@ -719,6 +764,27 @@ export const HarborFishMarketPanel: React.FC<HarborFishMarketPanelProps> = ({
                           ? `Need ${listing.priceRespite} RESPITE`
                           : `Buy Trophy Catch · ${listing.priceRespite} RESPITE`}
                     </button>
+                    <div className="flex items-center justify-between gap-2 pt-0.5">
+                      <CoinGeckoAttributionBadge variant="coingecko" theme="light" compact />
+                      <a
+                        href={buildCerriaBlinkShareUrl({
+                          kind: 'listing',
+                          query: {
+                            item: listing.listingId,
+                            title: `${listing.speciesName} (${listing.weightKg.toFixed(1)}kg)`,
+                            amountUsdc: respiteToUsd(listing.priceRespite).toFixed(2),
+                          },
+                        })}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="px-2.5 py-1 rounded-full bg-[#E6F6F8] hover:bg-[#D1EFF3] border border-[#B2DFE6] text-[10px] font-bold text-[#0F3D4C] transition-colors"
+                      >
+                        Share Blink ↗
+                      </a>
+                    </div>
+                    <p className="text-[10px] text-[#3B6D7B] text-center">
+                      Confirming signs a real {networkLabel} on-chain transaction · Solscan receipt
+                    </p>
                   </div>
                 </>
               );

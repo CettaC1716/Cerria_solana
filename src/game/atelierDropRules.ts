@@ -112,7 +112,7 @@ export const HANA_WEST_PLAZA_ATELIER_DROP: AtelierDropEventSpec = {
   curatorLine: 'CURATED BY HANA · WEST PLAZA COMMERCIAL HUB',
   collectionHeading: 'HANA ATELIER NFT COLLECTION (6 OPEN EDITIONS)',
   collectionBadge: 'ATELIER GENESIS',
-  tokenStandardBadge: 'NEP-245 NFT',
+  tokenStandardBadge: 'Solana Collectible',
   slots: [
     {
       slotId: 'atelier_drop_01',
@@ -127,7 +127,7 @@ export const HANA_WEST_PLAZA_ATELIER_DROP: AtelierDropEventSpec = {
       description:
         'Fiery Blaze Red cropped sweatshirt featuring the signature cutout CERRIA sakura emblem (Women). Unlimited 30-day Hana West Plaza Atelier NFT edition.',
       dropEventLabel: 'Hana Atelier Blaze Red',
-      tokenStandardLabel: 'NEP-245 NFT',
+      tokenStandardLabel: 'Solana Collectible',
       avatarDeliveryLabel: 'Wardrobe & Personal Bag',
       preferredKeywords: ['blaze crop top', 'crop top', 'blaze'],
     },
@@ -144,7 +144,7 @@ export const HANA_WEST_PLAZA_ATELIER_DROP: AtelierDropEventSpec = {
       description:
         'Fiery Blaze Red relaxed street tee stamped with the crisp white CERRIA sakura crest (Men). Unlimited 30-day Atelier collector edition.',
       dropEventLabel: 'Hana Atelier Blaze Red',
-      tokenStandardLabel: 'NEP-245 NFT',
+      tokenStandardLabel: 'Solana Collectible',
       avatarDeliveryLabel: 'Wardrobe & Personal Bag',
       preferredKeywords: ['blaze street tee', 'street tee', 'blaze'],
     },
@@ -161,7 +161,7 @@ export const HANA_WEST_PLAZA_ATELIER_DROP: AtelierDropEventSpec = {
       description:
         'Crisp white unisex baseball cap embroidered with the fiery red CERRIA sakura emblem. Auto-fits both Women & Men rigs with seamless crown hair tuck.',
       dropEventLabel: 'Hana Atelier Blaze Red',
-      tokenStandardLabel: 'NEP-245 NFT',
+      tokenStandardLabel: 'Solana Collectible',
       avatarDeliveryLabel: 'Wardrobe & Personal Bag',
       preferredKeywords: ['blaze white cap', 'cap', 'headwear'],
     },
@@ -178,7 +178,7 @@ export const HANA_WEST_PLAZA_ATELIER_DROP: AtelierDropEventSpec = {
       description:
         'Smooth tailored white cotton-twill shorts with clean pocket stitching, belt loops, and brushed silver button (Women).',
       dropEventLabel: 'Hana Atelier Blaze Red',
-      tokenStandardLabel: 'NEP-245 NFT',
+      tokenStandardLabel: 'Solana Collectible',
       avatarDeliveryLabel: 'Wardrobe & Personal Bag',
       preferredKeywords: ['white cotton shorts', 'smooth cotton', 'shorts'],
     },
@@ -195,7 +195,7 @@ export const HANA_WEST_PLAZA_ATELIER_DROP: AtelierDropEventSpec = {
       description:
         'Crisp white tailored cuffed shorts finished with a jet-black leather belt, white belt loops, and warm gold buckle (Men).',
       dropEventLabel: 'Hana Atelier Blaze Red',
-      tokenStandardLabel: 'NEP-245 NFT',
+      tokenStandardLabel: 'Solana Collectible',
       avatarDeliveryLabel: 'Wardrobe & Personal Bag',
       preferredKeywords: ['white belted shorts', 'black belt', 'belted'],
     },
@@ -212,7 +212,7 @@ export const HANA_WEST_PLAZA_ATELIER_DROP: AtelierDropEventSpec = {
       description:
         'Fiery Blaze Red unisex court sneakers finished with crisp white shoelaces and signature red heart lace charm.',
       dropEventLabel: 'Hana Atelier Blaze Red',
-      tokenStandardLabel: 'NEP-245 NFT',
+      tokenStandardLabel: 'Solana Collectible',
       avatarDeliveryLabel: 'Wardrobe & Personal Bag',
       preferredKeywords: ['blaze court sneakers', 'white laces', 'sneakers'],
     },
@@ -228,7 +228,7 @@ export const NADIA_CENTRAL_PLAZA_ATELIER_DROP: AtelierDropEventSpec = {
   curatorLine: 'CURATED BY NADIA · CENTRAL PLAZA LIFESTYLE HUB',
   collectionHeading: 'NADIA ATELIER NFT COLLECTION (6 OPEN EDITIONS)',
   collectionBadge: 'PLAZA GENESIS',
-  tokenStandardBadge: 'NEP-245 NFT',
+  tokenStandardBadge: 'Solana Collectible',
   slots: [
     {
       slotId: 'nadia_drop_01',
@@ -243,7 +243,7 @@ export const NADIA_CENTRAL_PLAZA_ATELIER_DROP: AtelierDropEventSpec = {
       description:
         '30-day Open Edition Nadia Central Plaza Beauty Atelier NFT release. Luminous editorial look crafted for Central Plaza twilight promenades with on-chain provenance certificate.',
       dropEventLabel: 'Nadia Plaza Genesis',
-      tokenStandardLabel: 'NEP-245 NFT',
+      tokenStandardLabel: 'Solana Collectible',
       avatarDeliveryLabel: 'Beauty Studio & Personal Bag',
       preferredKeywords: ['atelier', 'glow', 'rose', 'pearl', 'lip'],
     },
@@ -260,7 +260,7 @@ export const NADIA_CENTRAL_PLAZA_ATELIER_DROP: AtelierDropEventSpec = {
       description:
         'Warm rose-terracotta studio makeup capsule curated by Nadia at Central Plaza Lifestyle Hub. Unlimited 30-day collector edition.',
       dropEventLabel: 'Nadia Plaza Genesis',
-      tokenStandardLabel: 'NEP-245 NFT',
+      tokenStandardLabel: 'Solana Collectible',
       avatarDeliveryLabel: 'Beauty Studio & Personal Bag',
       preferredKeywords: ['blush', 'eye', 'velvet', 'beauty', 'brow'],
     },
@@ -277,7 +277,7 @@ export const NADIA_CENTRAL_PLAZA_ATELIER_DROP: AtelierDropEventSpec = {
       description:
         'Ceremonial first-harvest Uji matcha & gilded ceramic cup edition from Cerria Bites & Sips, giftable across Central Plaza.',
       dropEventLabel: 'Nadia Plaza Genesis',
-      tokenStandardLabel: 'NEP-245 NFT',
+      tokenStandardLabel: 'Solana Collectible',
       avatarDeliveryLabel: 'Bites & Sips · Personal Bag',
       preferredKeywords: ['matcha', 'latte', 'coffee', 'tea', 'sip'],
     },
@@ -294,7 +294,7 @@ export const NADIA_CENTRAL_PLAZA_ATELIER_DROP: AtelierDropEventSpec = {
       description:
         'Signature Glasshouse patisserie gift box wrapped in Nadia’s Atelier ribbon for 30-day Open Edition collectors.',
       dropEventLabel: 'Nadia Plaza Genesis',
-      tokenStandardLabel: 'NEP-245 NFT',
+      tokenStandardLabel: 'Solana Collectible',
       avatarDeliveryLabel: 'Bites & Sips · Personal Bag',
       preferredKeywords: ['cake', 'tart', 'pastry', 'croissant', 'box', 'gift'],
     },
@@ -311,7 +311,7 @@ export const NADIA_CENTRAL_PLAZA_ATELIER_DROP: AtelierDropEventSpec = {
       description:
         'Exclusive RED Studio choreography pose pack curated by Nadia for Central Plaza fountain photo shoots.',
       dropEventLabel: 'Nadia Plaza Genesis',
-      tokenStandardLabel: 'NEP-245 NFT',
+      tokenStandardLabel: 'Solana Collectible',
       avatarDeliveryLabel: 'RED Studio & Personal Bag',
       preferredKeywords: ['pose', 'motion', 'runway', 'atelier'],
     },
@@ -328,7 +328,7 @@ export const NADIA_CENTRAL_PLAZA_ATELIER_DROP: AtelierDropEventSpec = {
       description:
         '30-day Open Edition RED Studio headline dance sequence minted during Nadia’s Central Plaza seasonal drop.',
       dropEventLabel: 'Nadia Plaza Genesis',
-      tokenStandardLabel: 'NEP-245 NFT',
+      tokenStandardLabel: 'Solana Collectible',
       avatarDeliveryLabel: 'RED Studio & Personal Bag',
       preferredKeywords: ['dance', 'groove', 'star', 'studio'],
     },

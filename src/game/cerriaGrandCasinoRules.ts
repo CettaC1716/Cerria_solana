@@ -1274,3 +1274,17 @@ export function resolveNearestCasinoPromptOrSeat(
   };
 }
 
+export function evaluateCasinoInteriorTransitKioskDistanceM(
+  actorX: number,
+  actorZ: number,
+): number {
+  return Math.hypot(actorX - CASINO_TRANSIT_KIOSK.x, actorZ - CASINO_TRANSIT_KIOSK.z);
+}
+
+export function isWithinCasinoInteriorTransitKioskRange(
+  actorX: number,
+  actorZ: number,
+  maxDistanceM = 12.0,
+): boolean {
+  return evaluateCasinoInteriorTransitKioskDistanceM(actorX, actorZ) <= maxDistanceM;
+}

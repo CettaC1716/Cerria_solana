@@ -16,13 +16,13 @@ test('simulation start: free record with config term/grace on an available lot',
   const res = startSimulatedLotRental({
     store: createEmptyLotRentalStore(),
     lotId: 'lot-n-01',
-    accountId: 'alice.testnet',
+    accountId: 'FjTwb92GSFnikFHogRtU22tnbvHoJo1XdrrT9gX1Auru',
     nowMs: NOW,
   });
   assert.equal(res.ok, true);
   if (!res.ok) return;
   const rec = res.store.rentalsByLotId['lot-n-01'];
-  assert.equal(rec.renterAccountId, 'alice.testnet');
+  assert.equal(rec.renterAccountId, 'FjTwb92GSFnikFHogRtU22tnbvHoJo1XdrrT9gX1Auru');
   assert.equal(rec.lockedRentRespite, 0);
   assert.equal(rec.termDays, 30);
   assert.equal(rec.gracePeriodDays, 3);
@@ -36,7 +36,7 @@ test('simulation start: rejected while the lot is actively rented', () => {
   const first = startSimulatedLotRental({
     store: createEmptyLotRentalStore(),
     lotId: 'lot-s-03',
-    accountId: 'alice.testnet',
+    accountId: 'FjTwb92GSFnikFHogRtU22tnbvHoJo1XdrrT9gX1Auru',
     nowMs: NOW,
   });
   assert.equal(first.ok, true);
@@ -45,7 +45,7 @@ test('simulation start: rejected while the lot is actively rented', () => {
   const second = startSimulatedLotRental({
     store: first.store,
     lotId: 'lot-s-03',
-    accountId: 'bob.testnet',
+    accountId: 'DUGqKqDb51pcUaP93tBGtdRybsWpu1sWDhzrp5gr6gwz',
     nowMs: NOW + MS_PER_DAY,
   });
   assert.equal(second.ok, false);
@@ -54,7 +54,7 @@ test('simulation start: rejected while the lot is actively rented', () => {
   const inGrace = startSimulatedLotRental({
     store: first.store,
     lotId: 'lot-s-03',
-    accountId: 'bob.testnet',
+    accountId: 'DUGqKqDb51pcUaP93tBGtdRybsWpu1sWDhzrp5gr6gwz',
     nowMs: NOW + 32 * MS_PER_DAY,
   });
   assert.equal(inGrace.ok, false);
@@ -63,7 +63,7 @@ test('simulation start: rejected while the lot is actively rented', () => {
 test('simulation start: replaces a past-grace (freeing) record', () => {
   const stale: LotRentalRecord = {
     lotId: 'lot-n-05',
-    renterAccountId: 'old.testnet',
+    renterAccountId: 'CniufT7JDqNCrMnuRvtG5my1Ro1GaArbun8wcbobG42U',
     lockedRentRespite: 0,
     termDays: 30,
     gracePeriodDays: 3,
@@ -79,13 +79,13 @@ test('simulation start: replaces a past-grace (freeing) record', () => {
   const res = startSimulatedLotRental({
     store,
     lotId: 'lot-n-05',
-    accountId: 'alice.testnet',
+    accountId: 'FjTwb92GSFnikFHogRtU22tnbvHoJo1XdrrT9gX1Auru',
     nowMs: NOW,
   });
   assert.equal(res.ok, true);
   if (!res.ok) return;
   const rec = res.store.rentalsByLotId['lot-n-05'];
-  assert.equal(rec.renterAccountId, 'alice.testnet');
+  assert.equal(rec.renterAccountId, 'FjTwb92GSFnikFHogRtU22tnbvHoJo1XdrrT9gX1Auru');
   assert.equal(rec.startedAtMs, NOW);
   assert.equal(rec.placedBuildingFormId, null);
 });
@@ -104,7 +104,7 @@ test('simulation extend: adds a full term from the old expiry, renter only', () 
   const started = startSimulatedLotRental({
     store: createEmptyLotRentalStore(),
     lotId: 'lot-n-07',
-    accountId: 'alice.testnet',
+    accountId: 'FjTwb92GSFnikFHogRtU22tnbvHoJo1XdrrT9gX1Auru',
     nowMs: NOW,
   });
   assert.equal(started.ok, true);
@@ -113,7 +113,7 @@ test('simulation extend: adds a full term from the old expiry, renter only', () 
   const byStranger = extendSimulatedLotRental({
     store: started.store,
     lotId: 'lot-n-07',
-    accountId: 'bob.testnet',
+    accountId: 'DUGqKqDb51pcUaP93tBGtdRybsWpu1sWDhzrp5gr6gwz',
     nowMs: NOW + MS_PER_DAY,
   });
   assert.equal(byStranger.ok, false);
@@ -121,7 +121,7 @@ test('simulation extend: adds a full term from the old expiry, renter only', () 
   const extended = extendSimulatedLotRental({
     store: started.store,
     lotId: 'lot-n-07',
-    accountId: 'alice.testnet',
+    accountId: 'FjTwb92GSFnikFHogRtU22tnbvHoJo1XdrrT9gX1Auru',
     nowMs: NOW + MS_PER_DAY,
   });
   assert.equal(extended.ok, true);
@@ -136,7 +136,7 @@ test('simulation extend: adds a full term from the old expiry, renter only', () 
   const graceExtend = extendSimulatedLotRental({
     store: started.store,
     lotId: 'lot-n-07',
-    accountId: 'alice.testnet',
+    accountId: 'FjTwb92GSFnikFHogRtU22tnbvHoJo1XdrrT9gX1Auru',
     nowMs: NOW + 31 * MS_PER_DAY,
   });
   assert.equal(graceExtend.ok, true);
@@ -145,7 +145,7 @@ test('simulation extend: adds a full term from the old expiry, renter only', () 
 test('simulation extend: rejected once past grace and on lots with no rental', () => {
   const stale: LotRentalRecord = {
     lotId: 'lot-s-01',
-    renterAccountId: 'alice.testnet',
+    renterAccountId: 'FjTwb92GSFnikFHogRtU22tnbvHoJo1XdrrT9gX1Auru',
     lockedRentRespite: 0,
     termDays: 30,
     gracePeriodDays: 3,
@@ -161,7 +161,7 @@ test('simulation extend: rejected once past grace and on lots with no rental', (
   const pastGrace = extendSimulatedLotRental({
     store,
     lotId: 'lot-s-01',
-    accountId: 'alice.testnet',
+    accountId: 'FjTwb92GSFnikFHogRtU22tnbvHoJo1XdrrT9gX1Auru',
     nowMs: NOW,
   });
   assert.equal(pastGrace.ok, false);
@@ -169,7 +169,7 @@ test('simulation extend: rejected once past grace and on lots with no rental', (
   const noRental = extendSimulatedLotRental({
     store: createEmptyLotRentalStore(),
     lotId: 'lot-s-02',
-    accountId: 'alice.testnet',
+    accountId: 'FjTwb92GSFnikFHogRtU22tnbvHoJo1XdrrT9gX1Auru',
     nowMs: NOW,
   });
   assert.equal(noRental.ok, false);
@@ -179,7 +179,7 @@ test('simulation place building: free test build on own rented lot, record other
   const started = startSimulatedLotRental({
     store: createEmptyLotRentalStore(),
     lotId: 'lot-n-04',
-    accountId: 'alice.testnet',
+    accountId: 'FjTwb92GSFnikFHogRtU22tnbvHoJo1XdrrT9gX1Auru',
     nowMs: NOW,
   });
   assert.equal(started.ok, true);
@@ -199,7 +199,7 @@ test('simulation place building: free test build on own rented lot, record other
   const placed = placeSimulatedBuildingOnLot({
     store: withLogo,
     lotId: 'lot-n-04',
-    accountId: 'alice.testnet',
+    accountId: 'FjTwb92GSFnikFHogRtU22tnbvHoJo1XdrrT9gX1Auru',
     buildingFormId: 'glass_corner_3story',
     nowMs: NOW + MS_PER_DAY,
   });
@@ -211,14 +211,14 @@ test('simulation place building: free test build on own rented lot, record other
   assert.equal(rec.billboardLogoUrl, 'https://example.com/logo.png');
   assert.equal(rec.startedAtMs, NOW);
   assert.equal(rec.expiresAtMs, NOW + 30 * MS_PER_DAY);
-  assert.equal(rec.renterAccountId, 'alice.testnet');
+  assert.equal(rec.renterAccountId, 'FjTwb92GSFnikFHogRtU22tnbvHoJo1XdrrT9gX1Auru');
   assert.equal(rec.lockedRentRespite, 0);
 
   // Placing inside the grace window is allowed too.
   const gracePlaced = placeSimulatedBuildingOnLot({
     store: started.store,
     lotId: 'lot-n-04',
-    accountId: 'alice.testnet',
+    accountId: 'FjTwb92GSFnikFHogRtU22tnbvHoJo1XdrrT9gX1Auru',
     buildingFormId: 'canopy_storefront_2story',
     nowMs: NOW + 31 * MS_PER_DAY,
   });
@@ -229,7 +229,7 @@ test('simulation place building: rejected for non-renter, unrented lot, bad form
   const started = startSimulatedLotRental({
     store: createEmptyLotRentalStore(),
     lotId: 'lot-s-05',
-    accountId: 'alice.testnet',
+    accountId: 'FjTwb92GSFnikFHogRtU22tnbvHoJo1XdrrT9gX1Auru',
     nowMs: NOW,
   });
   assert.equal(started.ok, true);
@@ -238,7 +238,7 @@ test('simulation place building: rejected for non-renter, unrented lot, bad form
   const byStranger = placeSimulatedBuildingOnLot({
     store: started.store,
     lotId: 'lot-s-05',
-    accountId: 'bob.testnet',
+    accountId: 'DUGqKqDb51pcUaP93tBGtdRybsWpu1sWDhzrp5gr6gwz',
     buildingFormId: 'brick_rooftop_deck',
     nowMs: NOW,
   });
@@ -247,7 +247,7 @@ test('simulation place building: rejected for non-renter, unrented lot, bad form
   const noRecord = placeSimulatedBuildingOnLot({
     store: createEmptyLotRentalStore(),
     lotId: 'lot-s-06',
-    accountId: 'alice.testnet',
+    accountId: 'FjTwb92GSFnikFHogRtU22tnbvHoJo1XdrrT9gX1Auru',
     buildingFormId: 'brick_rooftop_deck',
     nowMs: NOW,
   });
@@ -256,7 +256,7 @@ test('simulation place building: rejected for non-renter, unrented lot, bad form
   const badForm = placeSimulatedBuildingOnLot({
     store: started.store,
     lotId: 'lot-s-05',
-    accountId: 'alice.testnet',
+    accountId: 'FjTwb92GSFnikFHogRtU22tnbvHoJo1XdrrT9gX1Auru',
     buildingFormId: 'castle_9story' as ShopBuildingFormId,
     nowMs: NOW,
   });
@@ -266,7 +266,7 @@ test('simulation place building: rejected for non-renter, unrented lot, bad form
   const pastGrace = placeSimulatedBuildingOnLot({
     store: started.store,
     lotId: 'lot-s-05',
-    accountId: 'alice.testnet',
+    accountId: 'FjTwb92GSFnikFHogRtU22tnbvHoJo1XdrrT9gX1Auru',
     buildingFormId: 'brick_rooftop_deck',
     nowMs: NOW + 40 * MS_PER_DAY,
   });
@@ -276,7 +276,7 @@ test('simulation place building: rejected for non-renter, unrented lot, bad form
 test('simulation remove building: clears form and logo, renter only, needs a placed building', () => {
   const withBuilding: LotRentalRecord = {
     lotId: 'lot-n-06',
-    renterAccountId: 'alice.testnet',
+    renterAccountId: 'FjTwb92GSFnikFHogRtU22tnbvHoJo1XdrrT9gX1Auru',
     lockedRentRespite: 0,
     termDays: 30,
     gracePeriodDays: 3,
@@ -293,14 +293,14 @@ test('simulation remove building: clears form and logo, renter only, needs a pla
   const byStranger = removeSimulatedBuildingFromLot({
     store,
     lotId: 'lot-n-06',
-    accountId: 'bob.testnet',
+    accountId: 'DUGqKqDb51pcUaP93tBGtdRybsWpu1sWDhzrp5gr6gwz',
   });
   assert.equal(byStranger.ok, false);
 
   const removed = removeSimulatedBuildingFromLot({
     store,
     lotId: 'lot-n-06',
-    accountId: 'alice.testnet',
+    accountId: 'FjTwb92GSFnikFHogRtU22tnbvHoJo1XdrrT9gX1Auru',
   });
   assert.equal(removed.ok, true);
   if (!removed.ok) return;
@@ -314,14 +314,14 @@ test('simulation remove building: clears form and logo, renter only, needs a pla
   const removeAgain = removeSimulatedBuildingFromLot({
     store: removed.store,
     lotId: 'lot-n-06',
-    accountId: 'alice.testnet',
+    accountId: 'FjTwb92GSFnikFHogRtU22tnbvHoJo1XdrrT9gX1Auru',
   });
   assert.equal(removeAgain.ok, false);
 
   const noRecord = removeSimulatedBuildingFromLot({
     store: createEmptyLotRentalStore(),
     lotId: 'lot-n-08',
-    accountId: 'alice.testnet',
+    accountId: 'FjTwb92GSFnikFHogRtU22tnbvHoJo1XdrrT9gX1Auru',
   });
   assert.equal(noRecord.ok, false);
 });
@@ -330,7 +330,7 @@ test('simulation end: removes the record, renter only', () => {
   const started = startSimulatedLotRental({
     store: createEmptyLotRentalStore(),
     lotId: 'lot-s-08',
-    accountId: 'alice.testnet',
+    accountId: 'FjTwb92GSFnikFHogRtU22tnbvHoJo1XdrrT9gX1Auru',
     nowMs: NOW,
   });
   assert.equal(started.ok, true);
@@ -339,7 +339,7 @@ test('simulation end: removes the record, renter only', () => {
   const byStranger = endSimulatedLotRental({
     store: started.store,
     lotId: 'lot-s-08',
-    accountId: 'bob.testnet',
+    accountId: 'DUGqKqDb51pcUaP93tBGtdRybsWpu1sWDhzrp5gr6gwz',
   });
   assert.equal(byStranger.ok, false);
   assert.ok(started.store.rentalsByLotId['lot-s-08']);
@@ -347,7 +347,7 @@ test('simulation end: removes the record, renter only', () => {
   const ended = endSimulatedLotRental({
     store: started.store,
     lotId: 'lot-s-08',
-    accountId: 'alice.testnet',
+    accountId: 'FjTwb92GSFnikFHogRtU22tnbvHoJo1XdrrT9gX1Auru',
   });
   assert.equal(ended.ok, true);
   if (!ended.ok) return;
@@ -356,7 +356,7 @@ test('simulation end: removes the record, renter only', () => {
   const endAgain = endSimulatedLotRental({
     store: ended.store,
     lotId: 'lot-s-08',
-    accountId: 'alice.testnet',
+    accountId: 'FjTwb92GSFnikFHogRtU22tnbvHoJo1XdrrT9gX1Auru',
   });
   assert.equal(endAgain.ok, false);
 });

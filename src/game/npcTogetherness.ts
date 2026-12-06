@@ -570,37 +570,301 @@ export function resolveNpcScheduledWaypoint(
   };
 }
 
+export interface NpcSurpriseDetourOption {
+  readonly anchorId: keyof typeof CITY_LIFE_ANCHORS;
+  readonly activityLabel: string;
+  readonly holdingCafeItemId?: string;
+}
+
+export interface NpcSurpriseDetourPool {
+  readonly eligibleWindows: readonly NpcTimeSlotWindow[];
+  readonly options: readonly NpcSurpriseDetourOption[];
+}
+
 /**
- * Builds a multi-waypoint patrol loop for a named NPC starting from its active
- * scheduled anchor so the NPC actively roams its district instead of freezing
- * on a single bench for hours.
+ * Harvest Moon-style daily unexpected activity pools for all 8 named NPCs.
+ * Each calendar day deterministically selects 1 off-duty window + 1 unexpected city spot
+ * so players naturally bump into NPCs away from their usual posts (while preserving core shift hours).
+ */
+export const NPC_SURPRISE_DETOUR_POOLS: Readonly<Record<NpcId, NpcSurpriseDetourPool>> = {
+  hana: {
+    eligibleWindows: ['afternoon', 'evening'],
+    options: [
+      {
+        anchorId: 'tennis_promenade',
+        activityLabel: 'watching a sunny match off-duty along the Tennis Club Promenade',
+      },
+      {
+        anchorId: 'oasis_bench_north',
+        activityLabel: 'sketching quiet neighborhood plans by Oasis Lake',
+      },
+      {
+        anchorId: 'casino_bench_north',
+        activityLabel: 'admiring the evening lights along the Grand Casino Promenade',
+      },
+    ],
+  },
+  kai: {
+    eligibleWindows: ['afternoon', 'evening'],
+    options: [
+      {
+        anchorId: 'glasshouse_cafe_terrace',
+        activityLabel: 'stopping by Glasshouse Cafe for his favorite espresso & club sandwich',
+        holdingCafeItemId: 'espresso',
+      },
+      {
+        anchorId: 'beach_club_promenade_south',
+        activityLabel: 'swapping tide stories with Raka along the Beach Club shore',
+      },
+      {
+        anchorId: 'central_cozy_cafe_front',
+        activityLabel: 'grabbing a warm bite at Central Plaza Cozy Bites off-duty',
+        holdingCafeItemId: 'sandwich',
+      },
+    ],
+  },
+  raka: {
+    eligibleWindows: ['morning', 'afternoon'],
+    options: [
+      {
+        anchorId: 'tennis_courtside',
+        activityLabel: 'watching a lively match courtside at the Tennis Club before his shift',
+      },
+      {
+        anchorId: 'oasis_bench_south',
+        activityLabel: 'catching a rare quiet breeze on the Oasis Lake bench off-duty',
+      },
+      {
+        anchorId: 'grand_casino_foyer',
+        activityLabel: 'chatting with valet security outside the Grand Casino Foyer',
+      },
+    ],
+  },
+  nadia: {
+    eligibleWindows: ['afternoon', 'evening'],
+    options: [
+      {
+        anchorId: 'grand_casino_foyer',
+        activityLabel: 'scouting evening outfit trends outside the Grand Casino Foyer',
+      },
+      {
+        anchorId: 'beach_club_promenade_mid',
+        activityLabel: 'gathering coastal resort inspiration along the Beach Club boardwalk',
+      },
+      {
+        anchorId: 'clock_tower_bench',
+        activityLabel: 'sketching seasonal lookbook notes on the Clock Tower Bench',
+      },
+    ],
+  },
+  mira: {
+    eligibleWindows: ['morning', 'afternoon'],
+    options: [
+      {
+        anchorId: 'grand_casino_foyer',
+        activityLabel: 'scouting dramatic neon photo angles by the Grand Casino Foyer',
+      },
+      {
+        anchorId: 'oasis_bench_north',
+        activityLabel: 'listening to headphones and mapping new choreography by Oasis Lake',
+      },
+      {
+        anchorId: 'north_shops_center_walk',
+        activityLabel: 'window-shopping streetwear along the North Shopping Boulevard',
+      },
+    ],
+  },
+  bima: {
+    eligibleWindows: ['morning', 'evening'],
+    options: [
+      {
+        anchorId: 'kai_fish_market_pier',
+        activityLabel: 'watching the harbor waves with a wrench in his pocket at Kai’s Pier',
+      },
+      {
+        anchorId: 'tennis_promenade',
+        activityLabel: 'taking a quick break watching rallies at the Tennis Club Promenade',
+      },
+      {
+        anchorId: 'beach_club_promenade_south',
+        activityLabel: 'catching the cool coastal breeze down at Beach Club South',
+      },
+    ],
+  },
+  tari: {
+    eligibleWindows: ['afternoon', 'evening'],
+    options: [
+      {
+        anchorId: 'central_cozy_cafe_front',
+        activityLabel: 'sampling rival pastries and trading recipes at Central Plaza Cozy Bites',
+        holdingCafeItemId: 'croissant',
+      },
+      {
+        anchorId: 'oasis_bench_south',
+        activityLabel: 'unwinding with an iced latte watching ripples at Oasis Lake',
+        holdingCafeItemId: 'iced_latte',
+      },
+      {
+        anchorId: 'north_shops_center_walk',
+        activityLabel: 'browsing cute cafe decor along the North Shopping Boulevard',
+      },
+    ],
+  },
+  kenji: {
+    eligibleWindows: ['afternoon', 'evening'],
+    options: [
+      {
+        anchorId: 'kai_fish_market_pier',
+        activityLabel: 'admiring the calm eastern horizon out on Kai Fish Market Pier',
+      },
+      {
+        anchorId: 'tennis_courtside',
+        activityLabel: 'enjoying a peaceful afternoon breeze beside the Tennis Club',
+      },
+      {
+        anchorId: 'glasshouse_cafe_terrace',
+        activityLabel: 'sipping a quiet afternoon espresso on the Glasshouse Cafe Terrace',
+        holdingCafeItemId: 'espresso',
+      },
+    ],
+  },
+};
+
+export function getCurrentCityLifeDaySeed(now: Date = new Date()): string {
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+function hashScheduleSeed(input: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < input.length; i++) {
+    h ^= input.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return h >>> 0;
+}
+
+export interface ResolvedNpcSurpriseDetour {
+  npcId: NpcId;
+  window: NpcTimeSlotWindow;
+  anchor: CityLifeAnchor;
+  activityLabel: string;
+  holdingCafeItemId?: string;
+}
+
+/**
+ * Deterministically picks 1 Harvest Moon-style unexpected off-duty outing per NPC per day.
+ * Returns the detour ONLY when `timeOfDayHours` falls inside that NPC's chosen surprise window
+ * AND the NPC is currently OFF DUTY (never pulls them away from their work post!).
+ */
+export function resolveNpcDailySurpriseDetour(
+  rawNpcId: string,
+  daySeed: string,
+  timeOfDayHours: number,
+): ResolvedNpcSurpriseDetour | null {
+  const npcId = resolveNpcId(rawNpcId);
+  if (!npcId) return null;
+  ensureAllNpcPersonasRegistered();
+  const schedule = getNpcPersona(npcId)?.schedule;
+  if (schedule && schedule.length > 0) {
+    const activeSlot = schedule.find((slot) => isHourInScheduleSlot(timeOfDayHours, slot));
+    if (activeSlot && activeSlot.shiftKind !== 'off_duty') {
+      return null;
+    }
+  }
+
+  const pool = NPC_SURPRISE_DETOUR_POOLS[npcId];
+  if (!pool || pool.eligibleWindows.length === 0 || pool.options.length === 0) return null;
+
+  const h = hashScheduleSeed(`${npcId}:${daySeed}:surprise_v1`);
+  const chosenWindow = pool.eligibleWindows[h % pool.eligibleWindows.length];
+  const currentWindow = getTimeSlotWindowForHour(timeOfDayHours);
+  if (currentWindow !== chosenWindow) return null;
+
+  const chosenOption = pool.options[(h >>> 4) % pool.options.length];
+  const anchor = getCityLifeAnchor(chosenOption.anchorId);
+  if (!anchor) return null;
+
+  return {
+    npcId,
+    window: chosenWindow,
+    anchor,
+    activityLabel: chosenOption.activityLabel,
+    holdingCafeItemId: chosenOption.holdingCafeItemId,
+  };
+}
+
+export interface NpcLiveRoutineStatus {
+  npcId: NpcId;
+  anchorId: string;
+  locationLabel: string;
+  activityLabel: string;
+  district: string;
+  window: NpcTimeSlotWindow;
+  shiftKind: 'work' | 'off_duty';
+  isSurpriseDetour: boolean;
+}
+
+/**
+ * Resolves an NPC's live Harvest Moon activity & spot for the current world hour and calendar day
+ * (used by Smartphone NPC Work Contacts and live world hints).
+ */
+export function resolveNpcLiveRoutineStatus(
+  rawNpcId: string,
+  timeOfDayHours: number,
+  daySeed: string = getCurrentCityLifeDaySeed(),
+): NpcLiveRoutineStatus | null {
+  const npcId = resolveNpcId(rawNpcId);
+  if (!npcId) return null;
+
+  const base = resolveNpcScheduledWaypoint(npcId, timeOfDayHours);
+  const shiftKind: 'work' | 'off_duty' = base?.slot.shiftKind ?? 'work';
+
+  const surprise =
+    shiftKind === 'off_duty'
+      ? resolveNpcDailySurpriseDetour(npcId, daySeed, timeOfDayHours)
+      : null;
+  if (surprise) {
+    return {
+      npcId,
+      anchorId: surprise.anchor.id,
+      locationLabel: surprise.anchor.label,
+      activityLabel: surprise.activityLabel,
+      district: surprise.anchor.district,
+      window: surprise.window,
+      shiftKind: 'off_duty',
+      isSurpriseDetour: true,
+    };
+  }
+
+  if (!base) return null;
+  return {
+    npcId,
+    anchorId: base.anchor.id,
+    locationLabel: base.anchor.label,
+    activityLabel: base.slot.activityLabel,
+    district: base.anchor.district,
+    window: base.slot.window,
+    shiftKind,
+    isSurpriseDetour: false,
+  };
+}
+
+/**
+ * Resolves the active Harvest Moon patrol waypoints for an NPC at `timeOfDayHours`:
+ * - While ON DUTY (`shiftKind !== 'off_duty'`): strictly returns the active work post anchor (duplicated
+ *   into a 2-stop pair at the exact post so A* smoothly walks them back from breaks without teleporting,
+ *   and they stay faithfully at their post instead of wandering to future off-duty stops!).
+ * - While OFF DUTY (`shiftKind === 'off_duty'`): genuinely leaves their work post for their scheduled
+ *   break/leisure destination (or today's Harvest Moon unexpected off-duty detour if active right now).
  */
 export function resolveNpcScheduledPatrolWaypoints(
   rawNpcId: string,
   timeOfDayHours: number,
+  daySeed: string = getCurrentCityLifeDaySeed(),
 ): CityAmbientNpcWaypoint[] | null {
-  // Major NPC Manager Nadia hosts Central Urban Plaza (Vintage Cafe, Cozy Bites Pavilion & Fountain Plaza)
-  if (rawNpcId === 'city_plaza_nadia') {
-    const nadiaCentralAnchors = [
-      'central_boutique_front',
-      'central_cozy_cafe_front',
-      'central_beauty_salon_front',
-      'central_plaza_north_walk',
-    ] as const;
-    return nadiaCentralAnchors
-      .map((id) => getCityLifeAnchor(id))
-      .filter((a): a is CityLifeAnchor => Boolean(a))
-      .map((anchor) => ({
-        x: anchor.x,
-        z: anchor.z,
-        yaw: anchor.yaw,
-        activity: anchor.activity,
-        moveMode: 'walk' as const,
-        label: anchor.label,
-        durationSec: 28.0,
-        seatLiftY: anchor.seatLiftY,
-      }));
-  }
   const npcId = resolveNpcId(rawNpcId);
   if (!npcId) return null;
   ensureAllNpcPersonasRegistered();
@@ -608,28 +872,50 @@ export function resolveNpcScheduledPatrolWaypoints(
   if (!schedule || schedule.length === 0) return null;
 
   const activeIdx = schedule.findIndex((slot) => isHourInScheduleSlot(timeOfDayHours, slot));
-  const startIdx = activeIdx >= 0 ? activeIdx : 0;
-  const ordered = [...schedule.slice(startIdx), ...schedule.slice(0, startIdx)];
+  const activeSlot = activeIdx >= 0 ? schedule[activeIdx] : schedule[0];
+  if (!activeSlot) return null;
 
-  const seenAnchors = new Set<string>();
-  const waypoints: CityAmbientNpcWaypoint[] = [];
-  for (const slot of ordered) {
-    const anchor = getCityLifeAnchor(slot.anchorId) ?? getCityLifeAnchor(slot.waypointId);
-    if (!anchor || seenAnchors.has(anchor.id)) continue;
-    seenAnchors.add(anchor.id);
-    waypoints.push({
+  const buildAnchoredPair = (
+    anchor: CityLifeAnchor,
+    label: string,
+    holdingCafeItemId?: string,
+    durationSec = 42.0,
+  ): CityAmbientNpcWaypoint[] => {
+    const wp: CityAmbientNpcWaypoint = {
       x: anchor.x,
       z: anchor.z,
       yaw: anchor.yaw,
       activity: anchor.activity,
       moveMode: 'walk',
-      label: slot.activityLabel.trim() || anchor.label,
-      durationSec: anchor.activity === 'sit_relax' ? 22.0 : 16.0,
+      label: label.trim() || anchor.label,
+      durationSec,
       seatLiftY: anchor.seatLiftY,
-      holdingCafeItemId: slot.holdingCafeItemId as CityAmbientNpcWaypoint['holdingCafeItemId'],
-    });
+      holdingCafeItemId: holdingCafeItemId as CityAmbientNpcWaypoint['holdingCafeItemId'],
+    };
+    return [wp, { ...wp }];
+  };
+
+  if (activeSlot.shiftKind === 'off_duty') {
+    const surprise = resolveNpcDailySurpriseDetour(npcId, daySeed, timeOfDayHours);
+    if (surprise) {
+      return buildAnchoredPair(
+        surprise.anchor,
+        surprise.activityLabel,
+        surprise.holdingCafeItemId,
+        42.0,
+      );
+    }
   }
-  return waypoints.length > 0 ? waypoints : null;
+
+  const anchor = getCityLifeAnchor(activeSlot.anchorId) ?? getCityLifeAnchor(activeSlot.waypointId);
+  if (!anchor) return null;
+
+  return buildAnchoredPair(
+    anchor,
+    activeSlot.activityLabel,
+    activeSlot.holdingCafeItemId,
+    anchor.activity === 'sit_relax' ? 45.0 : 42.0,
+  );
 }
 
 // ============================================================================

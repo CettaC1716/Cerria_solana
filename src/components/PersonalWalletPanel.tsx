@@ -21,7 +21,18 @@ import {
   WalletCurrencyCardStack,
 } from './WalletCurrencyCardStack';
 import { soundEngine } from '../game/audio';
-import { RESPITE_NEP141_METADATA } from '../lib/nearClient';
+import { CoinGeckoAttributionBadge } from './CoinGeckoAttributionBadge';
+import { fetchSolanaSimplePrices } from '../lib/coingecko';
+import {
+  DEFAULT_FALLBACK_SOL_USD,
+  DEFAULT_RESPITE_USD_ANCHOR,
+  SOLANA_CONFIG,
+  computeRespitePerSol,
+  formatShortSolanaAddress,
+  getSolscanTxUrl,
+  isValidSolanaAddress,
+  respiteToUsd,
+} from '../lib/solanaConfig';
 import {
   BALANCE_PEEK_DURATION_MS,
   buildOrderedWalletBalances,
@@ -56,9 +67,10 @@ export interface WalletHistoryTxItem {
   item_id?: string | null;
   reasoning_summary?: string | null;
   created_at: string;
+  tx_signature?: string | null;
   near_tx_hash?: string | null;
   amountText: string;
-  badgeCurrency: 'RESPITE' | 'NEAR' | 'CERBUCK' | 'CERCOIN';
+  badgeCurrency: 'RESPITE' | 'SOL' | 'CERBUCK' | 'CERCOIN';
   actionLabel: string;
 }
 
@@ -77,7 +89,9 @@ export interface PersonalWalletPanelProps {
   isReadOnlyWallet: boolean;
   hideBalancesDefault?: boolean;
   respiteBalance: number;
-  nearBalance: number;
+  solBalance: number;
+  usdcBalance?: number;
+  solUsdPrice?: number;
   cerbuckBalance: number;
   cercoinBalance: number;
   onLogOut: () => void;
@@ -94,8 +108,8 @@ export interface PersonalWalletPanelProps {
     txHash?: string;
   } | null;
   onSendRespite: () => Promise<void>;
-  historyFilter: 'ALL' | 'RESPITE' | 'NEAR' | 'CERBUCK' | 'CERCOIN';
-  onChangeHistoryFilter: (filter: 'ALL' | 'RESPITE' | 'NEAR' | 'CERBUCK' | 'CERCOIN') => void;
+  historyFilter: 'ALL' | 'RESPITE' | 'SOL' | 'CERBUCK' | 'CERCOIN';
+  onChangeHistoryFilter: (filter: 'ALL' | 'RESPITE' | 'SOL' | 'CERBUCK' | 'CERCOIN') => void;
   historyItems: readonly WalletHistoryTxItem[];
   isLoadingHistory: boolean;
   onRefreshHistory: () => void;
@@ -103,11 +117,11 @@ export interface PersonalWalletPanelProps {
   nowMs: number;
   onConfirmPendingTx: (txId: string) => void;
   onRejectPendingTx: (txId: string) => void;
-  /** Exchange & Swap integration moved 100% from Hana chat modal into Smartphone Wallet */
+  /** Exchange & Swap integration inside Smartphone Wallet */
   cerbuckCostFor10Cercoin?: number;
   onExchangeCerbuckToCercoin?: (customCerbuckSpent?: number, customCercoinGranted?: number) => void;
-  onSwapNearAndRespite?: (
-    direction: 'near_to_respite' | 'respite_to_near',
+  onSwapSolAndRespite?: (
+    direction: 'sol_to_respite' | 'respite_to_sol' | 'usdc_to_respite',
     amountIn: number,
   ) => Promise<{
     ok: boolean;
@@ -115,8 +129,8 @@ export interface PersonalWalletPanelProps {
     error?: string;
     amountOut: number;
   }>;
-  hanaWelcomeNearClaimed?: boolean;
-  onClaimHanaWelcomeNear?: () => Promise<{
+  starterPassClaimed?: boolean;
+  onClaimStarterPass?: () => Promise<{
     ok: boolean;
     txHash?: string;
     error?: string;
@@ -127,12 +141,10 @@ export interface PersonalWalletPanelProps {
 
 const CURRENCY_ROLE_SUBTITLE: Record<WalletCurrencyId, string> = {
   RESPITE: 'Scooters & Villas',
-  NEAR: 'Gas & Swap',
+  SOL: 'Solana · Swap & Pay',
   CERBUCK: 'Exchange → Coins',
   CERCOIN: 'Apt & Outfits',
 };
-
-const NEAR_TO_RESPITE_RATE = RESPITE_NEP141_METADATA.rateRespitePerNear;
 
 export const PersonalWalletPanel: React.FC<PersonalWalletPanelProps> = ({
   embeddedInPhone,
@@ -149,7 +161,9 @@ export const PersonalWalletPanel: React.FC<PersonalWalletPanelProps> = ({
   isReadOnlyWallet,
   hideBalancesDefault = true,
   respiteBalance,
-  nearBalance,
+  solBalance,
+  usdcBalance = 0,
+  solUsdPrice: solUsdPriceProp,
   cerbuckBalance,
   cercoinBalance,
   onLogOut: _onLogOut,
@@ -173,9 +187,9 @@ export const PersonalWalletPanel: React.FC<PersonalWalletPanelProps> = ({
   onRejectPendingTx,
   cerbuckCostFor10Cercoin = 100,
   onExchangeCerbuckToCercoin,
-  onSwapNearAndRespite,
-  hanaWelcomeNearClaimed: _hanaWelcomeNearClaimed = false,
-  onClaimHanaWelcomeNear: _onClaimHanaWelcomeNear,
+  onSwapSolAndRespite,
+  starterPassClaimed: _starterPassClaimed = false,
+  onClaimStarterPass: _onClaimStarterPass,
   showSwapGuide = false,
   onDismissSwapGuide,
 }) => {
@@ -197,15 +211,47 @@ export const PersonalWalletPanel: React.FC<PersonalWalletPanelProps> = ({
   const [activeReviewTxId, setActiveReviewTxId] = useState<string | null>(null);
   const [isSendDrawerOpen, setIsSendDrawerOpen] = useState<boolean>(false);
 
-  // Smartphone Wallet Exchange & Swap state
-  const [exchangeMode, setExchangeMode] = useState<'near_respite' | 'cerbuck_cercoin'>(
-    'near_respite',
+  // Live CoinGecko SOL/USD spot rate for transparent USD conversions & SOL <-> RESPITE quoting
+  const [liveSolUsdPrice, setLiveSolUsdPrice] = useState<number>(
+    solUsdPriceProp && solUsdPriceProp > 0 ? solUsdPriceProp : DEFAULT_FALLBACK_SOL_USD,
   );
-  const [swapDirection, setSwapDirection] = useState<'near_to_respite' | 'respite_to_near'>(
-    'near_to_respite',
+
+  useEffect(() => {
+    if (solUsdPriceProp && solUsdPriceProp > 0) {
+      setLiveSolUsdPrice(solUsdPriceProp);
+      return;
+    }
+    let cancelled = false;
+    void fetchSolanaSimplePrices(['solana'])
+      .then((map) => {
+        const usd = map.solana?.usd;
+        if (!cancelled && typeof usd === 'number' && Number.isFinite(usd) && usd > 0) {
+          setLiveSolUsdPrice(usd);
+        }
+      })
+      .catch(() => {
+        // Keep fallback spot price cleanly
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [solUsdPriceProp]);
+
+  const effectiveSolUsdPrice =
+    solUsdPriceProp && solUsdPriceProp > 0 ? solUsdPriceProp : liveSolUsdPrice;
+  const solToRespiteRate = computeRespitePerSol(effectiveSolUsdPrice);
+  const networkLabel =
+    SOLANA_CONFIG.cluster === 'devnet' ? 'Solana Devnet' : 'Solana Mainnet';
+
+  // Smartphone Wallet Exchange & Swap state (default 0.01 SOL ≈ 150 RESPITE / $1.50)
+  const [exchangeMode, setExchangeMode] = useState<'sol_respite' | 'cerbuck_cercoin'>(
+    'sol_respite',
   );
-  const [swapAmountStr, setSwapAmountStr] = useState<string>('0.30');
-  const [isSwappingNear, setIsSwappingNear] = useState<boolean>(false);
+  const [swapDirection, setSwapDirection] = useState<
+    'sol_to_respite' | 'respite_to_sol' | 'usdc_to_respite'
+  >('sol_to_respite');
+  const [swapAmountStr, setSwapAmountStr] = useState<string>('0.01');
+  const [isSwappingSol, setIsSwappingSol] = useState<boolean>(false);
   const [cerbuckExchangePct, setCerbuckExchangePct] = useState<25 | 50 | 75 | 100>(50);
   const [swapGuideDismissed, setSwapGuideDismissed] = useState<boolean>(false);
   const [exchangeFeedback, setExchangeFeedback] = useState<{
@@ -216,15 +262,15 @@ export const PersonalWalletPanel: React.FC<PersonalWalletPanelProps> = ({
 
   useEffect(() => {
     if (showSwapGuide) {
-      setExchangeMode('near_respite');
-      setSwapDirection('near_to_respite');
+      setExchangeMode('sol_respite');
+      setSwapDirection('sol_to_respite');
       setSwapGuideDismissed(false);
     }
   }, [showSwapGuide]);
 
   const shouldShowHanaSwapGuide =
     !swapGuideDismissed &&
-    (showSwapGuide || (activeTab === 'exchange' && nearBalance >= 0.15 && respiteBalance === 0));
+    (showSwapGuide || (activeTab === 'exchange' && solBalance >= 0.03 && respiteBalance === 0));
 
   const peekTimerRef = useRef<number | null>(null);
   const prevPendingIdsRef = useRef<Set<string>>(new Set());
@@ -311,12 +357,14 @@ export const PersonalWalletPanel: React.FC<PersonalWalletPanelProps> = ({
     () =>
       buildOrderedWalletBalances({
         respiteBalance,
-        nearBalance,
+        solBalance,
+        usdcBalance,
+        solUsdPrice: effectiveSolUsdPrice,
         cerbuckBalance,
         cercoinBalance,
         includeCercoin: true,
       }),
-    [respiteBalance, nearBalance, cerbuckBalance, cercoinBalance],
+    [respiteBalance, solBalance, usdcBalance, effectiveSolUsdPrice, cerbuckBalance, cercoinBalance],
   );
 
   const toggleBalancePeek = () => {
@@ -688,13 +736,29 @@ export const PersonalWalletPanel: React.FC<PersonalWalletPanelProps> = ({
   const activeBottomTab: 'wallet' | 'exchange' | 'send' | 'history' =
     activeTab === 'wallet' && isSendDrawerOpen ? 'send' : activeTab;
 
-  const isNearToRespite = swapDirection === 'near_to_respite';
-  const swapFromCurrency: WalletCurrencyId = isNearToRespite ? 'NEAR' : 'RESPITE';
-  const swapToCurrency: WalletCurrencyId = isNearToRespite ? 'RESPITE' : 'NEAR';
+  const isSolToRespite = swapDirection === 'sol_to_respite';
+  const isUsdcToRespite = swapDirection === 'usdc_to_respite';
+  const swapFromCurrency: WalletCurrencyId = isSolToRespite || isUsdcToRespite ? 'SOL' : 'RESPITE';
+  const swapToCurrency: WalletCurrencyId = isSolToRespite || isUsdcToRespite ? 'RESPITE' : 'SOL';
+  const swapFromLabel = isUsdcToRespite ? 'USDC' : swapFromCurrency;
+  const swapToLabel = swapToCurrency;
   const swapNumericIn = Math.max(0, Number(swapAmountStr) || 0);
-  const swapOutText = isNearToRespite
-    ? `+${Math.round(swapNumericIn * NEAR_TO_RESPITE_RATE)}`
-    : `+${(swapNumericIn / NEAR_TO_RESPITE_RATE).toFixed(2)}`;
+  const swapOutText = isUsdcToRespite
+    ? `+${Math.round(swapNumericIn / DEFAULT_RESPITE_USD_ANCHOR).toLocaleString()}`
+    : isSolToRespite
+      ? `+${Math.round(swapNumericIn * solToRespiteRate).toLocaleString()}`
+      : `+${(swapNumericIn / solToRespiteRate).toFixed(4)}`;
+  const swapUsdEstimate = isUsdcToRespite
+    ? swapNumericIn
+    : isSolToRespite
+      ? swapNumericIn * effectiveSolUsdPrice
+      : respiteToUsd(swapNumericIn);
+  const displayWalletLabel =
+    walletConnected && walletId
+      ? isValidSolanaAddress(walletId)
+        ? formatShortSolanaAddress(walletId, 5, 5)
+        : walletId
+      : 'Not connected';
   const cerbuckUnitCost = Math.max(1, cerbuckCostFor10Cercoin);
   const maxAffordableCercoinPackets = Math.floor(Math.max(0, cerbuckBalance) / cerbuckUnitCost);
   const cercoinPackets =
@@ -739,7 +803,7 @@ export const PersonalWalletPanel: React.FC<PersonalWalletPanelProps> = ({
               className="text-[11px] font-mono font-semibold text-white/95 truncate"
               title={walletConnected && walletId ? walletId : connectedGoogleEmail || 'Not connected'}
             >
-              {walletConnected && walletId ? walletId : 'Not connected'}
+              {displayWalletLabel}
             </span>
           </div>
           <div className="flex items-center gap-1 shrink-0">
@@ -935,12 +999,17 @@ export const PersonalWalletPanel: React.FC<PersonalWalletPanelProps> = ({
             )}
 
             {/* INTERACTIVE 4-CARD EMBOSSED STACK */}
-            <div data-wallet-balances-section="true">
+            <div data-wallet-balances-section="true" className="space-y-1.5">
               <WalletCurrencyCardStack
                 balances={orderedBalances}
                 isBalanceVisible={isBalanceVisible}
                 roleSubtitles={CURRENCY_ROLE_SUBTITLE}
               />
+              {isBalanceVisible && (
+                <div className="flex justify-center">
+                  <CoinGeckoAttributionBadge variant="market" compact />
+                </div>
+              )}
             </div>
           </div>
         ) : activeBottomTab === 'send' ? (
@@ -982,7 +1051,7 @@ export const PersonalWalletPanel: React.FC<PersonalWalletPanelProps> = ({
                   type="text"
                   value={respiteTransferRecipient}
                   onChange={(e) => onChangeRespiteTransferRecipient(e.target.value)}
-                  placeholder="username or wallet.testnet"
+                  placeholder="Solana wallet address (e.g. 7xKp...9mQz)"
                   className="w-full bg-transparent text-xs font-mono text-white placeholder:text-white/45 focus:outline-none"
                 />
               </div>
@@ -1052,12 +1121,12 @@ export const PersonalWalletPanel: React.FC<PersonalWalletPanelProps> = ({
                 <div>{respiteTransferStatus.text}</div>
                 {respiteTransferStatus.txHash && (
                   <a
-                    href={`https://testnet.nearblocks.io/txns/${respiteTransferStatus.txHash}`}
+                    href={getSolscanTxUrl(respiteTransferStatus.txHash)}
                     target="_blank"
                     rel="noreferrer"
                     className="underline text-sky-300 break-all"
                   >
-                    View Receipt ↗
+                    View on Solscan ↗
                   </a>
                 )}
               </div>
@@ -1065,8 +1134,8 @@ export const PersonalWalletPanel: React.FC<PersonalWalletPanelProps> = ({
 
             <div className="space-y-1.5">
               <div className="flex items-center justify-between px-1 text-[10px] text-white/60">
-                <span>On-chain transfer</span>
-                <span>Gas: ~0.001 NEAR</span>
+                <span>Solana transfer</span>
+                <span>Network fee: &lt; $0.001</span>
               </div>
               <button
                 type="button"
@@ -1094,8 +1163,8 @@ export const PersonalWalletPanel: React.FC<PersonalWalletPanelProps> = ({
                 >
                   <HanaSvgPortrait className="w-7 h-7 shrink-0" />
                   <p className="text-[10px] text-white/90 leading-snug flex-1 min-w-0">
-                    Pick <strong>NEAR</strong> below (keep ~0.05 for gas), then tap{' '}
-                    <strong>Swap Now</strong>!
+                    Pick <strong>SOL</strong> or <strong>USDC</strong> below (keep ~0.01 SOL for
+                    fees), then tap <strong>Swap Now</strong>!
                   </p>
                   <button
                     type="button"
@@ -1115,19 +1184,19 @@ export const PersonalWalletPanel: React.FC<PersonalWalletPanelProps> = ({
               <div className="grid grid-cols-2 gap-1 p-0.5 rounded-xl bg-[#1c2231] border border-white/12">
                 <button
                   type="button"
-                  data-wallet-exchange-mode="near_respite"
+                  data-wallet-exchange-mode="sol_respite"
                   onClick={() => {
                     soundEngine.playUiTabSwitch(1);
-                    setExchangeMode('near_respite');
+                    setExchangeMode('sol_respite');
                     setExchangeFeedback(null);
                   }}
                   className={`py-1.5 px-2 rounded-[10px] text-[10.5px] font-bold transition-colors cursor-pointer ${
-                    exchangeMode === 'near_respite'
+                    exchangeMode === 'sol_respite'
                       ? 'bg-[#313b54] text-white border border-white/15 shadow-xs'
                       : 'text-white/60 hover:text-white'
                   }`}
                 >
-                  NEAR ↔ RESPITE
+                  SOL / USDC ↔ RESPITE
                 </button>
                 <button
                   type="button"
@@ -1158,19 +1227,19 @@ export const PersonalWalletPanel: React.FC<PersonalWalletPanelProps> = ({
                   <span className="truncate">{exchangeFeedback.text}</span>
                   {exchangeFeedback.txHash && (
                     <a
-                      href={`https://testnet.nearblocks.io/txns/${exchangeFeedback.txHash}`}
+                      href={getSolscanTxUrl(exchangeFeedback.txHash)}
                       target="_blank"
                       rel="noreferrer"
                       className="underline text-sky-300 text-[10px] shrink-0"
                     >
-                      Receipt ↗
+                      Solscan ↗
                     </a>
                   )}
                 </div>
               )}
 
-              {exchangeMode === 'near_respite' ? (
-                <div data-wallet-near-respite-swap-card="true" className="space-y-1.5">
+              {exchangeMode === 'sol_respite' ? (
+                <div data-wallet-sol-respite-swap-card="true" className="space-y-1.5">
                   {/* TOP CARD: YOU PAY (IDENTICAL 76px HEIGHT) */}
                   <div
                     style={{
@@ -1181,20 +1250,22 @@ export const PersonalWalletPanel: React.FC<PersonalWalletPanelProps> = ({
                   >
                     <div className="flex items-center justify-between text-[10px]">
                       <span className="font-extrabold uppercase tracking-[0.12em] text-white/80">
-                        You Pay · {swapFromCurrency}
+                        You Pay · {swapFromLabel}
                       </span>
                       <span className="font-mono text-white/80">
                         Bal:{' '}
-                        {isNearToRespite
-                          ? nearBalance.toFixed(2)
-                          : respiteBalance.toLocaleString()}
+                        {isUsdcToRespite
+                          ? usdcBalance.toFixed(2)
+                          : isSolToRespite
+                            ? solBalance.toFixed(3)
+                            : respiteBalance.toLocaleString()}
                       </span>
                     </div>
                     <div className="flex items-center justify-between gap-2">
                       <input
                         type="number"
-                        step={isNearToRespite ? '0.10' : '10'}
-                        min={isNearToRespite ? 0.05 : 10}
+                        step={isUsdcToRespite ? '1' : isSolToRespite ? '0.005' : '10'}
+                        min={isUsdcToRespite ? 1 : isSolToRespite ? 0.001 : 10}
                         value={swapAmountStr}
                         onChange={(e) => setSwapAmountStr(e.target.value)}
                         className="w-full bg-transparent text-[24px] font-black font-mono tabular-nums text-white leading-none focus:outline-none"
@@ -1203,58 +1274,66 @@ export const PersonalWalletPanel: React.FC<PersonalWalletPanelProps> = ({
                     </div>
                   </div>
 
-                  {/* MIDDLE CONTROL ROW: FLIP + PRESETS */}
+                  {/* MIDDLE CONTROL ROW: ASSET/FLIP + PRESETS */}
                   <div className="flex items-center justify-between gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        soundEngine.playUiClick();
-                        if (isNearToRespite) {
-                          setSwapDirection('respite_to_near');
-                          setSwapAmountStr('50');
-                        } else {
-                          setSwapDirection('near_to_respite');
-                          setSwapAmountStr('0.30');
-                        }
-                      }}
-                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#1c2231] hover:bg-[#273046] border border-white/20 text-[10px] font-extrabold text-white cursor-pointer transition-colors shrink-0"
-                    >
-                      <span className="text-emerald-300">⇅</span>
-                      <span>Flip</span>
-                    </button>
+                    <div className="flex items-center gap-1 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          soundEngine.playUiClick();
+                          if (isSolToRespite) {
+                            setSwapDirection('usdc_to_respite');
+                            setSwapAmountStr('1');
+                          } else if (isUsdcToRespite) {
+                            setSwapDirection('respite_to_sol');
+                            setSwapAmountStr('100');
+                          } else {
+                            setSwapDirection('sol_to_respite');
+                            setSwapAmountStr('0.01');
+                          }
+                        }}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#1c2231] hover:bg-[#273046] border border-white/20 text-[10px] font-extrabold text-white cursor-pointer transition-colors shrink-0"
+                      >
+                        <span className="text-[#14F195]">⇅</span>
+                        <span>{isSolToRespite ? 'USDC' : isUsdcToRespite ? 'Flip' : 'SOL'}</span>
+                      </button>
+                    </div>
 
                     <div className="flex items-center gap-1 justify-end flex-1">
-                      {(isNearToRespite ? ['0.30', '0.50', '1.00'] : ['30', '50', '100']).map(
-                        (preset) => (
-                          <button
-                            key={preset}
-                            type="button"
-                            onClick={() => {
-                              soundEngine.playUiClick();
-                              setSwapAmountStr(preset);
-                            }}
-                            className={`px-2.5 py-1 rounded-full text-[10px] font-mono font-bold transition-colors cursor-pointer ${
-                              swapAmountStr === preset
-                                ? 'bg-white text-slate-950'
-                                : 'bg-[#1c2231] hover:bg-[#273046] text-white/85 border border-white/14'
-                            }`}
-                          >
-                            {preset}
-                          </button>
-                        ),
-                      )}
-                      {isNearToRespite && (
+                      {(isUsdcToRespite
+                        ? ['1', '5', '10']
+                        : isSolToRespite
+                          ? ['0.005', '0.01', '0.05', '0.1']
+                          : ['100', '250', '500']
+                      ).map((preset) => (
+                        <button
+                          key={preset}
+                          type="button"
+                          onClick={() => {
+                            soundEngine.playUiClick();
+                            setSwapAmountStr(preset);
+                          }}
+                          className={`px-2 py-1 rounded-full text-[9.5px] font-mono font-bold transition-colors cursor-pointer ${
+                            swapAmountStr === preset
+                              ? 'bg-white text-slate-950'
+                              : 'bg-[#1c2231] hover:bg-[#273046] text-white/85 border border-white/14'
+                          }`}
+                        >
+                          {preset}
+                        </button>
+                      ))}
+                      {isSolToRespite && (
                         <button
                           type="button"
                           onClick={() => {
                             soundEngine.playUiClick();
                             const safeMax = Math.max(
-                              0.05,
-                              Math.floor((nearBalance - 0.05) * 100) / 100,
+                              0.005,
+                              Math.floor((solBalance - 0.01) * 1000) / 1000,
                             );
-                            setSwapAmountStr(safeMax.toFixed(2));
+                            setSwapAmountStr(safeMax.toFixed(3));
                           }}
-                          className="px-2.5 py-1 rounded-full text-[10px] font-extrabold bg-[#19352c] hover:bg-[#214539] border border-emerald-400/40 text-emerald-200 cursor-pointer transition-colors"
+                          className="px-2 py-1 rounded-full text-[9.5px] font-extrabold bg-[#19352c] hover:bg-[#214539] border border-emerald-400/40 text-emerald-200 cursor-pointer transition-colors"
                         >
                           Max
                         </button>
@@ -1272,13 +1351,13 @@ export const PersonalWalletPanel: React.FC<PersonalWalletPanelProps> = ({
                   >
                     <div className="flex items-center justify-between text-[10px]">
                       <span className="font-extrabold uppercase tracking-[0.12em] text-white/85">
-                        You Receive · {swapToCurrency}
+                        You Receive · {swapToLabel}
                       </span>
                       <span className="font-mono text-white/85">
                         Bal:{' '}
-                        {isNearToRespite
+                        {isSolToRespite || isUsdcToRespite
                           ? respiteBalance.toLocaleString()
-                          : nearBalance.toFixed(2)}
+                          : solBalance.toFixed(3)}
                       </span>
                     </div>
                     <div className="flex items-center justify-between gap-2">
@@ -1289,10 +1368,21 @@ export const PersonalWalletPanel: React.FC<PersonalWalletPanelProps> = ({
                     </div>
                   </div>
 
-                  {/* COMPACT FOOTER: RATE + SIMPLE GAS FEE */}
-                  <div className="flex items-center justify-between px-1 text-[10px] text-white/65">
-                    <span className="font-mono">1 NEAR = {NEAR_TO_RESPITE_RATE} RESPITE</span>
-                    <span>{isNearToRespite ? 'Gas: ~0.05 NEAR' : 'Low NEAR gas'}</span>
+                  {/* COMPACT FOOTER: LIVE COINGECKO RATE + SOLANA FEE */}
+                  <div className="flex items-center justify-between gap-1 px-1 text-[9.5px] text-white/75">
+                    <span className="font-mono truncate">
+                      {isUsdcToRespite
+                        ? `1 RESPITE = $${DEFAULT_RESPITE_USD_ANCHOR.toFixed(2)} · 100 RESPITE = $1 USDC`
+                        : `1 RESPITE = $${DEFAULT_RESPITE_USD_ANCHOR.toFixed(2)} · 1 SOL ≈ ${solToRespiteRate.toLocaleString()} RESPITE (Live CoinGecko)`}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between px-1 gap-1">
+                    <span className="text-[9.5px] text-white/55 truncate">
+                      {swapUsdEstimate > 0
+                        ? `≈ $${swapUsdEstimate.toFixed(2)} USD · Real ${networkLabel} tx`
+                        : `Real ${networkLabel} tx · Fee < $0.001`}
+                    </span>
+                    <CoinGeckoAttributionBadge variant="market" compact />
                   </div>
                 </div>
               ) : (
@@ -1384,13 +1474,13 @@ export const PersonalWalletPanel: React.FC<PersonalWalletPanelProps> = ({
             </div>
 
             {/* PRIMARY SWAP / EXCHANGE CTA */}
-            {exchangeMode === 'near_respite' ? (
+            {exchangeMode === 'sol_respite' ? (
               <button
                 type="button"
                 data-wallet-swap-submit-btn="true"
-                disabled={isSwappingNear || !onSwapNearAndRespite}
+                disabled={isSwappingSol || !onSwapSolAndRespite}
                 onClick={async () => {
-                  if (!onSwapNearAndRespite) return;
+                  if (!onSwapSolAndRespite) return;
                   soundEngine.playUiClick();
                   const amt = Number(swapAmountStr);
                   if (!Number.isFinite(amt) || amt <= 0) {
@@ -1400,32 +1490,41 @@ export const PersonalWalletPanel: React.FC<PersonalWalletPanelProps> = ({
                     });
                     return;
                   }
-                  if (isNearToRespite && amt + 0.05 > nearBalance) {
+                  if (isSolToRespite && amt + 0.01 > solBalance) {
                     setExchangeFeedback({
                       type: 'error',
-                      text: `Need ${(amt + 0.05).toFixed(2)} NEAR (incl. gas). Lower amount or claim Hana's Welcome Pass.`,
+                      text: `Need ${(amt + 0.01).toFixed(3)} SOL (leaving 0.01 SOL for fees). Lower amount or top up SOL.`,
                     });
                     return;
                   }
-                  if (!isNearToRespite && amt > respiteBalance) {
+                  if (isUsdcToRespite && amt > usdcBalance) {
+                    setExchangeFeedback({
+                      type: 'error',
+                      text: `Not enough USDC (have ${usdcBalance.toFixed(2)} USDC).`,
+                    });
+                    return;
+                  }
+                  if (!isSolToRespite && !isUsdcToRespite && amt > respiteBalance) {
                     setExchangeFeedback({
                       type: 'error',
                       text: `Not enough RESPITE (have ${respiteBalance.toLocaleString()}).`,
                     });
                     return;
                   }
-                  setIsSwappingNear(true);
+                  setIsSwappingSol(true);
                   setExchangeFeedback(null);
                   try {
-                    const res = await onSwapNearAndRespite(swapDirection, amt);
+                    const res = await onSwapSolAndRespite(swapDirection, amt);
                     if (res.ok) {
                       setSwapGuideDismissed(true);
                       onDismissSwapGuide?.();
                       setExchangeFeedback({
                         type: 'success',
-                        text: isNearToRespite
-                          ? `Swapped ${amt} NEAR for +${res.amountOut} RESPITE!`
-                          : `Swapped ${amt} RESPITE for +${res.amountOut.toFixed(3)} NEAR.`,
+                        text: isUsdcToRespite
+                          ? `Swapped ${amt} USDC for +${res.amountOut} RESPITE!`
+                          : isSolToRespite
+                            ? `Swapped ${amt} SOL for +${res.amountOut} RESPITE!`
+                            : `Swapped ${amt} RESPITE for +${res.amountOut.toFixed(4)} SOL.`,
                         txHash: res.txHash,
                       });
                     } else {
@@ -1435,18 +1534,18 @@ export const PersonalWalletPanel: React.FC<PersonalWalletPanelProps> = ({
                       });
                     }
                   } finally {
-                    setIsSwappingNear(false);
+                    setIsSwappingSol(false);
                   }
                 }}
                 className={`w-full py-2.5 px-4 rounded-2xl disabled:opacity-45 text-slate-950 font-black text-xs shadow-sm transition-colors cursor-pointer ${
-                  isNearToRespite
-                    ? 'bg-gradient-to-r from-violet-400 to-fuchsia-400 hover:brightness-105'
-                    : 'bg-gradient-to-r from-emerald-400 to-teal-300 hover:brightness-105'
+                  isSolToRespite || isUsdcToRespite
+                    ? 'bg-gradient-to-r from-[#9945FF] via-[#03E1FF] to-[#14F195] hover:brightness-105'
+                    : 'bg-gradient-to-r from-[#14F195] to-teal-300 hover:brightness-105'
                 }`}
               >
-                {isSwappingNear
-                  ? 'Swapping on NEAR...'
-                  : `Swap Now · Get ${swapOutText} ${swapToCurrency}`}
+                {isSwappingSol
+                  ? 'Swapping on Solana...'
+                  : `Swap Now · Get ${swapOutText} ${swapToLabel}`}
               </button>
             ) : (
               <button
@@ -1489,9 +1588,9 @@ export const PersonalWalletPanel: React.FC<PersonalWalletPanelProps> = ({
               </button>
             </div>
 
-            {/* SOLID NEUTRAL FILTER PILLS (canonical order: ALL, RESPITE, NEAR, CERBUCK, CERCOIN) */}
+            {/* SOLID NEUTRAL FILTER PILLS (canonical order: ALL, RESPITE, SOL, CERBUCK, CERCOIN) */}
             <div className="flex items-center gap-1 flex-wrap">
-              {(['ALL', 'RESPITE', 'NEAR', 'CERBUCK', 'CERCOIN'] as const).map((filterKey) => (
+              {(['ALL', 'RESPITE', 'SOL', 'CERBUCK', 'CERCOIN'] as const).map((filterKey) => (
                 <button
                   key={filterKey}
                   type="button"
@@ -1566,16 +1665,16 @@ export const PersonalWalletPanel: React.FC<PersonalWalletPanelProps> = ({
                         </div>
                         <div className="text-[10px] text-white/50 flex items-center gap-1.5 flex-wrap">
                           <span>{formattedDate}</span>
-                          {tx.near_tx_hash && (
+                          {(tx.tx_signature || tx.near_tx_hash) && (
                             <>
                               <span>·</span>
                               <a
-                                href={`https://testnet.nearblocks.io/txns/${tx.near_tx_hash}`}
+                                href={getSolscanTxUrl(tx.tx_signature || tx.near_tx_hash || '')}
                                 target="_blank"
                                 rel="noreferrer"
                                 className="text-sky-300 hover:text-sky-200 hover:underline font-medium"
                               >
-                                Receipt ↗
+                                Solscan ↗
                               </a>
                             </>
                           )}

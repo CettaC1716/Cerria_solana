@@ -16,8 +16,8 @@ import {
   type PinStorageLike,
 } from './walletPinLock';
 
-const WALLET_A = 'alice.buddiesblitz.testnet';
-const WALLET_B = 'bob.buddiesblitz.testnet';
+const WALLET_A = 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v';
+const WALLET_B = 'JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN';
 
 function createMemoryStorage(): PinStorageLike & { dump(): Record<string, string> } {
   const map = new Map<string, string>();
@@ -85,6 +85,10 @@ describe('walletPinLock', () => {
     assert.equal(readStoredWalletPinRecord(WALLET_B, storage), null);
     assert.equal(await verifyWalletPin('4829', WALLET_B, storage), false);
 
+    // Base58 wallet binding is strictly case-sensitive: lowercased variant must NOT inherit wallet A's PIN.
+    assert.equal(hasWalletPinConfigured(WALLET_A.toLowerCase(), storage), false);
+    assert.equal(await verifyWalletPin('4829', WALLET_A.toLowerCase(), storage), false);
+
     // The owning wallet is unaffected.
     assert.equal(hasWalletPinConfigured(WALLET_A, storage), true);
     assert.equal(await verifyWalletPin('4829', WALLET_A, storage), true);
@@ -127,7 +131,7 @@ describe('walletPinLock', () => {
     assert.equal(hasWalletPinConfigured(WALLET_A, storage), false);
   });
 
-  it('supports Meteor-style timed PIN unlock sessions bound to a wallet', async () => {
+  it('supports timed PIN unlock sessions bound to a Solana wallet', async () => {
     const storage = createMemoryStorage();
     const t0 = 1_700_000_000_000;
     await saveWalletPin('4829', WALLET_A, storage);

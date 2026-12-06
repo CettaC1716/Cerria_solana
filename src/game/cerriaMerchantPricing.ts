@@ -2,23 +2,22 @@
  * ============================================================================
  * CERRIA 3D — NPC MERCHANT PRICING RULES & 3-CURRENCY ECONOMY
  * ============================================================================
- * Readable single-file economy engine for NEAR Hackathon Track: `games` & `nfts`.
+ * Readable single-file economy engine for Cerria on Solana + CoinGecko API.
  *
- * Three-Tier Currency Architecture (Non-Crypto vs NEAR Protocol Crypto):
+ * Three-Tier Currency Architecture (Off-Chain Social vs Solana On-Chain):
  *  1. `CERBUCK` (Cerbuckling)   — Non-crypto activity currency earned from mini-games such as
  *                         East Beach Fishing and Warzone battles. Exchangeable into `CERCOIN`.
  *  2. `CERCOIN` (Halcercoin)  — Non-crypto currency obtained by exchanging `CERBUCK -> CERCOIN`
- *                         at the Exchange Merchant. Used to buy non-NFT items such as
- *                         Outfits (future expansion) & standard interior furniture.
- *  3. `RESPITE`         — Crypto smart contract coin (`NEP-141` Fungible Token on NEAR Protocol:
- *                         `market.buddiesblitz.testnet`). Obtained via one-way `NEAR Testnet -> RESPITE`
- *                         utility swap (`swap_near_for_respite`) at Hana's ATM or P2P NFT sales on
- *                         Kai's Market. Used for House Ownership Deeds, Family AI, & Collector NFTs.
+ *                         at the Exchange Merchant. Used to buy standard items & interior furniture.
+ *  3. `RESPITE`         — City token anchored to USD via live CoinGecko SOL/USDC spot rates.
+ *                         Obtained via `SOL / USDC -> RESPITE` swap or P2P marketplace sales.
+ *                         Used for House Ownership Deeds, Shop Buildings, & Collector items.
  * ============================================================================
  */
 
 import { BaseGardenPresetId, BaseSkinThemeId, CityTransitStationId } from './cerriaRules';
 import type { ShopBuildingFormId } from './cerriaCityRentalLotsRules';
+import { computeRespitePerSol } from '../lib/solanaConfig';
 
 export type MerchantLocationId = 'lobby_cafe' | 'beach_house' | 'central_plaza';
 
@@ -26,7 +25,7 @@ export type HouseInteriorSlotId = 'center_table' | 'left_wall' | 'right_wall' | 
 
 export interface MerchantCatalogItem {
   id: string;
-  tokenId: string; // NEP-245 multi-token ID (for NFT items) or catalog SKU
+  tokenId: string; // Solana collectible ID or catalog SKU
   name: string;
   category:
     | 'non_nft_furniture'
@@ -340,9 +339,9 @@ export function createInitialMerchantMarketState(): MerchantAgentMarketState {
     demandByItemId[item.id] = 0;
   }
   return {
-    cafeWalletId: 'cafe-merchant.buddiesblitz.near',
-    beachWalletId: 'beach-merchant.buddiesblitz.near',
-    npcContractId: 'items.buddiesblitz.near',
+    cafeWalletId: 'cerria-cafe-merchant',
+    beachWalletId: 'cerria-harbor-merchant',
+    npcContractId: 'cerria-solana-catalog',
     dayCounter: 1,
     treasuryCercoin: 650,
     treasuryCerbuckPool: 5000,
@@ -478,13 +477,14 @@ export interface TutorialFurnitureTarget {
 
 /**
  * Picks the cheapest in-stock RESPITE furniture item under live dynamic
- * pricing and computes the exact NEAR top-up needed (rounded up to 0.01 NEAR)
- * so the FIRST HOME tutorial never traps a player with stale hardcoded RESPITE.
+ * pricing and computes the exact SOL top-up needed (rounded up to 0.005 SOL)
+ * using the live CoinGecko SOL/USD rate (`1 RESPITE = $0.01 USD`) so the
+ * FIRST HOME tutorial never traps a player with stale hardcoded RESPITE.
  */
 export function resolveTutorialFurnitureTarget(
   state: MerchantAgentMarketState,
   currentRespiteBalance: number,
-  respitePerNearRate = 400,
+  respitePerSolRate = computeRespitePerSol(),
 ): TutorialFurnitureTarget | null {
   const candidates = MERCHANT_CATALOG_ITEMS.filter(
     (item) => item.category === 'nft_collector_furniture' && item.currency === 'RESPITE',
@@ -500,10 +500,10 @@ export function resolveTutorialFurnitureTarget(
   const cheapest = candidates[0];
   const currentRespite = Math.max(0, Math.floor(Number(currentRespiteBalance) || 0));
   const shortfallRespite = Math.max(0, cheapest.buyPriceRespite - currentRespite);
-  const rate = Math.max(1, Number(respitePerNearRate) || 400);
+  const rate = Math.max(100, Number(respitePerSolRate) || computeRespitePerSol());
   const recommendedTopUpNear =
     shortfallRespite > 0
-      ? Number(Math.max(0.01, Math.ceil((shortfallRespite / rate) * 100) / 100).toFixed(2))
+      ? Number(Math.max(0.005, Math.ceil((shortfallRespite / rate) * 1000) / 1000).toFixed(3))
       : 0;
   const recommendedTopUpRespite = Math.floor(recommendedTopUpNear * rate);
 
@@ -564,27 +564,28 @@ export function formatWalletHistoryAmountDisplay(tx: {
   unit_price: number;
 }): {
   amountText: string;
-  badgeCurrency: 'CERBUCK' | 'CERCOIN' | 'RESPITE' | 'NEAR';
+  badgeCurrency: 'CERBUCK' | 'CERCOIN' | 'RESPITE' | 'SOL';
 } {
   const action = String(tx.action_type || '').toUpperCase();
   const rawCurrency = String(tx.currency || 'CERBUCK').toUpperCase();
-  const normalizedCurrency: 'CERBUCK' | 'CERCOIN' | 'RESPITE' | 'NEAR' =
+  const displayCurrency = rawCurrency === 'NEAR' ? 'SOL' : rawCurrency;
+  const normalizedCurrency: 'CERBUCK' | 'CERCOIN' | 'RESPITE' | 'SOL' =
     rawCurrency === 'CERCOIN'
       ? 'CERCOIN'
       : rawCurrency === 'RESPITE'
         ? 'RESPITE'
-        : rawCurrency === 'NEAR'
-          ? 'NEAR'
+        : rawCurrency === 'SOL' || rawCurrency === 'USDC' || rawCurrency === 'NEAR'
+          ? 'SOL'
           : 'CERBUCK';
   const amount = Math.max(0, Number(tx.amount) || 0);
   const unitPrice = Math.max(0, Number(tx.unit_price) || 0);
 
-  if (action === 'CLAIM_STARTER_NEAR') {
-    if (normalizedCurrency === 'NEAR' || tx.item_id === 'hana_welcome_near_0_30') {
-      const nearAmt = normalizedCurrency === 'NEAR' && amount > 0 ? amount : 0.3;
+  if (action === 'CLAIM_STARTER_NEAR' || action === 'CLAIM_STARTER_SOL') {
+    if (normalizedCurrency === 'SOL' || tx.item_id === 'hana_welcome_near_0_30') {
+      const solAmt = normalizedCurrency === 'SOL' && amount > 0 ? amount : 0.05;
       return {
-        amountText: `${nearAmt.toFixed(2)} NEAR`,
-        badgeCurrency: 'NEAR',
+        amountText: `${solAmt.toFixed(2)} SOL`,
+        badgeCurrency: 'SOL',
       };
     }
   }
@@ -593,52 +594,48 @@ export function formatWalletHistoryAmountDisplay(tx: {
     const total = unitPrice > 0 ? (amount > 0 ? amount * unitPrice : unitPrice) : amount;
     const formatted = Number.isInteger(total) ? String(total) : String(Number(total.toFixed(4)));
     return {
-      amountText: `${formatted} ${normalizedCurrency}`,
+      amountText: `${formatted} ${displayCurrency === 'USDC' ? 'USDC' : normalizedCurrency}`,
       badgeCurrency: normalizedCurrency,
     };
   }
 
   const formatted = Number.isInteger(amount) ? String(amount) : String(Number(amount.toFixed(4)));
   return {
-    amountText: `${formatted} ${normalizedCurrency}`,
+    amountText: `${formatted} ${displayCurrency === 'USDC' ? 'USDC' : normalizedCurrency}`,
     badgeCurrency: normalizedCurrency,
   };
 }
 
 /**
- * Reconciles cached/profile item IDs against authoritative on-chain NEP-245 balances.
- * Non-NEP-245 entries (off-chain fishing gear, fish NFT IDs) are preserved intact while
- * every catalog item backed by a `nep245:*` token matches its live on-chain count.
+ * Reconciles cached/profile item IDs against authoritative on-chain collectible balances.
+ * Off-chain items (fishing gear, fish collectibles) are preserved intact while
+ * catalog SKUs take max(currentCount, chainCount) without wiping verified Storefront purchases.
  */
 export function mergeOwnedCatalogWithChainNep245(
   currentOwnedIds: readonly string[],
-  onChainNep245Counts: Record<string, number> | null,
+  onChainCollectibleCounts: Record<string, number> | null,
 ): string[] {
-  if (!onChainNep245Counts) return [...currentOwnedIds];
-  const nep245ItemByTokenId = new Map<string, MerchantCatalogItem>();
-  const nep245CatalogItemIds = new Set<string>();
+  if (!onChainCollectibleCounts) return [...currentOwnedIds];
+  const onChainItemByTokenId = new Map<string, MerchantCatalogItem>();
+  const onChainCatalogItemIds = new Set<string>();
   for (const item of MERCHANT_CATALOG_ITEMS) {
-    if (item.tokenId.startsWith('nep245:')) {
-      nep245ItemByTokenId.set(item.tokenId, item);
-      nep245CatalogItemIds.add(item.id);
+    if (item.isNft) {
+      onChainItemByTokenId.set(item.tokenId, item);
+      onChainCatalogItemIds.add(item.id);
     }
   }
-  // Preserve all non-NEP-245 items AND preserve server-verified Storefront furniture purchases
-  // stored in Supabase `owned_token_ids` (which settle via RESPITE ft_transfer rather than legacy
-  // NEP-245 mints). For each NEP-245 catalog SKU, take max(currentCount, chainCount) so on-chain
-  // balances are always reflected without wiping out verified Storefront purchases.
   const currentCountsById = new Map<string, number>();
   const preserved: string[] = [];
   for (const id of currentOwnedIds) {
-    if (nep245CatalogItemIds.has(id)) {
+    if (onChainCatalogItemIds.has(id)) {
       currentCountsById.set(id, (currentCountsById.get(id) ?? 0) + 1);
     } else {
       preserved.push(id);
     }
   }
   const chainCountsById = new Map<string, number>();
-  for (const [tokenId, count] of Object.entries(onChainNep245Counts)) {
-    const item = nep245ItemByTokenId.get(tokenId);
+  for (const [tokenId, count] of Object.entries(onChainCollectibleCounts)) {
+    const item = onChainItemByTokenId.get(tokenId);
     if (!item) continue;
     const copies = Math.max(0, Math.floor(Number(count) || 0));
     if (copies > 0) {
@@ -1450,17 +1447,17 @@ export function generateNpcMerchantReply(
     return `There are currently 0 Fish NFTs listed on Kai's Fish Market at Beachfront Harbor. Catch a fish, mint it as an NFT in your Bag or at Kai's counter, and list it for RESPITE.`;
   }
 
-  // 4. Welcome Bonus / Claim 0.30 NEAR
+  // 4. Welcome Bonus / Starter Pack
   if (
-    /\b(claim|free near|welcome bonus|starter|bonus|faucet|0\.30|0\.3|klaim|gratis|hadiah)\b/.test(q)
+    /\b(claim|free sol|welcome bonus|starter|bonus|faucet|klaim|gratis|hadiah)\b/.test(q)
   ) {
     if (!balances.walletConnected) {
-      return `New players get a one-time 0.30 NEAR welcome bonus from Hana at Central Plaza Cafe. Sign in with Google first to create your wallet, then click Claim 0.30 NEAR in Hana's chat.`;
+      return `New players get a one-time starter pack (0.05 SOL + 350 CerCoins + 1,000 CerBucks) from Hana at West Plaza. Sign in with Google first to create your Solana wallet, then claim your gift card in Hana's chat.`;
     }
     if (liveContext?.hanaWelcomeNearClaimed) {
-      return `You have already claimed your 0.30 NEAR welcome bonus. You can swap NEAR into RESPITE anytime in the Exchange tab (1 NEAR = 400 RESPITE).`;
+      return `You have already claimed your starter pack. You can swap SOL or USDC into RESPITE anytime in the Wallet Exchange tab using live CoinGecko prices.`;
     }
-    return `Your 0.30 NEAR welcome bonus is ready to claim. Visit Hana at Central Plaza Cafe and click Claim 0.30 NEAR inside the Chat Session tab.`;
+    return `Your starter pack is ready to claim. Visit Hana at West Plaza and tap Claim Gift Card inside the Chat Session tab.`;
   }
 
   // 5. Specific Place & Direction Queries ("Where is...", "How do I get to...")
@@ -1513,23 +1510,23 @@ export function generateNpcMerchantReply(
     )
   ) {
     if (!balances.walletConnected) {
-      return `You are currently exploring in Guest Mode. Click Sign In to register with Google or connect an external wallet—you will get your own wallet address, 0.30 NEAR from Hana, and full access to the Exchange and Catalog.`;
+      return `You are currently exploring in Guest Mode. Click Sign In to register with Google or connect a Solana wallet—you will get your own wallet address, a starter pack from Hana, and full access to the Exchange and Catalog.`;
     }
     const addr = liveContext?.playerNearAccount ? ` (${liveContext.playerNearAccount})` : '';
-    const nearPart =
+    const solPart =
       typeof liveContext?.nearBalance === 'number'
-        ? `${liveContext.nearBalance.toFixed(2)} NEAR, `
+        ? `${liveContext.nearBalance.toFixed(3)} SOL, `
         : '';
-    return `Your wallet${addr} is active with ${nearPart}${balances.cerbuck} CerBucks, ${balances.cercoin} CerCoins, and ${balances.respite} RESPITE. Open the Wallet button at the top right anytime to copy your address, send RESPITE, or check your items.`;
+    return `Your wallet${addr} is active with ${solPart}${balances.cerbuck} CerBucks, ${balances.cercoin} CerCoins, and ${balances.respite} RESPITE. Open Smartphone Wallet anytime to copy your Solana address, send RESPITE, or check your items.`;
   }
 
-  // 8. Currencies & Exchange (CERBUCK, CERCOIN, RESPITE, NEAR)
+  // 8. Currencies & Exchange (CERBUCK, CERCOIN, RESPITE, SOL, USDC)
   if (
-    /\b(cerbuck|cercoin|respite|near|coin|coins|money|currency|currencies|exchange|swap|rate|tukar|kurs|uang|koin)\b/.test(
+    /\b(cerbuck|cercoin|respite|sol|solana|usdc|coin|coins|money|currency|currencies|exchange|swap|rate|tukar|kurs|uang|koin)\b/.test(
       q,
     )
   ) {
-    return `Earn CerBucks at Glasshouse Cafe shifts, in the Warzone, or by selling regular fish to Kai, then exchange ${quote.cerbuckCostFor10Cercoin} CerBucks for ${quote.cercoinGranted} CerCoins in the Exchange tab to buy standard gear and furniture. Swap NEAR into RESPITE (1 NEAR = 400 RESPITE) or sell Fish NFTs on Kai's market to use RESPITE for a Private House (100 RESPITE) and collector items. Balance: ${balances.cerbuck} CerBucks, ${balances.cercoin} CerCoins, ${balances.respite} RESPITE.${guestNotice}`;
+    return `Earn CerBucks at Glasshouse Cafe shifts, in the Warzone, or by selling regular fish to Kai, then exchange ${quote.cerbuckCostFor10Cercoin} CerBucks for ${quote.cercoinGranted} CerCoins in the Exchange tab to buy standard gear and furniture. Swap SOL or USDC into RESPITE at live CoinGecko rates or sell Trophy Fish on Kai's market to use RESPITE for a Private House (100 RESPITE) and collector items. Balance: ${balances.cerbuck} CerBucks, ${balances.cercoin} CerCoins, ${balances.respite} RESPITE.${guestNotice}`;
   }
 
   // 10. Private House, Plots & 3D Furniture Studio
@@ -1584,7 +1581,7 @@ export function generateNpcMerchantReply(
       q,
     )
   ) {
-    return `Cerria is a 3D social city on NEAR Protocol. Explore Central Plaza and the waterfront, chat with residents like Hana and Kai, go fishing at the shore, decorate your Private House, or rent a shop lot to open your own shop.${guestNotice}`;
+    return `Cerria is a 3D social city on Solana powered by CoinGecko data. Explore Central Plaza and the waterfront, chat with residents like Hana and Kai, check any Solana token in your smartphone, go fishing at the shore, decorate your Private House, or rent a shop lot to open your own shop.${guestNotice}`;
   }
 
   // 15. General How to Play / Activities / Beginner Guide
@@ -1593,7 +1590,7 @@ export function generateNpcMerchantReply(
       q,
     )
   ) {
-    return `In Cerria, you can claim a starter pack (0.30 NEAR + 100 CerBucks + 20 CerCoins) from Hana, fish at Beachfront Harbor or NW Fishing Lake and trade at Kai's Fish Market, work barista shifts at Glasshouse Cafe, decorate your Private House, or rent a lot and open your own shop.${guestNotice}`;
+    return `In Cerria, you can claim a starter pack from Hana, check live Solana token safety in CERRIA OS, fish at Beachfront Harbor or NW Fishing Lake and trade at Kai's Fish Market, work barista shifts at Glasshouse Cafe, decorate your Private House, or rent a lot and open your own shop.${guestNotice}`;
   }
 
   // 16. Where am I / Who are you / City Overview
@@ -2469,12 +2466,13 @@ export function parseNpcChatTransactionIntent(
   const mentionsExchangeVerb = /\b(tukar|tuker|exchange|convert|swap|top ?up|deposit|isi|buy|beli|mau|pengen)\b/.test(
     q,
   );
-  if (mentionsExchangeVerb && /\b(near|respite)\b/.test(q) && !/\b(house|rumah|furniture|theme|tema|rod|joran|pancing|ikan|fish)\b/.test(q)) {
-    let nearAmt: number | null = amount;
-    if (nearAmt != null && /\brespite\b/.test(q) && !/\bnear\b/.test(q)) {
-      nearAmt = Math.max(0.0025, Math.ceil((nearAmt / 400) * 10000) / 10000);
+  if (mentionsExchangeVerb && /\b(sol|near|respite)\b/.test(q) && !/\b(house|rumah|furniture|theme|tema|rod|joran|pancing|ikan|fish)\b/.test(q)) {
+    let solAmt: number | null = amount;
+    if (solAmt != null && /\brespite\b/.test(q) && !/\b(sol|near)\b/.test(q)) {
+      const rate = computeRespitePerSol();
+      solAmt = Math.max(0.001, Math.ceil((solAmt / rate) * 10000) / 10000);
     }
-    return { kind: 'swap_near_respite', suggestedNearAmount: nearAmt };
+    return { kind: 'swap_near_respite', suggestedNearAmount: solAmt };
   }
 
   if (mentionsExchangeVerb && /\b(cerbuck|cercoin)\b/.test(q)) {
@@ -2602,7 +2600,7 @@ export function buildOfflineChatTransactionAck(
     case 'exchange_cerbuck_cercoin':
       return `Sure! Today's rate is ${quote.cerbuckCostFor10Cercoin} CerBucks for ${quote.cercoinGranted} CerCoins. I opened the quick exchange card right below—pick your amount and confirm.`;
     case 'swap_near_respite':
-      return `Got it! The rate is 1 NEAR = 400 RESPITE (0.25 NEAR = 100 RESPITE). Use the quick swap card right below to confirm cleanly.`;
+      return `Got it! Live SOL/USDC to RESPITE rates update automatically from CoinGecko. Use the quick swap card right below to confirm cleanly.`;
     case 'buy_house':
       if (location === 'lobby_cafe') {
         return isId
@@ -2628,7 +2626,7 @@ export function buildOfflineChatTransactionAck(
     case 'invest_shop':
       return `You can support the shop reserve with 300 CerBucks for a +45 CerCoins bonus and a 15% catalog discount. Confirm on the card below.`;
     case 'claim_welcome':
-      return `Your starter pack claim card (0.30 NEAR + 100 CerBucks + 20 CerCoins) is ready right below in chat.`;
+      return `Your starter pack claim card (0.05 SOL + 350 CerCoins + 1,000 CerBucks) is ready right below in chat.`;
     case 'teleport_places': {
       const targetNameMap: Record<CityTransitStationId, string> = {
         central_plaza: 'West Plaza',

@@ -385,6 +385,19 @@ test('zero Beach Club colliders overlap staircase footprints or block main stair
       );
     }
   }
+
+  // Circular glass Cocktail Bar pavilion & outer limestone ring stay strictly east of pedestrian promenade
+  const bar = BEACH_CLUB_MASTERPLAN.cocktailBar;
+  const barOuterFoundationRadius = bar.padRadiusM + 0.28;
+  assert.ok(
+    bar.cx - barOuterFoundationRadius >= BEACH_CLUB_MASTERPLAN.promenade.maxX + 0.2,
+    `Cocktail Bar outer ring (${(bar.cx - barOuterFoundationRadius).toFixed(2)}) must stay clear of promenade (${BEACH_CLUB_MASTERPLAN.promenade.maxX})`,
+  );
+  const stairMidOceanS = BEACH_CLUB_MASTERPLAN.stairFlights.find((s) => s.id === 'stair_mid_ocean_s')!;
+  assert.ok(
+    bar.cx + barOuterFoundationRadius < stairMidOceanS.minX,
+    `Cocktail Bar outer ring (${(bar.cx + barOuterFoundationRadius).toFixed(2)}) must stay west of stair_mid_ocean_s (${stairMidOceanS.minX})`,
+  );
 });
 
 test('underlying coastal seabed terrain never pokes through any Beach Club terrace deck, staircase, or pool basin', () => {

@@ -3,6 +3,13 @@ import { resolveNpcId } from './npcClosenessEngine';
 export const NPC_CHAT_HISTORY_STORAGE_PREFIX = 'bb_npc_chat_';
 export const NPC_CHAT_HISTORY_STORAGE_VERSION = 'history_v1';
 export const MAX_NPC_CHAT_HISTORY_TURNS = 40;
+/**
+ * 1 full 24-hour in-game day cycle at AUTO_CYCLE_HOURS_PER_SEC = 0.05 (24 / 0.05 = 480s = 8 real-time minutes).
+ * If a player does not interact with an NPC for at least 1 full in-game day cycle,
+ * that NPC's chat transcript auto-clears cleanly on the next meeting while preserving
+ * closeness, gifts, contracts, and long-term memories.
+ */
+export const NPC_CHAT_IN_GAME_DAY_CYCLE_MS = 480_000;
 
 export interface NpcChatHistoryVisual {
   kind: 'interaction' | 'gift_box';
@@ -136,6 +143,54 @@ export function loadNpcChatTranscript(
   if (!key) return [];
   const store = loadNpcChatHistoryStore(playerAccountId, storage);
   return store[key] ? [...store[key]] : [];
+}
+
+/**
+ * Returns true when the latest recorded turn in the transcript is older than
+ * 1 full in-game day cycle (`maxIdleMs`, default 480,000 ms = 8 real-time min).
+ */
+export function isNpcChatTranscriptExpired(
+  turns: readonly NpcChatHistoryTurn[],
+  nowMs: number = Date.now(),
+  maxIdleMs: number = NPC_CHAT_IN_GAME_DAY_CYCLE_MS,
+): boolean {
+  if (!Array.isArray(turns) || turns.length === 0) return false;
+  if (!Number.isFinite(nowMs) || !Number.isFinite(maxIdleMs) || maxIdleMs <= 0) return false;
+  let latestTimestampMs = 0;
+  for (let i = turns.length - 1; i >= 0; i--) {
+    const ts = turns[i]?.timestampMs ?? 0;
+    if (typeof ts === 'number' && Number.isFinite(ts) && ts > latestTimestampMs) {
+      latestTimestampMs = ts;
+    }
+  }
+  if (latestTimestampMs <= 0) return false;
+  return nowMs - latestTimestampMs >= maxIdleMs;
+}
+
+/**
+ * Loads an NPC's transcript and automatically clears it if the player has not
+ * interacted with that NPC for at least 1 full in-game day cycle.
+ */
+export function loadFreshNpcChatTranscript(
+  playerAccountId: string | null | undefined,
+  rawNpcId: string | null | undefined,
+  options?: {
+    nowMs?: number;
+    maxIdleMs?: number;
+    storage?: Pick<Storage, 'getItem' | 'setItem'> | null;
+  },
+): { turns: NpcChatHistoryTurn[]; wasAutoCleared: boolean } {
+  const turns = loadNpcChatTranscript(playerAccountId, rawNpcId, options?.storage);
+  if (turns.length === 0) {
+    return { turns: [], wasAutoCleared: false };
+  }
+  const nowMs = options?.nowMs ?? Date.now();
+  const maxIdleMs = options?.maxIdleMs ?? NPC_CHAT_IN_GAME_DAY_CYCLE_MS;
+  if (isNpcChatTranscriptExpired(turns, nowMs, maxIdleMs)) {
+    clearNpcChatTranscript(playerAccountId, rawNpcId, options?.storage);
+    return { turns: [], wasAutoCleared: true };
+  }
+  return { turns, wasAutoCleared: false };
 }
 
 export function appendNpcChatTurns(

@@ -1,4 +1,5 @@
 import type { StaticWorldStructureObb } from './cerriaTypes';
+import { getSolscanTokenUrl, SOLANA_CONFIG, SOLANA_KNOWN_MINTS } from '../lib/solanaConfig';
 
 export type UrbanScooterKind = 'electric_scooter_bike' | 'push_kick_scooter';
 
@@ -248,15 +249,35 @@ export const URBAN_SCOOTER_CATALOG_ITEMS: readonly UrbanScooterCatalogItem[] = [
 ] as const;
 
 /**
- * Builds the canonical NearBlocks / NEAR Scan NFT Token Explorer URL for a NEP-171 / NEP-245 `tokenId`.
+ * Builds the canonical Solscan Explorer URL for a Cerria Solana Collectible.
+ */
+export function getSolscanCollectibleUrl(
+  mintOrTokenId: string,
+  cluster: 'devnet' | 'mainnet-beta' = SOLANA_CONFIG.cluster,
+): string {
+  const clean = mintOrTokenId.trim();
+  const isBase58 = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(clean);
+  return getSolscanTokenUrl(
+    isBase58 ? clean : SOLANA_CONFIG.treasuryWallet || SOLANA_KNOWN_MINTS.WSOL,
+    cluster,
+  );
+}
+
+/**
+ * Backward-compatible alias that resolves to the Solscan Explorer URL.
  */
 export function getNearBlocksNftTokenUrl(
   contractId: string,
   tokenId: string,
   network: 'testnet' | 'mainnet' = 'testnet',
 ): string {
-  const host = network === 'mainnet' ? 'https://nearblocks.io' : 'https://testnet.nearblocks.io';
-  return `${host}/nft-token/${encodeURIComponent(contractId.trim())}/${encodeURIComponent(tokenId.trim())}`;
+  const cluster = network === 'mainnet' ? 'mainnet-beta' : 'devnet';
+  const candidate = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(tokenId.trim())
+    ? tokenId.trim()
+    : /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(contractId.trim())
+      ? contractId.trim()
+      : SOLANA_CONFIG.treasuryWallet || SOLANA_KNOWN_MINTS.WSOL;
+  return getSolscanTokenUrl(candidate, cluster);
 }
 
 export interface StaticDisplayScooterPlacement {

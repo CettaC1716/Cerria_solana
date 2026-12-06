@@ -3125,7 +3125,7 @@ export function buildCoastalBeachClub3D(
   }
 
   // ============================================================================
-  // 7. ENLARGED MODERN LUXURY COCKTAIL BAR (cx=96.2, cz=38.2, rotY=+PI/2 facing East beach)
+  // 7. ENLARGED MODERN LUXURY COCKTAIL BAR (cx=98.2, cz=38.2, rotY=+PI/2 facing East beach)
   //    *** STRICTLY ZERO WOOD / TANPA KAYU! ***
   //    Enlarged for comfortable avatar seating on a 2-tier circular Ivory Terrazzo & Brass Podium (+0.68m)
   // ============================================================================

@@ -16,8 +16,10 @@ import {
   clampCasinoInteriorPosition,
   computeCasinoSeatStandUpPosition,
   detectNearestCasinoStation,
+  evaluateCasinoInteriorTransitKioskDistanceM,
   evaluateGrandCasinoDoorProximity,
   getCasinoGameKindForSeat,
+  isWithinCasinoInteriorTransitKioskRange,
   resolveNearestCasinoPromptOrSeat,
 } from './cerriaGrandCasinoRules';
 
@@ -412,3 +414,18 @@ test('buildGrandCasinoInterior constructs single-atlas baked hall, evening skyDo
   }
 });
 
+test('keeps active Grand Casino transit kiosk modal open when measured in casino-interior coordinates', () => {
+  const interactDist = evaluateCasinoInteriorTransitKioskDistanceM(
+    CASINO_TRANSIT_KIOSK.interactX,
+    CASINO_TRANSIT_KIOSK.interactZ,
+  );
+  assert.ok(interactDist <= 1.2);
+  assert.equal(
+    isWithinCasinoInteriorTransitKioskRange(
+      CASINO_TRANSIT_KIOSK.interactX,
+      CASINO_TRANSIT_KIOSK.interactZ,
+    ),
+    true,
+  );
+  assert.equal(isWithinCasinoInteriorTransitKioskRange(-9.5, 4.5), false);
+});

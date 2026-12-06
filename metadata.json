@@ -1,6 +1,6 @@
 {
   "name": "Cerria",
-  "description": "Cerria is a cel-shaded 3D social city on NEAR Protocol. Explore the city, meet the community, visit friends' homes, go fishing at the shore, and open your own shop.",
+  "description": "Cerria is a cel-shaded 3D social city on Solana powered by CoinGecko data. Explore the city, meet the community, visit friends' homes, go fishing at the shore, and open your own shop.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

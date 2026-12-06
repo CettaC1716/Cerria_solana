@@ -17,12 +17,14 @@ export type CitizenId =
 
 export type CitizenRoleKey =
   | 'cafe_barista'
+  | 'real_estate_manager'
   | 'fish_merchant'
   | 'city_guide'
   | 'park_photographer'
   | 'fashion_stylist'
   | 'scooter_mechanic'
   | 'oasis_angler'
+  | 'promenade_security'
   | 'arena_quartermaster';
 
 export type CitizenDistrictKey =
@@ -220,25 +222,25 @@ export const CITIZEN_PROFILES: readonly CitizenProfile[] = [
   {
     id: 'npc_hana',
     name: 'Hana',
-    title: 'West Plaza Commercial & Lifestyle Manager',
-    roleKey: 'cafe_barista',
+    title: 'West Plaza Estate & Commercial Manager',
+    roleKey: 'real_estate_manager',
     roleBadge: 'WEST PLAZA MANAGER',
     districtKey: 'glasshouse_cafe',
-    districtLabel: 'West Plaza · Boutique, Real Estate & Mobility',
+    districtLabel: 'West Plaza · Real Estate, Interior Studio & Commercial Hub',
     accentColor: '#f59e0b',
     portraitEmoji: '🏛️',
-    bio: 'Major NPC Manager overseeing West Plaza’s unified Fashion Boutique, Real Estate & Commercial Lot Leasing (N-01..S-08), and Urban Scooter Mobility Showroom.',
-    scheduleSummary: 'Stationed at the West Plaza Commercial Promenade welcoming citizens & store owners.',
-    favoriteTags: ['Roasted Espresso', 'Iced Matcha', 'Freshwater Fish'],
+    bio: 'West Plaza’s poised commercial & estate manager overseeing residential lots (N-01..S-08), Interior Studio staging, and flagship storefronts, while enjoying afternoon breaks around Central Plaza and Clock Tower.',
+    scheduleSummary: 'Mornings & midday at West Plaza Glasshouse & Interior Studio; afternoons chatting at Central Plaza or Cozy Bites; evenings by the Clock Tower, plus occasional off-duty strolls to Tennis Club or Oasis Lake.',
+    favoriteTags: ['Roasted Espresso', 'Iced Matcha', 'Interior Staging'],
     lovedGiftIds: ['roasted_beans', 'iced_matcha'],
     likedGiftIds: ['sea_shell_charm', 'lure_feather'],
     lovedFishZones: ['central_oasis'],
-    perkAtTwoHearts: 'Unlocks Commercial Avenue Leasing Insights & VIP Styling Notes',
+    perkAtTwoHearts: 'Unlocks Commercial Avenue Leasing Insights & Estate Inspection Tips',
     perkAtFourHearts: 'Close Confidant Status & West Plaza Flagship Patron Honor',
     roleActionLabel: 'Open West Plaza Catalog',
     roleActionDescription: 'Browse West Plaza Fashion Boutique, Real Estate Deeds, and Urban Mobility Scooters.',
     roleActionType: 'open_cafe_work',
-    stationId: 'central_plaza',
+    stationId: 'glasshouse_cafe',
     homeCoords: { x: -91.5, z: 21.0 },
     appearance: {
       modelVariant: 'female',
@@ -247,34 +249,34 @@ export const CITIZEN_PROFILES: readonly CitizenProfile[] = [
     dialogues: {
       greetings: {
         day: [
-          'Morning rush just cleared! Pull up a stool whenever you need caffeine or shift work.',
-          'Welcome back to the Glasshouse! The skylight hits the counter just right at this hour.',
+          'Morning appointments just wrapped up! Stop by anytime if you want a neighborhood home tour or estate check.',
+          'Welcome to West Plaza! The sunlight across the Interior Studio and Glasshouse promenade feels lovely today.',
         ],
         evening: [
-          'Golden hour through the glasshouse roof is my favorite part of the day.',
-          'Nothing beats a warm pour-over once the plaza lanterns flicker on.',
+          'Golden hour by the Clock Tower and West Plaza lanterns is my favorite way to unwind after estate rounds.',
+          'Nothing beats a warm pour-over once the plaza lights flicker on.',
         ],
         night: [
-          'Running the late shift for night-owl anglers and arena fighters. Need a pick-me-up?',
-          'The plaza gets wonderfully quiet at night—best time to dial in a new roast.',
+          'Wrapping up final residential lot notes for the night. Need a quiet chat or estate tips?',
+          'West Plaza gets wonderfully peaceful at night—best hour to plan new neighborhood upgrades.',
         ],
         rainy: [
-          'Rain drumming on the glass roof makes every cup taste twice as cozy!',
-          'Step inside out of the drizzle—I kept the steamer warm for you.',
+          'Rain drumming along the Glasshouse awning makes every plaza walk feel twice as cozy!',
+          'Step under cover out of the drizzle—let us chat while the rain passes.',
         ],
       },
       deepTalks: [
-        'Between you and me, Raka always sneaks extra cinnamon when he thinks I am not looking.',
-        'Someday I want to host a full Blitz City tasting night with fresh Harbor seafood and Mira styling the venue.',
+        'Between you and me, Raka always stops by West Plaza for an early espresso before heading to his Beach Club shift.',
+        'Someday I want to host a full Cerria neighborhood showcase with Kai’s harbor seafood, Nadia’s styling, and Mira dancing by the plaza.',
       ],
       roleTips: [
-        'Espresso shifts pay steadily if you want coins before visiting Mira or Bima.',
-        'Bring freshwater catches from Tari lake if you want a cheerful kitchen reaction.',
+        'Check North and South Residence avenues when you take an Estate Inspection contract—every calibrated utility panel pays a bonus.',
+        'Stop by West Plaza Interior Studio anytime to browse residential deeds and cozy room decor.',
       ],
       giftReactions: {
         loved: ['Oh!! Single-origin perfection—how did you know my exact roast craving?!'],
-        liked: ['Aww, thank you! That will look lovely right beside the espresso grinder.'],
-        neutral: ['That is thoughtful of you, friend! Thanks for thinking of the cafe.'],
+        liked: ['Aww, thank you! That will look lovely right beside my West Plaza desk.'],
+        neutral: ['That is thoughtful of you, friend! Thanks for stopping by West Plaza.'],
       },
     },
   },
@@ -288,8 +290,8 @@ export const CITIZEN_PROFILES: readonly CitizenProfile[] = [
     districtLabel: 'Beachfront Harbor · East Coast',
     accentColor: '#0284c7',
     portraitEmoji: '🐟',
-    bio: 'Seasoned coastal merchant running the east boardwalk stall. Trades rare catches and watches every tide table.',
-    scheduleSummary: 'Stationed at Kai Fish Market Pier facing the ocean surf.',
+    bio: 'Seasoned coastal merchant running the east boardwalk stall. Trades rare catches, watches every tide table, and heads inland to Oasis Lake or Glasshouse Cafe on afternoon breaks.',
+    scheduleSummary: 'Mornings & midday at Kai Fish Market Pier; afternoons fishing at NW Oasis Lake; evenings unwinding by Oasis Bench or grabbing espresso in town; nights back on pier watch.',
     favoriteTags: ['Fly Lures', 'Shell Charms', 'East Beach Catch'],
     lovedGiftIds: ['lure_feather', 'sea_shell_charm'],
     likedGiftIds: ['iced_matcha', 'chrome_wrench'],
@@ -343,26 +345,26 @@ export const CITIZEN_PROFILES: readonly CitizenProfile[] = [
   {
     id: 'city_plaza_raka',
     name: 'Raka',
-    title: 'Beach Club Security Guard',
-    roleKey: 'arena_quartermaster',
+    title: 'Beach Club & Promenade Security',
+    roleKey: 'promenade_security',
     roleBadge: 'SECURITY',
     districtKey: 'beachfront_pier',
-    districtLabel: 'Beach Club',
+    districtLabel: 'Beach Club & Coastal Promenade',
     accentColor: '#2563eb',
     portraitEmoji: '🛡️',
-    bio: 'Dependable, easygoing Beach Club security guard who patrols the oceanfront promenade, lounge deck, and palm entrance keeping guests and performers safe.',
-    scheduleSummary: 'Patrols the Beach Club south entrance, lounge deck, center boardwalk, and north palm promenade.',
+    bio: 'Dependable, easygoing Beach Club & promenade security guard who keeps the oceanfront lounge deck, boardwalk, and public walkways spotless, calm, and welcoming for guests and performers.',
+    scheduleSummary: 'Early morning coffee run at Glasshouse Cafe or Cozy Bites; midday & evening guard duty along Beach Club lounge and palm promenade; occasional patrols through Central Plaza & Tennis Club.',
     favoriteTags: ['Double Espresso', 'Iced Latte', 'Ocean Breeze'],
     lovedGiftIds: ['roasted_beans', 'chrome_wrench'],
     likedGiftIds: ['iced_matcha', 'tactical_patch'],
     lovedFishZones: [],
     perkAtTwoHearts: 'Shares Beach Club Security Tips & Best Sunset Spots',
     perkAtFourHearts: 'VIP Beach Club Promenade Pass',
-    roleActionLabel: 'Travel to Beachfront Harbor',
-    roleActionDescription: 'Fast-travel to the beachfront near Raka’s Beach Club patrol.',
+    roleActionLabel: 'Travel to Beach Club',
+    roleActionDescription: 'Fast-travel to the Beach Club boardwalk near Raka’s security patrol.',
     roleActionType: 'open_guide_map',
-    roleActionStationId: 'beachfront_harbor',
-    stationId: 'beachfront_harbor',
+    roleActionStationId: 'beach_club',
+    stationId: 'beach_club',
     homeCoords: { x: 86.0, z: 6.0 },
     appearance: {
       modelVariant: 'male',
@@ -414,23 +416,23 @@ export const CITIZEN_PROFILES: readonly CitizenProfile[] = [
   {
     id: 'city_plaza_nadia',
     name: 'Nadia',
-    title: 'Central Plaza Hospitality & Community Manager',
-    roleKey: 'park_photographer',
+    title: 'Wardrobe Fashion Stylist & Central Plaza Host',
+    roleKey: 'fashion_stylist',
     roleBadge: 'CENTRAL PLAZA MANAGER',
     districtKey: 'central_plaza',
-    districtLabel: 'Central Plaza · Vintage Cafe, Cozy Bites & Fountain Hub',
+    districtLabel: 'Central Plaza · Boutique, Beauty Salon & Vintage Cafe',
     accentColor: '#ec4899',
-    portraitEmoji: '☕',
-    bio: 'Major NPC Manager of Central Plaza. Hosts the Vintage Cafe & Roastery, Cozy Bites Pavilion, and Central Cascade Fountain social gatherings while curating the Central Plaza Flagship Catalog.',
-    scheduleSummary: 'Hosts visitors around the Central Plaza Vintage Cafe, Cozy Bites Pavilion, and Civic Cascade Fountain.',
-    favoriteTags: ['Caramel Latte', 'Single-Origin Roasts', 'Plaza Social Events'],
+    portraitEmoji: '👗',
+    bio: 'Flagship Central Plaza merchant and perfectionist wardrobe fashion stylist curating seasonal boutique displays, Beauty Salon lookbooks, and Cozy Bites coffee chats across the plaza.',
+    scheduleSummary: 'Mornings at Cozy Bites & Beauty Salon; midday styling at Central Plaza Boutique & West Plaza Fashion Window; evenings relaxing at Glasshouse Terrace or Central Plaza.',
+    favoriteTags: ['Wardrobe Styling', 'Caramel Latte', 'Boutique Displays'],
     lovedGiftIds: ['iced_matcha', 'sea_shell_charm'],
     likedGiftIds: ['roasted_beans', 'lure_feather'],
     lovedFishZones: ['central_oasis'],
-    perkAtTwoHearts: 'Reveals Central Plaza Hospitality Secrets & Social Schedule',
-    perkAtFourHearts: 'Featured Community Patron in Central Plaza Zine',
+    perkAtTwoHearts: 'Reveals Central Plaza Styling Secrets & Lookbook Trends',
+    perkAtFourHearts: 'VIP Boutique Collaborator & Central Plaza Style Patron',
     roleActionLabel: 'Open Central Plaza Catalog',
-    roleActionDescription: 'Order Artisan Roastery Coffee, Patisserie & Social Gifts from the Central Plaza Catalog.',
+    roleActionDescription: 'Browse curated Boutique outfits, Beauty Salon looks, and Central Plaza gifts.',
     roleActionType: 'open_fashion_boutique',
     roleActionStationId: 'central_plaza',
     stationId: 'central_plaza',
@@ -468,7 +470,7 @@ export const CITIZEN_PROFILES: readonly CitizenProfile[] = [
       ],
       roleTips: [
         'Tap "Open Central Plaza Catalog" to browse our 3D roastery carafes, ceremonial matcha kits, and social gifts.',
-        'Need to swap NEAR, RESPITE, or CerBucks? You can now do all currency exchanges directly inside your Smartphone Wallet!',
+        'Need to swap SOL, USDC, RESPITE, or CerBucks? You can now do all currency exchanges directly inside your Smartphone Wallet!',
       ],
       giftReactions: {
         loved: ['No way!! This is hospitality perfection—thank you for bringing this to Central Plaza!'],
@@ -480,26 +482,26 @@ export const CITIZEN_PROFILES: readonly CitizenProfile[] = [
   {
     id: 'citizen_mira',
     name: 'Mira',
-    title: 'Beach Club Dancer',
-    roleKey: 'fashion_stylist',
+    title: 'Beach Club Dancer & Visual Creator',
+    roleKey: 'park_photographer',
     roleBadge: 'DANCER',
     districtKey: 'beachfront_pier',
-    districtLabel: 'Beach Club',
+    districtLabel: 'Beach Club & Waterfront',
     accentColor: '#c026d3',
     portraitEmoji: '💃',
-    bio: 'Expressive Beach Club dancer who warms up along the palm promenade, rehearses choreography by the oceanfront lounge deck, and lights up golden-hour dance sets.',
-    scheduleSummary: 'Rehearses, dances, and strolls along the Beach Club south entrance, lounge walk, center promenade, and north palms.',
+    bio: 'Expressive Beach Club dancer and golden-hour visual storyteller who rehearses choreography by the oceanfront lounge, hunts scenic landmark shots around town at midday, and lights up evening dance sets.',
+    scheduleSummary: 'Morning warmup at Beach Club palms; midday coffee & outfit trips to Glasshouse Cafe, West Plaza Boutique, or Central Plaza; sunset & evening dance sets back at Beach Club.',
     favoriteTags: ['Iced Latte', 'Beach Club Beats', 'Dance Choreography'],
     lovedGiftIds: ['iced_matcha', 'sea_shell_charm'],
     likedGiftIds: ['roasted_beans', 'lure_feather'],
     lovedFishZones: ['central_oasis'],
-    perkAtTwoHearts: 'Shares Favorite Beach Club Playlists & Rhythm Tips',
-    perkAtFourHearts: 'Sunset Beachfront Dance Partner',
+    perkAtTwoHearts: 'Shares Favorite Beach Club Playlists & Golden-Hour Photo Spots',
+    perkAtFourHearts: 'Sunset Beachfront Dance & Photo Partner',
     roleActionLabel: 'Open Streetwear Catalog',
     roleActionDescription: 'Preview & mix outfits Mira loves wearing for Beach Club sets.',
     roleActionType: 'open_fashion_boutique',
-    stationId: 'beachfront_harbor',
-    homeCoords: { x: 84.5, z: -14.0 },
+    stationId: 'beach_club',
+    homeCoords: { x: 84.5, z: -11.2 },
     appearance: {
       modelVariant: 'female',
       baseGlbVariant: 'player',
@@ -546,26 +548,26 @@ export const CITIZEN_PROFILES: readonly CitizenProfile[] = [
   {
     id: 'citizen_bima',
     name: 'Bima',
-    title: 'City Citizen',
+    title: 'Scooter Mechanic & Fleet Tech',
     roleKey: 'scooter_mechanic',
     roleBadge: 'CITIZEN',
     districtKey: 'central_plaza',
-    districtLabel: 'Cerria City · North & South Shops',
+    districtLabel: 'West Plaza Scooter Hub & Citywide',
     accentColor: '#ea580c',
-    portraitEmoji: '⚡',
-    bio: 'Easygoing Cerria citizen who roams every corner of the city—strolling through the North and South Shopping Districts, grabbing espresso at Glasshouse Cafe, and relaxing by Oasis Lake.',
-    scheduleSummary: 'Roams citywide between Glasshouse Cafe, North Shopping Avenue, Central Plaza, South Shopping Avenue, Oasis Lake, and the waterfront.',
-    favoriteTags: ['Double Espresso', 'City Walks', 'North & South Shops'],
+    portraitEmoji: '🔧',
+    bio: 'Calm, practical scooter mechanic and fleet coordinator who tunes electric rides at the West Plaza Scooter Showroom in the morning, then roams North & South Shops, Central Plaza, and Oasis Lake checking city mobility routes.',
+    scheduleSummary: 'Early espresso at Glasshouse Cafe & morning tune-ups at Urban Scooter Showroom; midday fleet checks along North & South Shops and Central Plaza; evening chill by Oasis Lake or Beachfront.',
+    favoriteTags: ['Chrome Wrench', 'Double Espresso', 'Urban Scooters'],
     lovedGiftIds: ['chrome_wrench', 'roasted_beans'],
     likedGiftIds: ['tactical_patch', 'iced_matcha'],
     lovedFishZones: [],
-    perkAtTwoHearts: 'Shares Fast Cross-City Shortcuts & Shop Spots',
-    perkAtFourHearts: 'Favorite Evening Stroll & Ride Companion',
+    perkAtTwoHearts: 'Shares Fast Cross-City Scooter Shortcuts & Pit-Stop Tips',
+    perkAtFourHearts: 'Favorite Evening Cruise & Ride Companion',
     roleActionLabel: 'View Urban Scooter Garage',
     roleActionDescription: 'Browse urban scooters if you want to cruise the city faster than walking.',
     roleActionType: 'open_scooter_shop',
-    stationId: 'central_plaza',
-    homeCoords: { x: -52.4, z: -70.3 },
+    stationId: 'glasshouse_cafe',
+    homeCoords: { x: -100.25, z: -14.8 },
     appearance: {
       modelVariant: 'male',
       equippedHairUrl: '/assets/outfit/bima/cerria_hair_trend_autumn_edit_2_9582695C.glb',
@@ -622,8 +624,8 @@ export const CITIZEN_PROFILES: readonly CitizenProfile[] = [
     districtLabel: 'Glasshouse Cafe · West Plaza',
     accentColor: '#0d9488',
     portraitEmoji: '☕',
-    bio: 'Warm, upbeat staff member at Glasshouse Cafe in West Plaza who steps in and out of the cafe counter, picks up fresh pastries and iced lattes, and relaxes on the West Plaza benches.',
-    scheduleSummary: 'Works inside Glasshouse Cafe and walks in and out to West Plaza terrace, pastry counter, and sunlit plaza benches.',
+    bio: 'Warm, upbeat staff member at Glasshouse Cafe in West Plaza who brews espresso shifts inside the cafe, runs cross-district pastry deliveries, and takes off-duty strolls to Oasis Lake and the Beach Club at sunset.',
+    scheduleSummary: 'Mornings inside Glasshouse Cafe & terrace; midday latte break on West Plaza benches or Cozy Bites; afternoons on patio duty; evenings unwinding at Oasis Lake, Clock Tower, or Beach Club.',
     favoriteTags: ['Iced Latte', 'Fresh Croissants', 'West Plaza Benches'],
     lovedGiftIds: ['iced_matcha', 'roasted_beans'],
     likedGiftIds: ['sea_shell_charm', 'lure_feather'],
@@ -633,8 +635,8 @@ export const CITIZEN_PROFILES: readonly CitizenProfile[] = [
     roleActionLabel: 'Open Glasshouse Cafe',
     roleActionDescription: 'Visit Glasshouse Cafe in West Plaza for fresh coffee and warm pastries.',
     roleActionType: 'open_cafe_work',
-    roleActionStationId: 'central_plaza',
-    stationId: 'central_plaza',
+    roleActionStationId: 'glasshouse_cafe',
+    stationId: 'glasshouse_cafe',
     homeCoords: { x: -87.45, z: 16.2 },
     appearance: {
       modelVariant: 'female',
@@ -682,27 +684,27 @@ export const CITIZEN_PROFILES: readonly CitizenProfile[] = [
   {
     id: 'citizen_kenji',
     name: 'Kenji',
-    title: 'City Citizen',
+    title: 'Park Steward & Scenic Guide',
     roleKey: 'city_guide',
     roleBadge: 'CITIZEN',
-    districtKey: 'central_plaza',
-    districtLabel: 'Cerria City · North & South Shops',
-    accentColor: '#dc2626',
-    portraitEmoji: '🏙️',
-    bio: 'Thoughtful, polite Cerria citizen who roams across every district—strolling the North and South Shopping Boulevards, stopping for croissants in Central Plaza, and relaxing by Oasis Lake.',
-    scheduleSummary: 'Roams citywide through the North Shopping Boulevard, Central Plaza, South Shopping Boulevard, West Plaza Clock Tower, and Oasis Lake.',
-    favoriteTags: ['Butter Croissants', 'Strong Espresso', 'City Walks'],
+    districtKey: 'nw_fishing_lake',
+    districtLabel: 'Central Park · Oasis Lake & Boulevards',
+    accentColor: '#16a34a',
+    portraitEmoji: '🌿',
+    bio: 'Thoughtful, polite park steward and bonsai enthusiast who tends Cerria’s hydrangea planters and garden lanterns across Central Park and Oasis Lake while strolling the North and South Shopping Boulevards.',
+    scheduleSummary: 'Morning walks along Oasis Lake & North Shopping Boulevard; midday croissant & espresso at Cozy Bites; afternoon garden checks along South Shops & Central Park; peaceful dusk by Clock Tower & Oasis Lake.',
+    favoriteTags: ['Sakura Bonsai', 'Butter Croissants', 'Oasis Lake Walks'],
     lovedGiftIds: ['roasted_beans', 'lure_feather'],
     likedGiftIds: ['iced_matcha', 'chrome_wrench'],
     lovedFishZones: ['central_oasis'],
-    perkAtTwoHearts: 'Shares Peaceful Scenic Walking Routes Across Town',
+    perkAtTwoHearts: 'Shares Peaceful Park & Oasis Garden Care Tips',
     perkAtFourHearts: 'Trusted Evening Stroll & Coffee Date Partner',
     roleActionLabel: 'Open City Transit Map',
-    roleActionDescription: 'Fast-travel between plazas, shopping avenues, and parks.',
+    roleActionDescription: 'Fast-travel between Central Park, Oasis Lake, plazas, and shopping avenues.',
     roleActionType: 'open_guide_map',
-    roleActionStationId: 'central_plaza',
-    stationId: 'central_plaza',
-    homeCoords: { x: 7.6, z: -70.3 },
+    roleActionStationId: 'central_park',
+    stationId: 'central_park',
+    homeCoords: { x: -44.2, z: -2.0 },
     appearance: {
       modelVariant: 'male',
       clothingTintHex: '#dc2626',
@@ -1128,17 +1130,20 @@ export function getCitizenQuickPrompts(rawCitizenId: string): readonly string[] 
   }
   switch (profile.roleKey) {
     case 'fashion_stylist':
-      return ['Open Streetwear Catalog', 'What gifts do you like?', 'Where do you hang out?'];
+      return ['Open Central Plaza Catalog', 'What gifts do you like?', 'Where do you hang out?'];
+    case 'real_estate_manager':
+      return ['Open West Plaza Catalog', 'What gifts do you like?', 'Any neighborhood tips?'];
     case 'scooter_mechanic':
-      return ['Check Scooter Garage', 'What gifts do you like?', 'Where are you jogging today?'];
+      return ['Check Scooter Garage', 'What gifts do you like?', 'Where are you checking fleets today?'];
     case 'oasis_angler':
       return ['Any fishing tips?', 'What fish do you love?', 'Tell me about NW Lake'];
+    case 'promenade_security':
     case 'arena_quartermaster':
-      return ['Inspect Warzone Gate', 'What gifts do you like?', 'Any patrol stories?'];
+      return ['Travel to Beach Club', 'What gifts do you like?', 'Any Beach Club patrol stories?'];
     case 'city_guide':
       return ['Open City Transit Map', 'Where does everyone hang out?', 'What gifts do you like?'];
     case 'park_photographer':
-      return ['Open Central Plaza Catalog', 'Where is everyone hanging out?', 'What gifts do you like?'];
+      return ['Open Streetwear Catalog', 'Best golden-hour photo spots?', 'What gifts do you like?'];
     default:
       return [`About ${profile.districtLabel}`, 'What gifts do you like?', 'Any town stories?'];
   }
@@ -1214,7 +1219,7 @@ export function generateCitizenChatReply(params: {
     const fishHint =
       profile.lovedFishZones.length > 0
         ? `I actually have a soft spot for fresh catch from ${profile.lovedFishZones.join(' & ')}!`
-        : `Tari out at NW Fishing Lake and Kai at East Harbor are the true pros if you're hunting Rare or Trophy catches.`;
+        : `Kenji out by Oasis Lake and Kai at East Harbor are the true pros if you're hunting Rare or Trophy catches.`;
     return {
       reply: `${fishHint} ${contextual.roleTip}`,
       suggestRoleAction: profile.roleKey === 'oasis_angler' || profile.roleKey === 'fish_merchant',

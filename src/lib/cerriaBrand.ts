@@ -14,7 +14,7 @@ export const CERRIA_OFFICIAL_TICKER =
   'EXPLORE THE CITY • MEET THE COMMUNITY • VISIT HOMES • OPEN A SHOP' as const;
 
 export const CERRIA_OFFICIAL_DESCRIPTION =
-  "Cerria is a cel-shaded 3D social city on NEAR Protocol. Explore the city, meet the community, visit friends' homes, go fishing at the shore, and open your own shop." as const;
+  "Cerria is a cel-shaded 3D social city on Solana powered by CoinGecko data. Explore the city, meet the community, visit friends' homes, go fishing at the shore, and open your own shop." as const;
 
 /** Canonical cel/toon black ink outline color used across the 3D city. */
 export const CERRIA_OUTLINE_HEX = '#12121e' as const;
@@ -48,9 +48,10 @@ export const CERRIA_LOAD_BEARING_INVARIANTS = {
     profiles: 'cerria_profiles',
     profileContacts: 'cerria_profile_contacts',
   },
-  nearAccounts: {
-    marketContract: 'market.buddiesblitz.testnet',
-    masterAccount: 'buddiesblitz-master.testnet',
+  solanaAccounts: {
+    wsolMint: 'So11111111111111111111111111111111111111112',
+    usdcMintMainnet: 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v',
+    usdcMintDevnet: '4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU',
   },
   shopFormIds: [
     'glass_corner_3story',

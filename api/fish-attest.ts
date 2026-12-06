@@ -1,6 +1,6 @@
 import {
-  ACCOUNT_ID_RE,
   ATTEST_ALLOWED_ORIGINS,
+  isValidSolanaAddress,
   loadEd25519SignerKey,
   serveAttestation,
   signCanonicalMessage,
@@ -11,23 +11,16 @@ import {
 /**
  * Vercel Serverless Function: `/api/fish-attest`
  *
- * Signs fish-catch attestations for the market contract's
- * `mint_fish_nft_attested` (contract v1.4.0+). The client sends the catch
- * parameters, this endpoint validates their shape and plausibility, and
- * returns an ed25519 signature over the canonical message
- *   buddies-fish-mint-v1|<owner>|<token_id>|<species_id>|<water_zone>|<rarity>|<weight_kg_x100>|<issued_at_ms>
- * which the contract verifies on-chain against the attester public key
- * installed at migration time. The private key lives ONLY in the
- * `FISH_ATTESTER_PRIVATE_KEY` environment variable (NEAR format,
- * `ed25519:<base58>`) and never leaves the server.
+ * Signs Solana fish-catch attestations for Cerria's Trophy Fish collectibles.
+ * The client sends the catch parameters, this endpoint validates the player's
+ * case-preserving Solana Base58 wallet address and species plausibility bounds,
+ * and returns an Ed25519 signature over the canonical message:
+ *   cerria-fish-mint-v2|<player_wallet>|<token_id>|<species_id>|<water_zone>|<rarity>|<weight_kg_x100>|<issued_at_ms>
  *
- * Shared signing plumbing lives in `./_attester`.
+ * The private key lives ONLY in `SOLANA_ATTESTER_PRIVATE_KEY` (or legacy
+ * `FISH_ATTESTER_PRIVATE_KEY` fallback) on the server.
  */
 
-// Species plausibility bounds, mirrored from FISH_SPECIES_CATALOG in
-// src/game/cerriaFishingMarket.ts (maxWeightKg). A tight 1.05x envelope
-// accommodates floating-point rounding near trophy weight without allowing
-// artificially inflated fish weights.
 const SPECIES_MAX_WEIGHT_KG: Record<string, number> = {
   // Legacy 10 species (preserved for backwards compatibility)
   coral_sardine: 1.8,
@@ -162,7 +155,7 @@ const SPECIES_MAX_WEIGHT_KG: Record<string, number> = {
 };
 
 const RARITY_TIERS = new Set(['Common', 'Uncommon', 'Rare', 'Epic', 'Mythic', 'Legendary']);
-const TOKEN_ID_RE = /^nep171-fish-[a-z0-9_]+-\d{4}$/;
+const TOKEN_ID_RE = /^sol-fish-[a-z0-9_]+-\d{4}$/;
 
 const FISH_ATTEST_RATE_WINDOW_MS = 60_000;
 const FISH_ATTEST_MAX_PER_WINDOW = 30;
@@ -185,7 +178,8 @@ export async function handleFishAttestRequest(
   body: Record<string, unknown>,
   clientKey = '',
 ): Promise<AttestHandlerResult> {
-  const secret = process.env.FISH_ATTESTER_PRIVATE_KEY ?? '';
+  const secret =
+    process.env.SOLANA_ATTESTER_PRIVATE_KEY ?? process.env.FISH_ATTESTER_PRIVATE_KEY ?? '';
   if (!secret) {
     return {
       status: 503,
@@ -193,7 +187,12 @@ export async function handleFishAttestRequest(
     };
   }
 
-  const playerAccount = typeof body.playerAccount === 'string' ? body.playerAccount.trim() : '';
+  const playerWallet =
+    typeof body.playerWallet === 'string'
+      ? body.playerWallet.trim()
+      : typeof body.playerAccount === 'string'
+        ? body.playerAccount.trim()
+        : '';
   const tokenId = typeof body.tokenId === 'string' ? body.tokenId.trim() : '';
   const speciesId = typeof body.speciesId === 'string' ? body.speciesId.trim() : '';
   const waterZone = typeof body.waterZone === 'string' ? body.waterZone.trim() : '';
@@ -201,23 +200,32 @@ export async function handleFishAttestRequest(
   const weightKgX100 =
     typeof body.weightKgX100 === 'number' ? Math.floor(body.weightKgX100) : NaN;
 
-  if (!ACCOUNT_ID_RE.test(playerAccount) || playerAccount.length > 64) {
-    return { status: 400, payload: { ok: false, error: 'Invalid player account.' } };
+  if (!isValidSolanaAddress(playerWallet)) {
+    return {
+      status: 400,
+      payload: { ok: false, error: 'Invalid Solana player wallet address (Base58 required).' },
+    };
   }
-  if (isRateLimited(`acct:${playerAccount}`) || (clientKey && isRateLimited(`ip:${clientKey}`))) {
+  if (isRateLimited(`acct:${playerWallet}`) || (clientKey && isRateLimited(`ip:${clientKey}`))) {
     return {
       status: 429,
-      payload: { ok: false, error: 'Too many fish mint attestations requested. Please wait a moment.' },
+      payload: {
+        ok: false,
+        error: 'Too many fish collectible attestations requested. Please wait a moment.',
+      },
     };
   }
   if (!TOKEN_ID_RE.test(tokenId)) {
-    return { status: 400, payload: { ok: false, error: 'Invalid fish token id.' } };
+    return {
+      status: 400,
+      payload: { ok: false, error: 'Invalid Solana fish token id (expected sol-fish-<species>-<digits>).' },
+    };
   }
   const speciesMaxKg = SPECIES_MAX_WEIGHT_KG[speciesId];
   if (speciesMaxKg === undefined) {
     return { status: 400, payload: { ok: false, error: 'Unknown fish species.' } };
   }
-  if (!tokenId.startsWith(`nep171-fish-${speciesId}-`)) {
+  if (!tokenId.startsWith(`sol-fish-${speciesId}-`)) {
     return { status: 400, payload: { ok: false, error: 'Token id does not match the species.' } };
   }
   if (!RARITY_TIERS.has(rarity)) {
@@ -233,7 +241,7 @@ export async function handleFishAttestRequest(
 
   let attester: Ed25519SignerKey;
   try {
-    attester = loadEd25519SignerKey(secret, 'FISH_ATTESTER_PRIVATE_KEY');
+    attester = loadEd25519SignerKey(secret, 'SOLANA_ATTESTER_PRIVATE_KEY');
   } catch {
     return {
       status: 503,
@@ -242,11 +250,9 @@ export async function handleFishAttestRequest(
   }
 
   const issuedAtMs = Date.now();
-  // Canonical message — must stay byte-identical with
-  // CerriaMarketContract::fish_mint_attestation_message in the contract.
   const message = [
-    'buddies-fish-mint-v1',
-    playerAccount,
+    'cerria-fish-mint-v2',
+    playerWallet,
     tokenId,
     speciesId,
     waterZone,
@@ -260,9 +266,11 @@ export async function handleFishAttestRequest(
     status: 200,
     payload: {
       ok: true,
+      playerWallet,
+      tokenId,
       signatureHex,
       issuedAtMs,
-      attesterPublicKey: attester.pubKeyFormatted,
+      attesterPublicKey: attester.pubKeyBase58,
     },
   };
 }

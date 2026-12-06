@@ -1,5 +1,6 @@
 import React, { useId, useMemo, useState } from 'react';
 import { soundEngine } from '../game/audio';
+import { SOLANA_GRADIENT_COLORS, SOLANA_MARK_PATHS } from '../assets/solanaBrandAssets';
 import {
   MASKED_BALANCE_TEXT,
   type WalletCurrencyId,
@@ -9,6 +10,8 @@ export interface WalletStackBalanceRow {
   id: WalletCurrencyId;
   label: string;
   formattedAmount: string;
+  usdEstimateText?: string;
+  subBalanceText?: string;
 }
 
 interface WalletCurrencyCardStackProps {
@@ -36,10 +39,10 @@ export const WALLET_CARD_THEMES: Record<
     subTone: 'text-emerald-50/90',
     amountTextTone: 'text-emerald-300',
   },
-  NEAR: {
-    background: 'linear-gradient(135deg, #2b3446 0%, #171d29 58%, #0c1018 100%)',
-    subTone: 'text-slate-300/85',
-    amountTextTone: 'text-emerald-200',
+  SOL: {
+    background: 'linear-gradient(135deg, #2b1d52 0%, #16243d 52%, #0d2b2b 100%)',
+    subTone: 'text-emerald-100/85',
+    amountTextTone: 'text-[#14F195]',
   },
 };
 
@@ -104,12 +107,9 @@ export const CerriaSakuraTreeMark: React.FC<{
   </g>
 );
 
-const OFFICIAL_NEAR_N_PATH =
-  'M72.2 4.6L53.4 32.5c-1.3 1.9 1.2 4.2 3 2.6L74.9 19c.5-.4 1.2-.1 1.2.6v50.3c0 .7-.9 1-1.3.5l-56-67C17 1.2 14.4 0 11.5 0H9.6C4.3 0 0 4.3 0 9.6v70.8C0 85.7 4.3 90 9.6 90c3.3 0 6.4-1.7 8.2-4.6l18.8-27.9c1.3-1.9-1.2-4.2-3-2.6l-18.5 16c-.5.4-1.2.1-1.2-.6V20.1c0-.7.9-1 1.3-.5l56 67c1.8 2.2 4.5 3.4 7.3 3.4h1.9c5.3 0 9.6-4.3 9.6-9.6V9.6C90 4.3 85.7 0 80.4 0c-3.3 0-6.4 1.7-8.2 4.6z';
-
 /**
  * Front-facing true-color 3D embossed currency emblem matching Cerria's
- * official RESPITE, CerCoins, CerBucks, and NEAR Protocol visual identities.
+ * official RESPITE, CerCoins, CerBucks, and Solana visual identities.
  */
 export const CurrencyEmbossedEmblem: React.FC<{
   currency: WalletCurrencyId;
@@ -318,10 +318,10 @@ export const CurrencyEmbossedEmblem: React.FC<{
     );
   }
 
-  // NEAR Protocol official 'N' mark on dark-titanium coin
-  const rimId = `cw-nr-${uid}`;
-  const wellId = `cw-nw-${uid}`;
-  const markId = `cw-nm-${uid}`;
+  // Solana gradient emblem on dark obsidian coin
+  const rimId = `cw-sr-${uid}`;
+  const wellId = `cw-sw-${uid}`;
+  const markId = `cw-sm-${uid}`;
   return (
     <svg
       viewBox="0 0 96 96"
@@ -332,18 +332,18 @@ export const CurrencyEmbossedEmblem: React.FC<{
     >
       <defs>
         <linearGradient id={rimId} x1="16" y1="12" x2="80" y2="84" gradientUnits="userSpaceOnUse">
-          <stop offset="0%" stopColor="#586680" />
-          <stop offset="48%" stopColor="#2c3547" />
-          <stop offset="100%" stopColor="#141924" />
+          <stop offset="0%" stopColor={SOLANA_GRADIENT_COLORS.purple} />
+          <stop offset="50%" stopColor="#263859" />
+          <stop offset="100%" stopColor={SOLANA_GRADIENT_COLORS.mint} />
         </linearGradient>
         <linearGradient id={wellId} x1="22" y1="20" x2="74" y2="76" gradientUnits="userSpaceOnUse">
-          <stop offset="0%" stopColor="#111622" />
-          <stop offset="100%" stopColor="#21293a" />
+          <stop offset="0%" stopColor="#141129" />
+          <stop offset="100%" stopColor="#12242c" />
         </linearGradient>
-        <linearGradient id={markId} x1="28" y1="26" x2="68" y2="70" gradientUnits="userSpaceOnUse">
-          <stop offset="0%" stopColor="#ffffff" />
-          <stop offset="55%" stopColor="#c8f7e8" />
-          <stop offset="100%" stopColor="#34e0a1" />
+        <linearGradient id={markId} x1="360" y1="340" x2="40" y2="-40" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor={SOLANA_GRADIENT_COLORS.start} />
+          <stop offset="50%" stopColor={SOLANA_GRADIENT_COLORS.mid} />
+          <stop offset="100%" stopColor={SOLANA_GRADIENT_COLORS.end} />
         </linearGradient>
       </defs>
       <circle
@@ -351,20 +351,34 @@ export const CurrencyEmbossedEmblem: React.FC<{
         cy="48"
         r="40"
         fill={`url(#${rimId})`}
-        stroke="#7c8ca8"
+        stroke="#8dfce0"
         strokeOpacity="0.55"
         strokeWidth="2"
       />
       <circle cx="48" cy="48" r="30.5" fill={`url(#${wellId})`} stroke="#090c12" strokeWidth="2" />
-      <circle cx="48" cy="48" r="29" stroke="#00ec97" strokeOpacity="0.32" strokeWidth="1.2" />
-      <g transform="translate(27.5, 27.5) scale(0.4556)">
+      <circle cx="48" cy="48" r="29" stroke={SOLANA_GRADIENT_COLORS.mint} strokeOpacity="0.35" strokeWidth="1.2" />
+      <g transform="translate(26.5, 31.5) scale(0.108)">
         <path
-          d={OFFICIAL_NEAR_N_PATH}
-          transform="translate(2.5, 4)"
+          d={SOLANA_MARK_PATHS.bottom}
+          transform="translate(8, 12)"
           fill="#05070c"
-          fillOpacity="0.72"
+          fillOpacity="0.65"
         />
-        <path d={OFFICIAL_NEAR_N_PATH} fill={`url(#${markId})`} />
+        <path
+          d={SOLANA_MARK_PATHS.top}
+          transform="translate(8, 12)"
+          fill="#05070c"
+          fillOpacity="0.65"
+        />
+        <path
+          d={SOLANA_MARK_PATHS.middle}
+          transform="translate(8, 12)"
+          fill="#05070c"
+          fillOpacity="0.65"
+        />
+        <path d={SOLANA_MARK_PATHS.bottom} fill={`url(#${markId})`} />
+        <path d={SOLANA_MARK_PATHS.top} fill={`url(#${markId})`} />
+        <path d={SOLANA_MARK_PATHS.middle} fill={`url(#${markId})`} />
       </g>
     </svg>
   );
@@ -457,16 +471,25 @@ export const WalletCurrencyCardStack: React.FC<WalletCurrencyCardStackProps> = (
 
                 {isFront && (
                   <div className="min-w-0">
-                    <div
-                      data-wallet-balance-amount={row.id}
-                      className="text-[30px] font-black font-mono tabular-nums tracking-tight text-white leading-none drop-shadow-sm truncate"
-                    >
-                      {displayAmount}
+                    <div className="flex items-baseline gap-2 min-w-0">
+                      <div
+                        data-wallet-balance-amount={row.id}
+                        className="text-[30px] font-black font-mono tabular-nums tracking-tight text-white leading-none drop-shadow-sm truncate"
+                      >
+                        {displayAmount}
+                      </div>
+                      {isBalanceVisible && row.usdEstimateText && (
+                        <span className="text-[11px] font-semibold text-white/80 shrink-0">
+                          {row.usdEstimateText}
+                        </span>
+                      )}
                     </div>
                     <div
                       className={`text-[11px] font-semibold ${theme.subTone} mt-1.5 truncate`}
                     >
-                      {roleSubtitles[row.id]}
+                      {isBalanceVisible && row.subBalanceText
+                        ? `${row.subBalanceText} · ${roleSubtitles[row.id]}`
+                        : roleSubtitles[row.id]}
                     </div>
                   </div>
                 )}

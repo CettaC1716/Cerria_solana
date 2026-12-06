@@ -9,7 +9,7 @@ const HUMAN_USER: NearbyEntityUser = {
   distance: 3,
   isNpc: false,
   isSelf: false,
-  nearAccountId: 'alice.near',
+  nearAccountId: 'FjTwb92GSFnikFHogRtU22tnbvHoJo1XdrrT9gX1Auru',
 };
 
 const NPC_USER: NearbyEntityUser = {

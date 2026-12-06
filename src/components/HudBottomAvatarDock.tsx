@@ -3,7 +3,6 @@ import {
   Backpack,
   Bike,
   ChevronRight,
-  Fish,
   Gift,
   HeartHandshake,
   Lock,
@@ -130,6 +129,28 @@ function KickScooterIcon({ className }: { className?: string }) {
       <path d="M7.5 16.5h8.2l1.8-2.5" />
       <circle cx="5.5" cy="17.5" r="2.2" />
       <circle cx="18.5" cy="17.5" r="2.2" />
+    </svg>
+  );
+}
+
+function FishingRodIcon({ className }: { className?: string }) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2.1"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className={className}
+      aria-hidden="true"
+    >
+      {/* Curved fishing rod shaft & grip */}
+      <path d="M4 20Q10.5 9.5 18.5 4.5" />
+      {/* Spinning reel */}
+      <circle cx="8.8" cy="16.8" r="2" />
+      {/* Hanging line & J-hook */}
+      <path d="M18.5 4.5V15a2.5 2.5 0 0 1-5 0v-1" strokeWidth="1.8" />
     </svg>
   );
 }
@@ -743,7 +764,7 @@ export const HudBottomAvatarDock: React.FC<HudBottomAvatarDockProps> = ({
                   : 'bg-sky-500/35 border border-sky-300/40 text-sky-100'
               }`}
             >
-              <Fish className="w-3.5 h-3.5 stroke-[2.2]" />
+              <FishingRodIcon className="w-3.5 h-3.5" />
             </button>
 
             <button
@@ -1373,7 +1394,7 @@ export const HudBottomAvatarDock: React.FC<HudBottomAvatarDockProps> = ({
                       : 'bg-gradient-to-br from-sky-400 to-blue-600 hover:brightness-110 border border-sky-200/50 text-white shadow-[0_4px_12px_rgba(56,189,248,0.42)]'
                   }`}
                 >
-                  <Fish className="w-4 h-4 stroke-[2.2]" aria-hidden="true" />
+                  <FishingRodIcon className="w-4 h-4" />
                   {isFishingRodEquipped && (
                     <span className="absolute -top-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-lime-300 border-2 border-[#0d1118]" />
                   )}

@@ -13,13 +13,22 @@ import {
   Minimize2,
   Newspaper,
   Settings,
+  ShieldCheck,
   Shirt,
+  TrendingUp,
   User,
   Users,
   Wallet,
   Wifi,
   X,
 } from 'lucide-react';
+import {
+  computeSolanaMarketMood,
+  fetchSolanaEcosystemMarkets,
+  type CoinGeckoMarketToken,
+} from '../lib/coingecko';
+import { CoinGeckoAttributionBadge } from './CoinGeckoAttributionBadge';
+import { TokenCheckPhoneApp } from './TokenCheckPhoneApp';
 import { soundEngine } from '../game/audio';
 import { formatClock24h } from '../game/cerriaWeatherSystem';
 import type { LightingPresetKey, WeatherConditionKey } from '../game/cerriaRules';
@@ -30,6 +39,7 @@ import { CERRIA_CITY_NAME } from '../lib/cerriaBrand';
 export type SmartphoneAppId =
   | 'home'
   | 'wallet'
+  | 'token_check'
   | 'my_things'
   | 'my_apartment'
   | 'missions'
@@ -71,6 +81,7 @@ export interface SmartphoneOsModalProps {
   isGuestMode?: boolean;
   onGuestSignIn?: () => void;
   highlightedTourAppId?: 'my_things' | 'wallet' | 'missions' | 'contacts' | null;
+  onOpenDexForToken?: (mintAddress: string, poolAddress?: string | null) => void;
 }
 
 const WEATHER_DISPLAY: Record<WeatherConditionKey, { icon: string; label: string }> = {
@@ -138,6 +149,43 @@ export const HudSmartphoneIcon: React.FC<{ className?: string }> = ({
  * Clock + Weather header, 2 white Bento Widgets (Missions + Wallet),
  * 4-column squircle app grid, and 4-icon bottom phone dock.
  */
+const MiniSparklineSvg: React.FC<{ prices?: number[]; up: boolean }> = ({ prices, up }) => {
+  if (!prices || prices.length < 2) return null;
+  // Downsample to ~18 points for crisp micro sparkline rendering
+  const step = Math.max(1, Math.floor(prices.length / 18));
+  const sampled: number[] = [];
+  for (let i = 0; i < prices.length; i += step) {
+    sampled.push(prices[i]);
+  }
+  if (sampled[sampled.length - 1] !== prices[prices.length - 1]) {
+    sampled.push(prices[prices.length - 1]);
+  }
+  const min = Math.min(...sampled);
+  const max = Math.max(...sampled);
+  const span = Math.max(1e-9, max - min);
+  const w = 64;
+  const h = 16;
+  const pts = sampled
+    .map((p, idx) => {
+      const x = (idx / Math.max(1, sampled.length - 1)) * w;
+      const y = 2 + ((max - p) / span) * (h - 4);
+      return `${x.toFixed(1)},${y.toFixed(1)}`;
+    })
+    .join(' ');
+  return (
+    <svg viewBox={`0 0 ${w} ${h}`} className="w-full h-3.5 mt-1 overflow-visible" aria-hidden="true">
+      <polyline
+        fill="none"
+        stroke={up ? '#34d399' : '#fb7185'}
+        strokeWidth="1.6"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        points={pts}
+      />
+    </svg>
+  );
+};
+
 export const SmartphoneOsModal: React.FC<SmartphoneOsModalProps> = ({
   isOpen,
   onClose,
@@ -168,6 +216,7 @@ export const SmartphoneOsModal: React.FC<SmartphoneOsModalProps> = ({
   isGuestMode = false,
   onGuestSignIn,
   highlightedTourAppId = null,
+  onOpenDexForToken,
 }) => {
   const [isExpanded, setIsExpanded] = useState(false);
   const [hasEntered, setHasEntered] = useState(false);
@@ -205,6 +254,28 @@ export const SmartphoneOsModal: React.FC<SmartphoneOsModalProps> = ({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [isOpen, activeApp, isExpanded, onGoHome, onClose]);
 
+  const [cgTokens, setCgTokens] = useState<CoinGeckoMarketToken[]>([]);
+  const [cgLoading, setCgLoading] = useState(false);
+
+  useEffect(() => {
+    if (!isOpen || activeApp !== 'home') return;
+    let cancelled = false;
+    setCgLoading(true);
+    fetchSolanaEcosystemMarkets()
+      .then((rows) => {
+        if (!cancelled) setCgTokens(rows);
+      })
+      .catch(() => {
+        // Keep silent fallback if rate-limited offline
+      })
+      .finally(() => {
+        if (!cancelled) setCgLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen, activeApp]);
+
   if (!isOpen) return null;
 
   const isHome = activeApp === 'home';
@@ -213,6 +284,7 @@ export const SmartphoneOsModal: React.FC<SmartphoneOsModalProps> = ({
     activeApp === 'profile' ||
     activeApp === 'city_feed' ||
     activeApp === 'wallet' ||
+    activeApp === 'token_check' ||
     activeApp === 'my_things' ||
     activeApp === 'my_apartment' ||
     activeApp === 'missions' ||
@@ -331,7 +403,27 @@ export const SmartphoneOsModal: React.FC<SmartphoneOsModalProps> = ({
       badgeColor: 'bg-emerald-400 text-slate-950',
       onClick: () => openInPhone('missions'),
     },
+    {
+      id: 'token_check',
+      label: 'Token Check',
+      gradient: 'from-emerald-400 to-cyan-600',
+      icon: <ShieldCheck className="w-6 h-6 text-white stroke-[1.9]" />,
+      onClick: () => openInPhone('token_check'),
+    },
   ];
+
+  const pulseTokens = cgTokens
+    .filter((t) => t.id !== 'usd-coin' && t.symbol.toLowerCase() !== 'usdc')
+    .slice(0, 3);
+  const marketMood = computeSolanaMarketMood(cgTokens);
+  const moodBadgeClass =
+    marketMood.tone === 'emerald'
+      ? 'bg-emerald-500/25 text-emerald-200 border-emerald-400/35'
+      : marketMood.tone === 'rose'
+        ? 'bg-rose-500/25 text-rose-200 border-rose-400/35'
+        : marketMood.tone === 'amber'
+          ? 'bg-amber-500/25 text-amber-200 border-amber-400/35'
+          : 'bg-sky-500/25 text-sky-200 border-sky-400/35';
 
   return (
     <div
@@ -457,7 +549,7 @@ export const SmartphoneOsModal: React.FC<SmartphoneOsModalProps> = ({
                       </span>
                     </div>
                     <p className="text-[11px] text-white/80 leading-relaxed">
-                      Sign in with Google or a NEAR Wallet to unlock Wallet, Wardrobe, Apartment, Mini-Games, and Social Chat.
+                      Sign in with Google or a Solana Wallet to unlock Wallet, Wardrobe, Apartment, Mini-Games, and Social Chat.
                     </p>
                     {onGuestSignIn && (
                       <button
@@ -527,13 +619,86 @@ export const SmartphoneOsModal: React.FC<SmartphoneOsModalProps> = ({
                       </div>
                     </div>
                   </button>
+
+                  {/* Widget 3: CoinGecko Solana Pulse (Non-button outer card so attribution link is valid HTML) */}
+                  <div
+                    role="group"
+                    aria-label="Solana Market Pulse"
+                    data-smartphone-solana-pulse="true"
+                    className="col-span-2 rounded-2xl bg-slate-900/90 border border-emerald-400/25 text-white overflow-hidden shadow-[0_8px_22px_rgba(0,0,0,0.22)]"
+                  >
+                    <div className="px-2.5 py-1.5 bg-gradient-to-r from-emerald-500/20 to-teal-500/15 border-b border-white/10 flex items-center justify-between gap-1.5">
+                      <span className="flex items-center gap-1.5 text-[10px] font-semibold text-emerald-300 min-w-0">
+                        <TrendingUp className="w-3 h-3 shrink-0" aria-hidden="true" />
+                        <span className="truncate">Solana Pulse</span>
+                        {cgTokens.length > 0 && (
+                          <span
+                            className={`px-1.5 py-0.5 rounded-full text-[8.5px] font-bold border leading-none shrink-0 ${moodBadgeClass}`}
+                          >
+                            {marketMood.label}
+                          </span>
+                        )}
+                      </span>
+                      <CoinGeckoAttributionBadge variant="market" compact />
+                    </div>
+                    <button
+                      type="button"
+                      data-smartphone-pulse-open-check="true"
+                      onClick={() => openInPhone('token_check')}
+                      className="w-full px-2.5 py-2 hover:bg-white/[0.04] transition-colors text-left cursor-pointer"
+                    >
+                      <div className="grid grid-cols-3 gap-2">
+                        {pulseTokens.length > 0 ? (
+                          pulseTokens.map((t) => {
+                            const chg = t.price_change_percentage_24h ?? 0;
+                            const up = chg >= 0;
+                            return (
+                              <div key={t.id} className="min-w-0">
+                                <div className="flex items-center justify-between gap-1">
+                                  <span className="text-[10px] font-bold uppercase text-white truncate">
+                                    {t.symbol}
+                                  </span>
+                                  <span
+                                    className={`text-[9px] font-mono tabular-nums ${
+                                      up ? 'text-emerald-400' : 'text-rose-400'
+                                    }`}
+                                  >
+                                    {up ? '+' : ''}
+                                    {chg.toFixed(1)}%
+                                  </span>
+                                </div>
+                                <div className="text-[10.5px] font-mono tabular-nums text-slate-200 truncate">
+                                  $
+                                  {t.current_price < 0.01
+                                    ? t.current_price.toFixed(6)
+                                    : t.current_price.toFixed(2)}
+                                </div>
+                                <MiniSparklineSvg prices={t.sparkline_in_7d?.price} up={up} />
+                              </div>
+                            );
+                          })
+                        ) : (
+                          <div className="col-span-3 text-[10px] text-slate-400 py-0.5">
+                            {cgLoading
+                              ? 'Loading live Solana prices...'
+                              : 'Tap to run a Pre-Swap Token Check'}
+                          </div>
+                        )}
+                      </div>
+                    </button>
+                  </div>
                 </div>
                 )}
 
                 {/* 4-Column Squircle App Icon Grid */}
                 <div className="grid grid-cols-4 gap-x-2.5 gap-y-3 px-0.5 flex-1 content-start">
                   {(isGuestMode
-                    ? gridApps.filter((app) => app.id === 'city_map' || app.id === 'settings')
+                    ? gridApps.filter(
+                        (app) =>
+                          app.id === 'city_map' ||
+                          app.id === 'token_check' ||
+                          app.id === 'settings',
+                      )
                     : gridApps
                   ).map((app) => (
                     <button
@@ -580,8 +745,13 @@ export const SmartphoneOsModal: React.FC<SmartphoneOsModalProps> = ({
                       onClick={() => openInPhone('public')}
                       className="group flex flex-col items-center gap-1 cursor-pointer"
                     >
-                      <span className="w-11 h-11 rounded-[13px] bg-gradient-to-br from-rose-400 to-pink-600 shadow-md flex items-center justify-center transition-transform group-hover:scale-105 group-active:scale-95">
+                      <span className="relative w-11 h-11 rounded-[13px] bg-gradient-to-br from-rose-400 to-pink-600 shadow-md flex items-center justify-center transition-transform group-hover:scale-105 group-active:scale-95">
                         <Globe className="w-5 h-5 text-white stroke-[2]" />
+                        {onlinePeersCount > 0 && (
+                          <span className="absolute -top-1 -right-1 min-w-[16px] h-4 px-1 rounded-full bg-emerald-400 text-slate-950 text-[9px] font-bold flex items-center justify-center border border-white/70">
+                            {onlinePeersCount > 9 ? '9+' : onlinePeersCount}
+                          </span>
+                        )}
                       </span>
                       <span className="text-[9.5px] font-medium text-white/90">Public</span>
                     </button>
@@ -631,20 +801,16 @@ export const SmartphoneOsModal: React.FC<SmartphoneOsModalProps> = ({
                         }`}
                       >
                         <Users className="w-5 h-5 text-white stroke-[2]" />
-                        {pendingFriendRequestsCount > 0 ? (
+                        {pendingFriendRequestsCount > 0 && (
                           <span
                             data-smartphone-dock-friend-requests-badge="true"
                             className="absolute -top-1 -right-1 min-w-[16px] h-4 px-1 rounded-full bg-rose-500 text-white text-[9px] font-bold flex items-center justify-center border border-white/70"
                           >
                             {pendingFriendRequestsCount > 9 ? '9+' : pendingFriendRequestsCount}
                           </span>
-                        ) : onlinePeersCount > 0 ? (
-                          <span className="absolute -top-1 -right-1 min-w-[16px] h-4 px-1 rounded-full bg-emerald-400 text-slate-950 text-[9px] font-bold flex items-center justify-center border border-white/70">
-                            {onlinePeersCount > 9 ? '9+' : onlinePeersCount}
-                          </span>
-                        ) : null}
+                        )}
                       </span>
-                      <span className="text-[9.5px] font-medium text-white/90">Online</span>
+                      <span className="text-[9.5px] font-medium text-white/90">Contacts</span>
                     </button>
                   </div>
                 </div>
@@ -652,7 +818,21 @@ export const SmartphoneOsModal: React.FC<SmartphoneOsModalProps> = ({
               </div>
             ) : (
               <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
-                {renderAppContent(activeApp)}
+                {activeApp === 'token_check' ? (
+                  <TokenCheckPhoneApp
+                    onOpenInDex={
+                      onOpenDexForToken
+                        ? (mint, pool) => {
+                            onClose();
+                            onOpenDexForToken(mint, pool);
+                          }
+                        : undefined
+                    }
+                    onClose={onGoHome}
+                  />
+                ) : (
+                  renderAppContent(activeApp)
+                )}
               </div>
             )}
           </div>

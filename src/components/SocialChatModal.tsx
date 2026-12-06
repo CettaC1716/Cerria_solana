@@ -8,6 +8,7 @@ import {
   Mail,
   MailOpen,
   MessageCircle,
+  PhoneCall,
   Reply,
   Search,
   Send,
@@ -18,6 +19,17 @@ import {
   X,
 } from 'lucide-react';
 import { soundEngine } from '../game/audio';
+import {
+  createEmptyNpcClosenessStore,
+  type NpcClosenessStore,
+} from '../game/npcClosenessEngine';
+import type { CitizenJobKind } from '../game/cerriaCitizenJobs';
+import {
+  buildSocialJobNetworkSummary,
+  getCitizenJobCatalogEntrySafe,
+  resolveNpcLiveRoutineStatus,
+} from './socialJobNetworkUiHelper';
+import { getWeatherControlConfig } from '../game/cerriaWeatherSystem';
 import { CerriaSakuraTreeMark } from './WalletCurrencyCardStack';
 import {
   resolveDefaultPlayerPhotoUrl,
@@ -47,11 +59,19 @@ import {
   letterNeedsAnswer,
 } from '../lib/lettersRules';
 import { CERRIA_CITY_NAME } from '../lib/cerriaBrand';
-import { getNearBlocksTxUrl } from '../lib/nearClient';
+import {
+  formatShortSolanaAddress,
+  getSolscanTxUrl,
+  isValidSolanaAddress,
+} from '../lib/solanaConfig';
 import {
   mergeRealtimeSocialChatMessage,
   resolveBubbleStyle,
 } from '../game/cerriaRemotePresenceSync';
+import {
+  PUBLIC_CHAT_HISTORY_TTL_MS,
+  isPublicChatMessageActive,
+} from '../lib/worldChatFeedHelper';
 import { RoleBadgeCircle } from './RoleBadgeCircle';
 import {
   getPlayerRoleBadgeSpec,
@@ -185,6 +205,8 @@ interface SocialChatModalProps {
   onRemoveFriend?: (targetIdOrName: string) => void;
   onToggleFollowPlayer?: (user: NearbyEntityUser) => void;
   onOpenPlayerProfile?: (user: NearbyEntityUser) => void;
+  npcClosenessStore?: NpcClosenessStore;
+  onCallNpcForJob?: (kind: CitizenJobKind) => void;
 }
 
 export type SocialChatSubTab = 'online' | 'public' | 'private' | 'letters' | 'kai' | 'settings';
@@ -409,6 +431,8 @@ export const SocialChatModal: React.FC<SocialChatModalProps> = ({
   onRemoveFriend,
   onToggleFollowPlayer,
   onOpenPlayerProfile,
+  npcClosenessStore,
+  onCallNpcForJob,
 }) => {
   useNpcPortraitVersion();
   const [activeTab, setActiveTab] = useState<SocialChatSubTab>(lockedTab ?? initialTab ?? 'public');
@@ -428,7 +452,22 @@ export const SocialChatModal: React.FC<SocialChatModalProps> = ({
   const [friendRequestStatusMsg, setFriendRequestStatusMsg] = useState<string | null>(null);
   const [publicChatProfileDockUser, setPublicChatProfileDockUser] =
     useState<NearbyEntityUser | null>(null);
-  const [onlineSubView, setOnlineSubView] = useState<'online' | 'friends' | 'requests'>('online');
+  const [showPublicOnlinePeers, setShowPublicOnlinePeers] = useState(false);
+  const [onlineSubView, setOnlineSubView] = useState<'friends' | 'requests' | 'npc_work'>(
+    'friends',
+  );
+  const effectiveNpcClosenessStore = useMemo(
+    () => npcClosenessStore ?? createEmptyNpcClosenessStore(),
+    [npcClosenessStore],
+  );
+  const npcWorkSummary = useMemo(
+    () => buildSocialJobNetworkSummary(effectiveNpcClosenessStore),
+    [effectiveNpcClosenessStore],
+  );
+  const metWorkContacts = useMemo(
+    () => npcWorkSummary.contacts.filter((c) => c.hasMet),
+    [npcWorkSummary.contacts],
+  );
   const [lettersFilter, setLettersFilter] = useState<'all' | 'unread'>('all');
   // Official Letters exclude friend_request rows (which are routed cleanly to Online -> Requests)
   const officialLetters = useMemo(
@@ -479,6 +518,7 @@ export const SocialChatModal: React.FC<SocialChatModalProps> = ({
 
   useEffect(() => {
     if (effectiveTab !== 'letters') setOpenLetter(null);
+    if (effectiveTab !== 'public') setShowPublicOnlinePeers(false);
   }, [effectiveTab]);
 
   useEffect(() => {
@@ -597,7 +637,7 @@ export const SocialChatModal: React.FC<SocialChatModalProps> = ({
     [nearbyUsers, playerName, playerUid],
   );
 
-  // Debounced player search by name or NEAR handle (merges live peers + Supabase bb_profiles)
+  // Debounced player search by name or Solana wallet (merges live peers + Supabase profiles)
   useEffect(() => {
     const q = peopleSearchQuery.trim();
     if (!isOpen || (effectiveTab !== 'online' && effectiveTab !== 'private') || q.length < 1) {
@@ -897,10 +937,35 @@ export const SocialChatModal: React.FC<SocialChatModalProps> = ({
     }
   }, [normalizedMessages.length, isOpen, effectiveTab]);
 
+  const [publicExpiryNowMs, setPublicExpiryNowMs] = useState<number>(() => Date.now());
+
+  useEffect(() => {
+    setPublicExpiryNowMs(Date.now());
+  }, [normalizedMessages, isOpen, effectiveTab]);
+
   const publicMessages = useMemo(
-    () => normalizedMessages.filter((m) => m.type === 'public'),
-    [normalizedMessages],
+    () =>
+      normalizedMessages.filter(
+        (m) => m.type === 'public' && isPublicChatMessageActive(m, publicExpiryNowMs),
+      ),
+    [normalizedMessages, publicExpiryNowMs],
   );
+
+  useEffect(() => {
+    if (publicMessages.length === 0) return;
+    const oldestMs = publicMessages.reduce(
+      (min, m) => Math.min(min, m.createdAtMs ?? publicExpiryNowMs),
+      publicMessages[0].createdAtMs ?? publicExpiryNowMs,
+    );
+    const msUntilNextExpiry = Math.max(
+      1000,
+      oldestMs + PUBLIC_CHAT_HISTORY_TTL_MS - Date.now() + 50,
+    );
+    const timer = window.setTimeout(() => {
+      setPublicExpiryNowMs(Date.now());
+    }, msUntilNextExpiry);
+    return () => window.clearTimeout(timer);
+  }, [publicMessages, publicExpiryNowMs]);
 
   const privateMessages = useMemo(() => {
     if (!validSelectedPrivateUser) return [];
@@ -990,14 +1055,14 @@ export const SocialChatModal: React.FC<SocialChatModalProps> = ({
     { title: string; subtitle: string; icon: React.ReactNode; badgeBg: string }
   > = {
     online: {
-      title: 'Online Players',
-      subtitle: 'Connected citizens in zone',
+      title: 'Contacts',
+      subtitle: 'Friends, requests & NPCs',
       icon: <Users className="w-3.5 h-3.5 text-white stroke-[2.2]" aria-hidden="true" />,
       badgeBg: 'from-lime-400 to-emerald-500',
     },
     public: {
       title: 'Public Chat',
-      subtitle: 'All citizens room feed',
+      subtitle: 'All citizens room · 1h rolling reset',
       icon: <Globe className="w-3.5 h-3.5 text-white stroke-[2.2]" aria-hidden="true" />,
       badgeBg: 'from-rose-400 to-pink-600',
     },
@@ -1128,9 +1193,21 @@ export const SocialChatModal: React.FC<SocialChatModalProps> = ({
                 <span className="w-2 h-2 rounded-full bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.75)] shrink-0" />
               )}
               {effectiveTab === 'public' && (
-                <span className="px-2 py-0.5 rounded-full bg-white/10 text-white/75 border border-white/12 text-[9.5px] font-medium shrink-0">
-                  Live bubble
-                </span>
+                <button
+                  type="button"
+                  data-public-online-toggle="true"
+                  onClick={() => {
+                    soundEngine.playUiClick();
+                    setShowPublicOnlinePeers((prev) => !prev);
+                  }}
+                  className={`px-2.5 py-0.5 rounded-full border text-[9.5px] font-semibold cursor-pointer transition-colors shrink-0 ${
+                    showPublicOnlinePeers
+                      ? 'bg-emerald-400 text-slate-950 border-emerald-300'
+                      : 'bg-white/10 hover:bg-white/18 text-white/85 border-white/15'
+                  }`}
+                >
+                  {realHumanOnlinePeers.length} online
+                </button>
               )}
             </div>
           </>
@@ -1186,30 +1263,35 @@ export const SocialChatModal: React.FC<SocialChatModalProps> = ({
                 </>
               )}
             </div>
-            {lockedTab === 'online' && (
-              <div className="flex items-center gap-1.5 shrink-0">
-                {effectivePendingIncomingRequests.length > 0 && (
-                  <button
-                    type="button"
-                    data-online-header-requests-pill="true"
-                    onClick={() => {
-                      soundEngine.playUiTabSwitch(1);
-                      setOnlineSubView('requests');
-                    }}
-                    className="px-2 py-0.5 rounded-full bg-rose-500 hover:bg-rose-400 text-white text-[10px] font-semibold cursor-pointer transition-colors"
-                  >
-                    {effectivePendingIncomingRequests.length} req
-                  </button>
-                )}
-                <span className="px-2.5 py-0.5 rounded-full bg-emerald-400/20 text-emerald-200 border border-emerald-300/25 text-[10px] font-semibold">
-                  {realHumanOnlinePeers.length} {realHumanOnlinePeers.length === 1 ? 'peer' : 'peers'}
-                </span>
-              </div>
+            {lockedTab === 'online' && effectivePendingIncomingRequests.length > 0 && (
+              <button
+                type="button"
+                data-online-header-requests-pill="true"
+                onClick={() => {
+                  soundEngine.playUiTabSwitch(1);
+                  setOnlineSubView('requests');
+                }}
+                className="px-2 py-0.5 rounded-full bg-rose-500 hover:bg-rose-400 text-white text-[10px] font-semibold cursor-pointer transition-colors shrink-0"
+              >
+                {effectivePendingIncomingRequests.length} req
+              </button>
             )}
             {lockedTab === 'public' && (
-              <span className="px-2 py-0.5 rounded-full bg-white/10 text-white/75 border border-white/12 text-[9.5px] font-medium shrink-0">
-                Live bubble
-              </span>
+              <button
+                type="button"
+                data-public-online-toggle="true"
+                onClick={() => {
+                  soundEngine.playUiClick();
+                  setShowPublicOnlinePeers((prev) => !prev);
+                }}
+                className={`px-2.5 py-0.5 rounded-full border text-[9.5px] font-semibold cursor-pointer transition-colors shrink-0 ${
+                  showPublicOnlinePeers
+                    ? 'bg-emerald-400 text-slate-950 border-emerald-300'
+                    : 'bg-white/10 hover:bg-white/18 text-white/85 border-white/15'
+                }`}
+              >
+                {realHumanOnlinePeers.length} online
+              </button>
             )}
             {lockedTab === 'letters' && lettersUnreadCount > 0 && (
               <span className="px-2 py-0.5 rounded-full bg-rose-500 text-white text-[10px] font-semibold shrink-0">
@@ -1226,7 +1308,7 @@ export const SocialChatModal: React.FC<SocialChatModalProps> = ({
             <div className={`flex items-center flex-wrap min-w-0 ${embeddedInPhone ? 'gap-1' : 'gap-1.5'}`}>
               {(
                 [
-                  { id: 'online', label: 'Online' },
+                  { id: 'online', label: 'Contacts' },
                   { id: 'public', label: 'Public' },
                   { id: 'private', label: 'Private' },
                   { id: 'letters', label: 'Letters' },
@@ -1361,15 +1443,13 @@ export const SocialChatModal: React.FC<SocialChatModalProps> = ({
                     const formatFriendlyHandle = (raw?: string | null): string => {
                       const clean = String(raw || '').trim();
                       if (!clean) return '';
-                      const lower = clean.toLowerCase();
-                      if (
-                        lower.endsWith('.cerria-social.testnet') ||
-                        lower.endsWith('.buddiesblitz.testnet')
-                      ) {
-                        return `@${clean.split('.')[0]}`;
+                      if (isValidSolanaAddress(clean)) {
+                        return formatShortSolanaAddress(clean, 5, 5);
                       }
-                      if (lower === 'cerria-social.testnet') return 'Cerria City';
-                      if (lower === 'treasury.cerria-social.testnet') return 'Cerria City Bank';
+                      const lower = clean.toLowerCase();
+                      if (lower === 'cerria-city' || lower === 'cerria-treasury') {
+                        return 'Cerria City Bank';
+                      }
                       return clean;
                     };
                     return (
@@ -1523,17 +1603,17 @@ export const SocialChatModal: React.FC<SocialChatModalProps> = ({
                           <div className="flex items-center gap-2 flex-wrap">
                             {openLetter.txHash && (
                               <a
-                                href={getNearBlocksTxUrl(openLetter.txHash, 'testnet')}
+                                href={getSolscanTxUrl(openLetter.txHash)}
                                 target="_blank"
                                 rel="noopener noreferrer"
                                 className="inline-flex items-center gap-1 text-[9.5px] font-semibold text-violet-700 hover:underline"
                               >
-                                View Receipt ↗
+                                View on Solscan ↗
                               </a>
                             )}
                             {openLetter.payload.paymentTx && (
                               <a
-                                href={getNearBlocksTxUrl(openLetter.payload.paymentTx, 'testnet')}
+                                href={getSolscanTxUrl(openLetter.payload.paymentTx)}
                                 target="_blank"
                                 rel="noopener noreferrer"
                                 className="inline-flex items-center gap-1 text-[9.5px] font-semibold text-violet-700 hover:underline"
@@ -1873,12 +1953,12 @@ export const SocialChatModal: React.FC<SocialChatModalProps> = ({
             );
           })()}
 
-          {/* 1. ONLINE / FRIENDS / REQUESTS SUB-TAB */}
+          {/* 1. CONTACTS (FRIENDS · REQUESTS · NPC) */}
           {effectiveTab === 'online' && (
             <div className="flex-1 flex flex-col min-h-0">
               {renderPeopleSearchBox()}
 
-              {/* 3-Way Sub-View Switcher: Online · Friends · Requests */}
+              {/* 3-Way Sub-View Switcher: Friends · Req · NPC */}
               <div
                 data-online-subview-bar="true"
                 className={`mb-2 grid grid-cols-3 gap-1 p-1 rounded-2xl border shrink-0 ${
@@ -1890,12 +1970,6 @@ export const SocialChatModal: React.FC<SocialChatModalProps> = ({
                 {(
                   [
                     {
-                      id: 'online' as const,
-                      label: 'Online',
-                      count: realHumanOnlinePeers.length,
-                      isAlert: false,
-                    },
-                    {
                       id: 'friends' as const,
                       label: 'Friends',
                       count: socialGraph.friends.length,
@@ -1903,9 +1977,15 @@ export const SocialChatModal: React.FC<SocialChatModalProps> = ({
                     },
                     {
                       id: 'requests' as const,
-                      label: 'Requests',
+                      label: 'Req',
                       count: effectivePendingIncomingRequests.length,
                       isAlert: effectivePendingIncomingRequests.length > 0,
+                    },
+                    {
+                      id: 'npc_work' as const,
+                      label: 'NPC',
+                      count: metWorkContacts.length,
+                      isAlert: false,
                     },
                   ] as const
                 ).map((sub) => {
@@ -1952,205 +2032,6 @@ export const SocialChatModal: React.FC<SocialChatModalProps> = ({
                 })}
               </div>
 
-              {onlineSubView === 'online' && (
-                <>
-                  {!privacySettings.appearOnline && (
-                    <div
-                      data-social-appear-offline-banner="true"
-                      className={`mb-2 px-3 py-1.5 rounded-xl border text-[11px] font-medium ${
-                        isPhoneGlassMode
-                          ? 'bg-white/[0.08] border-white/15 text-white/75'
-                          : 'bg-slate-100 border-slate-200 text-slate-600'
-                      }`}
-                    >
-                      You appear offline to other players.
-                    </div>
-                  )}
-                  <div className="flex-1 overflow-y-auto space-y-2 pr-0.5">
-                    {realHumanOnlinePeers.length === 0 ? (
-                      <div
-                        data-social-online-empty="true"
-                        className={`h-44 rounded-2xl flex flex-col items-center justify-center text-center p-5 border border-dashed text-xs font-medium ${
-                          isPhoneGlassMode
-                            ? 'bg-white/10 border-white/25 text-white/75'
-                            : 'bg-white/80 border-slate-300 text-slate-500'
-                        }`}
-                      >
-                        No other real human players are currently online in this zone.
-                      </div>
-                    ) : (
-                      [...realHumanOnlinePeers]
-                        .sort((a, b) => {
-                          const aFriend = isFriendWith(
-                            socialGraph,
-                            a.nearAccountId || a.id,
-                            simplifyDisplayName(a.name),
-                          )
-                            ? 1
-                            : 0;
-                          const bFriend = isFriendWith(
-                            socialGraph,
-                            b.nearAccountId || b.id,
-                            simplifyDisplayName(b.name),
-                          )
-                            ? 1
-                            : 0;
-                          if (aFriend !== bFriend) return bFriend - aFriend;
-                          return a.distance - b.distance;
-                        })
-                        .map((u) => {
-                          const isSelected = validSelectedPrivateUser?.id === u.id;
-                          const peerLookupId = u.nearAccountId || u.id;
-                          const peerCleanName = simplifyDisplayName(u.name);
-                          const isFriend = isFriendWith(socialGraph, peerLookupId, peerCleanName);
-                          const isBlocked = isPlayerBlocked(
-                            privacySettings.blockedPlayers,
-                            peerLookupId,
-                            peerCleanName,
-                          );
-                          const isPending = hasPendingOutgoingFriendRequest(
-                            socialGraph,
-                            peerLookupId,
-                            peerCleanName,
-                          );
-                          const canAddFriend = canShowAddFriendAction({
-                            isSelf: u.isSelf,
-                            isNpc: u.isNpc,
-                            isBlocked,
-                            isFriend,
-                            allowFriendRequests: u.allowFriendRequests,
-                          });
-                          const pmCheck = canSendPrivateMessageTo({
-                            localSettings: privacySettings,
-                            recipientId: peerLookupId,
-                            recipientName: u.name,
-                            recipientPrivateMessages: u.privateMessages,
-                            isFriend,
-                          });
-                          return (
-                            <div
-                              key={String(u.id)}
-                              onClick={() => {
-                                if (!pmCheck.allowed) return;
-                                soundEngine.playUiClick();
-                                onSelectPrivateUser(u);
-                                if (isPhoneGlassMode && onSwitchPhoneApp) {
-                                  onSwitchPhoneApp('messages');
-                                } else {
-                                  setActiveTab('private');
-                                }
-                              }}
-                              className={`p-3 rounded-2xl border transition-all flex items-center justify-between gap-2 ${
-                                pmCheck.allowed ? 'cursor-pointer' : 'opacity-80 cursor-default'
-                              } ${
-                                isSelected
-                                  ? 'bg-sky-50 border-sky-300 shadow-sm ring-1 ring-sky-200'
-                                  : 'bg-white hover:bg-slate-50/90 border-slate-200/80 shadow-xs'
-                              }`}
-                            >
-                              <div className="flex items-center gap-2.5 min-w-0">
-                                <button
-                                  type="button"
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    soundEngine.playUiClick();
-                                    onOpenPlayerProfile?.(u);
-                                  }}
-                                  title={`View ${peerCleanName}'s profile`}
-                                  className="relative shrink-0 cursor-pointer"
-                                >
-                                  <img
-                                    src={resolvePeerPortraitUrl(u)}
-                                    alt={peerCleanName}
-                                    draggable={false}
-                                    className="w-8 h-8 rounded-full object-cover object-top ring-1 ring-slate-200"
-                                  />
-                                  <span className="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-emerald-500 ring-2 ring-white" />
-                                </button>
-                                <div className="truncate">
-                                  <div className="text-xs font-semibold text-slate-900 truncate flex items-center gap-1.5">
-                                    <span className="truncate">{peerCleanName}</span>
-                                    {isFriend && (
-                                      <span
-                                        data-online-friend-badge="true"
-                                        className="px-1.5 py-0.5 rounded-full bg-emerald-100 text-emerald-700 border border-emerald-200 text-[9.5px] font-semibold shrink-0"
-                                      >
-                                        Friend
-                                      </span>
-                                    )}
-                                  </div>
-                                  <div className="text-[10.5px] text-slate-500 truncate">
-                                    {getPlayerRoleBadgeSpec(u.roleBadge).label} · {u.distance}m away
-                                  </div>
-                                </div>
-                              </div>
-
-                              <div className="flex items-center gap-1.5 shrink-0">
-                                {canAddFriend && onSendFriendRequest && (
-                                  <button
-                                    type="button"
-                                    data-online-add-friend-btn={String(peerLookupId)}
-                                    disabled={isPending}
-                                    onClick={(e) => {
-                                      e.stopPropagation();
-                                      void triggerSendFriendRequest(u);
-                                    }}
-                                    className={`px-2.5 py-1 rounded-full font-semibold text-[10px] shadow-xs transition-colors shrink-0 inline-flex items-center gap-1 ${
-                                      isPending
-                                        ? 'bg-slate-200 text-slate-500 cursor-default'
-                                        : 'bg-indigo-500 hover:bg-indigo-600 text-white cursor-pointer'
-                                    }`}
-                                  >
-                                    {isPending ? (
-                                      <span>Sent</span>
-                                    ) : (
-                                      <>
-                                        <UserPlus className="w-3 h-3" aria-hidden="true" />
-                                        <span>Add</span>
-                                      </>
-                                    )}
-                                  </button>
-                                )}
-
-                                <button
-                                  type="button"
-                                  disabled={!pmCheck.allowed}
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    if (!pmCheck.allowed) return;
-                                    soundEngine.playUiClick();
-                                    onSelectPrivateUser(u);
-                                    if (isPhoneGlassMode && onSwitchPhoneApp) {
-                                      onSwitchPhoneApp('messages');
-                                    } else {
-                                      setActiveTab('private');
-                                    }
-                                  }}
-                                  className={`px-2.5 py-1 rounded-full font-semibold text-[10.5px] shadow-xs transition-colors shrink-0 ${
-                                    pmCheck.allowed
-                                      ? 'bg-sky-500 hover:bg-sky-600 text-white cursor-pointer'
-                                      : 'bg-slate-200 text-slate-500 cursor-not-allowed'
-                                  }`}
-                                >
-                                  <span>
-                                    {pmCheck.reason === 'blocked'
-                                      ? 'Blocked'
-                                      : pmCheck.reason === 'recipient_disabled'
-                                        ? 'Messages off'
-                                        : pmCheck.reason === 'recipient_friends_only'
-                                          ? 'Friends only'
-                                          : 'Message'}
-                                  </span>
-                                </button>
-                              </div>
-                            </div>
-                          );
-                        })
-                    )}
-                  </div>
-                </>
-              )}
-
               {onlineSubView === 'friends' && (
                 <div
                   data-online-friends-list="true"
@@ -2166,9 +2047,6 @@ export const SocialChatModal: React.FC<SocialChatModalProps> = ({
                       }`}
                     >
                       <div className="font-semibold">No friends yet</div>
-                      <p className="text-[11px] opacity-80 leading-relaxed">
-                        Add players from the Online tab or search above to build your friend list.
-                      </p>
                     </div>
                   ) : (
                     [...socialGraph.friends]
@@ -2272,9 +2150,6 @@ export const SocialChatModal: React.FC<SocialChatModalProps> = ({
                       }`}
                     >
                       <div className="font-semibold">No friend requests</div>
-                      <p className="text-[11px] opacity-80 leading-relaxed">
-                        Incoming friend requests and your pending sent requests will appear here.
-                      </p>
                     </div>
                   ) : (
                     <>
@@ -2445,6 +2320,146 @@ export const SocialChatModal: React.FC<SocialChatModalProps> = ({
                   )}
                 </div>
               )}
+
+              {onlineSubView === 'npc_work' && (
+                <div
+                  data-online-npc-work-list="true"
+                  className="flex-1 overflow-y-auto space-y-2.5 pr-0.5"
+                >
+                  {metWorkContacts.length === 0 ? (
+                    <div
+                      className={`h-44 rounded-2xl flex items-center justify-center p-5 border border-dashed text-center ${
+                        isPhoneGlassMode
+                          ? 'bg-white/10 border-white/25 text-white/80'
+                          : 'bg-white/90 border-slate-300 text-slate-600'
+                      }`}
+                    >
+                      <div className="text-xs font-semibold">No NPC Contact yet</div>
+                    </div>
+                  ) : (
+                    metWorkContacts.map((contact) => {
+                      const portraitUrl = resolveNpcPhotoUrl(contact.citizenId, 'avatar');
+                      const liveRoutine = resolveNpcLiveRoutineStatus(
+                        contact.npcId,
+                        getWeatherControlConfig().timeOfDayHours,
+                      );
+                      const isMerchantContact =
+                        contact.npcId === 'hana' ||
+                        contact.npcId === 'kai' ||
+                        contact.npcId === 'nadia';
+                      return (
+                        <div
+                          key={contact.npcId}
+                          data-npc-work-contact={contact.npcId}
+                          className={`rounded-2xl p-3 border space-y-2 ${
+                            isPhoneGlassMode
+                              ? 'bg-white/[0.09] border-white/15 text-white'
+                              : 'bg-white border-slate-200 text-slate-900 shadow-xs'
+                          }`}
+                        >
+                          <button
+                            type="button"
+                            onClick={() => {
+                              soundEngine.playUiClick();
+                              onOpenPlayerProfile?.({
+                                id: contact.citizenId,
+                                name: contact.name,
+                                distance: 999,
+                                isNpc: true,
+                                isMerchant: isMerchantContact,
+                                status: contact.role,
+                              });
+                            }}
+                            title={`View ${contact.name}'s profile`}
+                            className="w-full flex items-center gap-2.5 min-w-0 text-left group cursor-pointer"
+                          >
+                            <img
+                              src={portraitUrl}
+                              alt={contact.name}
+                              draggable={false}
+                              className="w-10 h-10 rounded-full object-cover object-top ring-1 ring-emerald-400/50 group-hover:ring-sky-300 transition-all shrink-0"
+                            />
+                            <div className="min-w-0 flex-1">
+                              <div className="text-xs font-bold truncate group-hover:text-sky-200 transition-colors">
+                                {contact.name}
+                              </div>
+                              <div
+                                className={`text-[10px] truncate ${
+                                  isPhoneGlassMode ? 'text-white/65' : 'text-slate-500'
+                                }`}
+                              >
+                                {contact.role}
+                              </div>
+                              {liveRoutine && (
+                                <div
+                                  className={`text-[9.5px] truncate mt-0.5 ${
+                                    liveRoutine.isSurpriseDetour
+                                      ? isPhoneGlassMode
+                                        ? 'text-amber-300 font-semibold'
+                                        : 'text-amber-600 font-semibold'
+                                      : liveRoutine.shiftKind === 'off_duty'
+                                        ? isPhoneGlassMode
+                                          ? 'text-sky-200/85'
+                                          : 'text-sky-700'
+                                        : isPhoneGlassMode
+                                          ? 'text-emerald-200/85'
+                                          : 'text-emerald-700'
+                                  }`}
+                                >
+                                  {liveRoutine.isSurpriseDetour
+                                    ? `Surprise detour: ${liveRoutine.locationLabel}`
+                                    : liveRoutine.shiftKind === 'off_duty'
+                                      ? `Off-duty: ${liveRoutine.locationLabel}`
+                                      : `On duty: ${liveRoutine.locationLabel}`}
+                                </div>
+                              )}
+                            </div>
+                          </button>
+
+                          <div className="space-y-1.5">
+                            {contact.unlockedJobs.map((jobAccess) => {
+                              if (jobAccess.jobId === 'cafe_glasshouse') return null;
+                              const jobMeta = getCitizenJobCatalogEntrySafe(jobAccess.jobId);
+                              return (
+                                <div
+                                  key={jobAccess.jobId}
+                                  className={`flex items-center justify-between gap-2 rounded-xl px-2.5 py-2 border ${
+                                    isPhoneGlassMode
+                                      ? 'bg-slate-950/45 border-white/10'
+                                      : 'bg-slate-50 border-slate-200/80'
+                                  }`}
+                                >
+                                  <div className="min-w-0">
+                                    <div className="text-[11px] font-semibold truncate">
+                                      {jobMeta.shortTitle}
+                                    </div>
+                                    <div className="text-[10px] font-mono tabular-nums text-emerald-400">
+                                      {jobAccess.scaledPayRangeLabel}
+                                    </div>
+                                  </div>
+                                  <button
+                                    type="button"
+                                    data-npc-contact-call-job={jobAccess.jobId}
+                                    onClick={() => {
+                                      soundEngine.playUiConfirm();
+                                      onCallNpcForJob?.(jobAccess.jobId as CitizenJobKind);
+                                      onClose();
+                                    }}
+                                    className="px-3 py-1.5 rounded-full bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-[10.5px] font-bold inline-flex items-center gap-1 cursor-pointer active:scale-95 transition-all shrink-0"
+                                  >
+                                    <PhoneCall className="w-3 h-3" aria-hidden="true" />
+                                    <span>Ask for Work</span>
+                                  </button>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      );
+                    })
+                  )}
+                </div>
+              )}
             </div>
           )}
 
@@ -2454,7 +2469,96 @@ export const SocialChatModal: React.FC<SocialChatModalProps> = ({
               {!isPhoneGlassMode && (
                 <div className="mb-2 flex items-center justify-between text-[11px] font-semibold text-slate-500 px-1">
                   <span>All citizens room feed</span>
-                  <span className="text-[10px] font-medium text-slate-400">Overhead bubble active</span>
+                  <button
+                    type="button"
+                    data-public-online-toggle="true"
+                    onClick={() => {
+                      soundEngine.playUiClick();
+                      setShowPublicOnlinePeers((prev) => !prev);
+                    }}
+                    className="text-[10px] font-semibold text-emerald-600 hover:text-emerald-700 cursor-pointer"
+                  >
+                    {realHumanOnlinePeers.length} online
+                  </button>
+                </div>
+              )}
+
+              {showPublicOnlinePeers && (
+                <div
+                  data-public-online-drawer="true"
+                  className={`mb-2 rounded-2xl border p-2 space-y-1.5 max-h-40 overflow-y-auto shrink-0 ${
+                    isPhoneGlassMode
+                      ? 'bg-white/[0.08] border-white/15 text-white'
+                      : 'bg-white border-slate-200 text-slate-900'
+                  }`}
+                >
+                  <div className="flex items-center justify-between px-1">
+                    <span
+                      className={`text-[10px] font-semibold uppercase tracking-wide ${
+                        isPhoneGlassMode ? 'text-white/65' : 'text-slate-500'
+                      }`}
+                    >
+                      Online Citizens ({realHumanOnlinePeers.length})
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setShowPublicOnlinePeers(false)}
+                      aria-label="Close online list"
+                      className={`p-0.5 rounded-full cursor-pointer ${
+                        isPhoneGlassMode
+                          ? 'text-white/60 hover:text-white'
+                          : 'text-slate-400 hover:text-slate-700'
+                      }`}
+                    >
+                      <X className="w-3 h-3" aria-hidden="true" />
+                    </button>
+                  </div>
+                  {realHumanOnlinePeers.length === 0 ? (
+                    <div
+                      className={`px-2 py-2 text-[11px] text-center ${
+                        isPhoneGlassMode ? 'text-white/60' : 'text-slate-500'
+                      }`}
+                    >
+                      No other players online
+                    </div>
+                  ) : (
+                    realHumanOnlinePeers.map((peer) => {
+                      const peerClean = simplifyDisplayName(peer.name);
+                      return (
+                        <button
+                          key={String(peer.id)}
+                          type="button"
+                          onClick={() => {
+                            soundEngine.playUiClick();
+                            setPublicChatProfileDockUser(peer);
+                            setShowPublicOnlinePeers(false);
+                          }}
+                          className={`w-full px-2.5 py-1.5 rounded-xl flex items-center justify-between gap-2 text-left cursor-pointer transition-colors ${
+                            isPhoneGlassMode
+                              ? 'bg-white/[0.06] hover:bg-white/[0.14]'
+                              : 'bg-slate-50 hover:bg-slate-100'
+                          }`}
+                        >
+                          <span className="flex items-center gap-2 min-w-0">
+                            <img
+                              src={resolvePeerPortraitUrl(peer)}
+                              alt={peerClean}
+                              draggable={false}
+                              className="w-6 h-6 rounded-full object-cover object-top shrink-0"
+                            />
+                            <span className="text-[11px] font-semibold truncate">{peerClean}</span>
+                          </span>
+                          <span
+                            className={`text-[10px] shrink-0 ${
+                              isPhoneGlassMode ? 'text-white/55' : 'text-slate-500'
+                            }`}
+                          >
+                            {peer.distance}m
+                          </span>
+                        </button>
+                      );
+                    })
+                  )}
                 </div>
               )}
 
@@ -2465,7 +2569,7 @@ export const SocialChatModal: React.FC<SocialChatModalProps> = ({
                       isPhoneGlassMode ? 'text-white/70' : 'text-slate-400'
                     }`}
                   >
-                    No public messages yet. Say hello to everyone in the room!
+                    No public messages yet
                   </div>
                 ) : (
                   publicMessages.map((msg) => {
@@ -2780,7 +2884,7 @@ export const SocialChatModal: React.FC<SocialChatModalProps> = ({
                     </span>
                   )}
                 </span>
-                {realHumanOnlinePeers.length > 0 && (
+                {!validSelectedPrivateUser && (
                   <button
                     type="button"
                     onClick={() => {
@@ -2797,7 +2901,7 @@ export const SocialChatModal: React.FC<SocialChatModalProps> = ({
                         : 'bg-white hover:bg-sky-50 text-slate-600 hover:text-sky-700 border-slate-200/80'
                     }`}
                   >
-                    <span>Online ({realHumanOnlinePeers.length})</span>
+                    <span>Contacts</span>
                   </button>
                 )}
               </div>
@@ -2903,12 +3007,8 @@ export const SocialChatModal: React.FC<SocialChatModalProps> = ({
                             : 'bg-white/80 border-slate-300 text-slate-500'
                         }`}
                       >
-                        <div className="font-semibold">No private chats or friends yet</div>
-                        <p className="text-[11px] opacity-80 leading-relaxed">
-                          Search for a player above, tap someone in the city, or check the Online
-                          list to start a private whisper.
-                        </p>
-                      </div>
+                      <div className="font-semibold">No private chats yet</div>
+                    </div>
                     ) : socialGraph.friends.length > 0 ? (
                       <>
                         {privateConversationThreads.length > 0 && (

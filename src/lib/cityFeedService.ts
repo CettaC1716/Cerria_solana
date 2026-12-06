@@ -1,5 +1,5 @@
 import type { RealtimeChannel } from '@supabase/supabase-js';
-import { resolveApiUrl } from './nearClient';
+import { resolveApiUrl } from './apiUrl';
 import { supabase } from './supabaseClient';
 
 export interface CityFeedComment {

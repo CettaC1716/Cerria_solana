@@ -117,6 +117,17 @@ function writeStoredSelfieGallery(shots: StoredSelfieShot[]): void {
   }
 }
 
+export interface CitySelfiePhotoJobStatus {
+  landmarkLabel: string;
+  districtLabel: string;
+  distanceM: number;
+  inRange: boolean;
+  capturedCount: number;
+  totalCount: number;
+  requestedTimeLabel: string;
+  isBonusLightingNow: boolean;
+}
+
 export interface CitySelfieCameraOverlayProps {
   isOpen: boolean;
   locationLabel: string;
@@ -129,6 +140,8 @@ export interface CitySelfieCameraOverlayProps {
   onStopQuickPose: () => void;
   onTriggerEmote: (emoteId: string) => void;
   onStopEmote: () => void;
+  photoJobStatus?: CitySelfiePhotoJobStatus | null;
+  onPhotoJobCaptured?: () => { captured: boolean; message?: string; completed?: boolean } | void;
   onClose: () => void;
 }
 
@@ -143,6 +156,8 @@ export const CitySelfieCameraOverlay: React.FC<CitySelfieCameraOverlayProps> = (
   onTriggerQuickPose,
   onStopQuickPose,
   onStopEmote,
+  photoJobStatus = null,
+  onPhotoJobCaptured,
   onClose,
 }) => {
   const [framing, setFraming] = useState<CitySelfieFraming>('selfie');
@@ -293,13 +308,25 @@ export const CitySelfieCameraOverlay: React.FC<CitySelfieCameraOverlayProps> = (
               writeStoredSelfieGallery(next);
               return next;
             });
-            setFeedCaption(`Selfie at ${locationLabel}`);
+            const jobResult = onPhotoJobCaptured?.();
+            if (jobResult?.captured && jobResult.message) {
+              showToast(jobResult.message);
+            }
+            if (jobResult?.completed) {
+              setReviewShot(null);
+              return;
+            }
+            setFeedCaption(
+              photoJobStatus?.inRange
+                ? `${photoJobStatus.landmarkLabel} · Cerria Feature`
+                : `Selfie at ${locationLabel}`,
+            );
             setReviewShot(shot);
           },
         },
       }),
     );
-  }, [aspect, activeFilter, locationLabel, showToast]);
+  }, [aspect, activeFilter, locationLabel, showToast, onPhotoJobCaptured, photoJobStatus]);
 
   const handleShutterPress = useCallback(() => {
     if (countdown !== null) {
@@ -602,6 +629,55 @@ export const CitySelfieCameraOverlay: React.FC<CitySelfieCameraOverlayProps> = (
           </button>
         </div>
       </div>
+
+      {/* Photojournalist Assignment Viewfinder Target Bar */}
+      {photoJobStatus && !reviewShot && (
+        <div
+          data-photo-job-viewfinder-bar="true"
+          className="fixed left-1/2 -translate-x-1/2 top-14 z-[74] pointer-events-none px-3 w-full max-w-[540px] flex justify-center"
+        >
+          <div
+            className={`px-3.5 py-2 rounded-xl bg-[#0d1118]/88 border text-xs shadow-[0_10px_28px_rgba(0,0,0,0.45)] flex flex-wrap items-center justify-center gap-x-2.5 gap-y-0.5 tabular-nums ${
+              photoJobStatus.inRange
+                ? 'border-rose-400/75 text-white'
+                : 'border-white/18 text-white/85'
+            }`}
+          >
+            <span className="font-bold uppercase tracking-wide text-rose-300 whitespace-nowrap">
+              Landmark Snap ({photoJobStatus.capturedCount}/{photoJobStatus.totalCount})
+            </span>
+            <span className="text-white/35" aria-hidden="true">
+              ·
+            </span>
+            <span className="font-semibold text-white whitespace-nowrap">
+              {photoJobStatus.landmarkLabel}
+            </span>
+            <span className="text-white/35" aria-hidden="true">
+              ·
+            </span>
+            <span
+              className={`font-semibold whitespace-nowrap ${
+                photoJobStatus.inRange ? 'text-emerald-300' : 'text-amber-300'
+              }`}
+            >
+              {photoJobStatus.inRange
+                ? 'Target Locked — Press Shutter'
+                : `Move closer (${Math.round(photoJobStatus.distanceM)}m)`}
+            </span>
+            <span className="text-white/35 hidden sm:inline" aria-hidden="true">
+              ·
+            </span>
+            <span
+              className={`hidden sm:inline font-medium whitespace-nowrap ${
+                photoJobStatus.isBonusLightingNow ? 'text-amber-300' : 'text-white/60'
+              }`}
+            >
+              {photoJobStatus.requestedTimeLabel}{' '}
+              {photoJobStatus.isBonusLightingNow ? '(+20 CB Bonus Ready)' : '(Anytime OK)'}
+            </span>
+          </div>
+        </div>
+      )}
 
       {/* Confirmation Toast */}
       {actionToast && (

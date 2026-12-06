@@ -36,6 +36,7 @@ import {
 } from '../game/cerriaGiftShowcase3DBuilder';
 import type { CafeMenuItemId } from '../game/cerriaCafeRules';
 import { GLOW_STUDIO_SALON_GLB_PATH } from '../game/cerriaBeautySalonBuilder';
+import { closeGlowStudioSalonEntryDoor } from '../game/cerriaCentralPlazaGlbOptimizer';
 import {
   BITES_SIPS_PAVILION_GLB_PATH,
   VINTAGE_CAFE_GLB_PATH,
@@ -2308,6 +2309,7 @@ function loadCachedDioramaBuildingGlb(glbPath: string): Promise<THREE.Group | nu
       glbPath,
       (gltf) => {
         const root = gltf.scene;
+        closeGlowStudioSalonEntryDoor(root);
         root.updateMatrixWorld(true);
         // Normalize & center building footprint at origin (y = 0 at base)
         const box = new THREE.Box3().setFromObject(root);

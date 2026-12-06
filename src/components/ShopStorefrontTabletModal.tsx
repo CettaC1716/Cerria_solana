@@ -38,6 +38,17 @@ import {
   type HarborFishMarketPanelProps,
 } from './HarborFishMarketPanel';
 import { GiftItemArtwork, resolveGiftVisualKindFromStoreItem } from './GiftItemArtwork';
+import { CoinGeckoAttributionBadge } from './CoinGeckoAttributionBadge';
+import {
+  DEFAULT_FALLBACK_SOL_USD,
+  SOLANA_CONFIG,
+  formatShortSolanaAddress,
+  isValidSolanaAddress,
+  respiteToSol,
+  respiteToUsd,
+} from '../lib/solanaConfig';
+import { fetchSolanaSimplePrices } from '../lib/coingecko';
+import { buildCerriaBlinkShareUrl } from '../lib/solanaPay';
 import {
   clearWalletPinUnlockSession,
   DEFAULT_WALLET_PIN_SESSION_DURATION,
@@ -134,6 +145,8 @@ export interface ShopStorefrontTabletModalProps {
   ownerAccountId: string;
   visitorAccountId: string;
   respiteBalance: number;
+  /** Optional live CoinGecko SOL/USD spot price. */
+  solUsdPrice?: number;
   /** Player CERCOIN balance — CERCOIN-denominated listings (West Plaza wardrobe outfits) settle against it. */
   cercoinBalance?: number;
   ownedMerchantItemIds: readonly string[];
@@ -197,7 +210,7 @@ export interface ShopStorefrontTabletModalProps {
   initialHarborDepartment?: BeachfrontHarborDepartmentId | null;
   /** Live Fish Bucket & Harbor Board props for Kai's Beachfront Harbor Fish Market tab. */
   harborFishMarketProps?: HarborFishMarketPanelProps;
-  /** Opens Smartphone Wallet Swap tab with Hana's 2-step NEAR -> RESPITE guide. */
+  /** Opens Smartphone Wallet Swap tab with Hana's 2-step SOL / USDC -> RESPITE guide. */
   onOpenSwapRespiteGuide?: () => void;
 }
 
@@ -1038,6 +1051,7 @@ export const ShopStorefrontTabletModal: React.FC<ShopStorefrontTabletModalProps>
   ownerAccountId,
   visitorAccountId,
   respiteBalance,
+  solUsdPrice: solUsdPriceProp,
   cercoinBalance = 0,
   ownedMerchantItemIds,
   ownedApparelIds = [],
@@ -1065,6 +1079,31 @@ export const ShopStorefrontTabletModal: React.FC<ShopStorefrontTabletModalProps>
   const isCentralPlazaHub = lotId === 'CENTRAL-PLAZA';
   const isBeachfrontHarborHub = lotId === 'BEACHFRONT-HARBOR';
   const isDistrictHub = isWestPlazaHub || isCentralPlazaHub || isBeachfrontHarborHub;
+  const [liveSolUsd, setLiveSolUsd] = useState<number>(
+    solUsdPriceProp && solUsdPriceProp > 0 ? solUsdPriceProp : DEFAULT_FALLBACK_SOL_USD,
+  );
+  useEffect(() => {
+    if (solUsdPriceProp && solUsdPriceProp > 0) {
+      setLiveSolUsd(solUsdPriceProp);
+      return;
+    }
+    let cancelled = false;
+    void fetchSolanaSimplePrices(['solana'])
+      .then((map) => {
+        const usd = map.solana?.usd;
+        if (!cancelled && typeof usd === 'number' && Number.isFinite(usd) && usd > 0) {
+          setLiveSolUsd(usd);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [solUsdPriceProp]);
+  const effectiveSolUsd =
+    solUsdPriceProp && solUsdPriceProp > 0 ? solUsdPriceProp : liveSolUsd;
+  const networkLabel =
+    SOLANA_CONFIG.cluster === 'devnet' ? 'Solana Devnet' : 'Solana Mainnet';
   const [showHanaCatalogGuide, setShowHanaCatalogGuide] = useState<boolean>(() => {
     if (typeof window === 'undefined') return false;
     try {
@@ -1735,6 +1774,52 @@ export const ShopStorefrontTabletModal: React.FC<ShopStorefrontTabletModalProps>
     }, 3400);
   };
 
+  const defaultLotConfig = useMemo(
+    () => createDefaultLotStorefrontConfig(lotId, buildingFormId),
+    [lotId, buildingFormId],
+  );
+  const [showOptionalStoreTextFields, setShowOptionalStoreTextFields] = useState(false);
+
+  const isAllDefaultStoreTexts = useMemo(() => {
+    if (!config.userCustomized) return true;
+    return (
+      config.brandName === defaultLotConfig.brandName &&
+      config.brandCategory === defaultLotConfig.brandCategory &&
+      (config.heroHeadlineLines[0] ?? '') === (defaultLotConfig.heroHeadlineLines[0] ?? '') &&
+      (config.heroHeadlineLines[1] ?? '') === (defaultLotConfig.heroHeadlineLines[1] ?? '') &&
+      (config.heroHeadlineLines[2] ?? '') === (defaultLotConfig.heroHeadlineLines[2] ?? '') &&
+      config.heroTagsLine === defaultLotConfig.heroTagsLine &&
+      config.footerTagline === defaultLotConfig.footerTagline &&
+      config.seasonTag === defaultLotConfig.seasonTag &&
+      config.seasonHeadline === defaultLotConfig.seasonHeadline &&
+      config.seasonSubtitle === defaultLotConfig.seasonSubtitle &&
+      (config.stickyNoteLines[0] ?? '') === (defaultLotConfig.stickyNoteLines[0] ?? '') &&
+      (config.stickyNoteLines[1] ?? '') === (defaultLotConfig.stickyNoteLines[1] ?? '') &&
+      (config.stickyNoteLines[2] ?? '') === (defaultLotConfig.stickyNoteLines[2] ?? '')
+    );
+  }, [config, defaultLotConfig]);
+
+  const getOwnerEditorFieldValue = (val: string | undefined): string =>
+    isAllDefaultStoreTexts ? '' : (val ?? '');
+
+  const displayBrandName = config.brandName?.trim() || defaultLotConfig.brandName;
+  const displayBrandCategory = config.brandCategory?.trim() || defaultLotConfig.brandCategory;
+  const displayFooterTagline = config.footerTagline?.trim() || defaultLotConfig.footerTagline;
+  const displayHeroHeadlineLines: [string, string, string] = config.heroHeadlineLines.some(
+    (l) => (l ?? '').trim().length > 0,
+  )
+    ? config.heroHeadlineLines
+    : defaultLotConfig.heroHeadlineLines;
+  const displayHeroTagsLine = config.heroTagsLine?.trim() || defaultLotConfig.heroTagsLine;
+  const displayStickyNoteLines: [string, string, string] = config.stickyNoteLines.some(
+    (l) => (l ?? '').trim().length > 0,
+  )
+    ? config.stickyNoteLines
+    : defaultLotConfig.stickyNoteLines;
+  const displaySeasonTag = config.seasonTag?.trim() || defaultLotConfig.seasonTag;
+  const displaySeasonHeadline = config.seasonHeadline?.trim() || defaultLotConfig.seasonHeadline;
+  const displaySeasonSubtitle = config.seasonSubtitle?.trim() || defaultLotConfig.seasonSubtitle;
+
   const handleOwnerUpdateConfig = (patch: Partial<LotStorefrontConfig>) => {
     if (!canAccessManage) return;
     onUpdateConfig({
@@ -1742,6 +1827,47 @@ export const ShopStorefrontTabletModal: React.FC<ShopStorefrontTabletModalProps>
       ...patch,
       userCustomized: true,
     });
+  };
+
+  const handleOwnerUpdateTextConfig = (patch: Partial<LotStorefrontConfig>) => {
+    if (!canAccessManage) return;
+    const baseTextPatch: Partial<LotStorefrontConfig> = isAllDefaultStoreTexts
+      ? {
+          brandName: '',
+          brandCategory: '',
+          heroHeadlineLines: ['', '', ''],
+          heroTagsLine: '',
+          footerTagline: '',
+          seasonTag: '',
+          seasonHeadline: '',
+          seasonSubtitle: '',
+          stickyNoteLines: ['', '', ''],
+        }
+      : {};
+    onUpdateConfig({
+      ...config,
+      ...baseTextPatch,
+      ...patch,
+      userCustomized: true,
+    });
+  };
+
+  const handleClearAllStoreTexts = () => {
+    if (!canAccessManage) return;
+    onUpdateConfig({
+      ...config,
+      brandName: '',
+      brandCategory: '',
+      heroHeadlineLines: ['', '', ''],
+      heroTagsLine: '',
+      footerTagline: '',
+      seasonTag: '',
+      seasonHeadline: '',
+      seasonSubtitle: '',
+      stickyNoteLines: ['', '', ''],
+      userCustomized: true,
+    });
+    showToast('Cleared all custom store text fields.');
   };
 
   const applyPlacementRender = async (
@@ -1824,9 +1950,9 @@ export const ShopStorefrontTabletModal: React.FC<ShopStorefrontTabletModalProps>
     if (!canAccessManage) return;
     const bannerTheme = overrideBannerTheme ?? config.bannerTheme ?? (buildingFormId === 'glass_corner_3story' ? 'dark' : 'cream');
     const dataUrl = createShopBillboardBannerDataUrl({
-      brandName: config.brandName,
-      brandCategory: config.brandCategory,
-      footerTagline: config.footerTagline,
+      brandName: displayBrandName,
+      brandCategory: displayBrandCategory,
+      footerTagline: displayFooterTagline,
       accentHex: theme.accentHex,
       bannerTheme,
       formId: buildingFormId,
@@ -1839,7 +1965,7 @@ export const ShopStorefrontTabletModal: React.FC<ShopStorefrontTabletModalProps>
       onUpdateBillboardLogo(dataUrl);
       setLogoInputUrl(dataUrl);
       setHasEditableImageSource(true);
-      showToast('3D text banner successfully applied to building & store diorama!');
+      showToast('3D text banner applied to your building!');
     }
   };
 
@@ -2746,7 +2872,7 @@ export const ShopStorefrontTabletModal: React.FC<ShopStorefrontTabletModalProps>
     <div
       role="dialog"
       aria-modal="true"
-      aria-label={`${config.brandName} storefront tablet`}
+      aria-label={`${displayBrandName} storefront tablet`}
       data-lot-rental-modal="true"
       data-shop-storefront-tablet="true"
       onClick={() => {
@@ -2790,7 +2916,7 @@ export const ShopStorefrontTabletModal: React.FC<ShopStorefrontTabletModalProps>
                     ? 'Central Plaza Lifestyle Hub'
                     : isBeachfrontHarborHub
                       ? 'Beachfront Harbor Hub'
-                      : config.brandName
+                      : displayBrandName
               }
               brandCategory={
                 isWestPlazaHub
@@ -2799,9 +2925,9 @@ export const ShopStorefrontTabletModal: React.FC<ShopStorefrontTabletModalProps>
                     ? 'GLOW · CERRIA BITES & SIPS · RED STUDIO'
                     : isBeachfrontHarborHub
                       ? 'FISH MARKET · FISHING GEAR · BEACHWEAR · BEACH BAR'
-                      : config.brandCategory
+                      : displayBrandCategory
               }
-              footerTagline={isDistrictHub ? undefined : config.footerTagline}
+              footerTagline={isDistrictHub ? undefined : displayFooterTagline}
               bannerTheme={isDistrictHub ? undefined : config.bannerTheme}
               accentHex={theme.accentHex}
               billboardLogoUrl={billboardLogoUrl}
@@ -3163,9 +3289,8 @@ export const ShopStorefrontTabletModal: React.FC<ShopStorefrontTabletModalProps>
             const walletForPin =
               cleanVisitorWallet && cleanVisitorWallet !== 'guest' ? cleanVisitorWallet : '';
             const friendlyAccountLabel = walletForPin
-              ? walletForPin.toLowerCase().endsWith('.cerria-social.testnet') ||
-                walletForPin.toLowerCase().endsWith('.buddiesblitz.testnet')
-                ? `@${walletForPin.split('.')[0]}`
+              ? isValidSolanaAddress(walletForPin)
+                ? formatShortSolanaAddress(walletForPin, 5, 5)
                 : walletForPin
               : 'Guest Account';
             const friendlyStoreLabel =
@@ -3352,6 +3477,38 @@ export const ShopStorefrontTabletModal: React.FC<ShopStorefrontTabletModalProps>
                         {friendlyAccountLabel}
                       </span>
                     </div>
+                    {reqRespite > 0 && (
+                      <div
+                        className="px-3.5 py-2 flex items-center justify-between gap-2 bg-emerald-50/60"
+                        style={{ borderColor: theme.borderHex }}
+                      >
+                        <div className="space-y-0.5">
+                          <div className="text-[10.5px] font-semibold text-emerald-900 tabular-nums">
+                            ≈ ${respiteToUsd(reqRespite).toFixed(2)} USD ·{' '}
+                            {respiteToSol(reqRespite, effectiveSolUsd).toFixed(4)} SOL
+                          </div>
+                          <div className="text-[9.5px] text-emerald-800/80">
+                            Real {networkLabel} on-chain tx · Verifiable Solscan receipt
+                          </div>
+                          <CoinGeckoAttributionBadge variant="coingecko" theme="light" compact />
+                        </div>
+                        <a
+                          href={buildCerriaBlinkShareUrl({
+                            kind: 'pay',
+                            query: {
+                              item: pendingConfirmPurchase.title,
+                              title: pendingConfirmPurchase.title,
+                              amountUsdc: respiteToUsd(reqRespite).toFixed(2),
+                            },
+                          })}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="px-2 py-1 rounded-full bg-emerald-600/15 hover:bg-emerald-600/25 text-emerald-900 text-[10px] font-bold whitespace-nowrap shrink-0"
+                        >
+                          Share Blink ↗
+                        </a>
+                      </div>
+                    )}
 
                     <div
                       className="px-3.5 py-2.5 flex items-center justify-between gap-2"
@@ -3745,9 +3902,9 @@ export const ShopStorefrontTabletModal: React.FC<ShopStorefrontTabletModalProps>
                       </>
                     ) : (
                       <>
-                        <span className="block">{config.heroHeadlineLines[0]}</span>
-                        <span className="block">{config.heroHeadlineLines[1]}</span>
-                        <span className="block">{config.heroHeadlineLines[2]}</span>
+                        <span className="block">{displayHeroHeadlineLines[0]}</span>
+                        <span className="block">{displayHeroHeadlineLines[1]}</span>
+                        <span className="block">{displayHeroHeadlineLines[2]}</span>
                       </>
                     )}
                   </h1>
@@ -3762,7 +3919,7 @@ export const ShopStorefrontTabletModal: React.FC<ShopStorefrontTabletModalProps>
                         ? 'GLOW · CERRIA BITES & SIPS · RED STUDIO'
                         : isBeachfrontHarborHub
                           ? 'FISH MARKET · FISHING GEAR · BEACHWEAR · BEACH BAR'
-                          : config.heroTagsLine}
+                          : displayHeroTagsLine}
                   </p>
 
                   {/* Vertical Menu Stack */}
@@ -3912,9 +4069,9 @@ export const ShopStorefrontTabletModal: React.FC<ShopStorefrontTabletModalProps>
                     className="text-[15px] leading-snug italic"
                     style={{ fontFamily: "'Playfair Display', Georgia, serif" }}
                   >
-                    <p>{config.stickyNoteLines[0]}</p>
-                    <p>{config.stickyNoteLines[1]}</p>
-                    <p>{config.stickyNoteLines[2]}</p>
+                    <p>{displayStickyNoteLines[0]}</p>
+                    <p>{displayStickyNoteLines[1]}</p>
+                    <p>{displayStickyNoteLines[2]}</p>
                   </div>
                 </div>
               </div>
@@ -3967,7 +4124,7 @@ export const ShopStorefrontTabletModal: React.FC<ShopStorefrontTabletModalProps>
                           }}
                           className="px-3 py-1 rounded-full bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-[10.5px] shadow-xs transition-colors cursor-pointer"
                         >
-                          How to Swap NEAR → RESPITE
+                          Pay with SOL / USDC or Swap → RESPITE
                         </button>
                       )}
                     </div>
@@ -4189,7 +4346,7 @@ export const ShopStorefrontTabletModal: React.FC<ShopStorefrontTabletModalProps>
                           color: theme.accentHex,
                         }}
                       >
-                        {config.seasonTag || 'IN DEVELOPMENT'}
+                        {displaySeasonTag}
                       </span>
                       {!canAccessManage && (
                         <span
@@ -4205,13 +4362,13 @@ export const ShopStorefrontTabletModal: React.FC<ShopStorefrontTabletModalProps>
                       className="text-2xl sm:text-[26px] font-bold leading-tight truncate"
                       style={{ fontFamily: "'Playfair Display', Georgia, serif" }}
                     >
-                      {config.seasonHeadline || 'Storefront In Development'}
+                      {displaySeasonHeadline}
                     </h2>
                     <p
                       className="text-[10.5px] font-bold tracking-[0.14em] uppercase"
                       style={{ color: theme.mutedTextHex }}
                     >
-                      {config.seasonSubtitle || 'ATELIER DROP RESALE & OPEN STALLS COMING SOON'}
+                      {displaySeasonSubtitle}
                     </p>
                     <p className="text-[11px] leading-relaxed" style={{ color: theme.mutedTextHex }}>
                       Owner: <span className="font-bold">{ownerAccountId || 'Lot Owner'}</span> · Trading &amp; consignment slots are currently in development.
@@ -4306,7 +4463,7 @@ export const ShopStorefrontTabletModal: React.FC<ShopStorefrontTabletModalProps>
                   </div>
                 </div>
 
-                {/* Slot Grid 2: Buka Lapak / Consignment Stalls (In Development) */}
+                {/* Slot Grid 2: Open Stalls / Consignment Stalls (In Development) */}
                 <div
                   className="rounded-[24px] border p-4 space-y-3 shadow-[0_8px_24px_rgba(35,24,18,0.04)]"
                   style={{
@@ -4319,7 +4476,7 @@ export const ShopStorefrontTabletModal: React.FC<ShopStorefrontTabletModalProps>
                       className="text-[11px] font-extrabold tracking-[0.16em] uppercase"
                       style={{ color: theme.mutedTextHex }}
                     >
-                      OPEN STALLS · BUKA LAPAK
+                      OPEN STALLS · CONSIGNMENT
                     </span>
                     <span
                       className="text-[10px] font-extrabold tracking-wider uppercase px-2 py-0.5 rounded-full"
@@ -4335,7 +4492,7 @@ export const ShopStorefrontTabletModal: React.FC<ShopStorefrontTabletModalProps>
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
                     {[1, 2, 3, 4].map((stallNum) => (
                       <div
-                        key={`in-dev-lapak-${stallNum}`}
+                        key={`in-dev-stall-${stallNum}`}
                         data-in-dev-product-card="true"
                         className="rounded-2xl border border-dashed p-3 flex flex-col items-center text-center"
                         style={{
@@ -4357,7 +4514,7 @@ export const ShopStorefrontTabletModal: React.FC<ShopStorefrontTabletModalProps>
                           className="mt-0.5 text-[10.5px] font-semibold"
                           style={{ color: theme.mutedTextHex }}
                         >
-                          Lapak #{stallNum} · Soon
+                          Stall #{stallNum} · Soon
                         </p>
                       </div>
                     ))}
@@ -4432,7 +4589,7 @@ export const ShopStorefrontTabletModal: React.FC<ShopStorefrontTabletModalProps>
                       ? activeHarborDeptData.storeTitle
                       : isDistrictHub
                         ? 'Order Product'
-                        : config.brandName}
+                        : displayBrandName}
                   </h1>
 
                   <p
@@ -4563,9 +4720,9 @@ export const ShopStorefrontTabletModal: React.FC<ShopStorefrontTabletModalProps>
                         Storefront Trading Is In Development
                       </h2>
                       <p className="text-xs sm:text-[13px] leading-relaxed" style={{ color: theme.mutedTextHex }}>
-                        Gedung toko ini sedang dipersiapkan untuk sistem jual-beli item hasil minting dari{' '}
-                        <strong style={{ color: theme.primaryTextHex }}>Atelier Drop</strong> serta fitur{' '}
-                        <strong style={{ color: theme.primaryTextHex }}>Buka Lapak / Titip Jual</strong> bagi pemain lain.
+                        This shop building is being prepared for reselling limited edition items from{' '}
+                        <strong style={{ color: theme.primaryTextHex }}>Atelier Drop</strong> and hosting{' '}
+                        <strong style={{ color: theme.primaryTextHex }}>Open Stalls (Consignment)</strong> for other players.
                       </p>
 
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 w-full text-left pt-2">
@@ -4578,7 +4735,7 @@ export const ShopStorefrontTabletModal: React.FC<ShopStorefrontTabletModalProps>
                           </p>
                           <p className="mt-1 text-xs font-bold">In Development</p>
                           <p className="mt-0.5 text-[11px]" style={{ color: theme.mutedTextHex }}>
-                            Pajang &amp; jual item minted langsung dari inventaris pemilik.
+                            Display &amp; sell limited edition items directly from the owner&apos;s inventory.
                           </p>
                         </div>
                         <div
@@ -4586,11 +4743,11 @@ export const ShopStorefrontTabletModal: React.FC<ShopStorefrontTabletModalProps>
                           style={{ backgroundColor: '#FFFFFF', borderColor: theme.borderHex }}
                         >
                           <p className="text-[10.5px] font-extrabold tracking-wider uppercase" style={{ color: theme.accentHex }}>
-                            Buka Lapak (Consignment)
+                            Open Stalls (Consignment)
                           </p>
                           <p className="mt-1 text-xs font-bold">In Development</p>
                           <p className="mt-0.5 text-[11px]" style={{ color: theme.mutedTextHex }}>
-                            Pemain lain dapat menitip jual barang di slot lapak pemilik toko.
+                            Other players will be able to list their items in your shop&apos;s consignment stalls.
                           </p>
                         </div>
                       </div>
@@ -4612,7 +4769,7 @@ export const ShopStorefrontTabletModal: React.FC<ShopStorefrontTabletModalProps>
                     </div>
 
                     <p className="text-center text-[11px]" style={{ color: theme.mutedTextHex }}>
-                      Seret bangunan 3D di sebelah kiri untuk melihat banner atap toko dari segala sudut.
+                      Drag the 3D building on the left to inspect your rooftop sign from every angle.
                     </p>
                   </div>
                 ) : (
@@ -4972,6 +5129,16 @@ export const ShopStorefrontTabletModal: React.FC<ShopStorefrontTabletModalProps>
                           ? 'FREE WEAR'
                           : `${activeTotalLinePrice.toLocaleString()} ${activeItemCurrency === 'CERCOIN' ? 'CerCoins' : 'RESPITE'}`}
                       </p>
+                      {activeUnitPrice > 0 && activeItemCurrency === 'RESPITE' && (
+                        <p
+                          className="text-[11px] font-semibold tabular-nums"
+                          style={{ color: theme.mutedTextHex }}
+                        >
+                          ≈ ${respiteToUsd(activeTotalLinePrice).toFixed(2)} USD ·{' '}
+                          {respiteToSol(activeTotalLinePrice, effectiveSolUsd).toFixed(4)} SOL
+                          {' '}· {networkLabel}
+                        </p>
+                      )}
 
                       <p
                         className="mt-1.5 text-xs sm:text-[13px] leading-relaxed line-clamp-2 h-[38px] overflow-hidden"
@@ -5503,6 +5670,15 @@ export const ShopStorefrontTabletModal: React.FC<ShopStorefrontTabletModalProps>
                         >
                           {storeItemPriceLabel(dropItem)}
                         </span>
+                        {storeItemCurrency(dropItem) === 'RESPITE' && storeItemUnitPrice(dropItem) > 0 && (
+                          <span
+                            className="text-xs font-semibold tabular-nums"
+                            style={{ color: theme.mutedTextHex }}
+                          >
+                            ≈ ${respiteToUsd(storeItemUnitPrice(dropItem)).toFixed(2)} USD ·{' '}
+                            {respiteToSol(storeItemUnitPrice(dropItem), effectiveSolUsd).toFixed(4)} SOL
+                          </span>
+                        )}
 
                         {dropOwned && (
                           <span className="inline-flex items-center gap-1 text-xs font-semibold text-[#15803D]">
@@ -5721,7 +5897,7 @@ export const ShopStorefrontTabletModal: React.FC<ShopStorefrontTabletModalProps>
                       className="text-[11px] font-extrabold tracking-[0.18em] uppercase"
                       style={{ color: theme.accentHex }}
                     >
-                      {config.brandName} · IN DEVELOPMENT
+                      {displayBrandName} · IN DEVELOPMENT
                     </p>
                     <h1
                       className="text-3xl sm:text-4xl font-bold"
@@ -5773,7 +5949,7 @@ export const ShopStorefrontTabletModal: React.FC<ShopStorefrontTabletModalProps>
                             className="text-[10px] font-extrabold tracking-[0.16em] uppercase"
                             style={{ color: theme.accentHex }}
                           >
-                            {slotIdx <= 3 ? `SHOWCASE SLOT #${slotIdx}` : `BUKA LAPAK #${slotIdx - 3}`}
+                            {slotIdx <= 3 ? `SHOWCASE SLOT #${slotIdx}` : `OPEN STALL #${slotIdx - 3}`}
                           </span>
                           <h3
                             className="text-xl font-bold"
@@ -6161,7 +6337,7 @@ export const ShopStorefrontTabletModal: React.FC<ShopStorefrontTabletModalProps>
           {/* --------------------------------------------------------------- */}
           {activeTab === 'manage' && canAccessManage && (
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 py-1">
-              {/* Left 6-Col: Modal Texts & Branding Editor */}
+              {/* Left 6-Col: Simple Store Texts & Branding Editor */}
               <div
                 className="lg:col-span-6 rounded-[26px] border p-5 space-y-4"
                 style={{
@@ -6169,202 +6345,267 @@ export const ShopStorefrontTabletModal: React.FC<ShopStorefrontTabletModalProps>
                   borderColor: theme.borderHex,
                 }}
               >
-                <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-start justify-between gap-3">
                   <div>
                     <p
                       className="text-[10.5px] font-extrabold tracking-[0.16em] uppercase"
                       style={{ color: theme.accentHex }}
                     >
-                      OWNER ONLY · MODAL TITLE &amp; COPY
+                      OWNER ONLY · AUTO-SAVED
                     </p>
                     <h2
                       className="text-2xl font-bold"
                       style={{ fontFamily: "'Playfair Display', Georgia, serif" }}
                     >
-                      Customize Store Texts
+                      Store Info &amp; Texts
                     </h2>
+                    <p className="mt-0.5 text-xs" style={{ color: theme.mutedTextHex }}>
+                      Type directly into any field below. Empty fields automatically use clean defaults.
+                    </p>
                   </div>
 
-                  <button
-                    type="button"
-                    onClick={() => {
-                      soundEngine.playUiClick();
-                      onUpdateConfig(
-                        createDefaultLotStorefrontConfig(lotId, buildingFormId),
-                      );
-                      showToast('Reset storefront texts to In Development defaults.');
-                    }}
-                    className="px-3 py-1.5 rounded-full border text-[11px] font-bold flex items-center gap-1.5 bg-white cursor-pointer"
-                    style={{ borderColor: theme.borderHex }}
-                  >
-                    <RotateCcw className="w-3.5 h-3.5" />
-                    <span>Reset Defaults</span>
-                  </button>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        soundEngine.playUiClick();
+                        handleClearAllStoreTexts();
+                      }}
+                      className="px-3 py-1.5 rounded-full border text-[11px] font-bold flex items-center gap-1.5 bg-white hover:bg-black/5 cursor-pointer"
+                      style={{ borderColor: theme.borderHex }}
+                    >
+                      <Trash2 className="w-3.5 h-3.5 text-rose-700" aria-hidden="true" />
+                      <span>Clear All</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        soundEngine.playUiClick();
+                        onUpdateConfig(
+                          createDefaultLotStorefrontConfig(lotId, buildingFormId),
+                        );
+                        showToast('Reset store texts to default settings.');
+                      }}
+                      className="px-3 py-1.5 rounded-full border text-[11px] font-bold flex items-center gap-1.5 bg-white hover:bg-black/5 cursor-pointer"
+                      style={{ borderColor: theme.borderHex }}
+                    >
+                      <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>Reset Defaults</span>
+                    </button>
+                  </div>
                 </div>
 
-                <div className="space-y-3 text-xs">
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <div className="space-y-3.5">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
-                      <label className="block text-[11px] font-semibold mb-1" style={{ color: theme.mutedTextHex }}>
-                        Store Brand Name (Banner &amp; Footer)
+                      <label className="block text-xs font-semibold mb-1.5" style={{ color: theme.primaryTextHex }}>
+                        Store Name
                       </label>
                       <input
                         type="text"
                         maxLength={28}
-                        value={config.brandName}
-                        onChange={(e) => handleOwnerUpdateConfig({ brandName: e.target.value })}
-                        className="w-full px-3 py-2 rounded-xl border bg-white font-semibold"
+                        value={getOwnerEditorFieldValue(config.brandName)}
+                        placeholder={`e.g. ${defaultLotConfig.brandName}`}
+                        onChange={(e) => handleOwnerUpdateTextConfig({ brandName: e.target.value })}
+                        className="w-full h-10 px-3.5 py-2 rounded-xl border bg-white text-[13px] leading-normal font-medium text-slate-900 placeholder:text-slate-400 placeholder:font-normal focus:outline-none focus:ring-2 focus:ring-black/15"
                         style={{ borderColor: theme.borderHex }}
                       />
                     </div>
                     <div>
-                      <label className="block text-[11px] font-semibold mb-1" style={{ color: theme.mutedTextHex }}>
-                        Category / Banner Kicker
+                      <label className="block text-xs font-semibold mb-1.5" style={{ color: theme.primaryTextHex }}>
+                        Category Label
                       </label>
                       <input
                         type="text"
                         maxLength={32}
-                        value={config.brandCategory}
+                        value={getOwnerEditorFieldValue(config.brandCategory)}
+                        placeholder="e.g. FASHION & LIFESTYLE"
                         onChange={(e) =>
-                          handleOwnerUpdateConfig({ brandCategory: e.target.value.toUpperCase() })
+                          handleOwnerUpdateTextConfig({ brandCategory: e.target.value.toUpperCase() })
                         }
-                        className="w-full px-3 py-2 rounded-xl border bg-white font-semibold"
+                        className="w-full h-10 px-3.5 py-2 rounded-xl border bg-white text-[13px] leading-normal font-medium text-slate-900 placeholder:text-slate-400 placeholder:font-normal focus:outline-none focus:ring-2 focus:ring-black/15"
                         style={{ borderColor: theme.borderHex }}
                       />
                     </div>
                   </div>
 
                   <div>
-                    <label className="block text-[11px] font-semibold mb-1" style={{ color: theme.mutedTextHex }}>
-                      Modal Left Headline (3 Lines)
+                    <label className="block text-xs font-semibold mb-1.5" style={{ color: theme.primaryTextHex }}>
+                      Welcome Title (up to 3 short lines)
                     </label>
-                    <div className="grid grid-cols-3 gap-2">
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                       {[0, 1, 2].map((lineIdx) => (
                         <input
                           key={`headline-line-${lineIdx}`}
                           type="text"
                           maxLength={18}
-                          value={config.heroHeadlineLines[lineIdx] ?? ''}
-                          placeholder={`Line ${lineIdx + 1}`}
+                          value={getOwnerEditorFieldValue(config.heroHeadlineLines[lineIdx])}
+                          placeholder={`Line ${lineIdx + 1} (e.g. ${defaultLotConfig.heroHeadlineLines[lineIdx] ?? ''})`}
                           onChange={(e) => {
+                            const currentLines = isAllDefaultStoreTexts
+                              ? ['', '', '']
+                              : [
+                                  config.heroHeadlineLines[0] ?? '',
+                                  config.heroHeadlineLines[1] ?? '',
+                                  config.heroHeadlineLines[2] ?? '',
+                                ];
                             const next: [string, string, string] = [
-                              config.heroHeadlineLines[0] ?? '',
-                              config.heroHeadlineLines[1] ?? '',
-                              config.heroHeadlineLines[2] ?? '',
+                              currentLines[0],
+                              currentLines[1],
+                              currentLines[2],
                             ];
                             next[lineIdx] = e.target.value;
-                            handleOwnerUpdateConfig({ heroHeadlineLines: next });
+                            handleOwnerUpdateTextConfig({ heroHeadlineLines: next });
                           }}
-                          className="w-full px-2.5 py-2 rounded-xl border bg-white font-semibold"
+                          className="w-full h-10 px-3 py-2 rounded-xl border bg-white text-[13px] leading-normal font-medium text-slate-900 placeholder:text-slate-400 placeholder:font-normal focus:outline-none focus:ring-2 focus:ring-black/15"
                           style={{ borderColor: theme.borderHex }}
                         />
                       ))}
                     </div>
                   </div>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
-                      <label className="block text-[11px] font-semibold mb-1" style={{ color: theme.mutedTextHex }}>
-                        Sub-Tag Line (Below Headline)
+                      <label className="block text-xs font-semibold mb-1.5" style={{ color: theme.primaryTextHex }}>
+                        Short Subtitle
                       </label>
                       <input
                         type="text"
                         maxLength={44}
-                        value={config.heroTagsLine}
+                        value={getOwnerEditorFieldValue(config.heroTagsLine)}
+                        placeholder="e.g. OPEN DAILY · CUSTOM GOODS"
                         onChange={(e) =>
-                          handleOwnerUpdateConfig({ heroTagsLine: e.target.value.toUpperCase() })
+                          handleOwnerUpdateTextConfig({ heroTagsLine: e.target.value.toUpperCase() })
                         }
-                        className="w-full px-3 py-2 rounded-xl border bg-white font-semibold"
+                        className="w-full h-10 px-3.5 py-2 rounded-xl border bg-white text-[13px] leading-normal font-medium text-slate-900 placeholder:text-slate-400 placeholder:font-normal focus:outline-none focus:ring-2 focus:ring-black/15"
                         style={{ borderColor: theme.borderHex }}
                       />
                     </div>
                     <div>
-                      <label className="block text-[11px] font-semibold mb-1" style={{ color: theme.mutedTextHex }}>
-                        Footer Tagline
+                      <label className="block text-xs font-semibold mb-1.5" style={{ color: theme.primaryTextHex }}>
+                        Bottom Bar Note
                       </label>
                       <input
                         type="text"
                         maxLength={44}
-                        value={config.footerTagline}
-                        onChange={(e) => handleOwnerUpdateConfig({ footerTagline: e.target.value })}
-                        className="w-full px-3 py-2 rounded-xl border bg-white font-semibold"
+                        value={getOwnerEditorFieldValue(config.footerTagline)}
+                        placeholder="e.g. Welcome to our store"
+                        onChange={(e) => handleOwnerUpdateTextConfig({ footerTagline: e.target.value })}
+                        className="w-full h-10 px-3.5 py-2 rounded-xl border bg-white text-[13px] leading-normal font-medium text-slate-900 placeholder:text-slate-400 placeholder:font-normal focus:outline-none focus:ring-2 focus:ring-black/15"
                         style={{ borderColor: theme.borderHex }}
                       />
                     </div>
                   </div>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                    <div>
-                      <label className="block text-[11px] font-semibold mb-1" style={{ color: theme.mutedTextHex }}>
-                        Status Badge
-                      </label>
-                      <input
-                        type="text"
-                        maxLength={24}
-                        value={config.seasonTag}
-                        onChange={(e) =>
-                          handleOwnerUpdateConfig({ seasonTag: e.target.value.toUpperCase() })
-                        }
-                        className="w-full px-2.5 py-2 rounded-xl border bg-white font-semibold"
-                        style={{ borderColor: theme.borderHex }}
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-[11px] font-semibold mb-1" style={{ color: theme.mutedTextHex }}>
-                        Right Card Title
-                      </label>
-                      <input
-                        type="text"
-                        maxLength={34}
-                        value={config.seasonHeadline}
-                        onChange={(e) => handleOwnerUpdateConfig({ seasonHeadline: e.target.value })}
-                        className="w-full px-2.5 py-2 rounded-xl border bg-white font-semibold"
-                        style={{ borderColor: theme.borderHex }}
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-[11px] font-semibold mb-1" style={{ color: theme.mutedTextHex }}>
-                        Right Card Subtitle
-                      </label>
-                      <input
-                        type="text"
-                        maxLength={48}
-                        value={config.seasonSubtitle}
-                        onChange={(e) =>
-                          handleOwnerUpdateConfig({ seasonSubtitle: e.target.value.toUpperCase() })
-                        }
-                        className="w-full px-2.5 py-2 rounded-xl border bg-white font-semibold"
-                        style={{ borderColor: theme.borderHex }}
-                      />
-                    </div>
-                  </div>
+                  {/* Collapsible Optional Section: Status Card & Sticky Note */}
+                  <div className="pt-2 border-t" style={{ borderColor: theme.borderHex }}>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        soundEngine.playUiClick();
+                        setShowOptionalStoreTextFields((prev) => !prev);
+                      }}
+                      className="w-full py-1.5 flex items-center justify-between text-xs font-bold cursor-pointer hover:opacity-80"
+                      style={{ color: theme.accentHex }}
+                    >
+                      <span className="flex items-center gap-1.5">
+                        <SlidersHorizontal className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span>
+                          {showOptionalStoreTextFields
+                            ? 'Hide Optional Card & Sticky Note Text'
+                            : 'Edit Optional Card & Sticky Note Text'}
+                        </span>
+                      </span>
+                      <span>{showOptionalStoreTextFields ? '−' : '+'}</span>
+                    </button>
 
-                  <div>
-                    <label className="block text-[11px] font-semibold mb-1" style={{ color: theme.mutedTextHex }}>
-                      Pinned Sticky Note (3 Lines)
-                    </label>
-                    <div className="grid grid-cols-3 gap-2">
-                      {[0, 1, 2].map((noteIdx) => (
-                        <input
-                          key={`sticky-line-${noteIdx}`}
-                          type="text"
-                          maxLength={22}
-                          value={config.stickyNoteLines[noteIdx] ?? ''}
-                          placeholder={`Note ${noteIdx + 1}`}
-                          onChange={(e) => {
-                            const next: [string, string, string] = [
-                              config.stickyNoteLines[0] ?? '',
-                              config.stickyNoteLines[1] ?? '',
-                              config.stickyNoteLines[2] ?? '',
-                            ];
-                            next[noteIdx] = e.target.value;
-                            handleOwnerUpdateConfig({ stickyNoteLines: next });
-                          }}
-                          className="w-full px-2.5 py-2 rounded-xl border bg-white font-semibold"
-                          style={{ borderColor: theme.borderHex }}
-                        />
-                      ))}
-                    </div>
+                    {showOptionalStoreTextFields && (
+                      <div className="mt-3 space-y-3">
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                          <div>
+                            <label className="block text-xs font-semibold mb-1.5" style={{ color: theme.primaryTextHex }}>
+                              Status Badge
+                            </label>
+                            <input
+                              type="text"
+                              maxLength={24}
+                              value={getOwnerEditorFieldValue(config.seasonTag)}
+                              placeholder="e.g. IN DEVELOPMENT"
+                              onChange={(e) =>
+                                handleOwnerUpdateTextConfig({ seasonTag: e.target.value.toUpperCase() })
+                              }
+                              className="w-full h-10 px-3 py-2 rounded-xl border bg-white text-[13px] leading-normal font-medium text-slate-900 placeholder:text-slate-400 placeholder:font-normal focus:outline-none focus:ring-2 focus:ring-black/15"
+                              style={{ borderColor: theme.borderHex }}
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-xs font-semibold mb-1.5" style={{ color: theme.primaryTextHex }}>
+                              Card Title
+                            </label>
+                            <input
+                              type="text"
+                              maxLength={34}
+                              value={getOwnerEditorFieldValue(config.seasonHeadline)}
+                              placeholder="e.g. Storefront In Development"
+                              onChange={(e) => handleOwnerUpdateTextConfig({ seasonHeadline: e.target.value })}
+                              className="w-full h-10 px-3 py-2 rounded-xl border bg-white text-[13px] leading-normal font-medium text-slate-900 placeholder:text-slate-400 placeholder:font-normal focus:outline-none focus:ring-2 focus:ring-black/15"
+                              style={{ borderColor: theme.borderHex }}
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-xs font-semibold mb-1.5" style={{ color: theme.primaryTextHex }}>
+                              Card Subtitle
+                            </label>
+                            <input
+                              type="text"
+                              maxLength={48}
+                              value={getOwnerEditorFieldValue(config.seasonSubtitle)}
+                              placeholder="e.g. NEW ITEMS COMING SOON"
+                              onChange={(e) =>
+                                handleOwnerUpdateTextConfig({ seasonSubtitle: e.target.value.toUpperCase() })
+                              }
+                              className="w-full h-10 px-3 py-2 rounded-xl border bg-white text-[13px] leading-normal font-medium text-slate-900 placeholder:text-slate-400 placeholder:font-normal focus:outline-none focus:ring-2 focus:ring-black/15"
+                              style={{ borderColor: theme.borderHex }}
+                            />
+                          </div>
+                        </div>
+
+                        <div>
+                          <label className="block text-xs font-semibold mb-1.5" style={{ color: theme.primaryTextHex }}>
+                            Sticky Note (up to 3 short lines)
+                          </label>
+                          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                            {[0, 1, 2].map((noteIdx) => (
+                              <input
+                                key={`sticky-line-${noteIdx}`}
+                                type="text"
+                                maxLength={22}
+                                value={getOwnerEditorFieldValue(config.stickyNoteLines[noteIdx])}
+                                placeholder={`Note ${noteIdx + 1}`}
+                                onChange={(e) => {
+                                  const currentNotes = isAllDefaultStoreTexts
+                                    ? ['', '', '']
+                                    : [
+                                        config.stickyNoteLines[0] ?? '',
+                                        config.stickyNoteLines[1] ?? '',
+                                        config.stickyNoteLines[2] ?? '',
+                                      ];
+                                  const next: [string, string, string] = [
+                                    currentNotes[0],
+                                    currentNotes[1],
+                                    currentNotes[2],
+                                  ];
+                                  next[noteIdx] = e.target.value;
+                                  handleOwnerUpdateTextConfig({ stickyNoteLines: next });
+                                }}
+                                className="w-full h-10 px-3 py-2 rounded-xl border bg-white text-[13px] leading-normal font-medium text-slate-900 placeholder:text-slate-400 placeholder:font-normal focus:outline-none focus:ring-2 focus:ring-black/15"
+                                style={{ borderColor: theme.borderHex }}
+                              />
+                            ))}
+                          </div>
+                        </div>
+                      </div>
+                    )}
                   </div>
                 </div>
               </div>
@@ -6413,15 +6654,15 @@ export const ShopStorefrontTabletModal: React.FC<ShopStorefrontTabletModalProps>
                         className="w-full h-full object-fill"
                       />
                     ) : (
-                      <div className="text-center px-4 text-white/80 space-y-1">
+                      <div className="text-center px-4 text-white/85 space-y-1">
                         <p className="text-[10px] font-bold tracking-[0.16em] uppercase text-sky-300">
-                          {config.brandCategory}
+                          {displayBrandCategory}
                         </p>
                         <p className="text-lg font-bold" style={{ fontFamily: "'Playfair Display', Georgia, serif" }}>
-                          {config.brandName}
+                          {displayBrandName}
                         </p>
-                        <p className="text-[10px] text-white/60">
-                          Klik &ldquo;Apply Text Banner&rdquo; atau upload gambar untuk memasang banner permanen di gedung 3D kota.
+                        <p className="text-[11px] text-white/65">
+                          Click &ldquo;Apply Text Banner&rdquo; or upload an image to display your sign on the 3D building in the city.
                         </p>
                       </div>
                     )}
@@ -6430,8 +6671,8 @@ export const ShopStorefrontTabletModal: React.FC<ShopStorefrontTabletModalProps>
                   {/* Theme Pickers + Apply Text Banner */}
                   <div className="space-y-2 text-xs">
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="text-[11px] font-semibold" style={{ color: theme.mutedTextHex }}>
-                        Gaya Banner Teks Otomatis:
+                      <span className="text-xs font-semibold" style={{ color: theme.mutedTextHex }}>
+                        Text Banner Color:
                       </span>
                       <div className="flex flex-wrap gap-1.5">
                         {SHOP_BILLBOARD_BANNER_THEMES.map((bTheme) => {
@@ -6446,7 +6687,7 @@ export const ShopStorefrontTabletModal: React.FC<ShopStorefrontTabletModalProps>
                                 soundEngine.playUiClick();
                                 handleApplyGeneratedTextBanner(bTheme.id);
                               }}
-                              className="px-2.5 py-1 rounded-full border text-[10.5px] font-bold flex items-center gap-1.5 cursor-pointer transition-all whitespace-nowrap shrink-0"
+                              className="px-2.5 py-1 rounded-full border text-[11px] font-bold flex items-center gap-1.5 cursor-pointer transition-all whitespace-nowrap shrink-0"
                               style={{
                                 backgroundColor: active ? bTheme.bgHex : '#FFFFFF',
                                 color: active ? bTheme.titleHex : theme.primaryTextHex,
@@ -6662,11 +6903,11 @@ export const ShopStorefrontTabletModal: React.FC<ShopStorefrontTabletModalProps>
                   )}
 
                   {/* Direct Image URL + Clear */}
-                  <div className="space-y-1 text-xs">
-                    <label className="block text-[11px] font-semibold" style={{ color: theme.mutedTextHex }}>
-                      Or Billboard Image URL (https:// or /assets/)
+                  <div className="space-y-1.5">
+                    <label className="block text-xs font-semibold" style={{ color: theme.primaryTextHex }}>
+                      Or Paste Image URL (https:// or /assets/)
                     </label>
-                    <div className="flex gap-1.5">
+                    <div className="flex gap-2">
                       <input
                         type="text"
                         value={logoInputUrl.startsWith('data:') ? '' : logoInputUrl}
@@ -6676,7 +6917,7 @@ export const ShopStorefrontTabletModal: React.FC<ShopStorefrontTabletModalProps>
                             ? 'Custom uploaded / generated 3D banner active'
                             : 'https://... or /assets/...'
                         }
-                        className="flex-1 px-3 py-2 rounded-xl border bg-white text-xs"
+                        className="flex-1 h-10 px-3.5 py-2 rounded-xl border bg-white text-[13px] leading-normal font-medium text-slate-900 placeholder:text-slate-400 placeholder:font-normal focus:outline-none focus:ring-2 focus:ring-black/15"
                         style={{ borderColor: theme.borderHex }}
                       />
                       <button
@@ -6693,7 +6934,7 @@ export const ShopStorefrontTabletModal: React.FC<ShopStorefrontTabletModalProps>
                               : 'Cleared custom 3D rooftop billboard banner.',
                           );
                         }}
-                        className="px-3 py-2 rounded-xl text-xs font-bold text-white cursor-pointer whitespace-nowrap shrink-0"
+                        className="h-10 px-4 rounded-xl text-xs font-bold text-white cursor-pointer whitespace-nowrap shrink-0"
                         style={{ backgroundColor: theme.darkButtonHex }}
                       >
                         Apply
@@ -6709,7 +6950,7 @@ export const ShopStorefrontTabletModal: React.FC<ShopStorefrontTabletModalProps>
                             onUpdateBillboardLogo(null);
                             showToast('Reset 3D rooftop billboard banner to neutral.');
                           }}
-                          className="px-3 py-2 rounded-xl border bg-white text-xs font-bold text-rose-700 cursor-pointer hover:bg-rose-50 whitespace-nowrap shrink-0"
+                          className="h-10 px-3.5 rounded-xl border bg-white text-xs font-bold text-rose-700 cursor-pointer hover:bg-rose-50 whitespace-nowrap shrink-0"
                           style={{ borderColor: theme.borderHex }}
                         >
                           Clear
@@ -6785,10 +7026,10 @@ export const ShopStorefrontTabletModal: React.FC<ShopStorefrontTabletModalProps>
                     className="text-[10.5px] font-extrabold tracking-[0.16em] uppercase"
                     style={{ color: theme.accentHex }}
                   >
-                    ATELIER RESALE &amp; BUKA LAPAK · IN DEVELOPMENT
+                    ATELIER RESALE &amp; OPEN STALLS · IN DEVELOPMENT
                   </p>
                   <p className="text-xs leading-relaxed" style={{ color: theme.mutedTextHex }}>
-                    Product slots for selling minted items from Atelier Drop and renting out consignment stalls for other players are still in development. Currently, only the building owner can update 3D banners and modal copy, while other players have view-only access.
+                    Product slots for reselling limited items from Atelier Drop and renting out open consignment stalls to other players are currently in development. Right now, you can customize your 3D building banner and store texts here.
                   </p>
                 </div>
               </div>
@@ -6829,7 +7070,7 @@ export const ShopStorefrontTabletModal: React.FC<ShopStorefrontTabletModalProps>
                     ? activeTab === 'shop'
                       ? activeHarborDeptData.storeTitle
                       : 'Beachfront Harbor Hub'
-                    : config.brandName}
+                    : displayBrandName}
             </p>
           </div>
 
@@ -6841,7 +7082,7 @@ export const ShopStorefrontTabletModal: React.FC<ShopStorefrontTabletModalProps>
               color: theme.mutedTextHex,
             }}
           >
-            {config.footerTagline}{' '}
+            {displayFooterTagline}{' '}
             <span style={{ color: isBeachfrontHarborHub ? '#EA6A47' : theme.accentHex }}>
               {isBeachfrontHarborHub ? '☀' : '♥'}
             </span>

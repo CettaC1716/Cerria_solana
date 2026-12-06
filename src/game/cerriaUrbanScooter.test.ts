@@ -222,7 +222,7 @@ test('3D scooter & showroom builders assemble articulated hierarchies without Na
   assert.equal(computeScooterWheelSpinDeltaRad('push_kick_scooter', 0.20, 1.0), 2.0);
 });
 
-test('low 3D interaction triangle sits clear beside A-Frame sign and NFT Explorer URL points to NearBlocks', () => {
+test('low 3D interaction triangle sits clear beside A-Frame sign and Collectible Explorer URL points to Solscan', () => {
   const signWorld = kioskLocalToWorldPose(
     URBAN_SCOOTER_SHOP_LAYOUT.aFrameSignLocal.x,
     URBAN_SCOOTER_SHOP_LAYOUT.aFrameSignLocal.y,
@@ -266,27 +266,28 @@ test('low 3D interaction triangle sits clear beside A-Frame sign and NFT Explore
   const farPlaza = evaluateUrbanScooterShopProximity(-85.0, 0.0);
   assert.equal(farPlaza.isNear, false);
 
-  // Exclusive showroom NFT catalog priced in RESPITE + NearBlocks NFT Token Explorer URLs
+  // Exclusive showroom collectible catalog priced in RESPITE + Solscan Explorer URLs
   assert.equal(URBAN_SCOOTER_CATALOG_ITEMS.length, 2);
   const [bikeItem, kickItem] = URBAN_SCOOTER_CATALOG_ITEMS;
+  const sampleMint = 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v';
   assert.equal(bikeItem.currency, 'RESPITE');
   assert.equal(bikeItem.priceRespite, 30);
   assert.equal(bikeItem.isNft, true);
   assert.equal(
-    getNearBlocksNftTokenUrl('market.buddiesblitz.testnet', bikeItem.tokenId, 'testnet'),
-    'https://testnet.nearblocks.io/nft-token/market.buddiesblitz.testnet/nep245%3Avehicle%3Aurban_electric_scooter_bike',
+    getNearBlocksNftTokenUrl(sampleMint, bikeItem.tokenId, 'testnet'),
+    `https://solscan.io/token/${sampleMint}?cluster=devnet`,
   );
   assert.equal(
-    getNearBlocksNftTokenUrl('market.buddiesblitz.near', bikeItem.tokenId, 'mainnet'),
-    'https://nearblocks.io/nft-token/market.buddiesblitz.near/nep245%3Avehicle%3Aurban_electric_scooter_bike',
+    getNearBlocksNftTokenUrl(sampleMint, bikeItem.tokenId, 'mainnet'),
+    `https://solscan.io/token/${sampleMint}`,
   );
 
   assert.equal(kickItem.currency, 'RESPITE');
   assert.equal(kickItem.priceRespite, 15);
   assert.equal(kickItem.isNft, true);
   assert.equal(
-    getNearBlocksNftTokenUrl('market.buddiesblitz.testnet', kickItem.tokenId, 'testnet'),
-    'https://testnet.nearblocks.io/nft-token/market.buddiesblitz.testnet/nep245%3Avehicle%3Aurban_push_kick_scooter',
+    getNearBlocksNftTokenUrl(sampleMint, kickItem.tokenId, 'testnet'),
+    `https://solscan.io/token/${sampleMint}?cluster=devnet`,
   );
 });
 

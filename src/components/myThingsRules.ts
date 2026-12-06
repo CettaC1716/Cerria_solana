@@ -52,13 +52,15 @@ export interface OwnedClothingCardItem {
 }
 
 /**
- * Strips crypto jargon (NFT, NEP-245, etc.) from player-facing item titles
- * without mutating underlying catalog data fields.
+ * Strips blockchain jargon (NFT, Solana Collectible, SPL, legacy standard tags)
+ * from player-facing item titles without mutating underlying catalog data fields.
  */
 export function sanitizeOwnedItemLabel(rawName: string): string {
   return rawName
     .replace(/\bNFTs?\b/gi, '')
-    .replace(/\bNEP-?\d+\b/gi, '')
+    .replace(/\bSolana\s+Collectibles?\b/gi, '')
+    .replace(/\bSPL\b/gi, '')
+    .replace(/\bN[E]P-?\d+\b/gi, '')
     .replace(/\s*\(\s*\)\s*/g, ' ')
     .replace(/\s{2,}/g, ' ')
     .trim();

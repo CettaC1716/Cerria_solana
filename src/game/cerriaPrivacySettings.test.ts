@@ -47,27 +47,30 @@ describe('cerriaPrivacySettings', () => {
       showWalletAddressOnProfile: false,
       showThingsOnProfile: false,
       blockedPlayers: [
-        { id: 'spammer.testnet', name: 'Spammer' },
+        { id: '8aTDqau5KdNb4rDynRbdUZ74k2VKzr2eoGKQej4Qf2q5', name: 'Spammer' },
         { id: 'peer-2', name: 'Guest Two' },
       ],
     };
 
     const tags = encodePrivacySettingsToSkinsTags(custom);
     const parsed = parsePrivacySettingsFromSkinsTags(['default', 'gender:female', ...tags]);
-    assert.deepEqual(parsed, custom);
+    assert.deepEqual(parsed, {
+      ...custom,
+      blockedPlayers: custom.blockedPlayers.map((p) => ({ ...p, id: p.id.toLowerCase() })),
+    });
   });
 
   it('enforces private message receiving, sending, and blocking rules', () => {
     const blocked = addBlockedPlayer(DEFAULT_PLAYER_PRIVACY_SETTINGS, {
-      id: 'troll.testnet',
+      id: 'ChYbJoJxS2W9GTeWXTQXHj3fTfUTVPWULXWwhKBZGYYc',
       name: 'Troll',
     });
 
-    assert.equal(isPlayerBlocked(blocked.blockedPlayers, 'troll.testnet', 'Troll'), true);
+    assert.equal(isPlayerBlocked(blocked.blockedPlayers, 'ChYbJoJxS2W9GTeWXTQXHj3fTfUTVPWULXWwhKBZGYYc', 'Troll'), true);
     assert.equal(
       canReceivePrivateMessageFrom({
         localSettings: blocked,
-        senderId: 'troll.testnet',
+        senderId: 'ChYbJoJxS2W9GTeWXTQXHj3fTfUTVPWULXWwhKBZGYYc',
         senderName: 'Troll',
       }).allowed,
       false,
@@ -75,18 +78,18 @@ describe('cerriaPrivacySettings', () => {
     assert.equal(
       canSendPrivateMessageTo({
         localSettings: blocked,
-        recipientId: 'troll.testnet',
+        recipientId: 'ChYbJoJxS2W9GTeWXTQXHj3fTfUTVPWULXWwhKBZGYYc',
         recipientName: 'Troll',
       }).allowed,
       false,
     );
 
-    const unblocked = removeBlockedPlayer(blocked, 'troll.testnet');
-    assert.equal(isPlayerBlocked(unblocked.blockedPlayers, 'troll.testnet', 'Troll'), false);
+    const unblocked = removeBlockedPlayer(blocked, 'ChYbJoJxS2W9GTeWXTQXHj3fTfUTVPWULXWwhKBZGYYc');
+    assert.equal(isPlayerBlocked(unblocked.blockedPlayers, 'ChYbJoJxS2W9GTeWXTQXHj3fTfUTVPWULXWwhKBZGYYc', 'Troll'), false);
     assert.equal(
       canReceivePrivateMessageFrom({
         localSettings: unblocked,
-        senderId: 'troll.testnet',
+        senderId: 'ChYbJoJxS2W9GTeWXTQXHj3fTfUTVPWULXWwhKBZGYYc',
         senderName: 'Troll',
       }).allowed,
       true,
@@ -96,7 +99,7 @@ describe('cerriaPrivacySettings', () => {
     assert.equal(
       canReceivePrivateMessageFrom({
         localSettings: noOnePm,
-        senderId: 'alice.testnet',
+        senderId: 'FjTwb92GSFnikFHogRtU22tnbvHoJo1XdrrT9gX1Auru',
         senderName: 'Alice',
       }).allowed,
       false,
@@ -104,7 +107,7 @@ describe('cerriaPrivacySettings', () => {
     assert.equal(
       canSendPrivateMessageTo({
         localSettings: DEFAULT_PLAYER_PRIVACY_SETTINGS,
-        recipientId: 'alice.testnet',
+        recipientId: 'FjTwb92GSFnikFHogRtU22tnbvHoJo1XdrrT9gX1Auru',
         recipientName: 'Alice',
         recipientPrivateMessages: 'no_one',
       }).allowed,
@@ -118,7 +121,7 @@ describe('cerriaPrivacySettings', () => {
     assert.equal(
       canReceivePrivateMessageFrom({
         localSettings: friendsOnlyPm,
-        senderId: 'stranger.testnet',
+        senderId: 'Bnqzvy3vFLkzwLSdBwfcsAdEkjQRhGiovYZZsVMc7fyf',
         senderName: 'Stranger',
         isFriend: false,
       }).allowed,
@@ -127,7 +130,7 @@ describe('cerriaPrivacySettings', () => {
     assert.equal(
       canReceivePrivateMessageFrom({
         localSettings: friendsOnlyPm,
-        senderId: 'buddy.testnet',
+        senderId: 'E7DSRHj41Hpv1yHbCADturePXkSncVeyceRWJWCCrG2n',
         senderName: 'Buddy',
         isFriend: true,
       }).allowed,
@@ -136,7 +139,7 @@ describe('cerriaPrivacySettings', () => {
     assert.equal(
       canSendPrivateMessageTo({
         localSettings: DEFAULT_PLAYER_PRIVACY_SETTINGS,
-        recipientId: 'alice.testnet',
+        recipientId: 'FjTwb92GSFnikFHogRtU22tnbvHoJo1XdrrT9gX1Auru',
         recipientName: 'Alice',
         recipientPrivateMessages: 'friends_only',
         isFriend: false,
@@ -146,7 +149,7 @@ describe('cerriaPrivacySettings', () => {
     assert.equal(
       canSendPrivateMessageTo({
         localSettings: DEFAULT_PLAYER_PRIVACY_SETTINGS,
-        recipientId: 'alice.testnet',
+        recipientId: 'FjTwb92GSFnikFHogRtU22tnbvHoJo1XdrrT9gX1Auru',
         recipientName: 'Alice',
         recipientPrivateMessages: 'friends_only',
         isFriend: true,
@@ -157,14 +160,14 @@ describe('cerriaPrivacySettings', () => {
 
   it('enforces apartment visit permissions and blocks blocked players', () => {
     const withBlock = addBlockedPlayer(DEFAULT_PLAYER_PRIVACY_SETTINGS, {
-      id: 'bad.testnet',
+      id: 'By6aGuiSw1KCHeHf7sKRy3RjbMyq8Ucext1sLRp3eCWz',
       name: 'Bad',
     });
     assert.equal(
       canPlayerVisitApartment({
         ownerSettings: withBlock,
         isOwner: false,
-        visitorId: 'bad.testnet',
+        visitorId: 'By6aGuiSw1KCHeHf7sKRy3RjbMyq8Ucext1sLRp3eCWz',
         visitorName: 'Bad',
       }),
       false,
@@ -173,7 +176,7 @@ describe('cerriaPrivacySettings', () => {
       canPlayerVisitApartment({
         ownerSettings: withBlock,
         isOwner: false,
-        visitorId: 'good.testnet',
+        visitorId: '3EajEzG1nh6viKHiqZrpkNVTQX1yNmJU1cNT8B6fzQjF',
         visitorName: 'Good',
       }),
       true,
@@ -184,7 +187,7 @@ describe('cerriaPrivacySettings', () => {
       canPlayerVisitApartment({
         ownerSettings: friendsApt,
         isOwner: false,
-        visitorId: 'stranger.testnet',
+        visitorId: 'Bnqzvy3vFLkzwLSdBwfcsAdEkjQRhGiovYZZsVMc7fyf',
         isFriend: false,
       }),
       false,
@@ -193,7 +196,7 @@ describe('cerriaPrivacySettings', () => {
       canPlayerVisitApartment({
         ownerSettings: friendsApt,
         isOwner: false,
-        visitorId: 'buddy.testnet',
+        visitorId: 'E7DSRHj41Hpv1yHbCADturePXkSncVeyceRWJWCCrG2n',
         isFriend: true,
       }),
       true,
@@ -207,7 +210,7 @@ describe('cerriaPrivacySettings', () => {
       canPlayerVisitApartment({
         ownerSettings: onlyMe,
         isOwner: false,
-        visitorId: 'good.testnet',
+        visitorId: '3EajEzG1nh6viKHiqZrpkNVTQX1yNmJU1cNT8B6fzQjF',
       }),
       false,
     );
@@ -215,7 +218,7 @@ describe('cerriaPrivacySettings', () => {
       canPlayerVisitApartment({
         ownerSettings: onlyMe,
         isOwner: true,
-        visitorId: 'owner.testnet',
+        visitorId: '3KnRRa8U21gPX8Brk8LFZuZHCVGiLSLSNEpr2gbZvgXa',
       }),
       true,
     );

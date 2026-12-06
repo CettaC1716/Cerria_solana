@@ -14,8 +14,8 @@ import {
 } from './publicChatNameTap';
 
 const ALICE: NearbyEntityUser = {
-  id: 'alice.near',
-  nearAccountId: 'alice.near',
+  id: 'FjTwb92GSFnikFHogRtU22tnbvHoJo1XdrrT9gX1Auru',
+  nearAccountId: 'FjTwb92GSFnikFHogRtU22tnbvHoJo1XdrrT9gX1Auru',
   name: 'Alice',
   distance: 5,
   isNpc: false,
@@ -27,9 +27,9 @@ const ALICE: NearbyEntityUser = {
 
 test('WS17 name tap: real player opens dock, NPC opens NPC profile, system/self are not tappable', () => {
   const playerTap = resolvePublicChatSenderAction({
-    msg: { senderId: 'alice.near', senderName: 'Alice', isSelf: false, type: 'public' },
+    msg: { senderId: 'FjTwb92GSFnikFHogRtU22tnbvHoJo1XdrrT9gX1Auru', senderName: 'Alice', isSelf: false, type: 'public' },
     localPlayerName: 'Me',
-    localPlayerUid: 'me.near',
+    localPlayerUid: '7LcnbMx6d6MkG7v5qk2d6efuvMxEjTyBeyJMEvMszoqX',
     nearbyUsers: [ALICE],
   });
   assert.equal(playerTap.kind, 'player_dock');
@@ -39,7 +39,7 @@ test('WS17 name tap: real player opens dock, NPC opens NPC profile, system/self 
   const npcTap = resolvePublicChatSenderAction({
     msg: { senderId: 'npc_hana', senderName: 'Hana', isSelf: false, type: 'public' },
     localPlayerName: 'Me',
-    localPlayerUid: 'me.near',
+    localPlayerUid: '7LcnbMx6d6MkG7v5qk2d6efuvMxEjTyBeyJMEvMszoqX',
     nearbyUsers: [ALICE],
   });
   assert.equal(npcTap.kind, 'npc_profile');
@@ -48,15 +48,15 @@ test('WS17 name tap: real player opens dock, NPC opens NPC profile, system/self 
   const systemTap = resolvePublicChatSenderAction({
     msg: { senderId: 'system', senderName: 'System', isSelf: false, type: 'public' },
     localPlayerName: 'Me',
-    localPlayerUid: 'me.near',
+    localPlayerUid: '7LcnbMx6d6MkG7v5qk2d6efuvMxEjTyBeyJMEvMszoqX',
     nearbyUsers: [ALICE],
   });
   assert.equal(systemTap.kind, 'none');
 
   const selfTap = resolvePublicChatSenderAction({
-    msg: { senderId: 'me.near', senderName: 'Me', isSelf: true, type: 'public' },
+    msg: { senderId: '7LcnbMx6d6MkG7v5qk2d6efuvMxEjTyBeyJMEvMszoqX', senderName: 'Me', isSelf: true, type: 'public' },
     localPlayerName: 'Me',
-    localPlayerUid: 'me.near',
+    localPlayerUid: '7LcnbMx6d6MkG7v5qk2d6efuvMxEjTyBeyJMEvMszoqX',
     nearbyUsers: [ALICE],
   });
   assert.equal(selfTap.kind, 'none');
@@ -78,7 +78,7 @@ test('WS17 profile dock actions respect friendship, follow, privacy, and block r
 
   // Mutual friend
   const friendGraph = addFriendEntry(DEFAULT_PLAYER_SOCIAL_GRAPH, {
-    id: 'alice.near',
+    id: 'FjTwb92GSFnikFHogRtU22tnbvHoJo1XdrrT9gX1Auru',
     name: 'Alice',
   });
   const friendActions = resolveProfileDockActions({
@@ -92,8 +92,8 @@ test('WS17 profile dock actions respect friendship, follow, privacy, and block r
 
   // Pending request & follow-only
   const pendingGraph = addPendingOutgoingFriendRequest(
-    addFollowingEntry(DEFAULT_PLAYER_SOCIAL_GRAPH, { id: 'alice.near', name: 'Alice' }),
-    { id: 'alice.near', name: 'Alice' },
+    addFollowingEntry(DEFAULT_PLAYER_SOCIAL_GRAPH, { id: 'FjTwb92GSFnikFHogRtU22tnbvHoJo1XdrrT9gX1Auru', name: 'Alice' }),
+    { id: 'FjTwb92GSFnikFHogRtU22tnbvHoJo1XdrrT9gX1Auru', name: 'Alice' },
   );
   const pendingActions = resolveProfileDockActions({
     user: ALICE,
@@ -107,7 +107,7 @@ test('WS17 profile dock actions respect friendship, follow, privacy, and block r
   const blockedPrivacy = {
     ...DEFAULT_PLAYER_PRIVACY_SETTINGS,
     blockedPlayers: [
-      { id: 'alice.near', name: 'Alice', blockedAtIso: '2026-11-26T00:00:00.000Z' },
+      { id: 'FjTwb92GSFnikFHogRtU22tnbvHoJo1XdrrT9gX1Auru', name: 'Alice', blockedAtIso: '2026-11-26T00:00:00.000Z' },
     ],
   };
   const blockedActions = resolveProfileDockActions({

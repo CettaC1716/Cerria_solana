@@ -8,6 +8,12 @@ import {
   isPointOnAsphaltRoadOrZebraCross,
 } from './cerriaPlanetCurvature';
 import type { CafeMenuItemId } from './cerriaCafeRules';
+import {
+  getSolscanAccountUrl,
+  getSolscanTokenUrl,
+  getSolscanTxUrl,
+  isValidSolanaAddress,
+} from '../lib/solanaConfig';
 
 export interface Vec3 {
   x: number;
@@ -6320,8 +6326,8 @@ export function createIndividualCommanderBasesState(
       gardenPreset: 'sakura_grove',
       isModelEstate,
       isClaimedOnlineSession: isModelEstate,
-      claimedByNearAccount: isModelEstate ? 'model-estate.buddiesblitz.near' : null,
-      claimedByNearWallet: isModelEstate ? 'model-estate.buddiesblitz.near' : null,
+      claimedByNearAccount: isModelEstate ? 'cerria-model-estate' : null,
+      claimedByNearWallet: isModelEstate ? 'cerria-model-estate' : null,
       houseStyle: 'glass_modern',
       safezoneAccessMode: 'PUBLIC',
       safezoneAllowedFriends: [],
@@ -12067,8 +12073,8 @@ export function evaluateContinuousLaserBeamStep(
 }
 
 // ============================================================================
-// NEAR HACKATHON: LOBBY SAFEZONE 2-PORTAL FACTION SELECTION, 1:1 TRAM SHELTER,
-// ZERO FRIENDLY-FIRE, NEP-171 GAMEPASS SESSION BASES & PUBLIC WARZONE PADS
+// SOLANA SAFEZONE 2-PORTAL FACTION SELECTION, 1:1 TRAM SHELTER,
+// ZERO FRIENDLY-FIRE, CITIZEN PASS SESSION BASES & PUBLIC WARZONE PADS
 // ============================================================================
 
 export const LOBBY_SAFEZONE_MAX_X = -78.45;
@@ -12144,12 +12150,14 @@ export const LOBBY_NEAR_TERMINAL_SPEC = {
   x: -81.8,
   z: 0.0,
   interactRadius: 3.6,
-  contractId: 'gamepass.buddiesblitz.near',
-  nftStandard: 'NEP-171',
-  mintPriceNear: 1.5,
-  label: 'NEAR NFT GAMEPASS TERMINAL',
-  subtitle: '[E / B] CONNECT .NEAR WALLET & MINT NEP-171 COMMANDER GAMEPASS',
+  contractId: 'cerria-solana-pass',
+  nftStandard: 'Solana Collectible',
+  mintPriceNear: 0.05,
+  label: 'SOLANA CITIZEN PASS TERMINAL',
+  subtitle: '[E / B] CONNECT SOLANA WALLET & CLAIM CITIZEN PASS',
 } as const;
+
+export const LOBBY_SOLANA_TERMINAL_SPEC = LOBBY_NEAR_TERMINAL_SPEC;
 
 export interface LobbyTramReturnPadSpec {
   id: 'north_lobby_pad' | 'south_lobby_pad';
@@ -12873,7 +12881,7 @@ export function createInitialNearGamepassSessionState(): NearGamepassSessionStat
     claimedTeam: null,
     claimedPlotIndex: null,
     activeHarvesterSubAccounts: [],
-    sessionStatusBanner: 'Connect .near Wallet & Mint NEP-171 Gamepass to Claim an Online Session Base.',
+    sessionStatusBanner: 'Connect Solana Wallet & Claim Citizen Pass to Claim an Online Session Base.',
   };
 }
 
@@ -12882,7 +12890,7 @@ export function connectNearWalletAndMintGamepass(
   customAccountId?: string,
   houseStyle?: HouseArchitectureStyle | null,
 ): NearGamepassSessionState {
-  const trimmed = (customAccountId ?? '').trim().toLowerCase();
+  const trimmed = (customAccountId ?? '').trim();
   if (!trimmed) {
     return {
       ...state,
@@ -12893,17 +12901,11 @@ export function connectNearWalletAndMintGamepass(
       tokenId: null,
       houseStyle: null,
       sessionStatusBanner:
-        'Connect or register a NEAR Wallet first to verify NEP-171 House ownership.',
+        'Connect or register a Solana Wallet first to verify House Deed ownership.',
     };
   }
-  const cleanAccount =
-    trimmed.endsWith('.near') ||
-    trimmed.endsWith('.testnet') ||
-    trimmed.includes('.') ||
-    /^[0-9a-f]{64}$/.test(trimmed)
-      ? trimmed
-      : `${trimmed}.near`;
-  const tokenId = `nep171-gamepass-${cleanAccount.replace(/[^a-z0-9]/g, '-')}-01`;
+  const cleanAccount = isValidSolanaAddress(trimmed) ? trimmed : trimmed;
+  const tokenId = `sol-pass-${cleanAccount.replace(/[^A-Za-z0-9]/g, '-').slice(0, 24)}-01`;
   const resolvedStyle =
     parseOptionalHouseArchitectureStyle(houseStyle) ?? state.houseStyle ?? 'glass_modern';
   return {
@@ -12914,13 +12916,13 @@ export function connectNearWalletAndMintGamepass(
     hasGamepassNft: true,
     tokenId,
     houseStyle: resolvedStyle,
-    sessionStatusBanner: `NEP-171 GAMEPASS MINTED (${cleanAccount} · ${tokenId})! Visit a Kiosk on an empty grass plot to Claim Base.`,
+    sessionStatusBanner: `CITIZEN PASS VERIFIED (${cleanAccount} · ${tokenId})! Visit a Kiosk on an empty grass plot to Claim Base.`,
   };
 }
 
 /**
- * Synchronizes a connected NEAR wallet session WITHOUT falsely granting House/Gamepass ownership.
- * `hasGamepassNft` is ONLY `true` when `ownsHouse` has been verified on `market.buddiesblitz.testnet`.
+ * Synchronizes a connected Solana wallet session WITHOUT falsely granting House/Pass ownership.
+ * `hasGamepassNft` is ONLY `true` when `ownsHouse` has been verified on-chain.
  */
 export function syncNearWalletSessionOwnership(
   state: NearGamepassSessionState,
@@ -12929,17 +12931,11 @@ export function syncNearWalletSessionOwnership(
   houseTokenId?: string | null,
   houseStyle?: HouseArchitectureStyle | null,
 ): NearGamepassSessionState {
-  const trimmed = (customAccountId ?? '').trim().toLowerCase();
+  const trimmed = (customAccountId ?? '').trim();
   if (!trimmed) {
     return createInitialNearGamepassSessionState();
   }
-  const cleanAccount =
-    trimmed.endsWith('.near') ||
-    trimmed.endsWith('.testnet') ||
-    trimmed.includes('.') ||
-    /^[0-9a-f]{64}$/.test(trimmed)
-      ? trimmed
-      : `${trimmed}.testnet`;
+  const cleanAccount = trimmed;
   const resolvedTokenId = ownsHouse
     ? (houseTokenId && houseTokenId.trim() ? houseTokenId.trim() : 'house-deed-0001')
     : null;
@@ -12959,34 +12955,28 @@ export function syncNearWalletSessionOwnership(
     claimedPlotIndex: ownsHouse ? state.claimedPlotIndex : null,
     sessionStatusBanner: ownsHouse
       ? `HOUSE DEED VERIFIED (${cleanAccount} · ${resolvedTokenId})! Visit an empty plot Kiosk to Claim Plot.`
-      : `WALLET CONNECTED (${cleanAccount}). Purchase House Ownership (25 RESPITE) from Hana to claim a plot.`,
+      : `WALLET CONNECTED (${cleanAccount}). Purchase House Ownership (100 RESPITE) from Hana to claim a plot.`,
   };
 }
 
 export function generateNearHarvesterSwarmSubAccounts(
-  nearAccountId: string,
+  walletAddress: string,
   _team?: 'blue' | 'red',
   _commanderIdx?: number,
   count = 2,
 ): string[] {
-  const trimmed = (nearAccountId ?? '').trim().toLowerCase();
+  const trimmed = (walletAddress ?? '').trim();
   if (!trimmed) return [];
-  const cleanWallet =
-    trimmed.endsWith('.near') ||
-    trimmed.endsWith('.testnet') ||
-    trimmed.includes('.') ||
-    /^[0-9a-f]{64}$/.test(trimmed)
-      ? trimmed
-      : `${trimmed}.near`;
+  const shortTag = isValidSolanaAddress(trimmed) ? trimmed.slice(0, 8) : trimmed;
   const result: string[] = [];
   for (let i = 1; i <= count; i++) {
-    result.push(`harvester-${i}.${cleanWallet}`);
+    result.push(`harvester-${i}.${shortTag}`);
   }
   return result;
 }
 
 /**
- * Claims an empty grass base plot via the standalone Kiosk machine using a NEAR NEP-171 Gamepass NFT:
+ * Claims an empty grass base plot via the standalone Kiosk machine using a Solana Citizen Pass:
  * - In Warzone mode: activates `isClaimedOnlineSession = true`, restores full building/fence/Skyshield HP, and spawns AI Harvester Swarm sub-accounts!
  * - In Safezone mode (`options?.isSafezoneMode === true`): claims the social garden plot without any military elements (no Skyshield Turret, no Stacking Pad, no Harvesters).
  */
@@ -13011,7 +13001,7 @@ export function claimEmptyBasePlotWithNearGamepass(
     return {
       success: false,
       claimed: false,
-      message: 'Connect a verified NEAR Wallet with a NEP-171 Gamepass before claiming a Base Plot.',
+      message: 'Connect a verified Solana Wallet with a Citizen Pass before claiming a Base Plot.',
       updatedSession: activeSession,
     };
   }
@@ -14271,20 +14261,24 @@ export function evaluatePlayerGhostMovementGuard(params: {
 }
 
 // ============================================================================
-// NEAR EXPLORER URL RE-EXPORTS
+// SOLANA EXPLORER URL RE-EXPORTS
 // ============================================================================
 
-export {
-  getNearBlocksAccountUrl,
-  getNearBlocksTxUrl,
-} from '../lib/nearClient';
+export { getSolscanAccountUrl, getSolscanTokenUrl, getSolscanTxUrl };
 
-export type {
-  NearNetworkId,
-  NearOnboardingMode,
-  Nep171GamepassSubAccountLedger,
-  Nep171OwnershipHistoryEntry,
-} from '../lib/nearClient';
+export function getNearBlocksAccountUrl(
+  accountId: string,
+  network: 'testnet' | 'mainnet' = 'testnet',
+): string {
+  return getSolscanAccountUrl(accountId, network === 'mainnet' ? 'mainnet-beta' : 'devnet');
+}
+
+export function getNearBlocksTxUrl(
+  txSignature: string,
+  network: 'testnet' | 'mainnet' = 'testnet',
+): string {
+  return getSolscanTxUrl(txSignature, network === 'mainnet' ? 'mainnet-beta' : 'devnet');
+}
 
 // ============================================================================
 // SINGLE SOURCE OF TRUTH FOR BASE PLOT KIOSK & HOUSE DOOR PROXIMITY TRIGGERS

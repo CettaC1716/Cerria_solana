@@ -1,0 +1,1175 @@
+export const SOLANA_BASE58_REGEX = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
+
+export function isValidSolanaMintAddress(value: string | null | undefined): value is string {
+  return typeof value === 'string' && SOLANA_BASE58_REGEX.test(value.trim());
+}
+
+export interface CoinGeckoPopularSolanaToken {
+  id: string;
+  symbol: string;
+  name: string;
+  mint: string;
+}
+
+export const SOLANA_POPULAR_TOKENS: readonly CoinGeckoPopularSolanaToken[] = [
+  {
+    id: 'solana',
+    symbol: 'SOL',
+    name: 'Solana',
+    mint: 'So11111111111111111111111111111111111111112',
+  },
+  {
+    id: 'usd-coin',
+    symbol: 'USDC',
+    name: 'USD Coin',
+    mint: 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v',
+  },
+  {
+    id: 'jupiter-exchange-solana',
+    symbol: 'JUP',
+    name: 'Jupiter',
+    mint: 'JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN',
+  },
+  {
+    id: 'bonk',
+    symbol: 'BONK',
+    name: 'Bonk',
+    mint: 'DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263',
+  },
+  {
+    id: 'dogwifcoin',
+    symbol: 'WIF',
+    name: 'dogwifhat',
+    mint: 'EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm',
+  },
+  {
+    id: 'jito-governance-token',
+    symbol: 'JTO',
+    name: 'Jito',
+    mint: 'jtojtomepa8beP8AuQc6eXt5FriJwfFMwQx2v2f9mCL',
+  },
+] as const;
+
+export interface CoinGeckoMarketToken {
+  id: string;
+  symbol: string;
+  name: string;
+  image?: string;
+  current_price: number;
+  market_cap?: number;
+  total_volume?: number;
+  price_change_percentage_24h: number | null;
+  sparkline_in_7d?: {
+    price: number[];
+  };
+}
+
+export interface CoinGeckoSolanaTokenCheck {
+  address: string;
+  name: string;
+  symbol: string;
+  priceUsd: number | null;
+  fdvUsd: number | null;
+  volume24hUsd: number | null;
+  reserveUsd: number | null;
+  priceChange24h: number | null;
+  imageUrl?: string | null;
+  topPoolAddress?: string | null;
+  poolAgeDays?: number | null;
+}
+
+export type CoinGeckoSimplePriceMap = Record<
+  string,
+  {
+    usd?: number;
+    usd_24h_change?: number;
+    [key: string]: number | undefined;
+  }
+>;
+
+export interface CoinGeckoTokenPriceEntry {
+  address: string;
+  priceUsd: number | null;
+  priceChange24h: number | null;
+}
+
+export interface CoinGeckoPoolSummary {
+  address: string;
+  name: string;
+  dexId: string | null;
+  baseTokenAddress: string | null;
+  baseTokenSymbol: string | null;
+  baseTokenName: string | null;
+  baseTokenImageUrl: string | null;
+  quoteTokenAddress: string | null;
+  quoteTokenSymbol: string | null;
+  priceUsd: number | null;
+  fdvUsd: number | null;
+  reserveUsd: number | null;
+  volume24hUsd: number | null;
+  priceChange5m: number | null;
+  priceChange1h: number | null;
+  priceChange6h: number | null;
+  priceChange24h: number | null;
+  buys24h: number | null;
+  sells24h: number | null;
+  poolCreatedAt: string | null;
+  poolAgeDays: number | null;
+}
+
+export interface CoinGeckoHolderDistribution {
+  top10: number | null;
+  next11To20: number | null;
+  next21To40: number | null;
+  rest: number | null;
+}
+
+export interface CoinGeckoTokenSecurityInfo {
+  address: string;
+  gtScore: number | null;
+  gtScoreDetails: Record<string, number> | null;
+  mintAuthority: string | boolean | null;
+  freezeAuthority: string | boolean | null;
+  isHoneypot: boolean | null;
+  developerHoldingPct: number | null;
+  top10HoldersPct: number | null;
+  holdersCount: number | null;
+  holderDistribution: CoinGeckoHolderDistribution | null;
+  imageUrl: string | null;
+  coingeckoCoinId: string | null;
+  websites: string[];
+  description: string | null;
+}
+
+export interface CoinGeckoTopHolderEntry {
+  rank: number;
+  address: string;
+  label: string | null;
+  amount: number | null;
+  percentage: number | null;
+  valueUsd: number | null;
+}
+
+export interface CoinGeckoTopHoldersResponse {
+  address: string;
+  available: boolean;
+  degraded: boolean;
+  tier?: string;
+  reason?: string;
+  message?: string;
+  holders: CoinGeckoTopHolderEntry[];
+  stale: boolean;
+}
+
+export interface CoinGeckoTokenDetail extends CoinGeckoSolanaTokenCheck {
+  marketCapUsd: number | null;
+  decimals: number | null;
+  coingeckoCoinId: string | null;
+  topPools: CoinGeckoPoolSummary[];
+  stale: boolean;
+}
+
+export interface CoinGeckoFullTokenCheck extends CoinGeckoTokenDetail {
+  security: CoinGeckoTokenSecurityInfo | null;
+  topHolders: CoinGeckoTopHolderEntry[];
+  topHoldersAvailable: boolean;
+  topHoldersReason?: string;
+  tier?: string;
+}
+
+export type CoinGeckoOhlcvTimeframe = 'minute' | 'hour' | 'day';
+
+export interface CoinGeckoOhlcvCandle {
+  timestamp: number;
+  open: number;
+  high: number;
+  low: number;
+  close: number;
+  volume: number;
+}
+
+export interface CoinGeckoOhlcvResponse {
+  candles: CoinGeckoOhlcvCandle[];
+  poolAddress: string | null;
+  resolutionMode: 'pool_direct' | 'pool_from_top_pools' | 'token_pro_direct' | 'unknown';
+  timeframe: CoinGeckoOhlcvTimeframe;
+  aggregate: number;
+  stale: boolean;
+  tier?: string;
+}
+
+export interface CoinGeckoPoolTrade {
+  id: string;
+  txHash: string;
+  blockTimestamp: string;
+  kind: 'buy' | 'sell';
+  volumeUsd: number | null;
+  priceUsd: number | null;
+  fromTokenAmount: number | null;
+  toTokenAmount: number | null;
+  txFromAddress: string | null;
+}
+
+export interface CoinGeckoPoolTradesResponse {
+  poolAddress: string | null;
+  trades: CoinGeckoPoolTrade[];
+  buyCount: number;
+  sellCount: number;
+  buyVolumeUsd: number;
+  sellVolumeUsd: number;
+  buyPressurePct: number;
+  stale: boolean;
+}
+
+export interface SolanaMarketMood {
+  label: 'Moving Up' | 'Calm' | 'Busy Day' | 'Cooling Down';
+  avgChange24h: number;
+  tone: 'emerald' | 'sky' | 'amber' | 'rose';
+}
+
+interface ClientCacheEntry<T> {
+  ts: number;
+  ttlMs: number;
+  data: T;
+}
+
+const clientCache = new Map<string, ClientCacheEntry<unknown>>();
+const clientInFlight = new Map<string, Promise<unknown>>();
+
+export function clearCoinGeckoClientCache(): void {
+  clientCache.clear();
+  clientInFlight.clear();
+}
+
+function getCachedValue<T>(key: string): T | null {
+  const entry = clientCache.get(key);
+  if (!entry) return null;
+  if (Date.now() - entry.ts < entry.ttlMs) {
+    return entry.data as T;
+  }
+  clientCache.delete(key);
+  return null;
+}
+
+async function cachedRequest<T>(
+  key: string,
+  ttlMs: number,
+  loader: () => Promise<T>,
+): Promise<T> {
+  const hit = getCachedValue<T>(key);
+  if (hit !== null) {
+    return hit;
+  }
+  const existing = clientInFlight.get(key) as Promise<T> | undefined;
+  if (existing) {
+    return existing;
+  }
+
+  const promise = loader()
+    .then((data) => {
+      clientCache.set(key, { ts: Date.now(), ttlMs, data });
+      return data;
+    })
+    .finally(() => {
+      clientInFlight.delete(key);
+    });
+
+  clientInFlight.set(key, promise);
+  return promise;
+}
+
+function toFiniteNumber(value: unknown): number | null {
+  if (value === null || value === undefined || value === '') return null;
+  const n = Number(value);
+  return Number.isFinite(n) ? n : null;
+}
+
+function toOptionalBoolean(value: unknown): boolean | null {
+  if (typeof value === 'boolean') return value;
+  if (typeof value === 'string') {
+    const clean = value.trim().toLowerCase();
+    if (clean === 'yes' || clean === 'true') return true;
+    if (clean === 'no' || clean === 'false') return false;
+  }
+  return null;
+}
+
+function stripSolanaPrefix(id: unknown): string | null {
+  if (typeof id !== 'string') return null;
+  const clean = id.replace(/^solana_/, '').trim();
+  return SOLANA_BASE58_REGEX.test(clean) ? clean : null;
+}
+
+function computePoolAgeDays(createdAtIso: string | null | undefined): number | null {
+  if (!createdAtIso) return null;
+  const ts = Date.parse(createdAtIso);
+  if (!Number.isFinite(ts)) return null;
+  const diffMs = Math.max(0, Date.now() - ts);
+  return Math.round((diffMs / 86_400_000) * 10) / 10;
+}
+
+function parsePoolItem(
+  item: Record<string, unknown>,
+  includedTokensById: Map<string, Record<string, unknown>>,
+): CoinGeckoPoolSummary | null {
+  const attrs = (item.attributes ?? {}) as Record<string, unknown>;
+  const rels = (item.relationships ?? {}) as Record<string, { data?: { id?: string } }>;
+  const poolAddress =
+    (typeof attrs.address === 'string' && SOLANA_BASE58_REGEX.test(attrs.address.trim())
+      ? attrs.address.trim()
+      : stripSolanaPrefix(item.id)) ?? null;
+  if (!poolAddress) return null;
+
+  const baseTokenId = rels.base_token?.data?.id;
+  const quoteTokenId = rels.quote_token?.data?.id;
+  const baseTokenObj = baseTokenId ? includedTokensById.get(baseTokenId) : undefined;
+  const quoteTokenObj = quoteTokenId ? includedTokensById.get(quoteTokenId) : undefined;
+  const baseAttrs = (baseTokenObj?.attributes ?? {}) as Record<string, unknown>;
+  const quoteAttrs = (quoteTokenObj?.attributes ?? {}) as Record<string, unknown>;
+
+  const priceChanges = (attrs.price_change_percentage ?? {}) as Record<string, unknown>;
+  const volumes = (attrs.volume_usd ?? {}) as Record<string, unknown>;
+  const txns24h = ((attrs.transactions as Record<string, unknown> | undefined)?.h24 ?? {}) as Record<
+    string,
+    unknown
+  >;
+
+  const name = typeof attrs.name === 'string' && attrs.name.trim() ? attrs.name.trim() : 'Solana Pool';
+  const nameParts = name.split('/').map((s) => s.trim());
+  const poolCreatedAt = typeof attrs.pool_created_at === 'string' ? attrs.pool_created_at : null;
+
+  return {
+    address: poolAddress,
+    name,
+    dexId: rels.dex?.data?.id ?? null,
+    baseTokenAddress:
+      (typeof baseAttrs.address === 'string' ? baseAttrs.address.trim() : null) ??
+      stripSolanaPrefix(baseTokenId),
+    baseTokenSymbol:
+      (typeof baseAttrs.symbol === 'string' && baseAttrs.symbol.trim()
+        ? baseAttrs.symbol.trim().toUpperCase()
+        : nameParts[0] || null),
+    baseTokenName:
+      typeof baseAttrs.name === 'string' && baseAttrs.name.trim() ? baseAttrs.name.trim() : null,
+    baseTokenImageUrl:
+      typeof baseAttrs.image_url === 'string' && baseAttrs.image_url.trim()
+        ? baseAttrs.image_url.trim()
+        : null,
+    quoteTokenAddress:
+      (typeof quoteAttrs.address === 'string' ? quoteAttrs.address.trim() : null) ??
+      stripSolanaPrefix(quoteTokenId),
+    quoteTokenSymbol:
+      (typeof quoteAttrs.symbol === 'string' && quoteAttrs.symbol.trim()
+        ? quoteAttrs.symbol.trim().toUpperCase()
+        : nameParts[1] || null),
+    priceUsd: toFiniteNumber(attrs.base_token_price_usd),
+    fdvUsd: toFiniteNumber(attrs.fdv_usd),
+    reserveUsd: toFiniteNumber(attrs.reserve_in_usd),
+    volume24hUsd: toFiniteNumber(volumes.h24),
+    priceChange5m: toFiniteNumber(priceChanges.m5),
+    priceChange1h: toFiniteNumber(priceChanges.h1),
+    priceChange6h: toFiniteNumber(priceChanges.h6),
+    priceChange24h: toFiniteNumber(priceChanges.h24),
+    buys24h: toFiniteNumber(txns24h.buys),
+    sells24h: toFiniteNumber(txns24h.sells),
+    poolCreatedAt,
+    poolAgeDays: computePoolAgeDays(poolCreatedAt),
+  };
+}
+
+function parsePoolsListPayload(payload: unknown): CoinGeckoPoolSummary[] {
+  if (!payload || typeof payload !== 'object') return [];
+  const root = payload as {
+    data?: Array<Record<string, unknown>>;
+    included?: Array<Record<string, unknown>>;
+  };
+  const includedTokens = new Map<string, Record<string, unknown>>();
+  if (Array.isArray(root.included)) {
+    for (const inc of root.included) {
+      if (inc && inc.type === 'token' && typeof inc.id === 'string') {
+        includedTokens.set(inc.id, inc);
+      }
+    }
+  }
+  const items = Array.isArray(root.data) ? root.data : [];
+  const pools: CoinGeckoPoolSummary[] = [];
+  for (const item of items) {
+    const parsed = parsePoolItem(item, includedTokens);
+    if (parsed) pools.push(parsed);
+  }
+  return pools;
+}
+
+export function parseTokenDetailPayload(
+  address: string,
+  payload: unknown,
+  stale = false,
+): CoinGeckoTokenDetail {
+  const root = (payload ?? {}) as {
+    data?: {
+      id?: string;
+      attributes?: Record<string, unknown>;
+      relationships?: { top_pools?: { data?: Array<{ id?: string }> } };
+    };
+    included?: Array<Record<string, unknown>>;
+  };
+  const attrs = root.data?.attributes ?? {};
+  const includedTokens = new Map<string, Record<string, unknown>>();
+  const topPools: CoinGeckoPoolSummary[] = [];
+
+  if (Array.isArray(root.included)) {
+    for (const inc of root.included) {
+      if (inc?.type === 'token' && typeof inc.id === 'string') {
+        includedTokens.set(inc.id, inc);
+      }
+    }
+    for (const inc of root.included) {
+      if (inc?.type === 'pool') {
+        const parsedPool = parsePoolItem(inc, includedTokens);
+        if (parsedPool) topPools.push(parsedPool);
+      }
+    }
+  }
+
+  const relTopPoolId = root.data?.relationships?.top_pools?.data?.[0]?.id;
+  const topPoolAddress =
+    topPools[0]?.address ?? stripSolanaPrefix(relTopPoolId) ?? null;
+
+  const primaryPool = topPools[0];
+  const volumeObj = (attrs.volume_usd ?? {}) as Record<string, unknown>;
+  const changeObj = (attrs.price_change_percentage ?? {}) as Record<string, unknown>;
+
+  return {
+    address,
+    name: typeof attrs.name === 'string' && attrs.name.trim() ? attrs.name.trim() : 'Unknown Token',
+    symbol:
+      typeof attrs.symbol === 'string' && attrs.symbol.trim()
+        ? attrs.symbol.trim().toUpperCase()
+        : 'TOKEN',
+    priceUsd: toFiniteNumber(attrs.price_usd) ?? primaryPool?.priceUsd ?? null,
+    fdvUsd: toFiniteNumber(attrs.fdv_usd) ?? primaryPool?.fdvUsd ?? null,
+    marketCapUsd: toFiniteNumber(attrs.market_cap_usd),
+    volume24hUsd: toFiniteNumber(volumeObj.h24) ?? primaryPool?.volume24hUsd ?? null,
+    reserveUsd: toFiniteNumber(attrs.total_reserve_in_usd) ?? primaryPool?.reserveUsd ?? null,
+    priceChange24h: toFiniteNumber(changeObj.h24) ?? primaryPool?.priceChange24h ?? null,
+    imageUrl:
+      typeof attrs.image_url === 'string' && attrs.image_url.trim() ? attrs.image_url.trim() : null,
+    decimals: toFiniteNumber(attrs.decimals),
+    coingeckoCoinId:
+      typeof attrs.coingecko_coin_id === 'string' && attrs.coingecko_coin_id.trim()
+        ? attrs.coingecko_coin_id.trim()
+        : null,
+    topPoolAddress,
+    topPools,
+    poolAgeDays: primaryPool?.poolAgeDays ?? null,
+    stale,
+  };
+}
+
+export function parseTokenSecurityInfoPayload(
+  address: string,
+  payload: unknown,
+): CoinGeckoTokenSecurityInfo | null {
+  if (!payload || typeof payload !== 'object') return null;
+  const root = payload as { data?: { attributes?: Record<string, unknown> } };
+  const attrs = root.data?.attributes;
+  if (!attrs || typeof attrs !== 'object') return null;
+
+  const holdersObj = (attrs.holders ?? {}) as {
+    count?: unknown;
+    distribution_percentage?: Record<string, unknown>;
+  };
+  const dist = holdersObj.distribution_percentage ?? {};
+  const top10 = toFiniteNumber(dist.top_10);
+  const next11To20 = toFiniteNumber(dist['11_20'] ?? dist['11_30']);
+  const next21To40 = toFiniteNumber(dist['21_40'] ?? dist['31_50']);
+  const rest = toFiniteNumber(dist.rest);
+
+  const hasDist = top10 !== null || next11To20 !== null || next21To40 !== null || rest !== null;
+
+  const gtScoreDetailsRaw = attrs.gt_score_details as Record<string, unknown> | undefined;
+  let gtScoreDetails: Record<string, number> | null = null;
+  if (gtScoreDetailsRaw && typeof gtScoreDetailsRaw === 'object') {
+    const cleaned: Record<string, number> = {};
+    for (const [k, v] of Object.entries(gtScoreDetailsRaw)) {
+      const n = toFiniteNumber(v);
+      if (n !== null) cleaned[k] = n;
+    }
+    if (Object.keys(cleaned).length > 0) gtScoreDetails = cleaned;
+  }
+
+  const normalizeAuthority = (raw: unknown): string | boolean | null => {
+    if (raw === null || raw === undefined) return null;
+    if (typeof raw === 'boolean') return raw;
+    if (typeof raw === 'string') {
+      const trimmed = raw.trim();
+      if (!trimmed) return null;
+      return trimmed;
+    }
+    return null;
+  };
+
+  return {
+    address,
+    gtScore: toFiniteNumber(attrs.gt_score),
+    gtScoreDetails,
+    mintAuthority: normalizeAuthority(attrs.mint_authority),
+    freezeAuthority: normalizeAuthority(attrs.freeze_authority),
+    isHoneypot: toOptionalBoolean(attrs.is_honeypot),
+    developerHoldingPct: toFiniteNumber(
+      attrs.developer_holding_percentage ?? attrs.dev_holding_percentage,
+    ),
+    top10HoldersPct: top10,
+    holdersCount: toFiniteNumber(holdersObj.count),
+    holderDistribution: hasDist
+      ? { top10, next11To20, next21To40, rest }
+      : null,
+    imageUrl:
+      typeof attrs.image_url === 'string' && attrs.image_url.trim() ? attrs.image_url.trim() : null,
+    coingeckoCoinId:
+      typeof attrs.coingecko_coin_id === 'string' && attrs.coingecko_coin_id.trim()
+        ? attrs.coingecko_coin_id.trim()
+        : null,
+    websites: Array.isArray(attrs.websites)
+      ? attrs.websites.filter((w): w is string => typeof w === 'string' && w.trim().length > 0)
+      : [],
+    description:
+      typeof attrs.description === 'string' && attrs.description.trim()
+        ? attrs.description.trim()
+        : null,
+  };
+}
+
+function parseTopHoldersList(payload: unknown): CoinGeckoTopHolderEntry[] {
+  if (!payload || typeof payload !== 'object') return [];
+  const root = payload as {
+    data?: {
+      attributes?: {
+        holders?: Array<Record<string, unknown>>;
+      };
+    };
+  };
+  const list = root.data?.attributes?.holders;
+  if (!Array.isArray(list)) return [];
+  return list
+    .map((entry, idx) => ({
+      rank: toFiniteNumber(entry.rank) ?? idx + 1,
+      address: typeof entry.address === 'string' ? entry.address.trim() : '',
+      label: typeof entry.label === 'string' && entry.label.trim() ? entry.label.trim() : null,
+      amount: toFiniteNumber(entry.amount),
+      percentage: toFiniteNumber(entry.percentage),
+      valueUsd: toFiniteNumber(entry.value),
+    }))
+    .filter((entry) => entry.address.length > 0);
+}
+
+async function fetchProxyJson(path: string): Promise<{
+  ok: boolean;
+  status: number;
+  json: Record<string, unknown> | null;
+}> {
+  const res = await fetch(path, { headers: { Accept: 'application/json' } });
+  let json: Record<string, unknown> | null = null;
+  try {
+    json = (await res.json()) as Record<string, unknown>;
+  } catch {
+    json = null;
+  }
+  return { ok: res.ok, status: res.status, json };
+}
+
+/**
+ * Fetches live Solana ecosystem markets (SOL, USDC, JUP, BONK, WIF, JTO)
+ * with 7d sparklines and 24h percentage change.
+ * Backward-compatible with existing SmartphoneOsModal & DexMarketplaceModal callers.
+ */
+export async function fetchSolanaEcosystemMarkets(
+  ids?: string[],
+): Promise<CoinGeckoMarketToken[]> {
+  const cleanIds = ids?.map((id) => id.trim().toLowerCase()).filter(Boolean) ?? [];
+  const idsQuery = cleanIds.length > 0 ? `&ids=${encodeURIComponent(cleanIds.join(','))}` : '';
+  const cacheKey = `markets:${cleanIds.join(',') || 'default'}`;
+
+  return cachedRequest(cacheKey, 45_000, async () => {
+    try {
+      const { ok, json } = await fetchProxyJson(`/api/coingecko?action=markets${idsQuery}`);
+      if (ok && Array.isArray(json?.data) && json.data.length > 0) {
+        return json.data as CoinGeckoMarketToken[];
+      }
+    } catch {
+      // Fallback to direct public CoinGecko endpoint when running without /api middleware
+    }
+
+    const fallbackIds =
+      cleanIds.length > 0
+        ? cleanIds.join(',')
+        : 'solana,usd-coin,jupiter-exchange-solana,bonk,dogwifcoin,jito-governance-token';
+    const fallbackUrl =
+      `https://api.coingecko.com/api/v3/coins/markets?vs_currency=usd` +
+      `&ids=${encodeURIComponent(fallbackIds)}` +
+      `&order=market_cap_desc&per_page=10&page=1&sparkline=true&price_change_percentage=24h`;
+
+    const direct = await fetch(fallbackUrl, { headers: { Accept: 'application/json' } });
+    if (!direct.ok) {
+      throw new Error(`CoinGecko API error (${direct.status})`);
+    }
+    return (await direct.json()) as CoinGeckoMarketToken[];
+  });
+}
+
+/**
+ * Fetches lightweight spot USD prices + 24h changes (default: solana, usd-coin).
+ */
+export async function fetchSolanaSimplePrices(
+  ids: string[] = ['solana', 'usd-coin'],
+  vsCurrencies: string[] = ['usd'],
+): Promise<CoinGeckoSimplePriceMap> {
+  const cleanIds = ids.map((s) => s.trim().toLowerCase()).filter(Boolean);
+  const cleanVs = vsCurrencies.map((s) => s.trim().toLowerCase()).filter(Boolean);
+  const cacheKey = `simple_price:${cleanIds.join(',')}:${cleanVs.join(',')}`;
+
+  return cachedRequest(cacheKey, 20_000, async () => {
+    const query =
+      `/api/coingecko?action=simple_price` +
+      `&ids=${encodeURIComponent(cleanIds.join(','))}` +
+      `&vs_currencies=${encodeURIComponent(cleanVs.join(','))}`;
+
+    try {
+      const { ok, json } = await fetchProxyJson(query);
+      if (ok && json?.data && typeof json.data === 'object') {
+        return json.data as CoinGeckoSimplePriceMap;
+      }
+    } catch {
+      // Fallback for static preview without /api
+    }
+
+    const fallbackUrl =
+      `https://api.coingecko.com/api/v3/simple/price?ids=${encodeURIComponent(cleanIds.join(','))}` +
+      `&vs_currencies=${encodeURIComponent(cleanVs.join(','))}&include_24hr_change=true`;
+    const direct = await fetch(fallbackUrl, { headers: { Accept: 'application/json' } });
+    if (!direct.ok) {
+      throw new Error(`CoinGecko simple_price error (${direct.status})`);
+    }
+    return (await direct.json()) as CoinGeckoSimplePriceMap;
+  });
+}
+
+/**
+ * Fetches on-chain USD prices for up to 100 Solana SPL token mint addresses.
+ */
+export async function fetchSolanaTokenPrices(
+  addresses: string[],
+): Promise<Record<string, CoinGeckoTokenPriceEntry>> {
+  const cleanAddresses = Array.from(new Set(addresses.map((a) => a.trim()).filter(Boolean)));
+  if (cleanAddresses.length === 0 || cleanAddresses.length > 100) {
+    throw new Error('Provide between 1 and 100 valid Solana token mint addresses');
+  }
+  for (const addr of cleanAddresses) {
+    if (!SOLANA_BASE58_REGEX.test(addr)) {
+      throw new Error(`Invalid Solana token mint address: ${addr}`);
+    }
+  }
+
+  const joined = cleanAddresses.join(',');
+  return cachedRequest(`token_prices:${joined}`, 20_000, async () => {
+    const { ok, status, json } = await fetchProxyJson(
+      `/api/coingecko?action=token_prices&addresses=${encodeURIComponent(joined)}`,
+    );
+    if (!ok || !json?.data) {
+      throw new Error(
+        typeof json?.error === 'string'
+          ? json.error
+          : `CoinGecko token_prices error (${status})`,
+      );
+    }
+
+    const attrs = (
+      (json.data as { data?: { attributes?: Record<string, unknown> } }).data?.attributes ?? {}
+    ) as {
+      token_prices?: Record<string, string | number | null>;
+      h24_price_change_percentage?: Record<string, string | number | null>;
+    };
+
+    const priceMap = attrs.token_prices ?? {};
+    const changeMap = attrs.h24_price_change_percentage ?? {};
+    const out: Record<string, CoinGeckoTokenPriceEntry> = {};
+
+    for (const addr of cleanAddresses) {
+      out[addr] = {
+        address: addr,
+        priceUsd: toFiniteNumber(priceMap[addr]),
+        priceChange24h: toFiniteNumber(changeMap[addr]),
+      };
+    }
+    return out;
+  });
+}
+
+/**
+ * Fetches Solana token detail with top liquidity pools (`?include=top_pools`).
+ */
+export async function fetchSolanaTokenDetail(address: string): Promise<CoinGeckoTokenDetail> {
+  const clean = address.trim();
+  if (!SOLANA_BASE58_REGEX.test(clean)) {
+    throw new Error('Invalid Solana token mint address');
+  }
+
+  return cachedRequest(`token:${clean}`, 30_000, async () => {
+    let payload: unknown = null;
+    let stale = false;
+    try {
+      const { ok, json } = await fetchProxyJson(
+        `/api/coingecko?action=token&address=${encodeURIComponent(clean)}`,
+      );
+      if (ok && json?.data) {
+        payload = json.data;
+        stale = Boolean(json.stale);
+      }
+    } catch {
+      // Fallback below
+    }
+
+    if (!payload) {
+      const direct = await fetch(
+        `https://api.geckoterminal.com/api/v2/networks/solana/tokens/${encodeURIComponent(clean)}?include=top_pools`,
+        { headers: { Accept: 'application/json' } },
+      );
+      if (!direct.ok) {
+        throw new Error(`Token not found on CoinGecko (${direct.status})`);
+      }
+      payload = await direct.json();
+    }
+
+    return parseTokenDetailPayload(clean, payload, stale);
+  });
+}
+
+/**
+ * Backward-compatible quick Solana token check by mint address.
+ */
+export async function checkSolanaTokenByAddress(
+  address: string,
+): Promise<CoinGeckoSolanaTokenCheck> {
+  const detail = await fetchSolanaTokenDetail(address);
+  return {
+    address: detail.address,
+    name: detail.name,
+    symbol: detail.symbol,
+    priceUsd: detail.priceUsd,
+    fdvUsd: detail.fdvUsd,
+    volume24hUsd: detail.volume24hUsd,
+    reserveUsd: detail.reserveUsd,
+    priceChange24h: detail.priceChange24h,
+    imageUrl: detail.imageUrl,
+    topPoolAddress: detail.topPoolAddress,
+    poolAgeDays: detail.poolAgeDays,
+  };
+}
+
+/**
+ * Fetches Solana token on-chain security & metadata (`gt_score`, authorities, holder spread).
+ */
+export async function fetchSolanaTokenInfo(
+  address: string,
+): Promise<CoinGeckoTokenSecurityInfo | null> {
+  const clean = address.trim();
+  if (!SOLANA_BASE58_REGEX.test(clean)) {
+    throw new Error('Invalid Solana token mint address');
+  }
+
+  return cachedRequest(`token_info:${clean}`, 120_000, async () => {
+    const { ok, status, json } = await fetchProxyJson(
+      `/api/coingecko?action=token_info&address=${encodeURIComponent(clean)}`,
+    );
+    if (!ok) {
+      if (status === 404) return null;
+      throw new Error(
+        typeof json?.error === 'string' ? json.error : `CoinGecko token_info error (${status})`,
+      );
+    }
+    return parseTokenSecurityInfoPayload(clean, json?.data);
+  });
+}
+
+/**
+ * Combined server-side Pre-Swap Token Check in 1 HTTP round-trip:
+ * token stats + top pools + security metadata + optional Pro top holders.
+ */
+export async function fetchSolanaTokenCheck(address: string): Promise<CoinGeckoFullTokenCheck> {
+  const clean = address.trim();
+  if (!SOLANA_BASE58_REGEX.test(clean)) {
+    throw new Error('Invalid Solana token mint address');
+  }
+
+  return cachedRequest(`token_check:${clean}`, 30_000, async () => {
+    const { ok, status, json } = await fetchProxyJson(
+      `/api/coingecko?action=token_check&address=${encodeURIComponent(clean)}`,
+    );
+    if (!ok || !json?.data || typeof json.data !== 'object') {
+      throw new Error(
+        typeof json?.error === 'string'
+          ? json.error
+          : `CoinGecko token_check error (${status})`,
+      );
+    }
+
+    const bundle = json.data as {
+      topPoolAddress?: string | null;
+      token?: unknown;
+      info?: unknown;
+      topHolders?: unknown;
+      topHoldersMeta?: { available?: boolean; reason?: string };
+    };
+
+    const detail = parseTokenDetailPayload(clean, bundle.token, Boolean(json.stale));
+    const security = parseTokenSecurityInfoPayload(clean, bundle.info);
+    const topHolders = parseTopHoldersList(bundle.topHolders);
+
+    return {
+      ...detail,
+      imageUrl: detail.imageUrl ?? security?.imageUrl ?? null,
+      coingeckoCoinId: detail.coingeckoCoinId ?? security?.coingeckoCoinId ?? null,
+      topPoolAddress: bundle.topPoolAddress ?? detail.topPoolAddress ?? null,
+      security,
+      topHolders,
+      topHoldersAvailable: Boolean(bundle.topHoldersMeta?.available),
+      topHoldersReason: bundle.topHoldersMeta?.reason,
+      tier: typeof json.tier === 'string' ? json.tier : undefined,
+    };
+  });
+}
+
+/**
+ * Fetches OHLCV candlestick data via `/api/coingecko?action=ohlcv`.
+ * On Demo tier, the proxy automatically resolves `top_pools[0]` and fetches pool-level OHLCV.
+ */
+export async function fetchSolanaOhlcv(params: {
+  pool?: string;
+  address?: string;
+  timeframe?: CoinGeckoOhlcvTimeframe;
+  aggregate?: number;
+  limit?: number;
+  currency?: 'usd' | 'token';
+  token?: 'base' | 'quote';
+}): Promise<CoinGeckoOhlcvResponse> {
+  const pool = params.pool?.trim() || '';
+  const address = params.address?.trim() || '';
+
+  if (!pool && !address) {
+    throw new Error('Provide a valid Solana pool or token address for OHLCV');
+  }
+  if (pool && !SOLANA_BASE58_REGEX.test(pool)) {
+    throw new Error('Invalid Solana pool address');
+  }
+  if (address && !SOLANA_BASE58_REGEX.test(address)) {
+    throw new Error('Invalid Solana token mint address');
+  }
+
+  const timeframe: CoinGeckoOhlcvTimeframe = params.timeframe ?? 'hour';
+  const aggregate = params.aggregate ?? (timeframe === 'minute' ? 15 : 1);
+  const limit = Math.max(1, Math.min(1000, Math.round(params.limit ?? 100)));
+  const currency = params.currency === 'token' ? 'token' : 'usd';
+  const tokenSide = params.token === 'quote' ? 'quote' : 'base';
+
+  const qs = new URLSearchParams({
+    action: 'ohlcv',
+    timeframe,
+    aggregate: String(aggregate),
+    limit: String(limit),
+    currency,
+    token: tokenSide,
+  });
+  if (pool) qs.set('pool', pool);
+  if (address) qs.set('address', address);
+
+  const cacheKey = `ohlcv:${qs.toString()}`;
+  return cachedRequest(cacheKey, 30_000, async () => {
+    const { ok, status, json } = await fetchProxyJson(`/api/coingecko?${qs.toString()}`);
+    if (!ok || !json?.data) {
+      throw new Error(
+        typeof json?.error === 'string' ? json.error : `CoinGecko ohlcv error (${status})`,
+      );
+    }
+
+    const dataContainer = json.data as {
+      data?: { attributes?: { ohlcv_list?: unknown[][] } };
+      attributes?: { ohlcv_list?: unknown[][] };
+    };
+    const rawList = (dataContainer.data?.attributes?.ohlcv_list ??
+      dataContainer.attributes?.ohlcv_list ??
+      []) as unknown[][];
+
+    const candles: CoinGeckoOhlcvCandle[] = [];
+    for (const row of rawList) {
+      if (!Array.isArray(row) || row.length < 6) continue;
+      const timestamp = toFiniteNumber(row[0]);
+      const open = toFiniteNumber(row[1]);
+      const high = toFiniteNumber(row[2]);
+      const low = toFiniteNumber(row[3]);
+      const close = toFiniteNumber(row[4]);
+      const volume = toFiniteNumber(row[5]);
+      if (
+        timestamp !== null &&
+        open !== null &&
+        high !== null &&
+        low !== null &&
+        close !== null &&
+        volume !== null
+      ) {
+        candles.push({ timestamp, open, high, low, close, volume });
+      }
+    }
+
+    candles.sort((a, b) => a.timestamp - b.timestamp);
+
+    const modeRaw = json.resolutionMode;
+    const resolutionMode =
+      modeRaw === 'pool_direct' ||
+      modeRaw === 'pool_from_top_pools' ||
+      modeRaw === 'token_pro_direct'
+        ? modeRaw
+        : 'unknown';
+
+    return {
+      candles,
+      poolAddress:
+        typeof json.resolvedPoolAddress === 'string' ? json.resolvedPoolAddress : pool || null,
+      resolutionMode,
+      timeframe,
+      aggregate,
+      stale: Boolean(json.stale),
+      tier: typeof json.tier === 'string' ? json.tier : undefined,
+    };
+  });
+}
+
+/**
+ * Fetches recent live swaps for a Solana pool (or resolves top pool from token mint)
+ * and computes buy/sell pressure metrics.
+ */
+export async function fetchSolanaPoolTrades(
+  poolOrAddress: string,
+  options: { isTokenAddress?: boolean; minVolumeUsd?: number } = {},
+): Promise<CoinGeckoPoolTradesResponse> {
+  const clean = poolOrAddress.trim();
+  if (!SOLANA_BASE58_REGEX.test(clean)) {
+    throw new Error('Invalid Solana pool or token address');
+  }
+
+  const qs = new URLSearchParams({ action: 'pool_trades' });
+  if (options.isTokenAddress) {
+    qs.set('address', clean);
+  } else {
+    qs.set('pool', clean);
+  }
+  if (typeof options.minVolumeUsd === 'number' && options.minVolumeUsd > 0) {
+    qs.set('trade_volume_in_usd_greater_than', String(options.minVolumeUsd));
+  }
+
+  return cachedRequest(`pool_trades:${qs.toString()}`, 15_000, async () => {
+    const { ok, status, json } = await fetchProxyJson(`/api/coingecko?${qs.toString()}`);
+    if (!ok || !json?.data) {
+      throw new Error(
+        typeof json?.error === 'string' ? json.error : `CoinGecko pool_trades error (${status})`,
+      );
+    }
+
+    const items = Array.isArray((json.data as { data?: unknown[] }).data)
+      ? ((json.data as { data: Array<Record<string, unknown>> }).data ?? [])
+      : [];
+
+    const trades: CoinGeckoPoolTrade[] = [];
+    let buyCount = 0;
+    let sellCount = 0;
+    let buyVolumeUsd = 0;
+    let sellVolumeUsd = 0;
+
+    for (const item of items) {
+      const attrs = (item.attributes ?? {}) as Record<string, unknown>;
+      const kind: 'buy' | 'sell' =
+        String(attrs.kind || '').toLowerCase() === 'sell' ? 'sell' : 'buy';
+      const volumeUsd = toFiniteNumber(attrs.volume_in_usd);
+      const priceUsd =
+        kind === 'buy'
+          ? toFiniteNumber(attrs.price_to_in_usd) ?? toFiniteNumber(attrs.price_from_in_usd)
+          : toFiniteNumber(attrs.price_from_in_usd) ?? toFiniteNumber(attrs.price_to_in_usd);
+
+      if (kind === 'buy') {
+        buyCount += 1;
+        buyVolumeUsd += volumeUsd ?? 0;
+      } else {
+        sellCount += 1;
+        sellVolumeUsd += volumeUsd ?? 0;
+      }
+
+      trades.push({
+        id: typeof item.id === 'string' ? item.id : String(attrs.tx_hash || trades.length),
+        txHash: typeof attrs.tx_hash === 'string' ? attrs.tx_hash : '',
+        blockTimestamp: typeof attrs.block_timestamp === 'string' ? attrs.block_timestamp : '',
+        kind,
+        volumeUsd,
+        priceUsd,
+        fromTokenAmount: toFiniteNumber(attrs.from_token_amount),
+        toTokenAmount: toFiniteNumber(attrs.to_token_amount),
+        txFromAddress:
+          typeof attrs.tx_from_address === 'string' ? attrs.tx_from_address.trim() : null,
+      });
+    }
+
+    const totalVolume = buyVolumeUsd + sellVolumeUsd;
+    const totalCount = buyCount + sellCount;
+    const buyPressurePct =
+      totalVolume > 0
+        ? Math.round((buyVolumeUsd / totalVolume) * 100)
+        : totalCount > 0
+          ? Math.round((buyCount / totalCount) * 100)
+          : 50;
+
+    return {
+      poolAddress:
+        typeof json.resolvedPoolAddress === 'string'
+          ? json.resolvedPoolAddress
+          : options.isTokenAddress
+            ? null
+            : clean,
+      trades,
+      buyCount,
+      sellCount,
+      buyVolumeUsd,
+      sellVolumeUsd,
+      buyPressurePct,
+      stale: Boolean(json.stale),
+    };
+  });
+}
+
+/**
+ * Fetches trending Solana pools with base/quote token metadata.
+ */
+export async function fetchSolanaTrendingPools(
+  options: { page?: number; duration?: '5m' | '1h' | '6h' | '24h' } = {},
+): Promise<CoinGeckoPoolSummary[]> {
+  const qs = new URLSearchParams({ action: 'trending' });
+  if (options.page && options.page > 1) qs.set('page', String(options.page));
+  if (options.duration) qs.set('duration', options.duration);
+
+  return cachedRequest(`trending:${qs.toString()}`, 60_000, async () => {
+    const { ok, status, json } = await fetchProxyJson(`/api/coingecko?${qs.toString()}`);
+    if (!ok || !json?.data) {
+      throw new Error(
+        typeof json?.error === 'string' ? json.error : `CoinGecko trending error (${status})`,
+      );
+    }
+    return parsePoolsListPayload(json.data);
+  });
+}
+
+/**
+ * Fetches newly created Solana liquidity pools.
+ */
+export async function fetchSolanaNewPools(
+  options: { page?: number } = {},
+): Promise<CoinGeckoPoolSummary[]> {
+  const qs = new URLSearchParams({ action: 'new_pools' });
+  if (options.page && options.page > 1) qs.set('page', String(options.page));
+
+  return cachedRequest(`new_pools:${qs.toString()}`, 60_000, async () => {
+    const { ok, status, json } = await fetchProxyJson(`/api/coingecko?${qs.toString()}`);
+    if (!ok || !json?.data) {
+      throw new Error(
+        typeof json?.error === 'string' ? json.error : `CoinGecko new_pools error (${status})`,
+      );
+    }
+    return parsePoolsListPayload(json.data);
+  });
+}
+
+/**
+ * Searches Solana pools by token symbol, name, or mint address.
+ */
+export async function searchSolanaPools(
+  query: string,
+  options: { page?: number } = {},
+): Promise<CoinGeckoPoolSummary[]> {
+  const clean = query.trim();
+  if (clean.length < 1 || clean.length > 64) {
+    throw new Error('Search query must be between 1 and 64 characters');
+  }
+
+  const qs = new URLSearchParams({ action: 'search', query: clean });
+  if (options.page && options.page > 1) qs.set('page', String(options.page));
+
+  return cachedRequest(`search:${qs.toString()}`, 45_000, async () => {
+    const { ok, status, json } = await fetchProxyJson(`/api/coingecko?${qs.toString()}`);
+    if (!ok || !json?.data) {
+      throw new Error(
+        typeof json?.error === 'string' ? json.error : `CoinGecko search error (${status})`,
+      );
+    }
+    return parsePoolsListPayload(json.data);
+  });
+}
+
+/**
+ * Fetches Solana token top holders (Analyst/Pro tier).
+ * Gracefully returns `{ available: false, degraded: true, holders: [] }` on Demo tier.
+ */
+export async function fetchSolanaTopHolders(
+  address: string,
+): Promise<CoinGeckoTopHoldersResponse> {
+  const clean = address.trim();
+  if (!SOLANA_BASE58_REGEX.test(clean)) {
+    throw new Error('Invalid Solana token mint address');
+  }
+
+  return cachedRequest(`top_holders:${clean}`, 180_000, async () => {
+    const { ok, status, json } = await fetchProxyJson(
+      `/api/coingecko?action=top_holders&address=${encodeURIComponent(clean)}`,
+    );
+    if (!ok || !json) {
+      throw new Error(
+        typeof json?.error === 'string' ? json.error : `CoinGecko top_holders error (${status})`,
+      );
+    }
+
+    return {
+      address: clean,
+      available: Boolean(json.available),
+      degraded: Boolean(json.degraded),
+      tier: typeof json.tier === 'string' ? json.tier : undefined,
+      reason: typeof json.reason === 'string' ? json.reason : undefined,
+      message: typeof json.message === 'string' ? json.message : undefined,
+      holders: parseTopHoldersList(json.data),
+      stale: Boolean(json.stale),
+    };
+  });
+}
+
+/**
+ * Translates 24h ecosystem price movement into a plain-English Market Mood badge.
+ */
+export function computeSolanaMarketMood(tokens: CoinGeckoMarketToken[]): SolanaMarketMood {
+  const nonStableChanges = tokens
+    .filter((t) => t.id !== 'usd-coin' && t.symbol.toLowerCase() !== 'usdc')
+    .map((t) => t.price_change_percentage_24h)
+    .filter((v): v is number => typeof v === 'number' && Number.isFinite(v));
+
+  if (nonStableChanges.length === 0) {
+    return { label: 'Calm', avgChange24h: 0, tone: 'sky' };
+  }
+
+  const avg = nonStableChanges.reduce((sum, v) => sum + v, 0) / nonStableChanges.length;
+  const maxAbs = Math.max(...nonStableChanges.map((v) => Math.abs(v)));
+  const roundedAvg = Math.round(avg * 10) / 10;
+
+  if (avg >= 2.5) {
+    return { label: 'Moving Up', avgChange24h: roundedAvg, tone: 'emerald' };
+  }
+  if (avg <= -2.5) {
+    return { label: 'Cooling Down', avgChange24h: roundedAvg, tone: 'rose' };
+  }
+  if (maxAbs >= 8) {
+    return { label: 'Busy Day', avgChange24h: roundedAvg, tone: 'amber' };
+  }
+  return { label: 'Calm', avgChange24h: roundedAvg, tone: 'sky' };
+}

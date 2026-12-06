@@ -72,7 +72,6 @@ import {
 } from '../game/npcTogetherness';
 import type { UrbanScooterKind } from '../game/cerriaUrbanScooterRules';
 import {
-  buildNpcPairPoseDecisionReply,
   canGiftNpcToday,
   filterGiftPickerItems,
   getGiftCatalogItem,
@@ -80,18 +79,22 @@ import {
 } from '../game/npcGiftEngine';
 import type { NpcEmotionTag } from '../game/npcPersonaRegistry';
 import {
+  buildNaturalApproachedGreeting,
   buildNpcChatCapabilities,
   buildNpcChatSituation,
+  detectRecentIndonesianPreference,
   extractRecentNpcReplyOpenings,
   requestNpcProactiveTopic,
+  requestNpcSensoryReaction,
   sendNpcChatMessage,
+  type KaiMeetingStage,
   type NpcWorldDestination,
 } from '../game/npcTextChat';
 import { NPC_PROACTIVE_TOPIC_EVENT } from '../game/qaDirectorMode';
 import {
   appendNpcChatTurns,
   clearNpcChatTranscript,
-  loadNpcChatTranscript,
+  loadFreshNpcChatTranscript,
   splitTranscriptForDialogueUi,
 } from '../game/npcChatHistoryStore';
 import {
@@ -133,17 +136,23 @@ import {
   InlineTeleportPlacesPanel,
   QuickShopItemsPanel,
   type ChatTxSharedProps,
+  type InlineSwapReceipt,
 } from './ChatTransactionWidgets';
+import { CoinGeckoAttributionBadge } from './CoinGeckoAttributionBadge';
 import type { NpcAgentChatAction } from '../../api/npc-agent';
+import { resolveApiUrl } from '../lib/apiUrl';
 import {
-  RESPITE_NEP141_METADATA,
-  getLastNearTransactionError,
-  getNearBlocksTxUrl,
-  isActiveWalletReadOnlyObserver,
-  isCitizenSubAccountId,
-  type NearRespiteSwapReceipt,
-  resolveApiUrl,
-} from '../lib/nearClient';
+  DEFAULT_FALLBACK_SOL_USD,
+  DEFAULT_RESPITE_USD_ANCHOR,
+  SOLANA_CONFIG,
+  computeRespitePerSol,
+  formatShortSolanaAddress,
+  getSolscanTxUrl,
+  isValidSolanaAddress,
+  respiteToSol,
+  respiteToUsd,
+} from '../lib/solanaConfig';
+import { fetchSolanaSimplePrices } from '../lib/coingecko';
 
 type ExchangeQuickMode =
   | 'quick_shop'
@@ -156,7 +165,7 @@ type ExchangeQuickMode =
 const EXCHANGE_QUICK_MODE_LABELS: Record<ExchangeQuickMode, string> = {
   quick_shop: 'Quick Shop',
   exchange_cerbuck: 'Exchange CerBucks',
-  swap_near: 'Swap NEAR',
+  swap_near: 'Swap SOL',
   buy_house: 'Buy House',
   fishing_gear: 'Fishing Gear',
   teleport: 'Teleport',
@@ -180,6 +189,7 @@ interface NpcMerchantAndHouseModalProps {
   cercoinBalance: number;
   respiteBalance: number;
   nearTestnetBalance?: number;
+  solUsdPrice?: number;
   walletConnected: boolean;
   hasHouseOwnership?: boolean;
   onBuyHouseWithRespite?: (
@@ -206,7 +216,7 @@ interface NpcMerchantAndHouseModalProps {
   onSwapNearAndRespite?: (
     direction: 'near_to_respite' | 'respite_to_near',
     inputAmount: number,
-  ) => Promise<NearRespiteSwapReceipt | null> | NearRespiteSwapReceipt | null | void;
+  ) => Promise<InlineSwapReceipt | null> | InlineSwapReceipt | null | void;
   onInvestInMerchant: () => void;
   onBuyMerchantItem: (item: MerchantCatalogItem, price: number) => Promise<{ ok: boolean; txHash?: string; explorerUrl?: string }>;
   onSellMerchantItem: (item: MerchantCatalogItem, refund: number) => Promise<boolean>;
@@ -287,6 +297,7 @@ interface NpcMerchantAndHouseModalProps {
   ) => void;
   onOpenExternalCatalog?: (tab?: 'house' | 'furniture' | 'market') => void;
   onOpenWestPlazaCatalog?: () => void;
+  onOpenCentralPlazaCatalog?: () => void;
   onOpenHarborCatalog?: (
     dept?: 'fish_market' | 'fishing_gear' | 'beachwear' | 'beach_bar',
   ) => void;
@@ -322,6 +333,11 @@ interface NpcMerchantAndHouseModalProps {
   onEndNpcSit?: (npcId: NpcId) => void;
   onWalkAwayNpc?: (npcId: NpcId) => void;
   onLeadToPlaceNpc?: (npcId: NpcId, destination: NpcWorldDestination) => void;
+  daytimePhase?: 'day' | 'evening' | 'night';
+  isRaining?: boolean;
+  weatherLabel?: string;
+  kaiFirstTimeMeet?: boolean;
+  merchantFirstTimeMeet?: boolean;
 }
 
 /* Kai chat-trade language pack: the card and Kai's short scripted lines
@@ -488,6 +504,7 @@ export const NpcMerchantAndHouseModal: React.FC<NpcMerchantAndHouseModalProps> =
   cercoinBalance,
   respiteBalance,
   nearTestnetBalance = 0,
+  solUsdPrice: solUsdPriceProp,
   walletConnected,
   hasHouseOwnership = false,
   onBuyHouseWithRespite,
@@ -541,6 +558,7 @@ export const NpcMerchantAndHouseModal: React.FC<NpcMerchantAndHouseModalProps> =
   onTeleportToDestination,
   onOpenExternalCatalog,
   onOpenWestPlazaCatalog,
+  onOpenCentralPlazaCatalog,
   onOpenHarborCatalog,
   onOpenSmartphoneWalletExchange,
   accountKey,
@@ -558,6 +576,11 @@ export const NpcMerchantAndHouseModal: React.FC<NpcMerchantAndHouseModalProps> =
   onEndNpcSit,
   onWalkAwayNpc,
   onLeadToPlaceNpc,
+  daytimePhase = 'day',
+  isRaining = false,
+  weatherLabel,
+  kaiFirstTimeMeet = false,
+  merchantFirstTimeMeet = false,
 }) => {
   const worldActionTimerRef = useRef<number | null>(null);
   const clearPendingWorldActionTimer = () => {
@@ -587,7 +610,16 @@ export const NpcMerchantAndHouseModal: React.FC<NpcMerchantAndHouseModalProps> =
   const [npcTypedText, setNpcTypedText] = useState<string>('');
   const [, setLastPlayerMessage] = useState<string>('');
   const [isNpcThinking, setIsNpcThinking] = useState<boolean>(false);
+  const [kaiTradePromptReady, setKaiTradePromptReady] = useState<boolean>(false);
+  const [pendingCatalogModal, setPendingCatalogModal] = useState<
+    | null
+    | { kind: 'kai_catalog' }
+    | { kind: 'central_plaza_catalog' }
+    | { kind: 'west_plaza_catalog' }
+    | { kind: 'external_catalog'; tab: 'house' | 'furniture' }
+  >(null);
   const activeNpcRequestIdRef = useRef<number>(0);
+  const lastMerchantEmotionRef = useRef<NpcEmotionTag | null>(null);
   const [chatHistory, setChatHistory] = useState<
     Array<{
       id: string;
@@ -598,11 +630,41 @@ export const NpcMerchantAndHouseModal: React.FC<NpcMerchantAndHouseModalProps> =
       testerPassCard?: boolean;
     }>
   >([]);
+  const npcFullTextRef = useRef<string>('');
+  npcFullTextRef.current = npcFullText;
+  const chatHistoryRef = useRef(chatHistory);
+  chatHistoryRef.current = chatHistory;
   const chatScrollEndRef = useRef<HTMLDivElement | null>(null);
   const [exchangeCerbuckAmountStr, setExchangeCerbuckAmountStr] = useState<string>('0');
-  const [cryptoSwapInputStr, setCryptoSwapInputStr] = useState<string>('0.25');
+  const [cryptoSwapInputStr, setCryptoSwapInputStr] = useState<string>('0.01');
+  const [liveSolUsd, setLiveSolUsd] = useState<number>(
+    solUsdPriceProp && solUsdPriceProp > 0 ? solUsdPriceProp : DEFAULT_FALLBACK_SOL_USD,
+  );
+  useEffect(() => {
+    if (activeModalMode === 'none') return;
+    if (solUsdPriceProp && solUsdPriceProp > 0) {
+      setLiveSolUsd(solUsdPriceProp);
+      return;
+    }
+    let cancelled = false;
+    void fetchSolanaSimplePrices(['solana'])
+      .then((map) => {
+        const usd = map.solana?.usd;
+        if (!cancelled && typeof usd === 'number' && Number.isFinite(usd) && usd > 0) {
+          setLiveSolUsd(usd);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [activeModalMode, solUsdPriceProp]);
+  const effectiveSolUsd =
+    solUsdPriceProp && solUsdPriceProp > 0 ? solUsdPriceProp : liveSolUsd;
+  const networkLabel =
+    SOLANA_CONFIG.cluster === 'devnet' ? 'Solana Devnet' : 'Solana Mainnet';
   const [lastCryptoSwapReceipt, setLastCryptoSwapReceipt] =
-    useState<NearRespiteSwapReceipt | null>(null);
+    useState<InlineSwapReceipt | null>(null);
   const [isSwappingNear, setIsSwappingNear] = useState<boolean>(false);
   const [swapErrorText, setSwapErrorText] = useState<string | null>(null);
   const [fishMarketTab, setFishMarketTab] = useState<'mine' | 'market'>('mine');
@@ -742,6 +804,12 @@ export const NpcMerchantAndHouseModal: React.FC<NpcMerchantAndHouseModalProps> =
         ? 'nadia'
         : 'hana';
   const chatAccountKey = (accountKey ?? playerNearAccount ?? '').trim().toLowerCase() || 'guest';
+  const sellableFishCount = caughtFishBucket.filter((f) => !f.isMintedNft).length;
+  const kaiMeetingStage: KaiMeetingStage = !kaiFirstTimeMeet
+    ? 'returning'
+    : sellableFishCount > 0
+      ? 'first_meet_with_fish'
+      : 'first_meet_no_fish';
 
   const buildInitialNpcGreeting = (): string => {
     const locLabel =
@@ -751,28 +819,35 @@ export const NpcMerchantAndHouseModal: React.FC<NpcMerchantAndHouseModalProps> =
           ? 'Central Plaza'
           : 'West Plaza';
     const displayCitizen = citizenDisplayName?.trim() || 'Buddy';
-    if (merchantLocation === 'central_plaza') {
-      if (!walletConnected) {
-        return `Hi there, I'm Nadia \u2014 the Central Plaza Merchant & Hospitality Manager. I curate Glow Face Studio, Cerria Bites & Sips (gifts, flowers & treats), and Red Studio animations. Open the Central Plaza Catalog from my dock anytime, or ask me about styling, gifts, or plaza life!`;
-      }
-      return `Welcome to Central Plaza, ${displayCitizen} \u2014 Nadia here, your Central Plaza Manager. Glow Face Studio, Cerria Bites & Sips gifts & treats, and Red Studio animations are all unified in our Central Plaza Catalog right from my dock. What are you in the mood for today?`;
-    }
     if (merchantLocation === 'lobby_cafe' && !hanaWelcomeNearClaimed) {
-      return `Welcome to Cerria, ${displayCitizen}! I'm Hana, your West Plaza Host. Whenever you're looking for an Apartment, Electric Scooter, Outfits, or Furniture, I'm right here to help!`;
+      const timeIntro =
+        daytimePhase === 'night'
+          ? `Good evening and welcome to Cerria, ${displayCitizen}!`
+          : daytimePhase === 'evening'
+            ? `Lovely evening—welcome to Cerria, ${displayCitizen}!`
+            : `Welcome to Cerria, ${displayCitizen}!`;
+      return `${timeIntro} I'm Hana, your West Plaza Host. Whenever you're looking for an Apartment, Electric Scooter, Outfits, or Furniture, just ask me anytime!`;
     }
-    if (merchantLocation === 'lobby_cafe' && hanaPitchOrigin && !hasHouseOwnership) {
-      return `Hey! Welcome to West Plaza — let me know if you want to check out the catalog or tour the city.`;
-    }
-    if (!walletConnected && merchantLocation === 'beach_house') {
-      return `Hey! Welcome to East Beach — enjoying the ocean breeze today?`;
-    }
-    if (!walletConnected) {
-      return `Hey! Welcome to West Plaza — feel free to look around or chat anytime.`;
-    }
-    if (merchantLocation === 'beach_house') {
-      return `Hey! Good to see you at ${locLabel} — caught anything good today?`;
-    }
-    return `Hey! Welcome back to West Plaza — what's up today?`;
+    const closenessStore = npcClosenessStore ?? createEmptyNpcClosenessStore();
+    const band = getNpcClosenessBand(closenessStore, activeMerchantNpcId);
+    const situation = buildNpcChatSituation({
+      npcId: activeMerchantNpcId,
+      placeLabel: locLabel,
+      togethernessState: npcTogethernessState,
+      giftedToday: !canGiftNpcToday(closenessStore, activeMerchantNpcId),
+      timePhase: daytimePhase,
+      isRaining,
+      weatherLabel,
+      closenessBand: band,
+      lastEmotion: lastMerchantEmotionRef.current,
+    });
+    return buildNaturalApproachedGreeting({
+      npcId: activeMerchantNpcId,
+      closenessBand: band,
+      situation,
+      kaiMeetingStage: activeMerchantNpcId === 'kai' ? kaiMeetingStage : undefined,
+      npcFirstMeet: activeMerchantNpcId !== 'kai' ? merchantFirstTimeMeet : undefined,
+    }).reply;
   };
 
   const [showTesterPassJustClaimed, setShowTesterPassJustClaimed] = useState(false);
@@ -790,7 +865,10 @@ export const NpcMerchantAndHouseModal: React.FC<NpcMerchantAndHouseModalProps> =
 
   const resetChatToGreeting = () => {
     clearHanaWelcomeTimers();
+    clearPendingWorldActionTimer();
     setShowTesterPassJustClaimed(false);
+    setKaiTradePromptReady(false);
+    setPendingCatalogModal(null);
     setNpcFullText(buildInitialNpcGreeting());
     setNpcTypedText('');
     setHanaWelcomeBeat(
@@ -822,11 +900,11 @@ export const NpcMerchantAndHouseModal: React.FC<NpcMerchantAndHouseModalProps> =
       'Which animations are popular?',
     ],
     beach_house: [
+      'Show me your fishing gear catalog',
       'How does fishing work here?',
-      'What can I sell at the Harbor?',
-      'How do currencies work?',
-      'What is this game?',
-      'Any rare fish tips today?',
+      'Any rare fish tips right now?',
+      'Which rod should I upgrade to?',
+      'Where are the best fishing spots?',
     ],
     lobby_cafe: [
       'What is this game?',
@@ -859,17 +937,26 @@ export const NpcMerchantAndHouseModal: React.FC<NpcMerchantAndHouseModalProps> =
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeModalMode, merchantLocation, activeMerchantNpcId, npcOpenSeq]);
 
-  // Restore persisted transcript (or show initial greeting when empty) when NPC modal opens
+  // Restore persisted transcript (auto-cleared after 1 full in-game day cycle of inactivity)
+  // or request a natural live-mood greeting when empty.
   useEffect(() => {
     if (activeModalMode === 'npc_merchant') {
       setActiveTab('sesi_chat');
-      const savedTranscript = loadNpcChatTranscript(chatAccountKey, activeMerchantNpcId);
+      setKaiTradePromptReady(false);
+      const { turns: savedTranscript } = loadFreshNpcChatTranscript(
+        chatAccountKey,
+        activeMerchantNpcId,
+      );
       if (savedTranscript.length > 0) {
         clearHanaWelcomeTimers();
         const { history, latestNpcText } = splitTranscriptForDialogueUi(savedTranscript);
+        const lastSavedTurn = savedTranscript[savedTranscript.length - 1];
+        const isFreshDeliveryNpcTurn =
+          lastSavedTurn?.role === 'npc' &&
+          Date.now() - (lastSavedTurn.timestampMs || 0) <= 2500;
         setChatHistory(history);
         setNpcFullText(latestNpcText);
-        setNpcTypedText(latestNpcText);
+        setNpcTypedText(isFreshDeliveryNpcTurn ? '' : latestNpcText);
         setActivePropertyOfferBoth(null);
         setLastPlayerMessage('');
         setExchangeQuickMode(null);
@@ -890,6 +977,62 @@ export const NpcMerchantAndHouseModal: React.FC<NpcMerchantAndHouseModalProps> =
         }, 30);
       } else {
         resetChatToGreeting();
+        const isHanaOnboarding = merchantLocation === 'lobby_cafe' && !hanaWelcomeNearClaimed;
+        if (!isHanaOnboarding) {
+          const openReqId = activeNpcRequestIdRef.current + 1;
+          activeNpcRequestIdRef.current = openReqId;
+          const closenessStore = npcClosenessStore ?? createEmptyNpcClosenessStore();
+          const band = getNpcClosenessBand(closenessStore, activeMerchantNpcId);
+          const locLabel =
+            merchantLocation === 'beach_house'
+              ? 'Beachfront Harbor'
+              : merchantLocation === 'central_plaza'
+                ? 'Central Plaza'
+                : 'West Plaza';
+          const situation = buildNpcChatSituation({
+            npcId: activeMerchantNpcId,
+            placeLabel: locLabel,
+            togethernessState: npcTogethernessState,
+            giftedToday: !canGiftNpcToday(closenessStore, activeMerchantNpcId),
+            timePhase: daytimePhase,
+            isRaining,
+            weatherLabel,
+            closenessBand: band,
+            lastEmotion: lastMerchantEmotionRef.current,
+          });
+          setIsNpcThinking(true);
+          setNpcFullText('');
+          setNpcTypedText('');
+          void (async () => {
+            const res = await requestNpcSensoryReaction({
+              npcId: activeMerchantNpcId,
+              mode: 'greeting_opener',
+              eventContext:
+                activeMerchantNpcId === 'kai'
+                  ? {
+                      kind: 'greeting',
+                      kaiMeetingStage,
+                      sellableFishCount,
+                    }
+                  : {
+                      kind: 'greeting',
+                      npcFirstMeet: merchantFirstTimeMeet,
+                    },
+              closenessBand: band,
+              canLongConversation: canLongConversation(closenessStore, activeMerchantNpcId),
+              playerName: citizenDisplayName || undefined,
+              situation,
+            });
+            if (activeNpcRequestIdRef.current !== openReqId) return;
+            setIsNpcThinking(false);
+            const line =
+              res.ok && res.reply.trim() ? res.reply.trim() : buildInitialNpcGreeting();
+            lastMerchantEmotionRef.current = res.emotion;
+            onNpcConversationTurn?.(activeMerchantNpcId, 0, res.emotion);
+            setNpcFullText(line);
+            setNpcTypedText('');
+          })();
+        }
       }
     }
   }, [
@@ -904,6 +1047,8 @@ export const NpcMerchantAndHouseModal: React.FC<NpcMerchantAndHouseModalProps> =
     playerNearAccount,
     hanaPitchOrigin,
     hasHouseOwnership,
+    kaiFirstTimeMeet,
+    merchantFirstTimeMeet,
   ]);
 
   // Natural, cozy typewriter effect for NPC dialogue (readable pacing with gentle punctuation pauses)
@@ -922,6 +1067,63 @@ export const NpcMerchantAndHouseModal: React.FC<NpcMerchantAndHouseModalProps> =
     }, delayMs);
     return () => window.clearTimeout(timer);
   }, [activeModalMode, npcFullText, npcTypedText]);
+
+  const catalogHandlersRef = useRef({
+    onOpenHarborCatalog,
+    onOpenCentralPlazaCatalog,
+    onOpenWestPlazaCatalog,
+    onOpenExternalCatalog,
+    onClose,
+  });
+  catalogHandlersRef.current = {
+    onOpenHarborCatalog,
+    onOpenCentralPlazaCatalog,
+    onOpenWestPlazaCatalog,
+    onOpenExternalCatalog,
+    onClose,
+  };
+
+  const isNpcTypingDone = Boolean(npcFullText) && npcTypedText.length >= npcFullText.length;
+
+  // Open catalog modals ONLY after the NPC's hand-off reply finishes typing + a natural reading pause
+  useEffect(() => {
+    if (activeModalMode !== 'npc_merchant' || !pendingCatalogModal) return;
+    if (isNpcThinking || !isNpcTypingDone) return;
+    const action = pendingCatalogModal;
+    const timer = window.setTimeout(() => {
+      setPendingCatalogModal(null);
+      const handlers = catalogHandlersRef.current;
+      if (action.kind === 'kai_catalog') {
+        if (handlers.onOpenHarborCatalog) {
+          handlers.onOpenHarborCatalog('fishing_gear');
+        } else {
+          setActiveTab('katalog');
+        }
+      } else if (action.kind === 'central_plaza_catalog') {
+        if (handlers.onOpenCentralPlazaCatalog) {
+          handlers.onOpenCentralPlazaCatalog();
+        } else {
+          setActiveTab('katalog');
+        }
+      } else if (action.kind === 'west_plaza_catalog') {
+        if (handlers.onOpenWestPlazaCatalog) {
+          handlers.onOpenWestPlazaCatalog();
+        } else {
+          setActiveTab('katalog');
+        }
+      } else if (action.kind === 'external_catalog') {
+        handlers.onClose();
+        if (handlers.onOpenExternalCatalog) {
+          handlers.onOpenExternalCatalog(action.tab);
+        } else if (typeof window !== 'undefined') {
+          window.dispatchEvent(
+            new CustomEvent('open-realestate-catalog-modal', { detail: { tab: action.tab } }),
+          );
+        }
+      }
+    }, 900);
+    return () => window.clearTimeout(timer);
+  }, [activeModalMode, pendingCatalogModal, isNpcThinking, isNpcTypingDone]);
 
   // Natural 2-bubble staged typing sequence for Hana's Tester Welcome Gift:
   // Bubble #1 finishes typing -> short natural pause -> Bubble #2 shows "Typing..." ->
@@ -1065,6 +1267,8 @@ export const NpcMerchantAndHouseModal: React.FC<NpcMerchantAndHouseModalProps> =
   const handleClearChat = () => {
     soundEngine.playUiClick();
     clearNpcChatTranscript(chatAccountKey, activeMerchantNpcId);
+    lastMerchantEmotionRef.current = null;
+    setKaiTradePromptReady(false);
     if (!tradeBusy && tradePhaseRef.current !== null) {
       endTrade();
       setTradeDoneInfo(null);
@@ -1075,6 +1279,7 @@ export const NpcMerchantAndHouseModal: React.FC<NpcMerchantAndHouseModalProps> =
 
   const startTradePick = () => {
     soundEngine.playUiClick();
+    setKaiTradePromptReady(true);
     syncTrade(null, 'pick', null);
     triggerNpcSpeech(tradeLine('pick'));
   };
@@ -1467,7 +1672,7 @@ export const NpcMerchantAndHouseModal: React.FC<NpcMerchantAndHouseModalProps> =
                   : null,
             };
             break;
-          case 'swap_near_respite':
+          case 'swap_sol_respite':
             mapped = {
               kind: 'swap_near_respite',
               suggestedNearAmount:
@@ -1475,6 +1680,15 @@ export const NpcMerchantAndHouseModal: React.FC<NpcMerchantAndHouseModalProps> =
                   ? aiAction.amount
                   : null,
             };
+            break;
+          case 'open_token_check':
+            if (typeof window !== 'undefined') {
+              window.dispatchEvent(
+                new CustomEvent('cerria-open-token-check', {
+                  detail: { mint: aiAction.tokenMint || null },
+                }),
+              );
+            }
             break;
           case 'buy_house':
             mapped = { kind: 'buy_house', style: aiAction.style };
@@ -1519,15 +1733,8 @@ export const NpcMerchantAndHouseModal: React.FC<NpcMerchantAndHouseModalProps> =
             setActivePropertyOfferBoth({ lang: housingOfferLang });
             return resolved;
           }
-          onClose();
           const targetTab = resolved.scope === 'house' ? 'house' : 'furniture';
-          if (onOpenExternalCatalog) {
-            onOpenExternalCatalog(targetTab);
-          } else if (typeof window !== 'undefined') {
-            window.dispatchEvent(
-              new CustomEvent('open-realestate-catalog-modal', { detail: { tab: targetTab } }),
-            );
-          }
+          setPendingCatalogModal({ kind: 'external_catalog', tab: targetTab });
           return resolved;
         }
         setActiveTab('transaksi');
@@ -1552,7 +1759,7 @@ export const NpcMerchantAndHouseModal: React.FC<NpcMerchantAndHouseModalProps> =
         setExchangeQuickMode('swap_near');
       } else if (resolved.kind === 'buy_house') {
         if (merchantLocation === 'lobby_cafe' && onOpenWestPlazaCatalog) {
-          onOpenWestPlazaCatalog();
+          setPendingCatalogModal({ kind: 'west_plaza_catalog' });
           return resolved;
         }
         if (merchantLocation === 'lobby_cafe' && !hasHouseOwnership) {
@@ -1564,11 +1771,11 @@ export const NpcMerchantAndHouseModal: React.FC<NpcMerchantAndHouseModalProps> =
         setExchangeQuickMode('buy_house');
       } else if (resolved.kind === 'buy_catalog_item') {
         if (merchantLocation === 'lobby_cafe' && onOpenWestPlazaCatalog) {
-          onOpenWestPlazaCatalog();
+          setPendingCatalogModal({ kind: 'west_plaza_catalog' });
           return resolved;
         }
         if (merchantLocation === 'beach_house' && onOpenHarborCatalog) {
-          onOpenHarborCatalog('fishing_gear');
+          setPendingCatalogModal({ kind: 'kai_catalog' });
           return resolved;
         }
         setActiveTab('transaksi');
@@ -1612,27 +1819,48 @@ export const NpcMerchantAndHouseModal: React.FC<NpcMerchantAndHouseModalProps> =
           : 'hana';
 
     clearPendingWorldActionTimer();
+    setPendingCatalogModal(null);
     const isKaiTradeNegotiating =
       merchantLocation === 'beach_house' &&
       tradePhaseRef.current === 'offering' &&
       Boolean(tradeSessionRef.current);
+    if (merchantLocation === 'beach_house' && !isKaiTradeNegotiating) {
+      setKaiTradePromptReady(false);
+    }
+    const isHardTxIntent =
+      localTxIntent?.kind === 'exchange_cerbuck_cercoin' ||
+      localTxIntent?.kind === 'swap_near_respite' ||
+      localTxIntent?.kind === 'teleport_places';
+    const isHanaHardTxIntent =
+      isHardTxIntent || localTxIntent?.kind === 'buy_house';
     const isMerchantTransactionQuery =
       merchantLocation === 'central_plaza'
         ? localTxIntent?.kind === 'teleport_places'
-        : isKaiTradeNegotiating ||
-          Boolean(localTxIntent) ||
-          (merchantLocation === 'lobby_cafe' && isHanaHousingTopicQuery(text));
+        : merchantLocation === 'beach_house'
+          ? isKaiTradeNegotiating || isHardTxIntent
+          : isHanaHardTxIntent ||
+            (merchantLocation === 'lobby_cafe' && isHanaHousingTopicQuery(text));
 
     void (async () => {
       if (!isMerchantTransactionQuery) {
         const closenessStore = npcClosenessStore ?? createEmptyNpcClosenessStore();
+        const band = getNpcClosenessBand(closenessStore, activeNpcId);
         const historyTurns = nextHistory.slice(-10).map((h) => ({ role: h.role, text: h.text }));
         const situation = buildNpcChatSituation({
           npcId: activeNpcId,
-          placeLabel: merchantLocation === 'beach_house' ? 'Beachfront Harbor' : 'Central Plaza',
+          placeLabel:
+            merchantLocation === 'beach_house'
+              ? 'Beachfront Harbor'
+              : merchantLocation === 'central_plaza'
+                ? 'Central Plaza'
+                : 'West Plaza',
           togethernessState: npcTogethernessState,
-          timePhase: 'day',
-          isRaining: false,
+          giftedToday: !canGiftNpcToday(closenessStore, activeNpcId),
+          timePhase: daytimePhase,
+          isRaining,
+          weatherLabel,
+          closenessBand: band,
+          lastEmotion: lastMerchantEmotionRef.current,
         });
         const capabilities = buildNpcChatCapabilities({
           npcId: activeNpcId,
@@ -1640,13 +1868,14 @@ export const NpcMerchantAndHouseModal: React.FC<NpcMerchantAndHouseModalProps> =
           togethernessState: npcTogethernessState,
           playerScooterKind,
           inPerson: true,
+          kaiSellableFishCount: activeNpcId === 'kai' ? sellableFishCount : undefined,
         });
         const recentOpenings = extractRecentNpcReplyOpenings(historyTurns, 3);
         const chatResult = await sendNpcChatMessage({
           npcId: activeNpcId,
           message: text,
           history: historyTurns,
-          closenessBand: getNpcClosenessBand(closenessStore, activeNpcId),
+          closenessBand: band,
           canLongConversation: canLongConversation(closenessStore, activeNpcId),
           playerName: citizenDisplayName || undefined,
           situation,
@@ -1655,6 +1884,7 @@ export const NpcMerchantAndHouseModal: React.FC<NpcMerchantAndHouseModalProps> =
         });
         if (activeNpcRequestIdRef.current !== reqId) return;
         setIsNpcThinking(false);
+        lastMerchantEmotionRef.current = chatResult.emotion;
         onNpcConversationTurn?.(activeNpcId, chatResult.closenessDelta, chatResult.emotion);
         const finalReply =
           chatResult.ok && chatResult.reply.trim() ? chatResult.reply.trim() : fallbackReply();
@@ -1664,8 +1894,55 @@ export const NpcMerchantAndHouseModal: React.FC<NpcMerchantAndHouseModalProps> =
           chatScrollEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
         }, 40);
 
-        const worldAction = chatResult.worldAction ?? 'none';
-        if (worldAction === 'lead_to_place') {
+        let worldAction = chatResult.worldAction ?? 'none';
+        const replyAnnouncesCatalog =
+          /(bukain|buka|tampilin|munculin)\s+(katalog|catalog)|pull\s+up\s+(the|my|our)\s+\w*\s*catalog|open(ing)?\s+(the|my|our)\s+\w*\s*catalog/i.test(
+            finalReply,
+          );
+        if (worldAction === 'none' && (chatResult.fallback || replyAnnouncesCatalog)) {
+          if (activeNpcId === 'kai') {
+            if (
+              replyAnnouncesCatalog ||
+              /\b(rod|rods|reel|reels|tackle|lure|lures|bait|gear|catalog|katalog|pancing|pancingan|joran|umpan|peralatan)\b/i.test(
+                text,
+              )
+            ) {
+              worldAction = 'open_kai_catalog';
+            } else if (
+              sellableFishCount > 0 &&
+              /\b(sell\s*fish|haggle|jual\s*ikan|tawar\s*ikan|nego\s*ikan|jual\s*tangkapan|mau\s*jual)\b/i.test(
+                text,
+              )
+            ) {
+              worldAction = 'open_kai_haggle';
+            }
+          } else if (
+            activeNpcId === 'nadia' &&
+            (replyAnnouncesCatalog ||
+              /\b(catalog|katalog|shop|toko|outfit|baju|red\s*studio|bites|glow\s*studio|animation|animasi|gift|hadiah|belanja)\b/i.test(
+                text,
+              ))
+          ) {
+            worldAction = 'open_central_plaza_catalog';
+          } else if (
+            activeNpcId === 'hana' &&
+            (replyAnnouncesCatalog ||
+              /\b(catalog|katalog|shop|toko|scooter|skuter|apartment|apartemen|furniture|furnitur|outfit|baju|belanja)\b/i.test(
+                text,
+              ))
+          ) {
+            worldAction = 'open_west_plaza_catalog';
+          }
+        }
+        if (worldAction === 'open_kai_catalog') {
+          setPendingCatalogModal({ kind: 'kai_catalog' });
+        } else if (worldAction === 'open_kai_haggle' && sellableFishCount > 0) {
+          setKaiTradePromptReady(true);
+        } else if (worldAction === 'open_central_plaza_catalog') {
+          setPendingCatalogModal({ kind: 'central_plaza_catalog' });
+        } else if (worldAction === 'open_west_plaza_catalog') {
+          setPendingCatalogModal({ kind: 'west_plaza_catalog' });
+        } else if (worldAction === 'lead_to_place') {
           const dest = chatResult.worldDestination ?? 'glasshouse_cafe';
           worldActionTimerRef.current = window.setTimeout(() => {
             worldActionTimerRef.current = null;
@@ -1892,49 +2169,100 @@ export const NpcMerchantAndHouseModal: React.FC<NpcMerchantAndHouseModalProps> =
       ).detail;
       if (!detail || detail.npcId !== merchantNpcId) return;
       setActiveTab('sesi_chat');
-      activeNpcRequestIdRef.current += 1;
-      setIsNpcThinking(false);
-      const accepted = canPairPose(
-        npcClosenessStore ?? createEmptyNpcClosenessStore(),
-        merchantNpcId,
-      );
-      const reply = buildNpcPairPoseDecisionReply(merchantNpcId, accepted);
-      setChatHistory((prev) => {
-        const next = [...prev];
-        if (npcFullText.trim()) {
-          next.push({ id: `npc_${Date.now()}_prev`, role: 'npc', text: npcFullText });
-        }
-        next.push({
-          id: `player_interact_${Date.now()}`,
-          role: 'player',
-          text: 'Pair Pose?',
-          visual: { kind: 'interaction', emoji: '🤝✨', label: 'Pair Pose?' },
-        });
-        return next;
+      const reqId = activeNpcRequestIdRef.current + 1;
+      activeNpcRequestIdRef.current = reqId;
+      const closenessStore = npcClosenessStore ?? createEmptyNpcClosenessStore();
+      const accepted = canPairPose(closenessStore, merchantNpcId);
+      const prevNpcText = npcFullTextRef.current.trim();
+      const baseHistory = [...chatHistoryRef.current];
+      if (prevNpcText) {
+        baseHistory.push({ id: `npc_${Date.now()}_prev`, role: 'npc', text: prevNpcText });
+      }
+      baseHistory.push({
+        id: `player_interact_${Date.now()}`,
+        role: 'player',
+        text: 'Pair Pose?',
+        visual: { kind: 'interaction', emoji: '🤝✨', label: 'Pair Pose?' },
       });
+      setChatHistory(baseHistory);
       appendNpcChatTurns(chatAccountKey, merchantNpcId, [
         {
           role: 'player',
           text: 'Pair Pose?',
           visual: { kind: 'interaction', emoji: '🤝✨', label: 'Pair Pose?' },
         },
-        { role: 'npc', text: reply },
       ]);
-      setNpcFullText(reply);
+      setIsNpcThinking(true);
+      setNpcFullText('');
       setNpcTypedText('');
       window.setTimeout(() => {
         chatScrollEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
       }, 40);
-      if (accepted) {
+
+      const band = getNpcClosenessBand(closenessStore, merchantNpcId);
+      const historyTurns = baseHistory.slice(-8).map((h) => ({ role: h.role, text: h.text }));
+      const preferIndonesian = detectRecentIndonesianPreference(historyTurns);
+      const locLabel =
+        merchantLocation === 'beach_house'
+          ? 'Beachfront Harbor'
+          : merchantLocation === 'central_plaza'
+            ? 'Central Plaza'
+            : 'West Plaza';
+      const situation = buildNpcChatSituation({
+        npcId: merchantNpcId,
+        placeLabel: locLabel,
+        togethernessState: npcTogethernessState,
+        giftedToday: !canGiftNpcToday(closenessStore, merchantNpcId),
+        timePhase: daytimePhase,
+        isRaining,
+        weatherLabel,
+        closenessBand: band,
+        lastEmotion: lastMerchantEmotionRef.current,
+      });
+
+      void (async () => {
+        const res = await requestNpcSensoryReaction({
+          npcId: merchantNpcId,
+          mode: 'pair_pose_reaction',
+          eventContext: {
+            kind: 'pair_pose',
+            accepted,
+            category: 'pair pose',
+          },
+          history: historyTurns,
+          closenessBand: band,
+          canLongConversation: canLongConversation(closenessStore, merchantNpcId),
+          playerName: citizenDisplayName || undefined,
+          situation,
+          preferIndonesian,
+        });
+        if (activeNpcRequestIdRef.current !== reqId) return;
+        setIsNpcThinking(false);
+        const reply =
+          res.ok && res.reply.trim()
+            ? res.reply.trim()
+            : accepted
+              ? "Sounds fun! Pick our pose!"
+              : "Let's chat a bit more first—we'll do a pose sometime!";
+        lastMerchantEmotionRef.current = res.emotion;
+        onNpcConversationTurn?.(merchantNpcId, 0, res.emotion);
+        appendNpcChatTurns(chatAccountKey, merchantNpcId, [{ role: 'npc', text: reply }]);
+        setNpcFullText(reply);
+        setNpcTypedText('');
         window.setTimeout(() => {
-          onClose();
-          window.dispatchEvent(
-            new CustomEvent('npc-chat-open-pair-pose-catalog', {
-              detail: { npcId: merchantNpcId, targetEntity: detail.targetEntity },
-            }),
-          );
-        }, 950);
-      }
+          chatScrollEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
+        }, 40);
+        if (accepted) {
+          window.setTimeout(() => {
+            onClose();
+            window.dispatchEvent(
+              new CustomEvent('npc-chat-open-pair-pose-catalog', {
+                detail: { npcId: merchantNpcId, targetEntity: detail.targetEntity },
+              }),
+            );
+          }, 950);
+        }
+      })();
     };
     const onDockGiftSent = (ev: Event) => {
       const detail = (
@@ -1947,38 +2275,94 @@ export const NpcMerchantAndHouseModal: React.FC<NpcMerchantAndHouseModalProps> =
       ).detail;
       if (!detail || detail.npcId !== merchantNpcId) return;
       setActiveTab('sesi_chat');
-      activeNpcRequestIdRef.current += 1;
-      setIsNpcThinking(false);
+      const reqId = activeNpcRequestIdRef.current + 1;
+      activeNpcRequestIdRef.current = reqId;
       const itemName = detail.itemName || 'Gift';
-      const reply = detail.accepted
-        ? detail.reactionLine || 'Thank you so much!'
-        : detail.reactionLine || 'You already brought me a gift today. Let us save the next one for tomorrow!';
-      setChatHistory((prev) => {
-        const next = [...prev];
-        if (npcFullText.trim()) {
-          next.push({ id: `npc_${Date.now()}_prev`, role: 'npc', text: npcFullText });
-        }
-        next.push({
-          id: `player_gift_${Date.now()}`,
-          role: 'player',
-          text: `Sent a gift: ${itemName}`,
-          visual: { kind: 'gift_box', itemName },
-        });
-        return next;
+      const accepted = Boolean(detail.accepted);
+      const prevNpcText = npcFullTextRef.current.trim();
+      const baseHistory = [...chatHistoryRef.current];
+      if (prevNpcText) {
+        baseHistory.push({ id: `npc_${Date.now()}_prev`, role: 'npc', text: prevNpcText });
+      }
+      baseHistory.push({
+        id: `player_gift_${Date.now()}`,
+        role: 'player',
+        text: `Sent a gift: ${itemName}`,
+        visual: { kind: 'gift_box', itemName },
       });
+      setChatHistory(baseHistory);
       appendNpcChatTurns(chatAccountKey, merchantNpcId, [
         {
           role: 'player',
           text: `Sent a gift: ${itemName}`,
           visual: { kind: 'gift_box', itemName },
         },
-        { role: 'npc', text: reply },
       ]);
-      setNpcFullText(reply);
+      setIsNpcThinking(true);
+      setNpcFullText('');
       setNpcTypedText('');
       window.setTimeout(() => {
         chatScrollEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
       }, 40);
+
+      const closenessStore = npcClosenessStore ?? createEmptyNpcClosenessStore();
+      const band = getNpcClosenessBand(closenessStore, merchantNpcId);
+      const historyTurns = baseHistory.slice(-8).map((h) => ({ role: h.role, text: h.text }));
+      const preferIndonesian = detectRecentIndonesianPreference(historyTurns);
+      const locLabel =
+        merchantLocation === 'beach_house'
+          ? 'Beachfront Harbor'
+          : merchantLocation === 'central_plaza'
+            ? 'Central Plaza'
+            : 'West Plaza';
+      const situation = buildNpcChatSituation({
+        npcId: merchantNpcId,
+        placeLabel: locLabel,
+        togethernessState: npcTogethernessState,
+        giftedToday: accepted || !canGiftNpcToday(closenessStore, merchantNpcId),
+        timePhase: daytimePhase,
+        isRaining,
+        weatherLabel,
+        closenessBand: band,
+        lastEmotion: lastMerchantEmotionRef.current,
+      });
+
+      void (async () => {
+        const res = await requestNpcSensoryReaction({
+          npcId: merchantNpcId,
+          mode: 'gift_reaction',
+          eventContext: {
+            kind: 'gift',
+            itemName,
+            accepted,
+            alreadyGiftedToday: !accepted,
+            fallbackHint: detail.reactionLine,
+          },
+          history: historyTurns,
+          closenessBand: band,
+          canLongConversation: canLongConversation(closenessStore, merchantNpcId),
+          playerName: citizenDisplayName || undefined,
+          situation,
+          preferIndonesian,
+        });
+        if (activeNpcRequestIdRef.current !== reqId) return;
+        setIsNpcThinking(false);
+        const reply =
+          res.ok && res.reply.trim()
+            ? res.reply.trim()
+            : detail.reactionLine ||
+              (accepted
+                ? `Oh, ${itemName}! That really brightened my mood—thanks!`
+                : `Aw, save the ${itemName} for tomorrow—you already treated me today!`);
+        lastMerchantEmotionRef.current = res.emotion;
+        onNpcConversationTurn?.(merchantNpcId, 0, res.emotion);
+        appendNpcChatTurns(chatAccountKey, merchantNpcId, [{ role: 'npc', text: reply }]);
+        setNpcFullText(reply);
+        setNpcTypedText('');
+        window.setTimeout(() => {
+          chatScrollEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
+        }, 40);
+      })();
     };
     const onProactiveTopicTrigger = (ev: Event) => {
       const detail = (ev as CustomEvent<{ npcId?: NpcId }>).detail;
@@ -1992,8 +2376,9 @@ export const NpcMerchantAndHouseModal: React.FC<NpcMerchantAndHouseModalProps> =
         npcId: merchantNpcId,
         placeLabel: merchantLocation === 'beach_house' ? 'Beachfront Harbor' : 'Central Plaza',
         togethernessState: npcTogethernessState,
-        timePhase: 'day',
-        isRaining: false,
+        timePhase: daytimePhase,
+        isRaining,
+        weatherLabel,
       });
       void (async () => {
         const res = await requestNpcProactiveTopic({
@@ -2026,7 +2411,16 @@ export const NpcMerchantAndHouseModal: React.FC<NpcMerchantAndHouseModalProps> =
       window.removeEventListener('npc-chat-gift-sent', onDockGiftSent);
       window.removeEventListener(NPC_PROACTIVE_TOPIC_EVENT, onProactiveTopicTrigger);
     };
-  }, [activeModalMode, merchantLocation, npcClosenessStore, npcFullText, onClose]);
+  }, [
+    activeModalMode,
+    merchantLocation,
+    npcClosenessStore,
+    npcFullText,
+    onClose,
+    daytimePhase,
+    isRaining,
+    weatherLabel,
+  ]);
 
   const exchangeQuote = evaluateCerbuckToCercoinExchangeQuote(marketState);
 
@@ -2759,6 +3153,7 @@ export const NpcMerchantAndHouseModal: React.FC<NpcMerchantAndHouseModalProps> =
     cercoinBalance,
     respiteBalance,
     nearTestnetBalance,
+    solUsdPrice: effectiveSolUsd,
     walletConnected,
     hasHouseOwnership,
     hanaWelcomeNearClaimed: Boolean(hanaWelcomeNearClaimed || hanaClaimResult?.ok),
@@ -3012,7 +3407,7 @@ export const NpcMerchantAndHouseModal: React.FC<NpcMerchantAndHouseModalProps> =
                     hanaWelcomeBeat === 'gift_ready' &&
                     (!hanaWelcomeNearClaimed || showTesterPassJustClaimed);
 
-                  const hasSellableFishForKai = caughtFishBucket.some((f) => !f.isMintedNft);
+                  const hasSellableFishForKai = sellableFishCount > 0;
                   const isKaiTradeFinishedTypingOrActive =
                     Boolean(tradePhase) ||
                     (npcFullText.length > 0 && npcTypedText.length >= npcFullText.length);
@@ -3020,7 +3415,7 @@ export const NpcMerchantAndHouseModal: React.FC<NpcMerchantAndHouseModalProps> =
                     merchantLocation === 'beach_house' &&
                     !isNpcThinking &&
                     isKaiTradeFinishedTypingOrActive &&
-                    ((!tradePhase && hasSellableFishForKai) ||
+                    ((!tradePhase && kaiTradePromptReady && hasSellableFishForKai) ||
                       tradePhase === 'pick' ||
                       (tradePhase === 'offering' && Boolean(tradeSession && tradeFish)) ||
                       (tradePhase === 'agreed' &&
@@ -3053,7 +3448,7 @@ export const NpcMerchantAndHouseModal: React.FC<NpcMerchantAndHouseModalProps> =
                     const tClaim = window.setTimeout(() => {
                       setIsNpcThinking(false);
                       const followUp =
-                        'Sent! Check your Wallet — your +1.50 NEAR, +350 CerCoins & +1,000 CerBucks are ready to spend! Open my West Plaza Catalog for your Glass Modern Apartment (200 CerCoins) & Outfits, or tap Swap → RESPITE so I can guide you on getting RESPITE for Electric Scooters & Spring Villas.';
+                        'Sent! Check your Wallet — your +0.05 SOL, +350 CerCoins & +1,000 CerBucks are ready to spend! Open my West Plaza Catalog for your Glass Modern Apartment (200 CerCoins) & Outfits, or tap Swap → RESPITE so I can guide you on getting RESPITE for Electric Scooters & Spring Villas.';
                       setNpcFullText(followUp);
                       setNpcTypedText('');
                       chatScrollEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
@@ -3457,7 +3852,7 @@ export const NpcMerchantAndHouseModal: React.FC<NpcMerchantAndHouseModalProps> =
                   </div>
                 )}
 
-                {/* Opsi A: Welcome off-chain balance (100 CerBucks + 20 CerCoins) is granted automatically on registration; paid Starter Pack (1 NEAR) & NEAR -> RESPITE swap live in Personal Wallet Exchange. */}
+                {/* Welcome off-chain balance (100 CerBucks + 20 CerCoins) is granted automatically on registration; Starter Pack & SOL/USDC -> RESPITE swap live in Personal Wallet Exchange. */}
                 <div ref={chatScrollEndRef} />
               </div>
 
@@ -3499,7 +3894,7 @@ export const NpcMerchantAndHouseModal: React.FC<NpcMerchantAndHouseModalProps> =
                   );
                 })()}
                 <div className="flex items-center gap-1.5">
-                  {suggestedPrompt && (
+                  {merchantLocation !== 'beach_house' && suggestedPrompt && (
                     <button
                       type="button"
                       data-chat-suggested-prompt="true"
@@ -3531,7 +3926,7 @@ export const NpcMerchantAndHouseModal: React.FC<NpcMerchantAndHouseModalProps> =
           {/* ===============================================================
               TAB 2: EXCHANGE
               1) Top Card: Non-Crypto Exchange (CERBUCK -> CERCOIN)
-              2) Bottom Card: NEAR Protocol Crypto Smart Contract Swap (NEAR Testnet <-> RESPITE NEP-141)
+              2) Bottom Card: Solana Token Swap (SOL / USDC <-> RESPITE)
              =============================================================== */}
           {activeTab === 'transaksi' && (() => {
             const rateCerbuck = exchangeQuote.cerbuckCostFor10Cercoin;
@@ -3547,24 +3942,22 @@ export const NpcMerchantAndHouseModal: React.FC<NpcMerchantAndHouseModalProps> =
               parsedCerbuck <= cerbuckBalance &&
               calculatedCercoin > 0;
 
-            const respitePerNearRate = RESPITE_NEP141_METADATA.rateRespitePerNear; // 1 NEAR = 400 RESPITE
+            const respitePerSolRate = computeRespitePerSol(effectiveSolUsd);
             const parsedCryptoInput = Math.max(0, Number(cryptoSwapInputStr) || 0);
-            const isNearToRespite = true;
-            const calculatedCryptoOutput = Math.floor(parsedCryptoInput * respitePerNearRate);
-            const isReadOnlyWallet =
-              walletConnected &&
-              isActiveWalletReadOnlyObserver() &&
-              !isCitizenSubAccountId(playerNearAccount);
+            const isSolToRespite = true;
+            const calculatedCryptoOutput = Math.floor(parsedCryptoInput * respitePerSolRate);
             const exceedsKnownSignerBalance =
               walletConnected &&
-              !isReadOnlyWallet &&
               nearTestnetBalance > 0 &&
               parsedCryptoInput > nearTestnetBalance;
+            const formattedWalletLabel = isValidSolanaAddress(playerNearAccount)
+              ? formatShortSolanaAddress(playerNearAccount, 5, 5)
+              : playerNearAccount;
 
             const canPerformCryptoSwap =
               walletConnected &&
               !isSwappingNear &&
-              parsedCryptoInput >= 0.0025 &&
+              parsedCryptoInput >= 0.001 &&
               calculatedCryptoOutput >= 1 &&
               !exceedsKnownSignerBalance;
 
@@ -3627,6 +4020,7 @@ export const NpcMerchantAndHouseModal: React.FC<NpcMerchantAndHouseModalProps> =
                         <InlineSwapNearPanel
                           nearTestnetBalance={nearTestnetBalance}
                           respiteBalance={respiteBalance}
+                          solUsdPrice={effectiveSolUsd}
                           walletConnected={walletConnected}
                           playerNearAccount={playerNearAccount}
                           initialNearAmount={quickSwapNearOverride}
@@ -3641,6 +4035,7 @@ export const NpcMerchantAndHouseModal: React.FC<NpcMerchantAndHouseModalProps> =
                           walletConnected={walletConnected}
                           hasHouseOwnership={hasHouseOwnership}
                           respiteBalance={respiteBalance}
+                          solUsdPrice={effectiveSolUsd}
                           houseArchitectureStyle={houseArchitectureStyle}
                           ownedHouseStyle={ownedHouseStyle}
                           onChainHouseStyleLocked={onChainHouseStyleLocked}
@@ -3676,7 +4071,7 @@ export const NpcMerchantAndHouseModal: React.FC<NpcMerchantAndHouseModalProps> =
                     </div>
                     <div className="text-xs font-medium text-slate-600 mt-0.5 truncate">
                       {walletConnected
-                        ? `${playerNearAccount} · ${respiteBalance.toLocaleString()} RESPITE · ${nearTestnetBalance.toFixed(2)} NEAR`
+                        ? `${formattedWalletLabel} · ${respiteBalance.toLocaleString()} RESPITE · ${nearTestnetBalance.toFixed(3)} SOL`
                         : 'Sign in to exchange currencies.'}
                     </div>
                   </div>
@@ -3701,7 +4096,7 @@ export const NpcMerchantAndHouseModal: React.FC<NpcMerchantAndHouseModalProps> =
 
                 {/* Beginner-Friendly Currency Guide */}
                 <div className="px-3.5 py-2.5 rounded-2xl bg-white/85 border border-slate-200/70 text-[11px] font-medium text-slate-600 leading-snug">
-                  Swap <span className="font-semibold text-violet-600">NEAR -&gt; RESPITE</span> for Houses, NFT Furniture &amp; Fish Market, or{' '}
+                  Swap <span className="font-semibold text-violet-600">SOL -&gt; RESPITE</span> for Houses, Collectibles &amp; Fish Market, or{' '}
                   <span className="font-semibold text-sky-600">CerBucks -&gt; CerCoins</span> for Fishing Gear &amp; Cafe items.
                 </div>
 
@@ -3732,7 +4127,7 @@ export const NpcMerchantAndHouseModal: React.FC<NpcMerchantAndHouseModalProps> =
                 )}
 
                 {/* ===========================================================
-                    CARD 1: NEAR -> RESPITE SWAP
+                    CARD 1: SOL -> RESPITE SWAP
                    =========================================================== */}
                 <div
                   data-near-respite-swap-card="true"
@@ -3743,14 +4138,15 @@ export const NpcMerchantAndHouseModal: React.FC<NpcMerchantAndHouseModalProps> =
                   <div className="px-4 py-2.5 bg-violet-50/70 border-b border-slate-200/70 flex items-center justify-between gap-2 flex-wrap">
                     <div className="flex items-center gap-2 min-w-0 flex-wrap">
                       <span className="px-2.5 py-0.5 rounded-full bg-violet-100 text-violet-700 border border-violet-200/80 text-[10.5px] font-semibold shrink-0">
-                        NEAR to RESPITE
+                        SOL to RESPITE
                       </span>
                       <span className="text-[10.5px] font-medium text-slate-500">
                         For Houses (100 R) &amp; Fish Market
                       </span>
                     </div>
                     <span className="text-[10.5px] font-semibold text-violet-700">
-                      1 NEAR = {respitePerNearRate} RESPITE
+                      1 RESPITE = ${DEFAULT_RESPITE_USD_ANCHOR.toFixed(2)} · 1 SOL ≈{' '}
+                      {respitePerSolRate.toLocaleString()} RESPITE (Live CoinGecko)
                     </span>
                   </div>
 
@@ -3758,11 +4154,10 @@ export const NpcMerchantAndHouseModal: React.FC<NpcMerchantAndHouseModalProps> =
                     {/* Quick Amount Presets */}
                     <div className="flex items-center justify-center gap-1.5 flex-wrap">
                       {[
-                        { near: '0.01', label: '0.01 NEAR' },
-                        { near: '0.02', label: '0.02 NEAR' },
-                        { near: '0.03', label: '0.03 NEAR' },
-                        { near: '0.25', label: '0.25 NEAR' },
-                        { near: '0.5', label: '0.5 NEAR' },
+                        { near: '0.005', label: '0.005 SOL' },
+                        { near: '0.01', label: '0.01 SOL' },
+                        { near: '0.05', label: '0.05 SOL' },
+                        { near: '0.1', label: '0.1 SOL' },
                       ].map((preset) => {
                         const overBalance =
                           nearTestnetBalance > 0 && Number(preset.near) > nearTestnetBalance;
@@ -3793,16 +4188,16 @@ export const NpcMerchantAndHouseModal: React.FC<NpcMerchantAndHouseModalProps> =
                     <div className="flex items-center gap-2.5 max-w-xs mx-auto">
                       <div
                         className={`w-24 py-2 rounded-xl text-center text-[11px] font-semibold shrink-0 border ${
-                          isNearToRespite
+                          isSolToRespite
                             ? 'bg-sky-50 text-sky-700 border-sky-200/80'
                             : 'bg-violet-50 text-violet-700 border-violet-200/80'
                         }`}
                       >
-                        <span>{isNearToRespite ? 'NEAR' : 'RESPITE'}</span>
+                        <span>{isSolToRespite ? 'SOL' : 'RESPITE'}</span>
                       </div>
                       <input
                         type="number"
-                        min={0.01}
+                        min={0.001}
                         step={0.01}
                         data-near-respite-swap-input="true"
                         value={cryptoSwapInputStr}
@@ -3816,38 +4211,37 @@ export const NpcMerchantAndHouseModal: React.FC<NpcMerchantAndHouseModalProps> =
                     </div>
 
                     {/* Middle Label: You will receive */}
-                    <div className="text-center text-[11px] font-medium text-slate-400">
-                      You will receive
+                    <div className="text-center text-[11px] font-medium text-slate-500">
+                      You will receive (≈ ${respiteToUsd(calculatedCryptoOutput).toFixed(2)} USD ·
+                      Real {networkLabel} tx + Solscan receipt)
                     </div>
 
                     {/* Output Row */}
                     <div className="flex items-center gap-2.5 max-w-xs mx-auto">
                       <div
                         className={`w-24 py-2 rounded-xl text-center text-[11px] font-semibold shrink-0 border ${
-                          isNearToRespite
+                          isSolToRespite
                             ? 'bg-violet-50 text-violet-700 border-violet-200/80'
                             : 'bg-sky-50 text-sky-700 border-sky-200/80'
                         }`}
                       >
-                        <span>{isNearToRespite ? 'RESPITE' : 'NEAR'}</span>
+                        <span>{isSolToRespite ? 'RESPITE' : 'SOL'}</span>
                       </div>
                       <div
                         data-near-respite-swap-output="true"
                         className="flex-1 min-w-0 px-3 py-2 rounded-xl bg-violet-50/60 text-violet-700 font-bold text-sm border border-violet-200/70"
                       >
-                        {calculatedCryptoOutput}
+                        {calculatedCryptoOutput.toLocaleString()}
                       </div>
                     </div>
 
-                    {isReadOnlyWallet && (
-                      <div className="p-2.5 rounded-xl bg-amber-50 text-amber-800 border border-amber-200/80 text-[11px] font-medium text-center">
-                        View-only mode is active ({playerNearAccount}). Open Wallet and switch to your own account to swap.
-                      </div>
-                    )}
+                    <div className="flex items-center justify-center">
+                      <CoinGeckoAttributionBadge variant="coingecko" theme="light" compact />
+                    </div>
 
                     {exceedsKnownSignerBalance && (
                       <div className="p-2.5 rounded-xl bg-rose-50 text-rose-700 border border-rose-200/80 text-[11px] font-medium text-center">
-                        Not enough NEAR ({nearTestnetBalance.toFixed(2)} NEAR available). Choose a smaller amount.
+                        Not enough SOL ({nearTestnetBalance.toFixed(3)} SOL available). Choose a smaller amount.
                       </div>
                     )}
 
@@ -3879,12 +4273,10 @@ export const NpcMerchantAndHouseModal: React.FC<NpcMerchantAndHouseModalProps> =
                             setLastCryptoSwapReceipt(receipt);
                             setSwapErrorText(null);
                             triggerNpcSpeech(
-                              `Swap complete! Swapped ${parsedCryptoInput} NEAR for +${calculatedCryptoOutput} RESPITE.`,
+                              `Swap complete! Swapped ${parsedCryptoInput} SOL for +${calculatedCryptoOutput.toLocaleString()} RESPITE.`,
                             );
                           } else {
-                            const detail =
-                              getLastNearTransactionError() ||
-                              'Swap failed or was cancelled.';
+                            const detail = 'Swap failed or was cancelled.';
                             setSwapErrorText(detail);
                             triggerNpcSpeech(detail);
                           }
@@ -3909,17 +4301,17 @@ export const NpcMerchantAndHouseModal: React.FC<NpcMerchantAndHouseModalProps> =
                         className="p-2.5 rounded-xl bg-emerald-50 border border-emerald-200/80 text-[11px] font-medium text-emerald-800 text-center space-y-0.5"
                       >
                         <div>
-                          Swapped {lastCryptoSwapReceipt.nearAmount} NEAR &rarr; +
+                          Swapped {lastCryptoSwapReceipt.solAmount ?? lastCryptoSwapReceipt.nearAmount ?? parsedCryptoInput} SOL &rarr; +
                           {lastCryptoSwapReceipt.respiteAmount} RESPITE
                         </div>
                         {lastCryptoSwapReceipt.txHash && (
                           <a
-                            href={getNearBlocksTxUrl(lastCryptoSwapReceipt.txHash, 'testnet')}
+                            href={getSolscanTxUrl(lastCryptoSwapReceipt.txHash)}
                             target="_blank"
                             rel="noopener noreferrer"
                             className="inline-block text-sky-600 hover:text-sky-700 underline font-mono"
                           >
-                            View Tx on NearBlocks ↗
+                            View Tx on Solscan ↗
                           </a>
                         )}
                       </div>
@@ -4062,7 +4454,7 @@ export const NpcMerchantAndHouseModal: React.FC<NpcMerchantAndHouseModalProps> =
                       data-chat-quick-swap-btn="true"
                       onClick={() => {
                         soundEngine.playUiClick();
-                        setQuickSwapNearOverride(0.25);
+                        setQuickSwapNearOverride(0.01);
                         setExchangeQuickMode((prev) =>
                           prev === 'swap_near' ? null : 'swap_near',
                         );
@@ -4074,7 +4466,7 @@ export const NpcMerchantAndHouseModal: React.FC<NpcMerchantAndHouseModalProps> =
                       }`}
                     >
                       <Sparkles className="w-3 h-3" aria-hidden="true" />
-                      <span>Swap NEAR</span>
+                      <span>Swap SOL</span>
                     </button>
                     {merchantLocation === 'lobby_cafe' ? (
                       <button
@@ -4316,9 +4708,17 @@ export const NpcMerchantAndHouseModal: React.FC<NpcMerchantAndHouseModalProps> =
                         >
                           {isSelectedOwned
                             ? 'Owned in bag'
-                            : `${selectedQuote.buyPrice} ${selectedFishingItem.currency}`}
+                            : selectedFishingItem.currency === 'RESPITE'
+                              ? `${selectedQuote.buyPrice} RESPITE (≈ $${respiteToUsd(selectedQuote.buyPrice).toFixed(2)} · ${respiteToSol(selectedQuote.buyPrice, effectiveSolUsd).toFixed(4)} SOL)`
+                              : `${selectedQuote.buyPrice} ${selectedFishingItem.currency}`}
                         </span>
                       </div>
+                      {selectedFishingItem.currency === 'RESPITE' && !isSelectedOwned && (
+                        <div className="text-[10px] text-slate-500">
+                          Confirming signs a real {networkLabel} on-chain transaction · Verifiable
+                          Solscan receipt.
+                        </div>
+                      )}
                     </div>
                   )}
 
@@ -4529,14 +4929,14 @@ export const NpcMerchantAndHouseModal: React.FC<NpcMerchantAndHouseModalProps> =
                       </button>
                     )}
                     <span className="text-[10px] font-medium text-slate-400">
-                      Press [F] near any water to catch
+                      Press [E] near any water to catch
                     </span>
                   </div>
                 </div>
 
                 {caughtFishBucket.length === 0 ? (
                   <div className="py-5 px-3 rounded-xl bg-slate-50/80 border border-dashed border-slate-300 text-center text-xs font-medium text-slate-500">
-                    Your Fish Bucket is empty. Walk to the East Beach shoreline or the Central Oasis Lake and press [F] CAST ROD to catch fish.
+                    Your Fish Bucket is empty. Walk to the East Beach shoreline or the Central Oasis Lake and press [E] to cast your fishing rod.
                   </div>
                 ) : (
                   <div className="space-y-2 max-h-[220px] overflow-y-auto pr-0.5">
@@ -4676,8 +5076,7 @@ export const NpcMerchantAndHouseModal: React.FC<NpcMerchantAndHouseModalProps> =
                                       triggerNpcSpeech(msg);
                                     } else {
                                       const detail =
-                                        getLastNearTransactionError() ||
-                                        'Could not mint Fish NFT. Please check your wallet balance.';
+                                        'Could not certify fish collectible. Please check your wallet balance.';
                                       setFishMarketFeedback({ ok: false, text: detail });
                                       triggerNpcSpeech(detail);
                                     }
@@ -4744,8 +5143,7 @@ export const NpcMerchantAndHouseModal: React.FC<NpcMerchantAndHouseModalProps> =
                                       triggerNpcSpeech(msg);
                                     } else {
                                       const detail =
-                                        getLastNearTransactionError() ||
-                                        'Could not list Fish NFT right now.';
+                                        'Could not list fish collectible right now.';
                                       setFishMarketFeedback({ ok: false, text: detail });
                                       triggerNpcSpeech(detail);
                                     }
@@ -4788,26 +5186,26 @@ export const NpcMerchantAndHouseModal: React.FC<NpcMerchantAndHouseModalProps> =
                 <div className="flex items-center justify-between border-b border-slate-100 pb-2">
                   <span className="text-xs font-semibold text-violet-700">
                     {fishMarketTab === 'mine'
-                      ? `My Listings (${fishMarketListings.filter((l) => l.sellerNearAccount.toLowerCase() === playerNearAccount.toLowerCase()).length})`
-                      : `Player Market (${fishMarketListings.filter((l) => l.sellerNearAccount.toLowerCase() !== playerNearAccount.toLowerCase()).length})`}
+                      ? `My Listings (${fishMarketListings.filter((l) => l.sellerNearAccount.trim() === playerNearAccount.trim()).length})`
+                      : `Player Market (${fishMarketListings.filter((l) => l.sellerNearAccount.trim() !== playerNearAccount.trim()).length})`}
                   </span>
                   <span className="text-[10px] font-semibold px-2.5 py-0.5 rounded-full bg-violet-50 text-violet-700 border border-violet-200/80">
                     RESPITE
                   </span>
                 </div>
 
-                {(fishMarketTab === 'mine' ? fishMarketListings.filter((l) => l.sellerNearAccount.toLowerCase() === playerNearAccount.toLowerCase()) : fishMarketListings.filter((l) => l.sellerNearAccount.toLowerCase() !== playerNearAccount.toLowerCase())).length === 0 ? (
+                {(fishMarketTab === 'mine' ? fishMarketListings.filter((l) => l.sellerNearAccount.trim() === playerNearAccount.trim()) : fishMarketListings.filter((l) => l.sellerNearAccount.trim() !== playerNearAccount.trim())).length === 0 ? (
                   <div className="py-5 text-center text-xs font-medium text-slate-400">
                     {fishMarketTab === 'mine'
-                      ? 'You have no Fish NFTs listed. Mint a caught fish above and list it for RESPITE.'
-                      : 'No Fish NFTs listed by other players yet.'}
+                      ? 'You have no Fish Collectibles listed. Certify a caught fish above and list it for RESPITE.'
+                      : 'No Fish Collectibles listed by other players yet.'}
                   </div>
                 ) : (
                   <div className="space-y-2 max-h-[240px] overflow-y-auto pr-0.5">
                     {fishMarketListings.map((listing) => {
                       const isOwnListing =
-                        listing.sellerNearAccount.toLowerCase() ===
-                        playerNearAccount.toLowerCase();
+                        listing.sellerNearAccount.trim() ===
+                        playerNearAccount.trim();
                       if ((fishMarketTab === 'mine') !== isOwnListing) return null;
                       // RESPITE prices are explicit: a listing without a
                       // valid priceRespite has no RESPITE price and cannot
@@ -4890,6 +5288,14 @@ export const NpcMerchantAndHouseModal: React.FC<NpcMerchantAndHouseModalProps> =
                             <div className="text-[10.5px] text-slate-500 mt-0.5 truncate">
                               {listing.waterZoneLabel} · Seller: {listing.sellerNearAccount}
                             </div>
+                            {hasValidRespitePrice && (
+                              <div className="text-[10px] text-violet-700 font-medium mt-0.5 tabular-nums">
+                                {listingPriceRespite.toLocaleString()} RESPITE (≈ $
+                                {respiteToUsd(listingPriceRespite).toFixed(2)} ·{' '}
+                                {respiteToSol(listingPriceRespite, effectiveSolUsd).toFixed(4)} SOL)
+                                · {networkLabel}
+                              </div>
+                            )}
                           </div>
 
                           <div className="flex flex-col items-end gap-1.5 shrink-0">
@@ -4927,7 +5333,6 @@ export const NpcMerchantAndHouseModal: React.FC<NpcMerchantAndHouseModalProps> =
                                     triggerNpcSpeech(msg);
                                   } else {
                                     const detail =
-                                      getLastNearTransactionError() ||
                                       'Purchase could not be completed. Check your RESPITE balance.';
                                     setFishMarketFeedback({ ok: false, text: detail });
                                     triggerNpcSpeech(detail);

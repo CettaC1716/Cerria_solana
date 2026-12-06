@@ -226,7 +226,7 @@ test('buildCityRentalLotMapCardInfo builds real shop and empty lot card contents
   const shopInfo = buildCityRentalLotMapCardInfo({
     lot,
     rentalRecord: {
-      renterAccountId: 'player.near',
+      renterAccountId: 'HbVwrW52TehEpMSdwp6V3FY7MH2mQqoRuQRaTfMmRZwd',
       placedBuildingFormId: 'canopy_storefront_2story',
       expiresAtMs: Date.now() + 10000000,
       termDays: 30,
@@ -259,7 +259,7 @@ test('buildCityRentalLotMapCardInfo builds real shop and empty lot card contents
   const inDevInfo = buildCityRentalLotMapCardInfo({
     lot,
     rentalRecord: {
-      renterAccountId: 'player.near',
+      renterAccountId: 'HbVwrW52TehEpMSdwp6V3FY7MH2mQqoRuQRaTfMmRZwd',
       placedBuildingFormId: 'glass_corner_3story',
       expiresAtMs: Date.now() + 10000000,
       termDays: 30,

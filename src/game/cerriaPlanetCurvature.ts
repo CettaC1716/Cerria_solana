@@ -903,8 +903,8 @@ export function evaluateOuterTramSidewalkSdf(px: number, pz: number): number {
   // Exclude East Harbor entrance asphalt spurs (z = ±15.0, x >= 73.5)
   d = Math.max(d, -sdRoundedBox2D(px, az, 77.5, 15.0, 4.0, 3.93, 0.0));
 
-  // Exclude SE Beachfront Urban Walkway
-  d = Math.max(d, -sdRoundedBox2D(px, pz, 85.01, 60.225, 9.99, 14.775, 0.0));
+  // Exclude Kai's Elevated Boardwalk & West Steps (x >= 77.24, z >= 45.45) while keeping the full curved SE outer sidewalk arc intact
+  d = Math.max(d, -sdRoundedBox2D(px, pz, 86.12, 60.225, 8.88, 14.775, 0.0));
 
   return d;
 }
@@ -1339,13 +1339,16 @@ export function getBaseProceduralGroundElevation(worldX: number, worldZ: number)
   let seBoardwalkElev = 0.0;
   let inKaiBoardwalkStairsOrRamp = false;
   let kaiBoardwalkStairElev = 0.0;
-  if (worldX >= 74.8 && worldX <= 97.6 && worldZ >= 45.2 && worldZ <= 103.2) {
+  if (worldX >= 74.2 && worldX <= 97.6 && worldZ >= 45.2 && worldZ <= 103.2) {
     const zMask = smoothstep(45.3, 46.2, worldZ) * (1.0 - smoothstep(102.2, 103.1, worldZ));
     if (worldX < 78.2) {
-      // Urban Seaside Walkway (x in [75.2..77.6] at +0.24m) & step up onto Timber Boardwalk (x in [77.4..78.2] to +0.82m)
-      const walkUp = smoothstep(74.9, 75.6, worldX) * 0.24;
-      const deckStep = smoothstep(77.3, 78.15, worldX) * (0.82 - 0.24);
-      seBoardwalkElev = (walkUp + deckStep) * zMask;
+      // Widened Fish Market Travertine Walkway (x in [74.40..77.6] at +0.24m), trimmed outside the
+      // curved SE Main Road Sidewalk (R = 16.33m around (62, 44) at +0.09m), stepping up to +0.82m Boardwalk
+      const distSeCorner = Math.hypot(worldX - 62.0, worldZ - 44.0);
+      const outsideMainCorner = smoothstep(16.25, 16.75, distSeCorner);
+      const walkBase = smoothstep(74.25, 74.85, worldX) * (0.09 + (0.24 - 0.09) * outsideMainCorner);
+      const deckStep = smoothstep(77.2, 78.15, worldX) * (0.82 - walkBase);
+      seBoardwalkElev = (walkBase + deckStep) * zMask;
     } else if (worldX <= 92.2) {
       // Main Elevated Weathered Timber Boardwalk Deck (+0.82m); smoothly join VIP Mezzanine (+0.64m at z=45.2) for x in (91.2..92.2]
       if (worldX > 91.2 && worldZ <= 46.2) {

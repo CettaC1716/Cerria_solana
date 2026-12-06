@@ -129,6 +129,38 @@ export interface NpcChatSituationPayload {
   weather?: string;
   lastSharedEvent?: string | null;
   nearbyObjects?: string | null;
+  moodTag?: string;
+  moodLabel?: string;
+  moodCue?: string;
+  lastEmotion?: NpcEmotionTag;
+}
+
+export type NpcChatMode =
+  | 'reply'
+  | 'proactive_opener'
+  | 'greeting_opener'
+  | 'gift_reaction'
+  | 'pair_pose_reaction';
+
+export type TariShiftStage =
+  | 'before_shift_in_cafe'
+  | 'before_shift_outside'
+  | 'just_finished_shift'
+  | 'returning';
+
+export interface NpcChatEventContextPayload {
+  kind?: 'greeting' | 'gift' | 'pair_pose';
+  itemName?: string;
+  accepted?: boolean;
+  category?: string;
+  alreadyGiftedToday?: boolean;
+  isFavorite?: boolean;
+  fallbackHint?: string;
+  kaiMeetingStage?: 'first_meet_no_fish' | 'first_meet_with_fish' | 'returning';
+  sellableFishCount?: number;
+  npcFirstMeet?: boolean;
+  tariShiftStage?: TariShiftStage;
+  rakaEcoCleanedBefore?: boolean;
 }
 
 export const NPC_WORLD_ACTIONS = [
@@ -141,6 +173,10 @@ export const NPC_WORLD_ACTIONS = [
   'stop_together',
   'lead_to_place',
   'open_cafe_menu',
+  'open_kai_catalog',
+  'open_kai_haggle',
+  'open_central_plaza_catalog',
+  'open_west_plaza_catalog',
 ] as const;
 
 export type NpcWorldAction = (typeof NPC_WORLD_ACTIONS)[number];
@@ -198,18 +234,20 @@ export interface NpcChatCapabilitiesPayload {
   isSittingNow?: boolean;
   isInsideGlasshouseCafe?: boolean;
   tariCafeShiftCompleted?: boolean;
+  kaiSellableFishCount?: number;
 }
 
 export interface NpcChatRequestPayload {
   npcId?: string;
   message?: string;
-  mode?: 'reply' | 'proactive_opener';
+  mode?: NpcChatMode;
   history?: NpcChatHistoryTurn[];
   closenessBand?: ClosenessBand;
   canLongConversation?: boolean;
   playerName?: string;
   situation?: NpcChatSituationPayload;
   capabilities?: NpcChatCapabilitiesPayload;
+  eventContext?: NpcChatEventContextPayload;
   recentOpenings?: string[];
 }
 
@@ -238,9 +276,8 @@ const VALID_CLOSENESS_BANDS: ReadonlySet<ClosenessBand> = new Set([
 ]);
 
 const GEMINI_MODEL_CANDIDATES = [
-  'gemini-3.5-flash-lite',
-  'gemini-flash-lite-latest',
-  'gemini-2.5-flash-lite',
+  'gemini-3.1-flash-lite',
+  'gemini-4-hydrogen',
 ] as const;
 
 const SERVER_NPC_PERSONAS: Record<NpcId, NpcServerPersonaData> = {
@@ -1084,11 +1121,11 @@ export function clampNpcWorldAction(
   proposed: NpcWorldAction,
   npcId: NpcId,
   capabilities: NpcChatCapabilitiesPayload | undefined,
-  mode: 'reply' | 'proactive_opener',
+  mode: NpcChatMode,
   proposedDestination?: NpcWorldDestination | null,
   playerMessage?: string,
 ): { worldAction: NpcWorldAction; worldDestination: NpcWorldDestination | null } {
-  if (mode === 'proactive_opener') return { worldAction: 'none', worldDestination: null };
+  if (mode !== 'reply') return { worldAction: 'none', worldDestination: null };
   if (proposed === 'none') return { worldAction: 'none', worldDestination: null };
   // Phone chat never triggers physical 3D world movement.
   if (capabilities && capabilities.inPerson === false) {
@@ -1105,6 +1142,30 @@ export function clampNpcWorldAction(
   if (proposed === 'open_cafe_menu') {
     if (npcId === 'tari' && insideCafe) {
       return { worldAction: 'open_cafe_menu', worldDestination: null };
+    }
+    return { worldAction: 'none', worldDestination: null };
+  }
+  if (proposed === 'open_kai_catalog') {
+    if (npcId === 'kai') {
+      return { worldAction: 'open_kai_catalog', worldDestination: null };
+    }
+    return { worldAction: 'none', worldDestination: null };
+  }
+  if (proposed === 'open_kai_haggle') {
+    if (npcId === 'kai' && (capabilities?.kaiSellableFishCount ?? 0) > 0) {
+      return { worldAction: 'open_kai_haggle', worldDestination: null };
+    }
+    return { worldAction: 'none', worldDestination: null };
+  }
+  if (proposed === 'open_central_plaza_catalog') {
+    if (npcId === 'nadia') {
+      return { worldAction: 'open_central_plaza_catalog', worldDestination: null };
+    }
+    return { worldAction: 'none', worldDestination: null };
+  }
+  if (proposed === 'open_west_plaza_catalog') {
+    if (npcId === 'hana') {
+      return { worldAction: 'open_west_plaza_catalog', worldDestination: null };
     }
     return { worldAction: 'none', worldDestination: null };
   }
@@ -1345,6 +1406,13 @@ export function buildRightNowSenseBlock(
     `- Current activity: ${activityDesc}`,
     `- Time & weather: ${timePhase}, ${weather}`,
   ];
+  const moodLabel = (situation.moodLabel || '').trim();
+  const moodCue = (situation.moodCue || '').trim();
+  if (moodLabel || moodCue) {
+    block.push(
+      `- Current mood right now: ${moodLabel || 'natural and present'}${moodCue ? ` (${moodCue})` : ''}`,
+    );
+  }
   if (lastSharedEvent) {
     block.push(`- What just happened: ${lastSharedEvent}`);
   }
@@ -1420,8 +1488,9 @@ export function buildNpcChatSystemInstruction(
     playerName?: string;
     situation?: NpcChatSituationPayload;
     capabilities?: NpcChatCapabilitiesPayload;
+    eventContext?: NpcChatEventContextPayload;
     recentOpenings?: readonly string[];
-    mode?: 'reply' | 'proactive_opener';
+    mode?: NpcChatMode;
     preferIndonesian?: boolean;
   },
 ): string {
@@ -1493,6 +1562,138 @@ export function buildNpcChatSystemInstruction(
       '- Avoid poetic scenery monologues, interview questions, or robotic assistant lines.',
       '- Set closenessDelta to 0.',
     );
+  } else if (options.mode === 'greeting_opener') {
+    const kaiStage = pack.npcId === 'kai' ? options.eventContext?.kaiMeetingStage : undefined;
+    const tariStage = pack.npcId === 'tari' ? options.eventContext?.tariShiftStage : undefined;
+    const isFirstMeet = Boolean(options.eventContext?.npcFirstMeet);
+    const rakaEcoBefore = Boolean(options.eventContext?.rakaEcoCleanedBefore);
+
+    if (kaiStage === 'first_meet_no_fish') {
+      lines.push(
+        '',
+        'KAI FIRST-TIME MEETING MODE (PLAYER MET KAI BEFORE CATCHING A FISH):',
+        '- This is the player’s VERY FIRST time meeting you at Harbor Fish Market, and they do NOT have any fish in their bucket yet.',
+        '- Greet them warmly matching the EXACT Time & weather in RIGHT NOW (if night, NEVER mention the sun or sunshine!).',
+        '- Briefly introduce yourself as Kai from Harbor Fish Market, mention they can try casting their starter fishing rod off the pier or NW Fishing Lake, bring catches back here to haggle, or ask anytime to see your Gear Catalog for rod & tackle upgrades.',
+        '- Keep it casual, warm, and natural (2 short sentences max, under 32 words). Set closenessDelta to 0 and worldAction to "none".',
+      );
+    } else if (kaiStage === 'first_meet_with_fish') {
+      lines.push(
+        '',
+        'KAI FIRST-TIME MEETING MODE (PLAYER ALREADY CAUGHT FISH BEFORE MEETING KAI):',
+        '- This is the player’s VERY FIRST time meeting you at Harbor Fish Market, and they already caught fish in their bucket!',
+        '- Greet them warmly matching the EXACT Time & weather in RIGHT NOW (if night, NEVER mention the sun or sunshine!).',
+        '- Briefly introduce yourself as Kai from Harbor Fish Market, casually notice they already landed a catch, and let them know they can chat, tell you whenever they want to haggle prices, or ask to see your Gear Catalog.',
+        '- Keep it casual and natural (2 short sentences max, under 32 words). Set closenessDelta to 0 and worldAction to "none".',
+      );
+    } else if (tariStage === 'before_shift_in_cafe') {
+      lines.push(
+        '',
+        'TARI FIRST CAFE VISIT MODE (INSIDE GLASSHOUSE CAFE, BEFORE FIRST SHIFT):',
+        '- The player just walked up to you inside Glasshouse Cafe and has NOT done a barista shift with you yet.',
+        '- Greet them warmly matching the EXACT Time, weather, and Current mood right now (never mention sunlight at night).',
+        '- Introduce yourself as Tari, and casually invite them to order a coffee or try a quick barista shift at the counter board to earn CerBucks & XP.',
+        '- Keep it natural and concise (2 short sentences max, under 30 words). Set closenessDelta to 0 and worldAction to "none".',
+      );
+    } else if (tariStage === 'before_shift_outside') {
+      lines.push(
+        '',
+        'TARI FIRST MEETING OUTSIDE CAFE MODE (BEFORE FIRST SHIFT):',
+        '- The player approached you outside Glasshouse Cafe and has NOT worked a barista shift with you yet.',
+        '- Greet them warmly matching the EXACT Time, weather, and Current mood right now.',
+        '- Introduce yourself as Tari from Glasshouse Cafe on West Plaza, and casually invite them to drop by the cafe for coffee or a quick barista shift sometime.',
+        '- Keep it natural and brief (1–2 short sentences, under 26 words). Set closenessDelta to 0 and worldAction to "none".',
+      );
+    } else if (tariStage === 'just_finished_shift') {
+      lines.push(
+        '',
+        'TARI POST-FIRST-SHIFT APPRECIATION MODE:',
+        '- The player JUST finished their very first barista shift at Glasshouse Cafe and is chatting with you for the first time afterward!',
+        '- Warmly thank and appreciate them for helping out behind the counter—now that you are shift buddies, welcome them to hang out, chat freely, or grab a drink anytime.',
+        '- Respect the EXACT Time, weather, and Current mood right now. Keep it genuine and brief (1–2 short sentences, under 28 words). Set closenessDelta to 0 and worldAction to "none".',
+      );
+    } else if (pack.npcId === 'nadia' && isFirstMeet) {
+      lines.push(
+        '',
+        'NADIA FIRST-TIME MEETING MODE (CENTRAL PLAZA HOST & BOUTIQUE STYLIST):',
+        '- This is the player’s VERY FIRST time meeting you at Central Plaza.',
+        '- Greet them warmly matching the EXACT Time, weather, and Current mood right now (never mention sunlight at night).',
+        '- Introduce yourself as Nadia, Central Plaza host (Red Studio, Bites & Sips, Glow Studio), let them know they can ask anytime to browse the Central Plaza Catalog, and subtly note you will save their contact in case you need a hand with a Boutique Runner gig.',
+        '- Keep it breezy and natural (2 short sentences max, under 32 words). Set closenessDelta to 0 and worldAction to "none".',
+      );
+    } else if (pack.npcId === 'raka' && isFirstMeet) {
+      lines.push(
+        '',
+        'RAKA FIRST-TIME MEETING MODE (BEACH CLUB SECURITY & ECO CLEANUP):',
+        '- This is the player’s VERY FIRST time meeting you.',
+        '- Greet them calmly matching the EXACT Time, weather, and Current mood right now.',
+        rakaEcoBefore
+          ? '- Introduce yourself as Raka, Beach Club security along the oceanfront, and warmly mention you heard they already helped clean up litter around the coast—you will save their contact in case you need a hand on another coastal cleanup.'
+          : '- Introduce yourself as Raka, Beach Club security keeping the promenade relaxed and clean, and mention you will keep their number in case you need an extra hand with coastal eco-cleanup sometime.',
+        '- Keep it relaxed and brief (2 short sentences max, under 30 words). Set closenessDelta to 0 and worldAction to "none".',
+      );
+    } else if (pack.npcId === 'bima' && isFirstMeet) {
+      lines.push(
+        '',
+        'BIMA FIRST-TIME MEETING MODE (STREET STYLIST & URBAN SCOOTER TUNER):',
+        '- This is the player’s VERY FIRST time meeting you.',
+        '- Greet them casually matching the EXACT Time, weather, and Current mood right now.',
+        '- Introduce yourself as Bima—you hang around Cerria’s avenues styling looks and tuning city scooters—and casually note you will save their contact in case you need a hand moving or tuning scooters around town.',
+        '- Keep it upbeat and concise (2 short sentences max, under 30 words). Set closenessDelta to 0 and worldAction to "none".',
+      );
+    } else if (pack.npcId === 'kenji' && isFirstMeet) {
+      lines.push(
+        '',
+        'KENJI FIRST-TIME MEETING MODE (CITY STROLLER & PARK BOTANIST):',
+        '- This is the player’s VERY FIRST time meeting you.',
+        '- Greet them warmly matching the EXACT Time, weather, and Current mood right now.',
+        '- Introduce yourself as Kenji—you love strolling the city and looking after Cerria’s parks and lanterns—and politely note you might give them a ring if you ever need a hand tending the gardens.',
+        '- Keep it gentle and concise (2 short sentences max, under 30 words). Set closenessDelta to 0 and worldAction to "none".',
+      );
+    } else if (pack.npcId === 'mira' && isFirstMeet) {
+      lines.push(
+        '',
+        'MIRA FIRST-TIME MEETING MODE (BEACH CLUB DANCER):',
+        '- This is the player’s VERY FIRST time meeting you.',
+        '- Greet them warmly matching the EXACT Time, weather, and Current mood right now (never mention sunlight at night).',
+        '- Introduce yourself as Mira—you dance around the Beach Club and waterfront—and welcome them to chat, hang out, or catch a music set whenever they are nearby.',
+        '- Keep it lively and brief (2 short sentences max, under 28 words). Set closenessDelta to 0 and worldAction to "none".',
+      );
+    } else {
+      lines.push(
+        '',
+        'PLAYER-APPROACHED GREETING MODE (CRITICAL — DO NOT MONOLOGUE):',
+        '- The player JUST walked up to greet you and start chatting.',
+        '- Respond naturally like a real person who was just approached (e.g., "Hey! What\'s up?", "Oh hey, how\'s your day going?", "Hey there—need something or just hanging out?" — or casual Indonesian if speaking Indonesian).',
+        '- Strictly respect the EXACT Time & weather in RIGHT NOW (if night, NEVER mention sunlight/sun; if raining, never call it sunny).',
+        '- Let your Current mood right now subtly shape your warmth, pacing, and energy.',
+        '- NEVER launch into a scripted monologue about distant places, evening lights, scenery, or your job unless it naturally fits in 2–3 words.',
+        '- Keep it to 1 short, natural sentence (under 18 words). Set closenessDelta to 0 and worldAction to "none".',
+      );
+    }
+  } else if (options.mode === 'gift_reaction') {
+    const itemName = (options.eventContext?.itemName || 'a gift').trim().slice(0, 80);
+    const accepted = options.eventContext?.accepted !== false;
+    lines.push(
+      '',
+      'LIVE MOOD GIFT REACTION MODE (NO GENERIC TEMPLATES):',
+      accepted
+        ? `- The player just handed you "${itemName}" as a gift. React spontaneously and personally to this specific item, genuinely shaped by your Current mood right now and personality.`
+        : `- The player tried to hand you "${itemName}", but you already received a gift from them today. Warmly and naturally acknowledge the thoughtful gesture in your own words (shaped by your Current mood right now) and suggest saving it for tomorrow.`,
+      '- Avoid robotic stock lines like "Thank you so much!" alone—make it feel alive, varied, and reactive to how you feel right now.',
+      '- Keep it brief and natural (1–2 short sentences, under 24 words). Set closenessDelta to 0, worldAction to "none", and choose an expressive emotion matching how the gift makes you feel.',
+    );
+  } else if (options.mode === 'pair_pose_reaction') {
+    const accepted = Boolean(options.eventContext?.accepted);
+    const category = (options.eventContext?.category || 'pair pose').trim().slice(0, 40);
+    lines.push(
+      '',
+      'LIVE MOOD PAIR-POSE / TOGETHERNESS REACTION MODE (NO GENERIC TEMPLATES):',
+      accepted
+        ? `- The player just invited you to do a ${category} together, and you ARE happy to do it! Reply naturally in your own words shaped by your Current mood right now and personality (e.g. playful, bashful, upbeat, or chill) and invite them to pick the pose.`
+        : `- The player just invited you to do a ${category} together, and you are NOT ready for that yet. Decline warmly and naturally in character shaped by your Current mood right now (e.g., wanting to chat and get to know each other better first). NEVER mention closeness scores, points, hearts, or relationship tiers.`,
+      '- Keep it brief and human (1 short sentence, under 22 words). Set closenessDelta to 0, worldAction to "none", and choose a natural matching emotion.',
+    );
   }
 
   const cap = options.capabilities;
@@ -1511,11 +1712,33 @@ export function buildNpcChatSystemInstruction(
       '- STRANGER / CAFE ONBOARDING GATE (CRITICAL — PLAYER HAS NOT WORKED THEIR FIRST SHIFT WITH YOU YET): You do NOT know this player well yet — they are still a stranger/new cafe visitor. Keep every reply polite, helpful, and brief (1–2 concise sentences max, no personal oversharing, no flirting, no hanging out or walking together yet). If they chat with you or ask about working/money/CerBucks/getting closer, naturally explain how Glasshouse Cafe works: they can take a part-time barista shift here (tap Start Work on the counter board) to earn CerBucks & XP, exchange CerBucks at the Glasshouse Cafe ATM · Exchange (or Smartphone → Wallet → Exchange), and use their earnings for cafe drinks/pastries, outfits, apartment furniture, gifts, or saving up toward an Electric Scooter Bike and Apartment Deed at Hana’s West Plaza Catalog. Let them know warmly that once they finish their first shift with you, you’ll be glad to chat more freely as shift buddies.',
     );
   }
+  if (inPerson && pack.npcId === 'kai') {
+    const fishCount = cap?.kaiSellableFishCount ?? 0;
+    actionHints.push(
+      '- HARBOR FISH MARKET & GEAR CATALOG (KAI):',
+      '- "open_kai_catalog" IS AVAILABLE: If the player asks where to buy, see, or upgrade fishing rods, reels, lures, tackle, or browse your catalog/shop (e.g. "dimana beli pancingan?", "upgrade joran", "lihat katalog", "where can I buy rods?"), FIRST give a short, natural hand-off reply telling them they can find it right here and that you are pulling up the catalog (e.g. "Pas banget, kamu bisa cari di sini—ini aku bukain katalognya ya!" / "Right here—let me pull up my gear catalog for you!"), AND set worldAction to "open_kai_catalog" so the catalog opens smoothly right after they read your reply.',
+      fishCount > 0
+        ? `- "open_kai_haggle" IS AVAILABLE (the player currently has ${fishCount} sellable fish in their bucket): If the player asks to sell or haggle their fish (e.g. "mau jual ikan", "jual ikan", "nego harga", "sell fish", "haggle"), reply naturally matching your live mood and set worldAction to "open_kai_haggle" so the Fish Haggle card opens right in your reply!`
+        : '- "open_kai_haggle" is NOT available right now (the player’s fish bucket is currently empty): If they ask to sell fish, tell them warmly in character to cast their rod off the pier or NW Fishing Lake first and bring a catch back, and set worldAction to "none".',
+    );
+  }
+  if (inPerson && pack.npcId === 'nadia') {
+    actionHints.push(
+      '- CENTRAL PLAZA CATALOG (NADIA):',
+      '- "open_central_plaza_catalog" IS AVAILABLE: If the player asks where to buy clothes/outfits, gifts, animations, or asks to browse Central Plaza shops/catalog (Red Studio, Bites & Sips, Glow Studio — e.g. "dimana beli baju?", "lihat katalog", "where can I buy outfits?"), FIRST give a short, natural hand-off reply letting them know they can find it right here and you are opening the catalog for them (e.g. "Kamu bisa pilih koleksinya langsung di sini—bentar ya, aku bukain katalognya!" / "You can find them right here—let me pull up the catalog for you!"), AND set worldAction to "open_central_plaza_catalog" so the catalog opens smoothly right after your message finishes appearing.',
+    );
+  }
+  if (inPerson && pack.npcId === 'hana') {
+    actionHints.push(
+      '- WEST PLAZA CATALOG (HANA):',
+      '- "open_west_plaza_catalog" IS AVAILABLE: If the player asks where to buy clothes/outfits, apartments, electric scooters, furniture, or asks to browse West Plaza catalog (e.g. "dimana beli baju?", "lihat katalog", "beli skuter", "where can I buy outfits or furniture?"), FIRST give a short, natural hand-off reply telling them they can find it right here and you are opening the catalog for them (e.g. "Bisa langsung cek di sini kok—ini aku bukain katalog West Plaza buat kamu ya!" / "Right here! Let me pull up the West Plaza catalog so you can browse."), AND set worldAction to "open_west_plaza_catalog" so the catalog opens smoothly right after your message finishes appearing.',
+    );
+  }
   if (inPerson && pack.npcId === 'tari' && insideCafe) {
     actionHints.push(
       '- GLASSHOUSE CAFE BARISTA MODE (YOU ARE ALREADY INSIDE GLASSHOUSE CAFE AT THE COUNTER): Do NOT invite the player to enter Glasshouse Cafe (you are already inside!) and do NOT mention outdoor plaza benches or outdoor walks/scooters right now.',
       '- REAL GLASSHOUSE CAFE MENU (use ONLY these real items & prices when recommending): Drinks — Botanical Iced Latte (3 CerBucks), Double Espresso (3 CerBucks), Hot Choco Mocha (6 CerBucks), Caramel Latte (10 CerBucks); Pastries — Glazed Donut (2 CerBucks), Butter Croissant (3 CerBucks), Blueberry Muffin (4 CerBucks), Cinnamon Roll (6 CerBucks), Club Sandwich (10 CerBucks).',
-      '- "open_cafe_menu" IS AVAILABLE: If the player asks you to make/serve coffee, drinks, or pastries (e.g. "buatin kopi", "mau pesan", "buka menu", "boleh es latte", "pesen dong"), reply warmly and set worldAction to "open_cafe_menu" so the real Glasshouse Cafe Order Menu opens right away (and you will brew & serve it as soon as they confirm!). If they just say they are unsure what to pick ("bingung mau pesan apa"), recommend 1-2 real menu items and ask if they want to open the menu.',
+      '- "open_cafe_menu" IS AVAILABLE: If the player asks to order coffee, drinks, or pastries (e.g. "buatin kopi", "mau pesan", "buka menu", "boleh es latte", "pesen dong"), FIRST say a short, warm hand-off line like you are handing them the menu (e.g. "Siap, ini aku bukain menunya ya—pilih aja yang kamu mau!" / "Sure thing, here’s our menu—take your pick!"), AND set worldAction to "open_cafe_menu" so the real Glasshouse Cafe Order Menu opens smoothly right after your reply finishes appearing. If they just say they are unsure what to pick ("bingung mau pesan apa"), recommend 1-2 real menu items and ask if they want to open the menu.',
     );
   }
   if (!inPerson) {
@@ -1604,8 +1827,8 @@ export function buildNpcChatSystemInstruction(
     '',
     'OUTPUT FORMAT (STRICT JSON ONLY — no extra text before or after the JSON object):',
     `Return exactly one JSON object: {"reply": string, "emotion": one of [${NPC_EMOTION_TAGS.map((t) => `"${t}"`).join(', ')}], "closenessDelta": integer between ${NPC_CHAT_CLOSENESS_DELTA_MIN} and ${NPC_CHAT_CLOSENESS_DELTA_MAX}, "worldAction": one of [${NPC_WORLD_ACTIONS.map((a) => `"${a}"`).join(', ')}], "worldDestination": null or one of [${NPC_WORLD_DESTINATIONS.map((d) => `"${d}"`).join(', ')}] (required only when worldAction is "lead_to_place")}.`,
-    options.mode === 'proactive_opener'
-      ? '- For this proactive opener, set closenessDelta to 0, worldAction to "none", and choose a natural expressive emotion tag.'
+    options.mode && options.mode !== 'reply'
+      ? `- For this ${options.mode} response, set closenessDelta to 0, worldAction to "none", and choose a natural expressive emotion tag matching your current mood.`
       : '- Set closenessDelta positive (+1 to +4, rarely +5/+6 for genuinely warm, thoughtful messages), 0 for neutral small talk, or negative (-1 to -3) if the player is rude or crosses a boundary. Choose worldAction "none" unless you are genuinely ending the chat, walking away, starting/stopping a walk or ride, or sitting down.',
   );
 
@@ -1618,8 +1841,9 @@ export function buildNpcChatFallbackResponse(
   message: string,
   options?: {
     situation?: NpcChatSituationPayload;
+    eventContext?: NpcChatEventContextPayload;
     recentOpenings?: readonly string[];
-    mode?: 'reply' | 'proactive_opener';
+    mode?: NpcChatMode;
     preferIndonesian?: boolean;
   },
 ): {
@@ -1639,6 +1863,10 @@ export function buildNpcChatFallbackResponse(
   const place = (options?.situation?.placeLabel || pack.homeDistrict || 'Central Plaza').trim();
   const rainy = /rain|storm|drizzle/i.test(options?.situation?.weather || '');
   const activity = options?.situation?.activity;
+  const moodTag = (options?.situation?.moodTag || '').trim().toLowerCase();
+  const seed = Math.abs(
+    message.length + (options?.recentOpenings?.length ?? 0) * 7 + pack.npcId.charCodeAt(0),
+  );
 
   const idFallbacks = [
     `Hai! Lagi santai di sekitar ${place} nih, kamu lagi ngapain?`,
@@ -1648,12 +1876,141 @@ export function buildNpcChatFallbackResponse(
   ];
 
   let fallbackLine = options?.preferIndonesian
-    ? idFallbacks[Math.abs(message.length + (options?.recentOpenings?.length ?? 0)) % idFallbacks.length]
+    ? idFallbacks[seed % idFallbacks.length]
     : pool.length > 0
-      ? pool[Math.abs(message.length + (options?.recentOpenings?.length ?? 0)) % pool.length]
+      ? pool[seed % pool.length]
       : `Good to see you here around ${place}. How is your day going?`;
 
-  if (options?.mode === 'proactive_opener') {
+  let emotion: NpcEmotionTag =
+    closenessBand === 'close' || closenessBand === 'trusted' || closenessBand === 'friendly'
+      ? 'happy'
+      : 'neutral';
+
+  if (options?.mode === 'greeting_opener') {
+    const kaiStage = pack.npcId === 'kai' ? options?.eventContext?.kaiMeetingStage : undefined;
+    const tariStage = pack.npcId === 'tari' ? options?.eventContext?.tariShiftStage : undefined;
+    const isFirstMeet = Boolean(options?.eventContext?.npcFirstMeet);
+    const rakaEcoBefore = Boolean(options?.eventContext?.rakaEcoCleanedBefore);
+    const timeStr = (options?.situation?.timePhase || '').toLowerCase();
+    const isNightFallback = /night|late/.test(timeStr);
+    const isEveningFallback = /evening|sunset|dusk/.test(timeStr);
+    const timeWord = isNightFallback
+      ? options?.preferIndonesian
+        ? 'malam ini'
+        : 'tonight'
+      : isEveningFallback
+        ? options?.preferIndonesian
+          ? 'sore ini'
+          : 'this evening'
+        : options?.preferIndonesian
+          ? 'hari ini'
+          : 'today';
+
+    if (kaiStage === 'first_meet_no_fish') {
+      fallbackLine = options?.preferIndonesian
+        ? `Hai, aku Kai—penjaga Harbor Fish Market di sini! Kalau ${timeWord} mau mancing, coba lempar joran dari dermaga atau danau barat laut lalu bawa tangkapannya ke sini, atau bilang aja kalau mau lihat katalog gear-ku.`
+        : `Hey, welcome to the Harbor! I'm Kai—I run the Fish Market & Gear Shop here. Try casting off the pier or NW Lake ${timeWord} and bring your catch back to haggle, or ask anytime to peek at my Gear Catalog.`;
+      emotion = 'happy';
+    } else if (kaiStage === 'first_meet_with_fish') {
+      fallbackLine = options?.preferIndonesian
+        ? `Eh halo! Aku Kai, penjaga Harbor Fish Market—kelihatannya ${timeWord} udah dapat tangkapan segar ya? Kalau mau jual ikan, tawar harga, atau lihat katalog joran di sini, bilang aja!`
+        : `Hey there! I'm Kai from the Harbor Fish Market—looks like you already reeled something fresh ${timeWord}! Whenever you want to haggle your catch or check out my Fishing Gear Catalog, just let me know.`;
+      emotion = 'happy';
+    } else if (tariStage === 'before_shift_in_cafe') {
+      fallbackLine = options?.preferIndonesian
+        ? `Halo, selamat datang di Glasshouse Cafe! Aku Tari—${timeWord} mau pesan kopi atau coba shift barista singkat di papan kasir buat dapat CerBucks & XP?`
+        : `Hey, welcome to Glasshouse Cafe! I'm Tari—feel like grabbing a coffee ${timeWord}, or trying a quick barista shift on the counter board for CerBucks & XP?`;
+      emotion = 'happy';
+    } else if (tariStage === 'before_shift_outside') {
+      fallbackLine = options?.preferIndonesian
+        ? `Hai! Aku Tari dari Glasshouse Cafe di West Plaza—kapan-kapan mampir ya buat ngopi atau cobain shift barista singkat!`
+        : `Hey! I'm Tari from Glasshouse Cafe on West Plaza—drop by anytime for a coffee or a quick barista shift!`;
+      emotion = 'happy';
+    } else if (tariStage === 'just_finished_shift') {
+      fallbackLine = options?.preferIndonesian
+        ? `Eh, makasih banyak ya udah bantuin shift kafe pertamamu! Sekarang kita resmi jadi partner shift—kapan aja mau ngobrol santai atau pesan kopi, bilang aja!`
+        : `Hey, thanks so much for helping out on your first cafe shift! Now that we're official shift buddies, feel free to hang out, chat, or grab a coffee anytime!`;
+      emotion = 'happy';
+    } else if (pack.npcId === 'nadia' && isFirstMeet) {
+      fallbackLine = options?.preferIndonesian
+        ? `Hai, selamat datang di Central Plaza! Aku Nadia—kalau ${timeWord} mau lihat katalog Red Studio, Bites & Sips, atau Glow Studio, bilang aja ya; aku simpan kontakmu juga buat kerjaan butik nanti!`
+        : `Hey, welcome to Central Plaza! I'm Nadia—just say the word if you want to browse Red Studio, Bites & Sips, or Glow Studio ${timeWord}, and I'll save your number in case I need a Boutique Runner!`;
+      emotion = 'happy';
+    } else if (pack.npcId === 'raka' && isFirstMeet) {
+      fallbackLine = options?.preferIndonesian
+        ? rakaEcoBefore
+          ? `Halo, aku Raka, penjaga keamanan Beach Club di sini—dengar-dengar kamu udah bantu bersih-bersih pantai ya! Keren banget, aku simpan kontakmu kalau butuh bantuan lagi nanti.`
+          : `Halo, aku Raka—jaga keamanan di sekitar Beach Club sini. Santai aja nikmatin suasana ${timeWord}, nanti aku kabari lewat HP kalau butuh bantuan bersih-bersih pantai!`
+        : rakaEcoBefore
+          ? `Hey, I'm Raka—Beach Club security around here. Heard you already helped clean up the shoreline—respect! I'll keep your number in case we run another cleanup.`
+          : `Hey there, I'm Raka—I keep an eye on the Beach Club promenade. Take it easy ${timeWord}, and I'll keep your contact in case I need a hand with a coastal cleanup!`;
+      emotion = 'happy';
+    } else if (pack.npcId === 'bima' && isFirstMeet) {
+      fallbackLine = options?.preferIndonesian
+        ? `Eh halo! Aku Bima—biasa nongkrong di jalanan Cerria sambil ngulik gaya sama skuter kota. Aku simpan kontakmu ya, siapa tau kapan-kapan butuh bantuan atur skuter bareng!`
+        : `Hey! I'm Bima—I hang around Cerria's avenues styling looks and tuning city scooters. I'll save your number in case I need a hand moving or tuning scooters around town!`;
+      emotion = 'happy';
+    } else if (pack.npcId === 'kenji' && isFirstMeet) {
+      fallbackLine = options?.preferIndonesian
+        ? `Halo, salam kenal—aku Kenji, biasa jalan santai sambil merawat taman dan lampu taman di Cerria. Kalau nanti butuh bantuan rawat taman, aku kabari lewat HP ya!`
+        : `Hello there, nice to meet you—I'm Kenji, and I look after Cerria's parks and garden walkways. I'll keep your contact in case I ever need a hand tending the gardens!`;
+      emotion = 'happy';
+    } else if (pack.npcId === 'mira' && isFirstMeet) {
+      fallbackLine = options?.preferIndonesian
+        ? `Hai! Kenalin, aku Mira—biasa nge-dance di Beach Club sama area tepi pantai. Enak banget nih ketemu ${timeWord}, kapan-kapan kita nongkrong bareng ya!`
+        : `Hey there! I'm Mira—I dance over at the Beach Club and along the waterfront. Nice meeting you ${timeWord}, feel free to hang out or catch a set sometime!`;
+      emotion = 'happy';
+    } else {
+      const greetPool = options?.preferIndonesian
+        ? moodTag === 'guarded'
+          ? ['Oh, hai. Ada apa ya?', 'Hai. Lagi ada perlu?']
+          : moodTag === 'tired'
+            ? ['Hai... udah agak larut ya. Gimana malemmu?', 'Eh hai, masih jalan juga? Ada apa nih?']
+            : [
+                'Hai! Ada apa nih? Gimana kabarmu hari ini?',
+                'Eh hai, pas banget ketemu—gimana harimu?',
+                'Halo! Lagi santai aja nih, ada apa ya?',
+              ]
+        : moodTag === 'guarded'
+          ? ["Oh, hey. What's up?", 'Hey. Need something?']
+          : moodTag === 'tired'
+            ? ["Hey... quiet night, huh? How's it going?", "Oh hey, winding down a bit—what's up?"]
+            : [
+                "Hey! What's up? How's your day going?",
+                "Oh hey—good timing! Need something or just hanging out?",
+                "Hey there, how've you been?",
+              ];
+      fallbackLine = greetPool[seed % greetPool.length];
+      emotion = moodTag === 'guarded' ? 'neutral' : moodTag === 'shy' ? 'shy' : 'happy';
+    }
+  } else if (options?.mode === 'gift_reaction') {
+    const item = (options?.eventContext?.itemName || 'this').trim();
+    const accepted = options?.eventContext?.accepted !== false;
+    if (!accepted) {
+      fallbackLine = options?.preferIndonesian
+        ? `Wah perhatian banget, tapi hari ini kamu udah kasih hadiah—simpen ${item}-nya buat besok ya!`
+        : `Aw, you already treated me today—save the ${item} for tomorrow so I can enjoy it properly!`;
+      emotion = 'happy';
+    } else {
+      fallbackLine = options?.preferIndonesian
+        ? `Wah, ${item}! Makasih banyak ya, beneran bikin mood hari ini makin enak.`
+        : `Oh, ${item}! That's super thoughtful—you genuinely brightened my mood right now.`;
+      emotion = moodTag === 'shy' ? 'shy' : moodTag === 'playful' ? 'laugh' : 'happy';
+    }
+  } else if (options?.mode === 'pair_pose_reaction') {
+    const accepted = Boolean(options?.eventContext?.accepted);
+    if (accepted) {
+      fallbackLine = options?.preferIndonesian
+        ? 'Ayo! Lagi pas banget mood-nya buat pose bareng—pilih gayanya ya!'
+        : "I'm totally in the mood for that—go ahead and pick our pose!";
+      emotion = moodTag === 'shy' ? 'shy' : 'happy';
+    } else {
+      fallbackLine = options?.preferIndonesian
+        ? 'Pelan-pelan dulu ya—kita ngobrol dan kenalan lebih santai dulu, nanti pasti seru!'
+        : "Let's take it easy and chat a bit more first—we'll definitely do a pose sometime!";
+      emotion = moodTag === 'shy' ? 'shy' : 'neutral';
+    }
+  } else if (options?.mode === 'proactive_opener') {
     if (activity === 'walking_with_player') {
       fallbackLine = options?.preferIndonesian
         ? `Enak ya jalan santai bareng di sekitar ${place}.`
@@ -1669,16 +2026,45 @@ export function buildNpcChatFallbackResponse(
     }
   }
 
-  const emotion: NpcEmotionTag =
-    closenessBand === 'close' || closenessBand === 'trusted' || closenessBand === 'friendly'
-      ? 'happy'
-      : 'neutral';
-
   return {
     reply: sanitizeNpcChatReply(fallbackLine),
     emotion,
-    closenessDelta: options?.mode === 'proactive_opener' ? 0 : 1,
+    closenessDelta: options?.mode && options.mode !== 'reply' ? 0 : 1,
   };
+}
+
+function normalizeNpcChatMode(rawMode: unknown): NpcChatMode {
+  if (
+    rawMode === 'proactive_opener' ||
+    rawMode === 'greeting_opener' ||
+    rawMode === 'gift_reaction' ||
+    rawMode === 'pair_pose_reaction'
+  ) {
+    return rawMode;
+  }
+  return 'reply';
+}
+
+function buildSyntheticEventPrompt(
+  mode: NpcChatMode,
+  eventContext?: NpcChatEventContextPayload,
+): string {
+  if (mode === 'greeting_opener') {
+    return '[The player just walked up to greet you and start chatting. Respond naturally to being approached in 1 short sentence matching your live mood.]';
+  }
+  if (mode === 'gift_reaction') {
+    const item = (eventContext?.itemName || 'a gift').trim().slice(0, 80);
+    return eventContext?.accepted === false
+      ? `[The player tried to give you "${item}", but you already accepted a gift from them today. React warmly in character matching your live mood and tell them to save it for tomorrow.]`
+      : `[The player just gave you "${item}" as a gift! React naturally and personally in character matching your live mood.]`;
+  }
+  if (mode === 'pair_pose_reaction') {
+    const category = (eventContext?.category || 'pair pose').trim().slice(0, 40);
+    return eventContext?.accepted
+      ? `[The player just invited you to do a ${category} together, and you gladly accept! React naturally matching your live mood and invite them to pick the pose.]`
+      : `[The player just invited you to do a ${category} together, and you are not ready yet. Decline warmly and naturally matching your live mood without mentioning closeness points or tiers.]`;
+  }
+  return '[Start a fresh, natural in-character topic or observation with the player right now based on your surroundings and personality.]';
 }
 
 export async function handleNpcChatRequest(
@@ -1699,13 +2085,11 @@ export async function handleNpcChatRequest(
     };
   }
 
-  const mode: 'reply' | 'proactive_opener' =
-    body?.mode === 'proactive_opener' ? 'proactive_opener' : 'reply';
+  const mode: NpcChatMode = normalizeNpcChatMode(body?.mode);
   const rawMessage = typeof body?.message === 'string' ? body.message.trim().slice(0, 600) : '';
   const message =
-    mode === 'proactive_opener'
-      ? rawMessage ||
-        `[Start a fresh, natural in-character topic or observation with the player right now based on your surroundings and personality.]`
+    mode !== 'reply'
+      ? rawMessage || buildSyntheticEventPrompt(mode, body?.eventContext)
       : rawMessage;
   if (!message) {
     return {
@@ -1733,7 +2117,10 @@ export async function handleNpcChatRequest(
   const playerName = typeof body?.playerName === 'string' ? body.playerName.trim().slice(0, 40) : undefined;
   const rawHistory = Array.isArray(body?.history) ? body.history.slice(-10) : [];
   const recentOpenings = extractRecentReplyOpenings(rawHistory, body?.recentOpenings, 3);
-  const preferIndonesian = detectLikelyIndonesianPlayer(message, rawHistory);
+  const preferIndonesian = detectLikelyIndonesianPlayer(
+    mode === 'reply' ? message : '',
+    rawHistory,
+  );
 
   const apiKey = (
     options.apiKeyOverride !== undefined
@@ -1751,6 +2138,7 @@ export async function handleNpcChatRequest(
     });
     const fallback = buildNpcChatFallbackResponse(pack, closenessBand, message, {
       situation: body?.situation,
+      eventContext: body?.eventContext,
       recentOpenings,
       mode,
       preferIndonesian,
@@ -1774,6 +2162,7 @@ export async function handleNpcChatRequest(
     playerName,
     situation: body?.situation,
     capabilities: body?.capabilities,
+    eventContext: body?.eventContext,
     recentOpenings,
     mode,
     preferIndonesian,
@@ -1806,38 +2195,60 @@ export async function handleNpcChatRequest(
   }
 
   const fetchFn = options.fetchImpl ?? fetch;
+  const failureDetails: Array<{ model: string; status?: number; reason: string }> = [];
 
   for (const modelId of GEMINI_MODEL_CANDIDATES) {
     try {
       const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${modelId}:generateContent?key=${encodeURIComponent(apiKey)}`;
+      const isGemini4 = modelId.startsWith('gemini-4');
+      // Gemini 4 thinking tokens count toward maxOutputTokens, so allocate ample budget
+      // and avoid passing deprecated temperature/topP/topK parameters.
+      const generationConfig: Record<string, unknown> = isGemini4
+        ? {
+            maxOutputTokens: 1024,
+            responseMimeType: 'application/json',
+            thinkingConfig: { thinkingLevel: 'LOW' },
+          }
+        : {
+            temperature: 0.75,
+            maxOutputTokens: canLongConversation ? 400 : 280,
+            responseMimeType: 'application/json',
+          };
       const response = await fetchFn(endpoint, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        signal: AbortSignal.timeout(8500),
+        headers: {
+          'Content-Type': 'application/json',
+          'User-Agent': 'aistudio-build',
+        },
+        signal: AbortSignal.timeout(isGemini4 ? 15000 : 12000),
         body: JSON.stringify({
           systemInstruction: {
             parts: [{ text: systemText }],
           },
           contents,
-          generationConfig: {
-            temperature: 0.7,
-            maxOutputTokens: canLongConversation ? 320 : 200,
-            responseMimeType: 'application/json',
-          },
+          generationConfig,
         }),
       });
 
       const data = (await response.json()) as {
+        error?: { message?: string; status?: string };
         candidates?: Array<{
-          content?: { parts?: Array<{ text?: string }> };
+          content?: { parts?: Array<{ text?: string; thought?: boolean }> };
         }>;
       };
 
       if (!response.ok) {
+        failureDetails.push({
+          model: modelId,
+          status: response.status,
+          reason: data?.error?.status || data?.error?.message || `http_${response.status}`,
+        });
         continue;
       }
 
-      const rawReply = (data?.candidates?.[0]?.content?.parts ?? [])
+      const rawParts = data?.candidates?.[0]?.content?.parts ?? [];
+      const answerParts = rawParts.filter((p) => !p?.thought);
+      const rawReply = (answerParts.length > 0 ? answerParts : rawParts)
         .map((p) => p?.text ?? '')
         .join('')
         .trim();
@@ -1867,14 +2278,23 @@ export async function handleNpcChatRequest(
             npcId,
             reply: reconciledReply,
             emotion: parsed.emotion,
-            closenessDelta: mode === 'proactive_opener' ? 0 : parsed.closenessDelta,
+            closenessDelta: mode !== 'reply' ? 0 : parsed.closenessDelta,
             worldAction: clamped.worldAction,
             worldDestination: clamped.worldDestination,
             model: modelId,
           },
         };
       }
-    } catch {
+      failureDetails.push({
+        model: modelId,
+        status: response.status,
+        reason: rawReply ? 'unparseable_json' : 'empty_response',
+      });
+    } catch (err) {
+      failureDetails.push({
+        model: modelId,
+        reason: err instanceof Error ? err.message : 'fetch_error',
+      });
       // Try next candidate model or fall back gracefully below
     }
   }
@@ -1884,9 +2304,11 @@ export async function handleNpcChatRequest(
     closenessBand,
     mode,
     reason: 'all_models_failed',
+    failureDetails,
   });
   const fallback = buildNpcChatFallbackResponse(pack, closenessBand, message, {
     situation: body?.situation,
+    eventContext: body?.eventContext,
     recentOpenings,
     mode,
     preferIndonesian,

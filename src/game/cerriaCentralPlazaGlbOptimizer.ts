@@ -355,6 +355,39 @@ function buildMaterialSignature(
   ].join('|');
 }
 
+const GLOW_STUDIO_OPEN_DOOR_NODE_NAMES = new Set<string>([
+  'Entry_Door_Leaf_Wood_Boutique_Oak',
+  'Entry_Door_Glass_Glass_Boutique_Clear',
+]);
+
+/**
+ * The shipped `glow_studio_salon.glb` model has its front entry door leaf and glass
+ * (`Entry_Door_Leaf_Wood_Boutique_Oak`, `Entry_Door_Glass_Glass_Boutique_Clear`) baked
+ * swung open 72° inward around the right hinge `(x = 3.64, z = 4.22)`.
+ * Since Glow Studio is not an enterable interior room, we rotate both door meshes +72°
+ * (`0.4 * Math.PI`) back around the right hinge into the closed frame (`x in [2.26..3.64]`,
+ * `z in [4.23..4.29]` inside `Entry_Door_Frame_Wood_Boutique_Oak` `[2.25..3.65] x [4.14..4.38]`).
+ */
+export function closeGlowStudioSalonEntryDoor(gltfScene: THREE.Object3D): number {
+  const closeDoorMatrix = new THREE.Matrix4()
+    .makeTranslation(3.64, 0, 4.26)
+    .multiply(new THREE.Matrix4().makeRotationY(0.4 * Math.PI))
+    .multiply(new THREE.Matrix4().makeTranslation(-3.64, 0, -4.22));
+  let closedCount = 0;
+  gltfScene.traverse((obj) => {
+    if (!(obj instanceof THREE.Mesh) || !obj.geometry) return;
+    if (!GLOW_STUDIO_OPEN_DOOR_NODE_NAMES.has(obj.name || '')) return;
+    if (obj.userData.__glowStudioDoorClosed) return;
+    obj.geometry = obj.geometry.clone();
+    obj.geometry.applyMatrix4(closeDoorMatrix);
+    obj.geometry.computeBoundingBox();
+    obj.geometry.computeBoundingSphere();
+    obj.userData.__glowStudioDoorClosed = true;
+    closedCount++;
+  });
+  return closedCount;
+}
+
 /**
  * Optimizes an async-loaded Central Plaza GLB building in-place:
  * 1. Injects zero-extra-draw-call luminous glass & practical fixture shaders onto existing materials.
@@ -366,6 +399,7 @@ export function optimizeCentralPlazaBuildingGlb(
   gltfScene: THREE.Object3D,
   options: OptimizeCentralPlazaGlbOptions,
 ): CentralPlazaGlbOptimizationReport {
+  closeGlowStudioSalonEntryDoor(gltfScene);
   const isSoftwareGl = Boolean(options.isSoftwareGl);
   const allowCastShadow = !isSoftwareGl && (options.castShadow ?? true);
   const allowReceiveShadow = !isSoftwareGl && (options.receiveShadow ?? true);

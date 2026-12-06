@@ -148,4 +148,10 @@ test('all city fire hydrants sit safely on sidewalks/walkways clear of asphalt, 
   assert.ok(hasInBounds(-63, 63, -45, 45), 'Missing hydrants around Central Park / Inner Boulevard');
   assert.ok(hasInBounds(73.9, 78.5, -45, 45), 'Missing hydrants at Beach Club / Harbor');
   assert.ok(hasInBounds(74.8, 78.2, 46, 103), 'Missing hydrants at Kai Beach / SE Beachfront');
+  for (const h of hydrants.filter((p) => p.x >= 74.5 && p.x <= 78.2 && p.z >= 46 && p.z <= 103)) {
+    assert.ok(
+      h.x <= 75.05,
+      `Fish Market sidewalk hydrant #${h.id} (${h.x}, ${h.z}) must sit on outer curb edge, not sidewalk center`,
+    );
+  }
 });

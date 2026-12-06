@@ -252,7 +252,7 @@ export const BEACH_CLUB_MASTERPLAN = {
   // 7. Enlarged Modern Luxury Cocktail Bar (ZERO WOOD: fluted white stone, Calacatta marble, brass, ivory terrazzo pad on +0.68m upper cliff!)
   // Oriented East (+X, rotY = +PI/2) facing the beach & ocean, enlarged so avatars can comfortably walk up and sit on its 8 luxury barstools.
   cocktailBar: {
-    cx: 96.2,
+    cx: 98.2,
     cz: 38.2,
     rotY: Math.PI / 2,
     padRadiusM: 6.45,
@@ -413,7 +413,7 @@ export const BEACH_CLUB_MASTERPLAN = {
   // 14. Twin Promenade Coconut Palms + Courtyard & Island Palms (seated accurately on tiered ground, clear of all stairs & jetty!)
   palms: (() => {
     const list: BeachClubPalmSpec[] = [];
-    const westZs = [-92, -82, -72, -62, -52, -42, -32, -22, -10, 0, 10, 20, 30, 41];
+    const westZs = [-92, -82, -72, -62, -52, -42, -32, -22, -10, 0, 10, 20, 30, 40.2];
     westZs.forEach((z, idx) => {
       list.push({
         id: `bc_palm_w_${idx}`,

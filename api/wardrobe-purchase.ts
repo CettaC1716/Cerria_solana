@@ -1,21 +1,23 @@
 import crypto from 'node:crypto';
-import { BLENDER_MODULAR_WARDROBE_ITEMS } from '../src/game/cerriaGeneratedWardrobeOutfits.js';
+import {
+  ATTEST_ALLOWED_ORIGINS,
+  isValidSolanaAddress,
+  verifySolanaSessionBearer,
+} from './_attester.js';
 
 /**
  * Vercel Serverless Function: `/api/wardrobe-purchase`
+ * Self-contained (zero `../src/` imports for Vercel Node runtime safety).
  *
  * Server-authoritative anti-hack purchase & entitlement endpoint for the
- * Wardrobe Studio catalog (apparel slots + Body Shapes).
+ * Wardrobe Studio catalog (Body Shapes, Face Customization, Style Animations).
  *
  * Security invariants enforced server-side:
  * 1. Canonical Catalog & Pricing live ONLY on the server (`WARDROBE_SERVER_CATALOG`).
- *    Any `price` or `slot` sent by the client is ignored; the client sends only `itemId`.
- * 2. Player identity is verified against an authenticated Supabase JWT (`Authorization: Bearer ...`)
- *    or signed wallet session before deducting CERCOIN balance in `cerria_profiles`.
- * 3. Atomic balance check + idempotent ownership check in Supabase (using `SUPABASE_SERVICE_ROLE_KEY`,
- *    never client-writable `localStorage`).
- * 4. Returns an HMAC-SHA256 signed entitlement receipt (`WARDROBE_SIGNING_SECRET`) so
- *    multiplayer presence / avatar equip endpoints can verify ownership without trusting the browser.
+ * 2. Player identity is verified against EITHER a signed Solana Ed25519 session
+ *    token (`/api/solana` `auth_verify`) OR an authenticated Supabase JWT.
+ * 3. Queries `cerria_profiles` by exact case-preserving `wallet_address`.
+ * 4. Returns an HMAC-SHA256 signed entitlement receipt (`WARDROBE_SIGNING_SECRET`).
  */
 
 export interface ServerWardrobeCatalogEntry {
@@ -43,50 +45,20 @@ export interface ServerWardrobeCatalogEntry {
   active: boolean;
 }
 
-/**
- * Wardrobe purchases settle in CERCOIN, never in $CERBUCK wages. Source catalogs keep
- * legacy CERBUCK-denominated list prices; the CERCOIN shelf price is derived with the
- * same rule as the client (`convertWardrobeLulPriceToCyon` in
- * `src/game/cerriaWardrobeStudioRules.ts`):
- * `clamp(round(priceCerbuck * 2 / 5) * 5, 10, 100)` for paid items (rounded to the
- * nearest 5), 0 for free items.
- */
 function convertCerbuckPriceToCercoin(priceCerbuck: number): number {
   if (!Number.isFinite(priceCerbuck) || priceCerbuck <= 0) return 0;
   return Math.min(100, Math.max(10, Math.round((priceCerbuck * 2) / 5) * 5));
 }
 
-const PAID_MODULAR_HAIR_SERVER_ENTRIES: Record<string, ServerWardrobeCatalogEntry> = Object.fromEntries(
-  BLENDER_MODULAR_WARDROBE_ITEMS.filter(
-    (item) =>
-      !item.isStarterDefault &&
-      item.priceCerbuck > 0 &&
-      (item.slot === 'top' ||
-        item.slot === 'bottoms' ||
-        item.slot === 'shoes' ||
-        item.slot === 'hair' ||
-        item.slot === 'set'),
-  ).map((item) => [
-    item.id,
-    {
-      id: item.id,
-      slot: item.slot as ServerWardrobeCatalogEntry['slot'],
-      priceCercoin: convertCerbuckPriceToCercoin(item.priceCerbuck),
-      active: true,
-    },
-  ]),
-);
-
 export const WARDROBE_SERVER_CATALOG: Readonly<Record<string, ServerWardrobeCatalogEntry>> = {
-  ...PAID_MODULAR_HAIR_SERVER_ENTRIES,
-  // Body Shapes (Unisex) — priceCercoin converted from legacy CERBUCK list prices (20/25/28/20/30)
+  // Body Shapes (Unisex)
   apparel_body_slim_runway: { id: 'apparel_body_slim_runway', slot: 'body_shape', priceCercoin: 40, active: true },
   apparel_body_athletic_sculpt: { id: 'apparel_body_athletic_sculpt', slot: 'body_shape', priceCercoin: 50, active: true },
   apparel_body_glam_hourglass: { id: 'apparel_body_glam_hourglass', slot: 'body_shape', priceCercoin: 55, active: true },
   apparel_body_petite_studio: { id: 'apparel_body_petite_studio', slot: 'body_shape', priceCercoin: 40, active: true },
   apparel_body_power_hero: { id: 'apparel_body_power_hero', slot: 'body_shape', priceCercoin: 60, active: true },
 
-  // Face Customization (Unisex) — priceCercoin converted from legacy CERBUCK list prices (eyes 10/14/16, brows 8/10/12, lips 10/12/12)
+  // Face Customization (Unisex)
   face_eyes_espresso_doll: { id: 'face_eyes_espresso_doll', slot: 'face_eyes', priceCercoin: 20, active: true },
   face_eyes_smoky_emerald: { id: 'face_eyes_smoky_emerald', slot: 'face_eyes', priceCercoin: 30, active: true },
   face_eyes_violet_idol: { id: 'face_eyes_violet_idol', slot: 'face_eyes', priceCercoin: 30, active: true },
@@ -97,7 +69,7 @@ export const WARDROBE_SERVER_CATALOG: Readonly<Record<string, ServerWardrobeCata
   face_lips_berry_plum: { id: 'face_lips_berry_plum', slot: 'face_lips', priceCercoin: 25, active: true },
   face_lips_coral_blush: { id: 'face_lips_coral_blush', slot: 'face_lips', priceCercoin: 25, active: true },
 
-  // Style: Animation Sets & Dance Poses (Unisex) — priceCercoin converted from legacy CERBUCK list prices (anim 14/14/16/14/12, dance 10/16/18)
+  // Style: Animation Sets & Dance Poses (Unisex)
   style_anim_energetic: { id: 'style_anim_energetic', slot: 'style_anim', priceCercoin: 30, active: true },
   style_anim_sassy: { id: 'style_anim_sassy', slot: 'style_anim', priceCercoin: 30, active: true },
   style_anim_formal: { id: 'style_anim_formal', slot: 'style_anim', priceCercoin: 30, active: true },
@@ -106,7 +78,8 @@ export const WARDROBE_SERVER_CATALOG: Readonly<Record<string, ServerWardrobeCata
   style_dance_salute: { id: 'style_dance_salute', slot: 'style_dance', priceCercoin: 20, active: true },
   style_dance_idol_pop: { id: 'style_dance_idol_pop', slot: 'style_dance', priceCercoin: 30, active: true },
   style_dance_hiphop: { id: 'style_dance_hiphop', slot: 'style_dance', priceCercoin: 35, active: true },
-  // Style: Paired Dance Duo items (Red Studio & Wardrobe — converted from list prices 15/18/22)
+
+  // Style: Paired Dance Duo items
   anim_paired_4b1e57bf_interdance_meme01_p2: {
     id: 'anim_paired_4b1e57bf_interdance_meme01_p2',
     slot: 'style_paired',
@@ -127,15 +100,7 @@ export const WARDROBE_SERVER_CATALOG: Readonly<Record<string, ServerWardrobeCata
   },
 };
 
-const ALLOWED_ORIGINS = [
-  'https://cerria-social-games.vercel.app',
-  'https://cettac1716.github.io',
-  'https://buddies-rouge.vercel.app',
-  'http://localhost:3000',
-  'http://localhost:5173',
-];
-
-const ACCOUNT_ID_RE = /^[a-z0-9._@-]{3,96}$/i;
+const NEUTRAL_ACCOUNT_RE = /^[A-Za-z0-9._@-]{3,96}$/;
 
 function getSupabaseAdminConfig(): { url: string; serviceKey: string } | null {
   const url = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || '';
@@ -203,14 +168,19 @@ export async function handleWardrobePurchaseRequest(
   status: number;
   payload: Record<string, unknown>;
 }> {
-  const accountId = typeof body.accountId === 'string' ? body.accountId.trim() : '';
+  // Strictly preserve Base58 casing for Solana walletAddress / accountId
+  const accountId =
+    typeof body.walletAddress === 'string'
+      ? body.walletAddress.trim()
+      : typeof body.accountId === 'string'
+        ? body.accountId.trim()
+        : '';
   const itemId = typeof body.itemId === 'string' ? body.itemId.trim() : '';
 
-  if (!ACCOUNT_ID_RE.test(accountId)) {
-    return { status: 400, payload: { ok: false, reason: 'invalid_account', error: 'Invalid player account.' } };
+  if (!isValidSolanaAddress(accountId) && !NEUTRAL_ACCOUNT_RE.test(accountId)) {
+    return { status: 400, payload: { ok: false, reason: 'invalid_account', error: 'Invalid player wallet address.' } };
   }
 
-  // Strictly look up authoritative item & price from server catalog (ignore any client-sent price!)
   const catalogItem = WARDROBE_SERVER_CATALOG[itemId];
   if (!catalogItem || !catalogItem.active) {
     return { status: 404, payload: { ok: false, reason: 'unknown_item', error: 'Catalog item not found or inactive.' } };
@@ -228,35 +198,37 @@ export async function handleWardrobePurchaseRequest(
     };
   }
 
-  const authedUser = await verifySupabaseBearerToken(authHeader, cfg);
-  if (!authedUser) {
-    return {
-      status: 401,
-      payload: { ok: false, reason: 'unauthorized', error: 'Valid Bearer token required.' },
-    };
-  }
-
-  const authedEmail = (authedUser.email || '').trim().toLowerCase();
-  if (!authedEmail) {
-    return {
-      status: 403,
-      payload: { ok: false, reason: 'forbidden', error: 'Authenticated account must have a verified email.' },
-    };
-  }
-
-  const contactRows = await sbAdminFetch(
-    `cerria_profile_contacts?near_account_id=eq.${encodeURIComponent(accountId)}&email=eq.${encodeURIComponent(authedEmail)}&select=near_account_id&limit=1`,
-  );
-  if (!Array.isArray(contactRows) || contactRows.length === 0) {
-    return {
-      status: 403,
-      payload: { ok: false, reason: 'forbidden', error: 'Authenticated user does not own this player account.' },
-    };
+  // Authorize via EITHER signed Solana Ed25519 session token OR Supabase Auth JWT
+  const solanaSession = verifySolanaSessionBearer(authHeader, accountId);
+  if (!solanaSession) {
+    const authedUser = await verifySupabaseBearerToken(authHeader, cfg);
+    if (!authedUser) {
+      return {
+        status: 401,
+        payload: { ok: false, reason: 'unauthorized', error: 'Valid Solana session or Bearer token required.' },
+      };
+    }
+    const authedEmail = (authedUser.email || '').trim().toLowerCase();
+    if (!authedEmail) {
+      return {
+        status: 403,
+        payload: { ok: false, reason: 'forbidden', error: 'Authenticated account must have a verified email.' },
+      };
+    }
+    const contactRows = await sbAdminFetch(
+      `cerria_profile_contacts?wallet_address=eq.${encodeURIComponent(accountId)}&email=eq.${encodeURIComponent(authedEmail)}&select=wallet_address&limit=1`,
+    );
+    if (!Array.isArray(contactRows) || contactRows.length === 0) {
+      return {
+        status: 403,
+        payload: { ok: false, reason: 'forbidden', error: 'Authenticated user does not own this player account.' },
+      };
+    }
   }
 
   // 1. Read authoritative profile balance & owned wardrobe transactions from Supabase
   const profileRows = await sbAdminFetch(
-    `cerria_profiles?near_account_id=eq.${encodeURIComponent(accountId)}&select=near_account_id,cercoin_balance&limit=1`,
+    `cerria_profiles?wallet_address=eq.${encodeURIComponent(accountId)}&select=wallet_address,cercoin_balance&limit=1`,
   );
   const profile = Array.isArray(profileRows) && profileRows.length > 0 ? profileRows[0] : null;
   if (!profile) {
@@ -264,7 +236,7 @@ export async function handleWardrobePurchaseRequest(
   }
 
   const existingTx = await sbAdminFetch(
-    `cerria_market_transactions?buyer_account=eq.${encodeURIComponent(accountId)}&item_id=eq.${encodeURIComponent(itemId)}&action=eq.wardrobe_purchase&select=id&limit=1`,
+    `cerria_market_transactions?actor_wallet_address=eq.${encodeURIComponent(accountId)}&item_id=eq.${encodeURIComponent(itemId)}&action_type=eq.wardrobe_purchase&select=id&limit=1`,
   );
   if (Array.isArray(existingTx) && existingTx.length > 0) {
     const issuedAtIso = new Date().toISOString();
@@ -309,30 +281,25 @@ export async function handleWardrobePurchaseRequest(
     issuedAtIso,
   });
 
-  // 2. Record the server-side ownership entitlement in the audit ledger FIRST.
-  // Money must never move before the ownership record exists: if this insert
-  // fails (e.g. a ledger column mismatch), the purchase aborts here with the
-  // balance untouched, so a retry can never double-charge the player.
+  // 2. Record the server-side ownership entitlement in the audit ledger FIRST
   await sbAdminFetch(`cerria_market_transactions`, {
     method: 'POST',
     body: JSON.stringify({
-      buyer_account: accountId,
-      action: 'wardrobe_purchase',
+      actor_wallet_address: accountId,
+      action_type: 'wardrobe_purchase',
       item_id: catalogItem.id,
-      slot: catalogItem.slot,
-      amount_cercoin: catalogItem.priceCercoin,
-      receipt_signature: receiptSignature,
+      currency: 'CERCOIN',
+      amount: catalogItem.priceCercoin,
+      unit_price: catalogItem.priceCercoin,
+      reasoning_summary: `wardrobe:${catalogItem.slot}:${receiptSignature.slice(0, 24)}`,
       created_at: issuedAtIso,
     }),
   });
 
-  // Compensation for the deduction step below: remove the entitlement row just
-  // written, keyed on the per-purchase unique receipt signature so a concurrent
-  // purchase's row is never touched. Best-effort — the original failure wins.
   const rollbackEntitlement = async (): Promise<void> => {
     try {
       await sbAdminFetch(
-        `cerria_market_transactions?receipt_signature=eq.${encodeURIComponent(receiptSignature)}`,
+        `cerria_market_transactions?actor_wallet_address=eq.${encodeURIComponent(accountId)}&item_id=eq.${encodeURIComponent(catalogItem.id)}&created_at=eq.${encodeURIComponent(issuedAtIso)}`,
         { method: 'DELETE' },
       );
     } catch {
@@ -340,11 +307,11 @@ export async function handleWardrobePurchaseRequest(
     }
   };
 
-  // 3. Optimistic-concurrency balance deduction (fails cleanly on race/double-spend)
+  // 3. Optimistic-concurrency balance deduction
   let updatedRows: any;
   try {
     updatedRows = await sbAdminFetch(
-      `cerria_profiles?near_account_id=eq.${encodeURIComponent(accountId)}&cercoin_balance=eq.${currentCercoin}`,
+      `cerria_profiles?wallet_address=eq.${encodeURIComponent(accountId)}&cercoin_balance=eq.${currentCercoin}`,
       {
         method: 'PATCH',
         body: JSON.stringify({
@@ -386,7 +353,7 @@ export async function handleWardrobePurchaseRequest(
 
 export default async function handler(req: any, res: any): Promise<void> {
   const requestOrigin = String(req.headers?.origin || '');
-  if (ALLOWED_ORIGINS.includes(requestOrigin)) {
+  if (ATTEST_ALLOWED_ORIGINS.includes(requestOrigin)) {
     res.setHeader('Access-Control-Allow-Origin', requestOrigin);
     res.setHeader('Vary', 'Origin');
   }

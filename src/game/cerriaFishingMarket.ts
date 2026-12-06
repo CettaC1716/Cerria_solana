@@ -12,7 +12,7 @@
  *      - Skewed Weight Roll (`rng()^2.2`), FishBase Length (`W = a * L^b`), & Trophy Bonus (>70% max weight = +25% value)
  *   3. Post-Catch Options:
  *      - Option A (Direct Sale): Sell caught fish directly to Merchant Kai for CERCOIN.
- *      - Option B (NFT Marketplace): Mint caught fish into a NEP-171 Fish NFT (with kg, cm, & Trophy metadata)
+ *      - Option B (Collectible Marketplace): Certify caught fish into a Solana Trophy Collectible (with kg, cm, & Trophy metadata)
  *        and list it on Kai's P2P Marketplace for RESPITE.
  * ============================================================================
  */
@@ -588,11 +588,12 @@ export function stepShorelineMinigame(
       ? state.slackSec + clampedDt
       : Math.max(0, state.slackSec - clampedDt * 2.0);
 
-  // 6. Progressive rod bend & spinning reel crank rotation
+  // 6. Progressive rod bend & spinning reel crank rotation (matches active hand cranking 1:1)
   const reelPumpWave = isReeling ? Math.sin(state.reelAngle * 0.5) * 0.08 : 0;
   const targetBend = Math.min(1, tension * 0.76 + surgeIntensity * 0.30 + reelPumpWave);
   const rodBend = state.rodBend + (targetBend - state.rodBend) * Math.min(1, clampedDt * 10);
-  const reelAngle = state.reelAngle + (isReeling ? 14.0 : 1.1) * clampedDt;
+  const reelAngularVel = isReeling ? 6.8 : isSurging ? -1.4 : 0;
+  const reelAngle = state.reelAngle + reelAngularVel * clampedDt;
 
   let status: ShorelineMinigameState['status'] = 'active';
   let statusReason: string | null = null;
@@ -623,6 +624,40 @@ export function stepShorelineMinigame(
     status,
     statusReason,
   };
+}
+
+export const FISHING_MANUAL_RECAST_COOLDOWN_MS = 420;
+
+export function isFishingControlKeyCode(
+  code: string,
+  fishingPhase: FishingPhaseState,
+): boolean {
+  if (code === 'KeyE' || code === 'KeyF') return true;
+  return fishingPhase !== 'idle' && code === 'Space';
+}
+
+export function isFishingManualCastKeyCode(code: string): boolean {
+  return code === 'KeyE' || code === 'KeyF';
+}
+
+export function canStartManualFishingCast(params: {
+  fishingPhase: FishingPhaseState;
+  canCastWithEquippedRod: boolean;
+  bucketCount: number;
+  maxBucketSize?: number;
+  hasCatchModalOpen: boolean;
+  requireManualRecastRelease: boolean;
+  nowMs: number;
+  recastLockedUntilMs: number;
+}): boolean {
+  const maxBucket = params.maxBucketSize ?? 20;
+  if (params.fishingPhase !== 'idle') return false;
+  if (!params.canCastWithEquippedRod) return false;
+  if (params.bucketCount >= maxBucket) return false;
+  if (params.hasCatchModalOpen) return false;
+  if (params.requireManualRecastRelease) return false;
+  if (params.nowMs < params.recastLockedUntilMs) return false;
+  return true;
 }
 
 function randRange(rng: () => number, min: number, max: number): number {

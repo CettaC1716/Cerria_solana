@@ -8,16 +8,23 @@ import {
 import type { BlitzWindUniforms } from './cerriaShadersAndAssets';
 import {
   AUTO_CYCLE_HOURS_PER_SEC,
+  LIVE_WORLD_CYCLE_PERIOD_SEC,
+  SOLO_TUTORIAL_MORNING_HOUR,
   buildDynamicWeatherSystem3D,
+  computeLiveWorldClockHours,
   evaluateLinearFogParams,
   evaluateSolarClockFactors,
   evaluateWeatherAndTimeState,
   formatClock24h,
+  getWeatherControlConfig,
+  lockWeatherForSoloTutorial,
   normalizeHours24,
   resolvePhaseFromHours,
+  setVisualLightingOverride,
   setWeatherControlConfig,
   shortestHoursDelta24,
   stepWeatherRuntimeState,
+  syncWeatherToLiveWorldClock,
   type AnimeSkyUniformsLike,
   type WeatherControlConfig,
   type WeatherRuntimeState,
@@ -492,6 +499,70 @@ test('buildDynamicWeatherSystem3D maintains <= 3 GPU weather draw calls (Points 
     weather.dispose();
     assert.equal(rig.scene.getObjectByName('DynamicWeatherSystem3D'), undefined);
     assert.equal(rig.scene.userData.weatherEnvState, undefined);
+    resetGlobalWeatherConfig();
+  }
+});
+
+test('Shared live 24h cycle advances deterministically and visualLightingOverride isolates eye-comfort visuals from world clock', () => {
+  assert.equal(LIVE_WORLD_CYCLE_PERIOD_SEC, 480);
+  const t0 = 1_700_000_000_000;
+  const h0 = computeLiveWorldClockHours(t0);
+  const hQuarterCycle = computeLiveWorldClockHours(t0 + (LIVE_WORLD_CYCLE_PERIOD_SEC * 1000) / 4);
+  const hHalfCycle = computeLiveWorldClockHours(t0 + (LIVE_WORLD_CYCLE_PERIOD_SEC * 1000) / 2);
+  const hFullCycle = computeLiveWorldClockHours(t0 + LIVE_WORLD_CYCLE_PERIOD_SEC * 1000);
+  assert.ok(Math.abs(shortestHoursDelta24(h0, hQuarterCycle) - 6) < 0.01);
+  assert.ok(Math.abs(Math.abs(shortestHoursDelta24(h0, hHalfCycle)) - 12) < 0.01);
+  assert.ok(Math.abs(shortestHoursDelta24(h0, hFullCycle)) < 0.01);
+
+  // Midday world clock with Night eye-comfort visual preset
+  const middayClock = evaluateWeatherAndTimeState({
+    timeOfDayHours: 12.5,
+    visualLightingOverride: 'auto',
+    weatherCondition: 'cerah',
+    rainIntensityTier: 'deras',
+    cityLightsScale: 1.0,
+    timeSec: 0,
+  });
+  const nightComfort = evaluateWeatherAndTimeState({
+    timeOfDayHours: 12.5,
+    visualLightingOverride: 'night',
+    weatherCondition: 'cerah',
+    rainIntensityTier: 'deras',
+    cityLightsScale: 1.0,
+    timeSec: 0,
+  });
+
+  // Authoritative schedule hour & phase stay strictly on 12.5 ('day')
+  assert.equal(nightComfort.envState.timeOfDayHours, 12.5);
+  assert.equal(nightComfort.envState.phase, 'day');
+  // While visual presentation & lighting shift comfortably to Night
+  assert.equal(nightComfort.envState.visualLightingOverride, 'night');
+  assert.equal(nightComfort.envState.visualPhase, 'night');
+  assert.ok(nightComfort.envState.nightFactor01 > 0.8);
+  assert.ok(nightComfort.lighting.dirIntensity < middayClock.lighting.dirIntensity);
+  assert.ok(nightComfort.sky.starOpacity > middayClock.sky.starOpacity);
+
+  // Solo tutorial lock fixes clear morning 09:30 with auto-cycle paused, while syncWeatherToLiveWorldClock restores auto-cycle
+  try {
+    lockWeatherForSoloTutorial();
+    const lockedCfg = getWeatherControlConfig();
+    assert.equal(lockedCfg.autoCycleEnabled, false);
+    assert.equal(lockedCfg.timeOfDayHours, SOLO_TUTORIAL_MORNING_HOUR);
+    assert.equal(lockedCfg.weatherCondition, 'cerah');
+
+    setVisualLightingOverride('night');
+    assert.equal(getWeatherControlConfig().visualLightingOverride, 'night');
+
+    const syncedCfg = syncWeatherToLiveWorldClock({ respectSavedEyeComfort: true });
+    assert.equal(syncedCfg.autoCycleEnabled, true);
+    assert.equal(syncedCfg.visualLightingOverride, 'night');
+    assert.ok(
+      Math.abs(
+        shortestHoursDelta24(syncedCfg.timeOfDayHours, computeLiveWorldClockHours(Date.now())),
+      ) < 0.05,
+    );
+  } finally {
+    setVisualLightingOverride('auto');
     resetGlobalWeatherConfig();
   }
 });

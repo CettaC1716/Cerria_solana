@@ -1,5 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import bs58 from 'bs58';
 import {
   filterRealHumanOnlinePlayers,
   isRealHumanWhisperTarget,
@@ -9,10 +10,19 @@ import {
   ChatMessage,
   NearbyEntityUser,
 } from './SocialChatModal';
-import { getPhotoCropClassName } from './CharacterProfileModal';
+import { buildNpcProfileDisplay, getPhotoCropClassName } from './CharacterProfileModal';
+import { getCitizenProfile } from '../game/cerriaCitizenRoles';
 import { isLegacyRemovedAvatarUrl } from '../game/npcPortraitRegistry';
 
-describe('SocialChatModal & CharacterProfileModal pure rules', () => {
+const BUDDY_WALLET = bs58.encode(Uint8Array.from({ length: 32 }, (_, i) => (i * 3 + 7) & 0xff));
+const COMMANDER_WALLET = bs58.encode(Uint8Array.from({ length: 32 }, (_, i) => (i * 5 + 11) & 0xff));
+const ALEX_WALLET = bs58.encode(Uint8Array.from({ length: 32 }, (_, i) => (i * 7 + 13) & 0xff));
+const VISIBLE_WALLET = bs58.encode(Uint8Array.from({ length: 32 }, (_, i) => (i * 11 + 17) & 0xff));
+const HIDDEN_WALLET = bs58.encode(Uint8Array.from({ length: 32 }, (_, i) => (i * 13 + 19) & 0xff));
+const DEFAULT_WALLET = bs58.encode(Uint8Array.from({ length: 32 }, (_, i) => (i * 17 + 23) & 0xff));
+const LOCAL_WALLET = bs58.encode(Uint8Array.from({ length: 32 }, (_, i) => (i * 19 + 29) & 0xff));
+
+describe('SocialChatModal & CharacterProfileModal pure rules (Solana Base58)', () => {
   it('excludes NPCs (Hana, Kai, npc_* ids) and self from ONLINE LIST and PRIVATE whisper targets', () => {
     const sampleEntities: NearbyEntityUser[] = [
       { id: 0, name: 'Buddy Male (YOU)', distance: 0, isSelf: true, isNpc: false },
@@ -23,22 +33,22 @@ describe('SocialChatModal & CharacterProfileModal pure rules', () => {
       { id: 'peer_real_2', name: 'Buddy Male', distance: 2, isNpc: false, isSelf: false },
     ];
 
-    const filtered = filterRealHumanOnlinePlayers(sampleEntities, 'Buddy Male', 'buddy.testnet');
+    const filtered = filterRealHumanOnlinePlayers(sampleEntities, 'Buddy Male', BUDDY_WALLET);
     assert.equal(filtered.length, 1);
     assert.equal(filtered[0].id, 'peer_real_1');
     assert.equal(filtered[0].name, 'AlexRunner');
 
     assert.equal(
-      isRealHumanWhisperTarget(sampleEntities[1], 'Buddy Male', 'buddy.testnet'),
+      isRealHumanWhisperTarget(sampleEntities[1], 'Buddy Male', BUDDY_WALLET),
       false,
     );
     assert.equal(
-      isRealHumanWhisperTarget(sampleEntities[4], 'Buddy Male', 'buddy.testnet'),
+      isRealHumanWhisperTarget(sampleEntities[4], 'Buddy Male', BUDDY_WALLET),
       true,
     );
   });
 
-  it('recognizes own messages across Guest mode and connected wallet sessions', () => {
+  it('recognizes own messages across Guest mode and connected Solana wallet sessions', () => {
     const guestSelfMsg: ChatMessage = {
       id: 'db-uuid-101',
       senderName: 'Buddy Male',
@@ -49,18 +59,18 @@ describe('SocialChatModal & CharacterProfileModal pure rules', () => {
     };
 
     assert.equal(isOwnChatMessage(guestSelfMsg, 'Buddy Male', ''), true);
-    assert.equal(isOwnChatMessage(guestSelfMsg, 'OtherPlayer', 'buddy.testnet'), false);
+    assert.equal(isOwnChatMessage(guestSelfMsg, 'OtherPlayer', BUDDY_WALLET), false);
 
     const walletSelfMsg: ChatMessage = {
       id: 'db-uuid-102',
-      senderId: 'commander.testnet',
+      senderId: COMMANDER_WALLET,
       senderName: 'OldName',
       text: 'GG!',
       timestamp: '10:16 AM',
       type: 'public',
     };
 
-    assert.equal(isOwnChatMessage(walletSelfMsg, 'NewName', 'commander.testnet'), true);
+    assert.equal(isOwnChatMessage(walletSelfMsg, 'NewName', COMMANDER_WALLET), true);
   });
 
   it('deduplicates optimistic local whisper/public messages against echoed realtime rows', () => {
@@ -75,7 +85,6 @@ describe('SocialChatModal & CharacterProfileModal pure rules', () => {
         type: 'private',
       },
       {
-        // Echoed back from Supabase Realtime with DB UUID and without explicit isSelf flag
         id: '550e8400-e29b-41d4-a716-446655440000',
         senderName: 'Buddy Male',
         recipientName: 'AlexRunner',
@@ -114,7 +123,7 @@ describe('SocialChatModal & CharacterProfileModal pure rules', () => {
   it('triggers incoming chat notifications strictly for PRIVATE messages from other real players when their thread is not open', () => {
     const incomingWhisper: ChatMessage = {
       id: 'priv-msg-1',
-      senderId: 'alex.testnet',
+      senderId: ALEX_WALLET,
       senderName: 'AlexRunner',
       recipientName: 'Buddy Male',
       text: 'Meet at Central Plaza!',
@@ -122,12 +131,11 @@ describe('SocialChatModal & CharacterProfileModal pure rules', () => {
       type: 'private',
     };
 
-    // 1. Triggers when modal is closed
     assert.equal(
       shouldTriggerIncomingPrivateChatNotification({
         message: incomingWhisper,
         localPlayerName: 'Buddy Male',
-        localPlayerUid: 'buddy.testnet',
+        localPlayerUid: BUDDY_WALLET,
         isSocialChatModalOpen: false,
         activeTab: 'public',
         selectedPrivateUser: null,
@@ -135,17 +143,16 @@ describe('SocialChatModal & CharacterProfileModal pure rules', () => {
       true,
     );
 
-    // 2. Does NOT trigger when that exact sender's private thread is actively open on screen
     assert.equal(
       shouldTriggerIncomingPrivateChatNotification({
         message: incomingWhisper,
         localPlayerName: 'Buddy Male',
-        localPlayerUid: 'buddy.testnet',
+        localPlayerUid: BUDDY_WALLET,
         isSocialChatModalOpen: true,
         activeTab: 'private',
         selectedPrivateUser: {
-          id: 'alex.testnet',
-          nearAccountId: 'alex.testnet',
+          id: ALEX_WALLET,
+          nearAccountId: ALEX_WALLET,
           name: 'AlexRunner',
           distance: 5,
         },
@@ -153,10 +160,9 @@ describe('SocialChatModal & CharacterProfileModal pure rules', () => {
       false,
     );
 
-    // 3. NEVER triggers for PUBLIC chat messages
     const publicMsg: ChatMessage = {
       id: 'pub-msg-1',
-      senderId: 'alex.testnet',
+      senderId: ALEX_WALLET,
       senderName: 'AlexRunner',
       text: 'Hello everyone!',
       timestamp: '10:26 AM',
@@ -166,7 +172,7 @@ describe('SocialChatModal & CharacterProfileModal pure rules', () => {
       shouldTriggerIncomingPrivateChatNotification({
         message: publicMsg,
         localPlayerName: 'Buddy Male',
-        localPlayerUid: 'buddy.testnet',
+        localPlayerUid: BUDDY_WALLET,
         isSocialChatModalOpen: false,
         activeTab: 'public',
         selectedPrivateUser: null,
@@ -174,11 +180,10 @@ describe('SocialChatModal & CharacterProfileModal pure rules', () => {
       false,
     );
 
-    // 4. NEVER triggers for local player's own outgoing messages or messages addressed to someone else
     const ownWhisper: ChatMessage = {
       ...incomingWhisper,
       id: 'priv-self-1',
-      senderId: 'buddy.testnet',
+      senderId: BUDDY_WALLET,
       senderName: 'Buddy Male',
       recipientName: 'AlexRunner',
       isSelf: true,
@@ -187,7 +192,7 @@ describe('SocialChatModal & CharacterProfileModal pure rules', () => {
       shouldTriggerIncomingPrivateChatNotification({
         message: ownWhisper,
         localPlayerName: 'Buddy Male',
-        localPlayerUid: 'buddy.testnet',
+        localPlayerUid: BUDDY_WALLET,
         isSocialChatModalOpen: false,
         activeTab: 'public',
         selectedPrivateUser: null,
@@ -200,7 +205,7 @@ describe('SocialChatModal & CharacterProfileModal pure rules', () => {
     const peerBroadcastPublic: ChatMessage = {
       id: 'bc-9001',
       clientMsgId: 'bc-9001',
-      senderId: 'alex.testnet',
+      senderId: ALEX_WALLET,
       senderName: 'AlexRunner',
       text: 'Meet at the glasshouse cafe!',
       timestamp: '10:30 AM',
@@ -211,7 +216,7 @@ describe('SocialChatModal & CharacterProfileModal pure rules', () => {
     };
     const peerDbPublic: ChatMessage = {
       id: '550e8400-e29b-41d4-a716-446655440077',
-      senderId: 'alex.testnet',
+      senderId: ALEX_WALLET,
       senderName: 'AlexRunner',
       text: 'Meet at the glasshouse cafe!',
       timestamp: '10:30 AM',
@@ -222,7 +227,7 @@ describe('SocialChatModal & CharacterProfileModal pure rules', () => {
     const deduped = deduplicateChatMessages(
       [peerBroadcastPublic, peerDbPublic],
       'Buddy Male',
-      'buddy.testnet',
+      BUDDY_WALLET,
     );
     assert.equal(deduped.length, 1);
     assert.equal(deduped[0].id, peerDbPublic.id);
@@ -233,15 +238,57 @@ describe('SocialChatModal & CharacterProfileModal pure rules', () => {
 
   it('excludes players who turned off Appear in the Online list from filterRealHumanOnlinePlayers', () => {
     const peers: NearbyEntityUser[] = [
-      { id: 'visible.testnet', name: 'VisiblePeer', distance: 5, appearOnline: true },
-      { id: 'hidden.testnet', name: 'HiddenPeer', distance: 4, appearOnline: false },
-      { id: 'default.testnet', name: 'DefaultPeer', distance: 6 },
+      { id: VISIBLE_WALLET, name: 'VisiblePeer', distance: 5, appearOnline: true },
+      { id: HIDDEN_WALLET, name: 'HiddenPeer', distance: 4, appearOnline: false },
+      { id: DEFAULT_WALLET, name: 'DefaultPeer', distance: 6 },
     ];
-    const filtered = filterRealHumanOnlinePlayers(peers, 'LocalPlayer', 'local.testnet');
+    const filtered = filterRealHumanOnlinePlayers(peers, 'LocalPlayer', LOCAL_WALLET);
     assert.deepEqual(
       filtered.map((p) => p.id),
-      ['visible.testnet', 'default.testnet'],
+      [VISIBLE_WALLET, DEFAULT_WALLET],
     );
   });
-});
 
+  it('builds real per-NPC profile metadata with concise Work and Break hour schedules', () => {
+    const hanaProfile = getCitizenProfile('npc_hana');
+    const hanaDisplay = buildNpcProfileDisplay(
+      hanaProfile,
+      { id: 'npc_hana', name: 'HANA', distance: 2, isNpc: true, isMerchant: true },
+      'HANA',
+      true,
+    );
+    assert.equal(hanaDisplay.displayName, 'Hana');
+    assert.equal(hanaDisplay.headerRoleLabel, 'Merchant');
+    assert.equal(hanaDisplay.shortDistrict, 'West Plaza');
+    assert.match(hanaDisplay.roleTitle, /West Plaza/i);
+    assert.equal(hanaDisplay.workScheduleLine, 'West Plaza · 06:00–15:00, 21:00–06:00');
+    assert.equal(
+      hanaDisplay.breakScheduleLine,
+      'Central Plaza, West Plaza · 15:00–21:00',
+    );
+    assert.ok(hanaDisplay.favoriteTags.length >= 2);
+    assert.doesNotMatch(hanaDisplay.roleTitle, /The City/i);
+
+    const miraProfile = getCitizenProfile('citizen_mira');
+    const miraDisplay = buildNpcProfileDisplay(
+      miraProfile,
+      { id: 'citizen_mira', name: 'Mira', distance: 4, isNpc: true },
+      'Mira',
+      false,
+    );
+    assert.equal(miraDisplay.displayName, 'Mira');
+    assert.equal(miraDisplay.headerRoleLabel, 'Dancer');
+    assert.equal(miraDisplay.shortDistrict, 'Beach Club & Waterfront');
+    assert.equal(miraDisplay.workScheduleLine, 'Beach Club · 06:00–10:00, 15:00–21:00');
+
+    const kaiProfile = getCitizenProfile('npc_kai');
+    const kaiDisplay = buildNpcProfileDisplay(
+      kaiProfile,
+      { id: 'npc_kai', name: 'KAI', distance: 8, isNpc: true, isMerchant: true },
+      'KAI',
+      true,
+    );
+    assert.equal(kaiDisplay.workScheduleLine, 'Fish Market Pier · 06:00–15:00, 21:00–06:00');
+    assert.equal(kaiDisplay.breakScheduleLine, 'Oasis Lake · 15:00–21:00');
+  });
+});

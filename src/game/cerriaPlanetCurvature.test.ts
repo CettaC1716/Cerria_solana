@@ -837,6 +837,50 @@ test('Coastal Beachfront & Beach Club render timber, shingles, and BeachfrontSti
     assert.ok(beachPbrMeshCount >= 90, `Expected >= 90 PBR wood/cabin meshes, got ${beachPbrMeshCount}`);
     assert.ok(beachPbrMats.size <= 28, `Expected tightly cached PBR materials, got ${beachPbrMats.size}`);
 
+    // Verify north boardwalk divider keeps all 4 wooden bollard posts at z=46.3 while omitting ONLY the north ropes
+    beachHandle.seBeachGroup.updateMatrixWorld(true);
+    const northDividerPostXs: number[] = [];
+    let northDividerRopeCount = 0;
+    let seawardRopeCount = 0;
+    const tmpBox = new THREE.Box3();
+    beachHandle.seBeachGroup.traverse((obj) => {
+      if (!(obj as THREE.Mesh).isMesh) return;
+      const mesh = obj as THREE.Mesh;
+      tmpBox.setFromObject(mesh);
+      const cx = (tmpBox.min.x + tmpBox.max.x) * 0.5;
+      const cz = (tmpBox.min.z + tmpBox.max.z) * 0.5;
+      if (mesh.geometry.type === 'TubeGeometry') {
+        if (Math.abs(cz - 46.3) < 0.35 && tmpBox.min.x < 91.5 && tmpBox.max.x > 78.4) {
+          northDividerRopeCount++;
+        } else if (Math.abs(cx - 91.9) < 0.35 && cz > 46.5 && cz < 65.0) {
+          seawardRopeCount++;
+        }
+      } else {
+        const sizeY = tmpBox.max.y - tmpBox.min.y;
+        const sizeX = tmpBox.max.x - tmpBox.min.x;
+        const sizeZ = tmpBox.max.z - tmpBox.min.z;
+        if (
+          Math.abs(cz - 46.3) < 0.12 &&
+          sizeY > 1.2 &&
+          sizeY < 1.55 &&
+          sizeX > 0.2 &&
+          sizeX < 0.45 &&
+          sizeZ > 0.2 &&
+          sizeZ < 0.45
+        ) {
+          northDividerPostXs.push(cx);
+        }
+      }
+    });
+    for (const expectedX of [78.5, 83.0, 87.5, 91.9]) {
+      assert.ok(
+        northDividerPostXs.some((px) => Math.abs(px - expectedX) < 0.15),
+        `Expected north boardwalk divider post at (${expectedX}, 46.3)`,
+      );
+    }
+    assert.equal(northDividerRopeCount, 0, 'North boardwalk divider along z=46.3 must have zero hanging ropes');
+    assert.ok(seawardRopeCount >= 6, `Expected seaward boardwalk ropes along x=91.9 to stay intact, got ${seawardRopeCount}`);
+
     // Verify Coastal Beach Club PBR timber + static batching budget
     strokedGeos.clear();
     celUpgradedMeshes.clear();
@@ -1056,6 +1100,24 @@ test('Beach Club coastal seabed depression stays strictly below all terrace deck
     const cz = (tier.minZ + tier.maxZ) * 0.5;
     assert.ok(evaluateHarborSeabedDrop(cx, cz) < evaluateBeachClubElevation(cx, cz));
   }
+
+  // 5. Trimmed & widened Fish Market sidewalk (+0.24m across x=74.8..77.0) stays cleanly outside SE curved main road sidewalk (+0.09m)
+  assert.ok(
+    Math.abs(getTerrainElevation(75.85, 49.5) - 0.09) < 1e-4,
+    `Curved SE main road sidewalk at (75.85, 49.5) must stay +0.09m without Fish Market overlap, got ${getTerrainElevation(75.85, 49.5)}`,
+  );
+  assert.ok(
+    Math.abs(getTerrainElevation(76.4, 47.0) - 0.09) < 1e-4,
+    `Curved SE main road sidewalk at (76.4, 47.0) must stay +0.09m without overlap, got ${getTerrainElevation(76.4, 47.0)}`,
+  );
+  assert.ok(
+    Math.abs(getTerrainElevation(74.95, 70.0) - 0.24) < 1e-4,
+    `Widened Fish Market sidewalk west lane at (74.95, 70.0) must sit at +0.24m, got ${getTerrainElevation(74.95, 70.0)}`,
+  );
+  assert.ok(
+    Math.abs(getTerrainElevation(76.6, 70.0) - 0.24) < 1e-4,
+    `Fish Market sidewalk east lane at (76.6, 70.0) must sit at +0.24m, got ${getTerrainElevation(76.6, 70.0)}`,
+  );
 });
 
 

@@ -6,23 +6,28 @@ import {
   CANONICAL_BALANCE_ORDER,
 } from './phoneHomeCityNews';
 
-describe('phoneHomeCityNews & balance ordering', () => {
-  it('orders wallet balances as RESPITE first, then NEAR, then CERBUCK', () => {
-    assert.deepEqual(CANONICAL_BALANCE_ORDER.slice(0, 3), ['RESPITE', 'NEAR', 'CERBUCK']);
+describe('phoneHomeCityNews & Solana balance ordering', () => {
+  it('orders wallet balances as RESPITE first, then SOL (with CoinGecko USD & USDC sub-balance), then CERBUCK & CERCOIN', () => {
+    assert.deepEqual(CANONICAL_BALANCE_ORDER.slice(0, 3), ['RESPITE', 'SOL', 'CERBUCK']);
 
     const rows = buildOrderedWalletBalances({
       respiteBalance: 420,
-      nearBalance: 1.5,
+      solBalance: 1.5,
+      usdcBalance: 12.5,
+      solUsdPrice: 150,
       cerbuckBalance: 980,
       cercoinBalance: 35,
       includeCercoin: true,
     });
     assert.deepEqual(
       rows.map((r) => r.id),
-      ['RESPITE', 'NEAR', 'CERBUCK', 'CERCOIN'],
+      ['RESPITE', 'SOL', 'CERBUCK', 'CERCOIN'],
     );
     assert.equal(rows[0].formattedAmount, '420');
+    assert.equal(rows[0].usdEstimateText, '≈ $4.20');
     assert.equal(rows[1].formattedAmount, '1.50');
+    assert.equal(rows[1].usdEstimateText, '≈ $237.50');
+    assert.equal(rows[1].subBalanceText, '+ 12.50 USDC');
     assert.equal(rows[2].formattedAmount, '980');
     assert.equal(rows[3].formattedAmount, '35');
   });

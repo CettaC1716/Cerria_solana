@@ -363,17 +363,17 @@ test('Server-authoritative wardrobe purchase catalog matches every paid client i
   const badAcct = await handleWardrobePurchaseRequest({ accountId: '!!bad', itemId: 'apparel_body_athletic_sculpt' });
   assert.equal(badAcct.status, 400);
 
-  const badItem = await handleWardrobePurchaseRequest({ accountId: 'player.testnet', itemId: 'hacked_free_item' });
+  const badItem = await handleWardrobePurchaseRequest({ accountId: 'HbVwrW52TehEpMSdwp6V3FY7MH2mQqoRuQRaTfMmRZwd', itemId: 'hacked_free_item' });
   assert.equal(badItem.status, 404);
 
   const sig1 = signWardrobeEntitlementReceipt({
-    accountId: 'player.testnet',
+    accountId: 'HbVwrW52TehEpMSdwp6V3FY7MH2mQqoRuQRaTfMmRZwd',
     itemId: 'apparel_body_athletic_sculpt',
     priceCercoin: 50,
     issuedAtIso: '2026-11-20T00:00:00.000Z',
   });
   const sig2 = signWardrobeEntitlementReceipt({
-    accountId: 'player.testnet',
+    accountId: 'HbVwrW52TehEpMSdwp6V3FY7MH2mQqoRuQRaTfMmRZwd',
     itemId: 'apparel_body_athletic_sculpt',
     priceCercoin: 0,
     issuedAtIso: '2026-11-20T00:00:00.000Z',

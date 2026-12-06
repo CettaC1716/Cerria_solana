@@ -1,34 +1,48 @@
 import crypto from 'node:crypto';
+import {
+  address,
+  appendTransactionMessageInstructions,
+  blockhash,
+  compileTransaction,
+  createNoopSigner,
+  createTransactionMessage,
+  getBase64EncodedWireTransaction,
+  pipe,
+  setTransactionMessageFeePayerSigner,
+  setTransactionMessageLifetimeUsingBlockhash,
+} from '@solana/kit';
+import { getAddMemoInstruction } from '@solana-program/memo';
+import { getTransferSolInstruction } from '@solana-program/system';
+import {
+  ATTEST_ALLOWED_ORIGINS,
+  base58Encode,
+  isValidSolanaAddress,
+  loadEd25519SignerKey,
+  type Ed25519SignerKey,
+} from './_attester.js';
 
 /**
  * Vercel Serverless Function: `/api/npc-trade`
+ * Self-contained (zero `../src/` imports).
  *
- * Fase 2 of the NPC trade plan: Kai buys Fish NFTs for RESPITE from his
- * own on-chain treasury account (`kai.buddiesblitz.testnet`). The server
- * is the only executor and re-derives every number itself:
- *
- * - `create_session`: verifies on-chain that the player owns the fish,
- *   computes the value envelope from the species formula (mirroring the
- *   client's chain reconstruction), checks treasury + inventory
- *   discipline, and stores a 10-minute session in `cerria_trade_sessions`.
- * - `execute`: re-verifies the session, the on-chain listing (seller,
- *   token, price at or below the recomputed ceiling) and every treasury
- *   cap, then signs `buy_fish_nft` as Kai and broadcasts it. The
- *   contract settles both legs atomically (RESPITE Kai -> player, NFT
- *   player -> Kai).
- *
- * Kai's private key lives ONLY in the `KAI_TRADE_PRIVATE_KEY` env var
- * (NEAR format, `ed25519:<base58>`). The allowlist is a single method:
- * `buy_fish_nft` on the market contract. All economics are recomputed
- * at execution time from chain state, so a stored session row can
- * never authorize more than the live rules allow.
+ * Autonomous Server-Side AI Treasury Agent (Kai) on Solana:
+ * - `create_session`: verifies player fish listing/ownership in Supabase
+ *   (`cerria_fish_listings`), computes the value envelope from the species
+ *   formula, checks Kai's Solana treasury balance + inventory discipline +
+ *   circuit breaker, and stores a 10-minute session in `cerria_trade_sessions`.
+ * - `execute`: re-verifies the session, listing (seller, token, price <= ceiling),
+ *   and every treasury cap (`perTx`, `daily`, `reserveFloor`, `playerDailyShare`,
+ *   `breakerDropPct`, `profitLockPct`), then signs & broadcasts a Solana settlement
+ *   transaction from Kai's treasury wallet (`KAI_SOLANA_PRIVATE_KEY`) via Solana
+ *   JSON-RPC `sendTransaction` with an on-chain audit memo.
  */
 
-const CONTRACT_ID = 'market.buddiesblitz.testnet';
-const KAI_ACCOUNT_ID = 'kai.buddiesblitz.testnet';
-const RPC_URL = 'https://rpc.testnet.near.org';
+const LAMPORTS_PER_SOL = 1_000_000_000;
+/** Unified Cerria anchor: 1 RESPITE = $0.01 USD (100 RESPITE = $1.00 USDC). */
+const RESPITE_USD_ANCHOR = 0.01;
+const FALLBACK_SOL_USD = 150;
 
-/** Treasury caps (plan Bagian 12 decision 2, locked 14 Nov 2026). */
+/** Treasury risk caps (preserved 1:1). */
 const CAPS = {
   perTx: 250,
   daily: 1000,
@@ -42,135 +56,87 @@ const CAPS = {
   stockValueCapPct: 0.4,
 } as const;
 
-const BASE58_ALPHABET = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz';
-
-function base58Decode(input: string): Uint8Array {
-  let num = 0n;
-  for (const ch of input) {
-    const idx = BASE58_ALPHABET.indexOf(ch);
-    if (idx < 0) throw new Error('Invalid base58 character');
-    num = num * 58n + BigInt(idx);
+function getSolanaRpcUrl(): string {
+  const cluster = (
+    process.env.SOLANA_CLUSTER ||
+    process.env.VITE_SOLANA_CLUSTER ||
+    'mainnet-beta'
+  )
+    .trim()
+    .toLowerCase();
+  if (cluster === 'devnet' || cluster === 'solana:devnet') {
+    return (
+      process.env.SOLANA_DEVNET_RPC_URL?.trim() ||
+      (process.env.SOLANA_RPC_URL?.includes('devnet') ? process.env.SOLANA_RPC_URL.trim() : '') ||
+      'https://api.devnet.solana.com'
+    );
   }
-  const bytes: number[] = [];
-  while (num > 0n) {
-    bytes.push(Number(num & 0xffn));
-    num >>= 8n;
+  return (
+    process.env.SOLANA_RPC_URL?.trim() ||
+    process.env.VITE_SOLANA_RPC_URL?.trim() ||
+    'https://api.mainnet-beta.solana.com'
+  );
+}
+
+function getKaiPrivateKeySecret(): string {
+  return (process.env.KAI_SOLANA_PRIVATE_KEY || process.env.KAI_TRADE_PRIVATE_KEY || '').trim();
+}
+
+function getKaiPublicKey(signer?: Ed25519SignerKey): string {
+  const envPub = (process.env.KAI_SOLANA_PUBLIC_KEY || '').trim();
+  if (isValidSolanaAddress(envPub)) return envPub;
+  if (signer) return signer.pubKeyBase58;
+  const secret = getKaiPrivateKeySecret();
+  if (secret) {
+    try {
+      return loadEd25519SignerKey(secret, 'KAI_SOLANA_PRIVATE_KEY').pubKeyBase58;
+    } catch {
+      return '';
+    }
   }
-  bytes.reverse();
-  let leadingZeros = 0;
-  for (const ch of input) {
-    if (ch === '1') leadingZeros += 1;
-    else break;
-  }
-  return new Uint8Array([...new Array(leadingZeros).fill(0), ...bytes]);
+  return '';
 }
 
-function base58Encode(bytes: Uint8Array): string {
-  let num = 0n;
-  for (const b of bytes) {
-    num = (num << 8n) + BigInt(b);
-  }
-  let out = '';
-  while (num > 0n) {
-    const rem = Number(num % 58n);
-    out = BASE58_ALPHABET[rem] + out;
-    num /= 58n;
-  }
-  for (const b of bytes) {
-    if (b === 0) out = '1' + out;
-    else break;
-  }
-  return out || '1';
-}
-
-function borshU32(val: number): Buffer {
-  const b = Buffer.alloc(4);
-  b.writeUInt32LE(val >>> 0, 0);
-  return b;
-}
-
-function borshU64(val: bigint): Buffer {
-  const b = Buffer.alloc(8);
-  b.writeBigUInt64LE(val, 0);
-  return b;
-}
-
-function borshU128(val: bigint): Buffer {
-  const b = Buffer.alloc(16);
-  let v = val;
-  for (let i = 0; i < 16; i += 1) {
-    b[i] = Number(v & 0xffn);
-    v >>= 8n;
-  }
-  return b;
-}
-
-function borshString(str: string): Buffer {
-  const bytes = Buffer.from(str, 'utf8');
-  return Buffer.concat([borshU32(bytes.length), bytes]);
-}
-
-function borshBytes(bytes: Buffer): Buffer {
-  return Buffer.concat([borshU32(bytes.length), bytes]);
-}
-
-function borshPubKeyEd25519(pubKeyBytes: Uint8Array): Buffer {
-  return Buffer.concat([Buffer.from([0]), Buffer.from(pubKeyBytes)]);
-}
-
-interface SignerKey {
-  keyObject: crypto.KeyObject;
-  pubKeyBytes: Uint8Array;
-  pubKeyFormatted: string;
-}
-
-function loadSignerKey(rawSecret: string, envName: string): SignerKey {
-  const clean = rawSecret.trim().replace(/^ed25519:/i, '');
-  const decoded = base58Decode(clean);
-  if (decoded.length !== 64 && decoded.length !== 32) {
-    throw new Error(`${envName} must be a 32-byte or 64-byte base58 Ed25519 key`);
-  }
-  const seed32 = decoded.slice(0, 32);
-  const pkcs8Prefix = Buffer.from('302e020100300506032b657004220420', 'hex');
-  const keyObject = crypto.createPrivateKey({
-    key: Buffer.concat([pkcs8Prefix, Buffer.from(seed32)]),
-    format: 'der',
-    type: 'pkcs8',
-  });
-  const spki = crypto.createPublicKey(keyObject).export({ format: 'der', type: 'spki' });
-  const pubKeyBytes = new Uint8Array(spki.subarray(spki.length - 32));
-  return {
-    keyObject,
-    pubKeyBytes,
-    pubKeyFormatted: `ed25519:${base58Encode(pubKeyBytes)}`,
-  };
-}
-
-async function nearRpcCall(method: string, params: unknown): Promise<any> {
-  const resp = await fetch(RPC_URL, {
+async function solanaRpcCall<T = any>(method: string, params: unknown[]): Promise<T> {
+  const resp = await fetch(getSolanaRpcUrl(), {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ jsonrpc: '2.0', id: 'npc-trade', method, params }),
+    signal: AbortSignal.timeout(8000),
   });
-  const data: any = await resp.json();
-  if (data.error) throw new Error(`NEAR RPC ${method} failed: ${JSON.stringify(data.error)}`);
-  return data.result;
+  const data = (await resp.json()) as { result?: T; error?: unknown };
+  if (!resp.ok || data.error) {
+    throw new Error(`Solana RPC ${method} failed: ${JSON.stringify(data.error || resp.status)}`);
+  }
+  return data.result as T;
 }
 
-async function viewFunction<T>(methodName: string, args: Record<string, unknown>): Promise<T> {
-  const result = await nearRpcCall('query', {
-    request_type: 'call_function',
-    finality: 'final',
-    account_id: CONTRACT_ID,
-    method_name: methodName,
-    args_base64: Buffer.from(JSON.stringify(args), 'utf8').toString('base64'),
-  });
-  const text = Buffer.from(result.result as number[]).toString('utf8');
-  return JSON.parse(text) as T;
+async function fetchLiveSolUsdPrice(): Promise<number> {
+  try {
+    const apiKey = (process.env.COINGECKO_API_KEY || '').trim();
+    const isPro = Boolean(apiKey && process.env.COINGECKO_API_TIER === 'pro');
+    const baseUrl = isPro
+      ? 'https://pro-api.coingecko.com/api/v3'
+      : 'https://api.coingecko.com/api/v3';
+    const headers: Record<string, string> = { Accept: 'application/json' };
+    if (apiKey) headers[isPro ? 'x-cg-pro-api-key' : 'x-cg-demo-api-key'] = apiKey;
+    const resp = await fetch(`${baseUrl}/simple/price?ids=solana&vs_currencies=usd`, {
+      headers,
+      signal: AbortSignal.timeout(3000),
+    });
+    if (resp.ok) {
+      const json = (await resp.json()) as { solana?: { usd?: number } };
+      const usd = Number(json?.solana?.usd);
+      if (Number.isFinite(usd) && usd > 0) return usd;
+    }
+  } catch {
+    // Fallback below
+  }
+  return FALLBACK_SOL_USD;
 }
 
 /* ------------------------------------------------------------------ */
-/* Supabase REST (sessions + treasury ledger)                          */
+/* Supabase REST (sessions + treasury ledger + fish listings)          */
 /* ------------------------------------------------------------------ */
 
 function supabaseConfig(): { url: string; key: string } | null {
@@ -276,17 +242,10 @@ async function saveLedger(ledger: RespiteLedger): Promise<void> {
 }
 
 /* ------------------------------------------------------------------ */
-/* Fish valuation — mirrors the client's chain reconstruction exactly  */
-/* (App.tsx: suggestedRespite = max(4, round(spec.suggestedRespitePrice */
-/* x (isTrophy ? 1.25 : 1))), isTrophy = weight >= 0.7 x maxWeightKg).  */
-/* E (expected resale) = 1.25 x V, Kai's own Fase-3 listing anchor      */
-/* (list at max(buy x 1.25, suggested)); the hard ceiling is            */
-/* min(1.15 x V, 0.80 x E) = V, so the 0.80 x E margin invariant of    */
-/* plan Bagian 13.1 holds at every reachable price.                    */
+/* Fish valuation                                                      */
 /* ------------------------------------------------------------------ */
 
 const SPECIES: Record<string, { suggestedRespitePrice: number; maxWeightKg: number }> = {
-  // Legacy 10 species
   coral_sardine: { suggestedRespitePrice: 5, maxWeightKg: 1.8 },
   striped_mackerel: { suggestedRespitePrice: 8, maxWeightKg: 3.4 },
   azure_reef_snapper: { suggestedRespitePrice: 15, maxWeightKg: 6.2 },
@@ -297,7 +256,6 @@ const SPECIES: Record<string, { suggestedRespitePrice: number; maxWeightKg: numb
   sakura_nishikigoi: { suggestedRespitePrice: 16, maxWeightKg: 6.8 },
   volt_fin_arapaima: { suggestedRespitePrice: 32, maxWeightKg: 19.5 },
   astral_dragon_arowana: { suggestedRespitePrice: 65, maxWeightKg: 29.0 },
-  // Fish-Kit & Squid-Kit 118 species
   aji: { suggestedRespitePrice: 6, maxWeightKg: 1.43 },
   seabass: { suggestedRespitePrice: 15, maxWeightKg: 11.27 },
   mebaru: { suggestedRespitePrice: 15, maxWeightKg: 0.46 },
@@ -418,30 +376,41 @@ const SPECIES: Record<string, { suggestedRespitePrice: number; maxWeightKg: numb
   kouika: { suggestedRespitePrice: 28, maxWeightKg: 2.6 },
 };
 
-interface FishChainData {
+interface FishRecordData {
   owner: string;
+  listingId?: string;
   speciesId: string;
   rarity: string;
   weightKgX100: number;
+  priceRespite?: number;
 }
 
-async function fetchFishChainData(tokenId: string): Promise<FishChainData | null> {
+async function fetchFishListingData(tokenId: string): Promise<FishRecordData | null> {
   try {
-    const token = await viewFunction<any>('nft_token', { token_id: tokenId });
-    if (!token || typeof token.owner_id !== 'string') return null;
-    const extraRaw = token.metadata?.extra;
-    const extra = typeof extraRaw === 'string' ? JSON.parse(extraRaw) : extraRaw || {};
-    const speciesId = String(extra.species_id || '');
-    const rarity = String(extra.rarity || '');
-    const weightKgX100 = Number(extra.weight_kg_x100) || 0;
-    if (!speciesId || !rarity || weightKgX100 <= 0) return null;
-    return { owner: token.owner_id, speciesId, rarity, weightKgX100 };
+    const rows = await sbFetch(
+      `cerria_fish_listings?token_id=eq.${encodeURIComponent(tokenId)}&select=listing_id,seller_wallet_address,species_id,rarity,weight_kg,price_respite&limit=1`,
+    );
+    if (!Array.isArray(rows) || rows.length === 0) return null;
+    const row = rows[0];
+    const owner = String(row.seller_wallet_address || '').trim();
+    const speciesId = String(row.species_id || '').trim();
+    const rarity = String(row.rarity || '').trim();
+    const weightKgX100 = Math.round((Number(row.weight_kg) || 0) * 100);
+    if (!owner || !speciesId || !rarity || weightKgX100 <= 0) return null;
+    return {
+      owner,
+      listingId: String(row.listing_id || ''),
+      speciesId,
+      rarity,
+      weightKgX100,
+      priceRespite: Number(row.price_respite) || undefined,
+    };
   } catch {
     return null;
   }
 }
 
-function valueFish(fish: FishChainData): { v: number; e: number; ceiling: number; opening: number } | null {
+function valueFish(fish: FishRecordData): { v: number; e: number; ceiling: number; opening: number } | null {
   const spec = SPECIES[fish.speciesId];
   if (!spec) return null;
   const weightKg = fish.weightKgX100 / 100;
@@ -453,9 +422,35 @@ function valueFish(fish: FishChainData): { v: number; e: number; ceiling: number
   return { v, e, ceiling, opening };
 }
 
-async function kaiRespiteBalance(): Promise<number> {
-  const bal = await viewFunction<string>('ft_balance_of', { account_id: KAI_ACCOUNT_ID });
-  return Number(bal) || 0;
+/**
+ * Computes Kai's live available treasury in RESPITE units from Kai's Solana
+ * wallet balance (converted via live CoinGecko SOL/USD spot rate) plus any
+ * merchant RESPITE reserve recorded in `cerria_npc_merchants`.
+ */
+async function kaiRespiteBalance(kaiWallet: string): Promise<number> {
+  let solRespite = 0;
+  if (isValidSolanaAddress(kaiWallet)) {
+    try {
+      const [balResult, solUsd] = await Promise.all([
+        solanaRpcCall<{ value?: number }>('getBalance', [kaiWallet, { commitment: 'confirmed' }]),
+        fetchLiveSolUsdPrice(),
+      ]);
+      const solUi = (Number(balResult?.value) || 0) / LAMPORTS_PER_SOL;
+      solRespite = Math.floor((solUi * solUsd) / RESPITE_USD_ANCHOR);
+    } catch {
+      solRespite = 0;
+    }
+  }
+  try {
+    const rows = await sbFetch(
+      `cerria_npc_merchants?merchant_id=eq.beach_house&select=respite_treasury&limit=1`,
+    );
+    const dbRespite =
+      Array.isArray(rows) && rows.length > 0 ? Number(rows[0].respite_treasury) || 0 : 0;
+    return Math.max(solRespite, dbRespite);
+  } catch {
+    return solRespite;
+  }
 }
 
 async function settledSessionsSince(isoSince: string): Promise<TradeSessionRow[]> {
@@ -465,53 +460,145 @@ async function settledSessionsSince(isoSince: string): Promise<TradeSessionRow[]
   return Array.isArray(rows) ? rows : [];
 }
 
+/**
+ * Signs and broadcasts a real Solana settlement transfer from Kai's treasury
+ * wallet (`KAI_SOLANA_PRIVATE_KEY`) to the player's Solana wallet with an
+ * on-chain memo binding listingId and tokenId.
+ */
+async function broadcastKaiSolanaSettlement(params: {
+  recipientWallet: string;
+  priceRespite: number;
+  listingId: string;
+  tokenId: string;
+  signer: Ed25519SignerKey;
+}): Promise<string> {
+  const solUsd = await fetchLiveSolUsdPrice();
+  const usdValue = params.priceRespite * RESPITE_USD_ANCHOR;
+  const lamports = BigInt(Math.max(5_000, Math.round((usdValue / solUsd) * LAMPORTS_PER_SOL)));
+
+  const bhResult = await solanaRpcCall<{
+    value?: { blockhash?: string; lastValidBlockHeight?: number };
+  }>('getLatestBlockhash', [{ commitment: 'finalized' }]);
+  const latestBlockhash = bhResult?.value?.blockhash;
+  if (!latestBlockhash) {
+    throw new Error('Failed to fetch recent Solana blockhash for Kai settlement.');
+  }
+
+  const kaiAddress = address(params.signer.pubKeyBase58);
+  const kaiNoopSigner = createNoopSigner(kaiAddress);
+  const memoText = `cerria:kai-buy:${params.listingId}:${params.tokenId}`.slice(0, 120);
+
+  const txMessage = pipe(
+    createTransactionMessage({ version: 0 }),
+    (m) => setTransactionMessageFeePayerSigner(kaiNoopSigner, m),
+    (m) =>
+      setTransactionMessageLifetimeUsingBlockhash(
+        {
+          blockhash: blockhash(latestBlockhash),
+          lastValidBlockHeight: BigInt(bhResult?.value?.lastValidBlockHeight ?? 0),
+        },
+        m,
+      ),
+    (m) =>
+      appendTransactionMessageInstructions(
+        [
+          getTransferSolInstruction({
+            source: kaiNoopSigner,
+            destination: address(params.recipientWallet),
+            amount: lamports,
+          }),
+          getAddMemoInstruction({ memo: memoText }),
+        ],
+        m,
+      ),
+  );
+
+  const compiled = compileTransaction(txMessage);
+  const signatureBytes = new Uint8Array(
+    crypto.sign(null, Buffer.from(compiled.messageBytes), params.signer.keyObject),
+  );
+  const signedTx = {
+    ...compiled,
+    signatures: {
+      ...compiled.signatures,
+      [kaiAddress]: signatureBytes as unknown as (typeof compiled.signatures)[typeof kaiAddress],
+    },
+  };
+
+  const wireBase64 = getBase64EncodedWireTransaction(signedTx as Parameters<typeof getBase64EncodedWireTransaction>[0]);
+  const txSignature = await solanaRpcCall<string>('sendTransaction', [
+    wireBase64,
+    { encoding: 'base64', preflightCommitment: 'confirmed', maxRetries: 3 },
+  ]);
+  return txSignature || base58Encode(signatureBytes);
+}
+
 /* ------------------------------------------------------------------ */
 /* Actions                                                             */
 /* ------------------------------------------------------------------ */
-
-const ACCOUNT_ID_RE = /^[a-z0-9._-]+(\.testnet|\.near)$/;
 
 async function createSession(body: Record<string, unknown>): Promise<{
   status: number;
   payload: Record<string, unknown>;
 }> {
-  const playerAccount = typeof body.playerAccount === 'string' ? body.playerAccount.trim() : '';
+  const playerWallet =
+    typeof body.playerWallet === 'string'
+      ? body.playerWallet.trim()
+      : typeof body.playerAccount === 'string'
+        ? body.playerAccount.trim()
+        : '';
   const tokenId = typeof body.tokenId === 'string' ? body.tokenId.trim() : '';
-  if (!ACCOUNT_ID_RE.test(playerAccount) || playerAccount.length > 64) {
-    return { status: 400, payload: { ok: false, reason: 'bad_request', error: 'Invalid player account.' } };
+  if (!isValidSolanaAddress(playerWallet)) {
+    return {
+      status: 400,
+      payload: { ok: false, reason: 'bad_request', error: 'Invalid Solana player wallet address.' },
+    };
   }
   if (!tokenId || tokenId.length > 96) {
     return { status: 400, payload: { ok: false, reason: 'bad_request', error: 'Invalid token id.' } };
   }
 
-  if (!process.env.KAI_TRADE_PRIVATE_KEY) {
-    return { status: 503, payload: { ok: false, reason: 'not_configured', error: 'Kai’s NFT trading desk is not open yet.' } };
+  if (!getKaiPrivateKeySecret()) {
+    return {
+      status: 503,
+      payload: { ok: false, reason: 'not_configured', error: 'Kai’s Solana trading desk is not open yet.' },
+    };
   }
 
-  const fish = await fetchFishChainData(tokenId);
+  const fish = await fetchFishListingData(tokenId);
   if (!fish) {
-    return { status: 404, payload: { ok: false, reason: 'unknown_fish', error: 'Fish NFT not found on-chain.' } };
+    return {
+      status: 404,
+      payload: { ok: false, reason: 'unknown_fish', error: 'Fish collectible listing not found.' },
+    };
   }
-  if (fish.owner !== playerAccount) {
-    return { status: 403, payload: { ok: false, reason: 'not_owner', error: 'The player does not own this fish NFT.' } };
+  if (fish.owner !== playerWallet) {
+    return {
+      status: 403,
+      payload: { ok: false, reason: 'not_owner', error: 'This wallet does not own the listed fish.' },
+    };
   }
   const valuation = valueFish(fish);
   if (!valuation) {
-    return { status: 422, payload: { ok: false, reason: 'no_market', error: 'Kai has no market for this species yet.' } };
+    return {
+      status: 422,
+      payload: { ok: false, reason: 'no_market', error: 'Kai has no market for this species yet.' },
+    };
   }
 
-  // Rate limit: sessions created in the last hour.
   const hourAgo = new Date(Date.now() - 60 * 60 * 1000).toISOString();
   const recent = await sbFetch(
-    `cerria_trade_sessions?player_account=eq.${encodeURIComponent(playerAccount)}&created_at=gte.${encodeURIComponent(hourAgo)}&select=id`,
+    `cerria_trade_sessions?player_account=eq.${encodeURIComponent(playerWallet)}&created_at=gte.${encodeURIComponent(hourAgo)}&select=id`,
   );
   if (Array.isArray(recent) && recent.length >= CAPS.maxSessionsPerHour) {
-    return { status: 429, payload: { ok: false, reason: 'rate_limited', error: 'Too many trade sessions this hour.' } };
+    return {
+      status: 429,
+      payload: { ok: false, reason: 'rate_limited', error: 'Too many trade sessions this hour.' },
+    };
   }
 
-  // Reuse a still-open session for this player + token.
   const openRows = await sbFetch(
-    `cerria_trade_sessions?player_account=eq.${encodeURIComponent(playerAccount)}&token_id=eq.${encodeURIComponent(tokenId)}&status=eq.open&expires_at=gt.${encodeURIComponent(new Date().toISOString())}&select=*&order=created_at.desc&limit=1`,
+    `cerria_trade_sessions?player_account=eq.${encodeURIComponent(playerWallet)}&token_id=eq.${encodeURIComponent(tokenId)}&status=eq.open&expires_at=gt.${encodeURIComponent(new Date().toISOString())}&select=*&order=created_at.desc&limit=1`,
   );
   if (Array.isArray(openRows) && openRows.length > 0) {
     const s = openRows[0] as TradeSessionRow;
@@ -530,14 +617,19 @@ async function createSession(body: Record<string, unknown>): Promise<{
     };
   }
 
-  // Treasury + inventory discipline.
-  const balance = await kaiRespiteBalance();
+  const balance = await kaiRespiteBalance(getKaiPublicKey());
   const ledger = await loadLedger();
   if (ledger.breakerTripped) {
-    return { status: 200, payload: { ok: false, reason: 'breaker', error: 'Kai\u2019s NFT treasury is paused for today.' } };
+    return {
+      status: 200,
+      payload: { ok: false, reason: 'breaker', error: 'Kai’s treasury is paused for today.' },
+    };
   }
   if (balance - CAPS.reserveFloor < valuation.opening) {
-    return { status: 200, payload: { ok: false, reason: 'treasury_low', error: 'Kai\u2019s NFT treasury is too low for this fish today.' } };
+    return {
+      status: 200,
+      payload: { ok: false, reason: 'treasury_low', error: 'Kai’s treasury is too low for this fish today.' },
+    };
   }
   const dayStart = new Date(`${utcDayKey()}T00:00:00.000Z`).toISOString();
   const settledToday = await settledSessionsSince(dayStart);
@@ -546,16 +638,21 @@ async function createSession(body: Record<string, unknown>): Promise<{
     (s) => s.species_id === fish.speciesId && s.rarity === fish.rarity,
   ).length;
   if (sameKindStock >= CAPS.stockPerSpeciesRarity) {
-    return { status: 200, payload: { ok: false, reason: 'stock_full', error: 'Kai already holds enough of this kind.' } };
+    return {
+      status: 200,
+      payload: { ok: false, reason: 'stock_full', error: 'Kai already holds enough of this kind.' },
+    };
   }
   const stockValue = stock.reduce((sum, s) => sum + (Number(s.agreed_price_respite) || 0), 0);
   if (stockValue + valuation.opening > CAPS.stockValueCapPct * (balance + stockValue)) {
-    return { status: 200, payload: { ok: false, reason: 'stock_cap', error: 'Kai\u2019s inventory share is at its limit.' } };
+    return {
+      status: 200,
+      payload: { ok: false, reason: 'stock_cap', error: 'Kai’s inventory share is at its limit.' },
+    };
   }
 
-  // Memory (24h) + patience from treasury stress.
   const memoryRows = await sbFetch(
-    `cerria_trade_sessions?status=eq.settled&player_account=eq.${encodeURIComponent(playerAccount)}&species_id=eq.${encodeURIComponent(fish.speciesId)}&settled_at=gte.${encodeURIComponent(new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString())}&select=*&order=settled_at.desc&limit=1`,
+    `cerria_trade_sessions?status=eq.settled&player_account=eq.${encodeURIComponent(playerWallet)}&species_id=eq.${encodeURIComponent(fish.speciesId)}&settled_at=gte.${encodeURIComponent(new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString())}&select=*&order=settled_at.desc&limit=1`,
   );
   const memoryFinalPrice =
     Array.isArray(memoryRows) && memoryRows.length > 0
@@ -571,7 +668,7 @@ async function createSession(body: Record<string, unknown>): Promise<{
     method: 'POST',
     body: JSON.stringify({
       npc: 'kai',
-      player_account: playerAccount,
+      player_account: playerWallet,
       token_id: tokenId,
       species_id: fish.speciesId,
       rarity: fish.rarity,
@@ -597,62 +694,23 @@ async function createSession(body: Record<string, unknown>): Promise<{
   };
 }
 
-async function broadcastKaiBuy(listingId: string, signer: SignerKey): Promise<string> {
-  const accessKeyView = await nearRpcCall('query', {
-    request_type: 'view_access_key',
-    finality: 'final',
-    account_id: KAI_ACCOUNT_ID,
-    public_key: signer.pubKeyFormatted,
-  });
-  const nextNonce = BigInt(accessKeyView.nonce) + 1n;
-  const blockHashBytes = base58Decode(String(accessKeyView.block_hash));
-  if (blockHashBytes.length !== 32) throw new Error('Invalid block hash from RPC.');
-
-  const argsJson = Buffer.from(JSON.stringify({ listing_id: listingId }), 'utf8');
-  const functionCallAction = Buffer.concat([
-    Buffer.from([2]), // Action::FunctionCall
-    borshString('buy_fish_nft'),
-    borshBytes(argsJson),
-    borshU64(30_000_000_000_000n), // 30 Tgas
-    borshU128(0n),
-  ]);
-  const txBytes = Buffer.concat([
-    borshString(KAI_ACCOUNT_ID),
-    borshPubKeyEd25519(signer.pubKeyBytes),
-    borshU64(nextNonce),
-    borshString(CONTRACT_ID),
-    Buffer.from(blockHashBytes),
-    borshU32(1),
-    functionCallAction,
-  ]);
-  const txHash = crypto.createHash('sha256').update(txBytes).digest();
-  const signature = crypto.sign(null, txHash, signer.keyObject);
-  const signedTxBytes = Buffer.concat([txBytes, Buffer.from([0]), signature]);
-  const broadcast = await nearRpcCall('broadcast_tx_commit', [
-    signedTxBytes.toString('base64'),
-  ]);
-  if (broadcast?.status && typeof broadcast.status === 'object' && 'Failure' in broadcast.status) {
-    throw new Error(`NEAR execution failed: ${JSON.stringify(broadcast.status.Failure)}`);
-  }
-  if (Array.isArray(broadcast?.receipts_outcome)) {
-    for (const r of broadcast.receipts_outcome) {
-      if (r?.outcome?.status && typeof r.outcome.status === 'object' && 'Failure' in r.outcome.status) {
-        throw new Error(`NEAR receipt failed: ${JSON.stringify(r.outcome.status.Failure)}`);
-      }
-    }
-  }
-  return String(broadcast?.transaction?.hash || base58Encode(txHash));
-}
-
 async function executeSession(body: Record<string, unknown>): Promise<{
   status: number;
   payload: Record<string, unknown>;
 }> {
   const sessionId = typeof body.sessionId === 'string' ? body.sessionId.trim() : '';
   const listingId = typeof body.listingId === 'string' ? body.listingId.trim() : '';
-  const playerAccount = typeof body.playerAccount === 'string' ? body.playerAccount.trim() : '';
-  if (!sessionId || !listingId || !ACCOUNT_ID_RE.test(playerAccount)) {
-    return { status: 400, payload: { ok: false, reason: 'bad_request', error: 'Missing session, listing, or player.' } };
+  const playerWallet =
+    typeof body.playerWallet === 'string'
+      ? body.playerWallet.trim()
+      : typeof body.playerAccount === 'string'
+        ? body.playerAccount.trim()
+        : '';
+  if (!sessionId || !listingId || !isValidSolanaAddress(playerWallet)) {
+    return {
+      status: 400,
+      payload: { ok: false, reason: 'bad_request', error: 'Missing session, listing, or valid Solana wallet.' },
+    };
   }
 
   const rows = await sbFetch(`cerria_trade_sessions?id=eq.${encodeURIComponent(sessionId)}&select=*&limit=1`);
@@ -660,7 +718,7 @@ async function executeSession(body: Record<string, unknown>): Promise<{
   if (!session) {
     return { status: 404, payload: { ok: false, reason: 'no_session', error: 'Trade session not found.' } };
   }
-  if (session.player_account !== playerAccount) {
+  if (session.player_account !== playerWallet) {
     return { status: 403, payload: { ok: false, reason: 'wrong_player', error: 'Session belongs to another player.' } };
   }
   if (session.status !== 'open') {
@@ -674,52 +732,54 @@ async function executeSession(body: Record<string, unknown>): Promise<{
     return { status: 410, payload: { ok: false, reason: 'expired', error: 'Trade session expired.' } };
   }
 
-  // Recompute the economics from live chain data — never trust the row.
-  const fish = await fetchFishChainData(session.token_id);
-  if (!fish || fish.owner !== playerAccount) {
+  const fish = await fetchFishListingData(session.token_id);
+  if (!fish || fish.owner !== playerWallet) {
     return { status: 409, payload: { ok: false, reason: 'not_owner', error: 'The player no longer owns this fish.' } };
+  }
+  if (fish.listingId && fish.listingId !== listingId) {
+    return { status: 409, payload: { ok: false, reason: 'listing_mismatch', error: 'Listing does not match the session.' } };
   }
   const valuation = valueFish(fish);
   if (!valuation) {
     return { status: 422, payload: { ok: false, reason: 'no_market', error: 'Kai has no market for this species.' } };
   }
 
-  const listings = await viewFunction<any[]>('get_fish_listings', {});
-  const listing = Array.isArray(listings)
-    ? listings.find((l) => String(l.listing_id) === listingId)
-    : null;
-  if (!listing) {
-    return { status: 404, payload: { ok: false, reason: 'no_listing', error: 'Listing not found on-chain.' } };
-  }
-  if (String(listing.token_id) !== session.token_id || String(listing.seller_id) !== playerAccount) {
-    return { status: 409, payload: { ok: false, reason: 'listing_mismatch', error: 'Listing does not match the session.' } };
-  }
-  const price = Number(listing.price_respite);
+  const price = Number(fish.priceRespite ?? body.priceRespite);
   if (!Number.isFinite(price) || price < 1) {
     return { status: 400, payload: { ok: false, reason: 'bad_price', error: 'Invalid listing price.' } };
   }
   if (price > valuation.ceiling) {
-    return { status: 422, payload: { ok: false, reason: 'above_ceiling', error: 'Price exceeds Kai\u2019s ceiling for this fish.' } };
+    return { status: 422, payload: { ok: false, reason: 'above_ceiling', error: 'Price exceeds Kai’s ceiling for this fish.' } };
   }
   if (price > CAPS.perTx) {
     return { status: 422, payload: { ok: false, reason: 'above_tx_cap', error: 'Price exceeds the per-trade treasury cap.' } };
   }
 
-  // Treasury caps from the settled-session audit trail (UTC day).
   const dayStart = new Date(`${utcDayKey()}T00:00:00.000Z`).toISOString();
   const settledToday = await settledSessionsSince(dayStart);
   const spentToday = settledToday.reduce((sum, s) => sum + (Number(s.agreed_price_respite) || 0), 0);
   const playerSpentToday = settledToday
-    .filter((s) => s.player_account === playerAccount)
+    .filter((s) => s.player_account === playerWallet)
     .reduce((sum, s) => sum + (Number(s.agreed_price_respite) || 0), 0);
   if (spentToday + price > CAPS.daily) {
-    return { status: 200, payload: { ok: false, reason: 'budget', error: 'Kai\u2019s daily NFT budget is spent.' } };
+    return { status: 200, payload: { ok: false, reason: 'budget', error: 'Kai’s daily budget is spent.' } };
   }
   if (playerSpentToday + price > CAPS.daily * CAPS.playerDailyShare) {
-    return { status: 200, payload: { ok: false, reason: 'player_cap', error: 'This player reached Kai\u2019s daily share limit.' } };
+    return { status: 200, payload: { ok: false, reason: 'player_cap', error: 'This player reached Kai’s daily share limit.' } };
   }
 
-  const balance = await kaiRespiteBalance();
+  const secret = getKaiPrivateKeySecret();
+  if (!secret) {
+    return { status: 503, payload: { ok: false, reason: 'not_configured', error: 'Kai Solana treasury signer is not configured.' } };
+  }
+  let signer: Ed25519SignerKey;
+  try {
+    signer = loadEd25519SignerKey(secret, 'KAI_SOLANA_PRIVATE_KEY');
+  } catch {
+    return { status: 503, payload: { ok: false, reason: 'not_configured', error: 'Kai Solana signer key is misconfigured.' } };
+  }
+
+  const balance = await kaiRespiteBalance(getKaiPublicKey(signer));
   const ledger = await loadLedger();
   if (ledger.poolStartOfDay == null) {
     ledger.poolStartOfDay = balance;
@@ -727,26 +787,21 @@ async function executeSession(body: Record<string, unknown>): Promise<{
   if (ledger.breakerTripped || balance < ledger.poolStartOfDay * (1 - CAPS.breakerDropPct)) {
     ledger.breakerTripped = true;
     await saveLedger(ledger);
-    return { status: 200, payload: { ok: false, reason: 'breaker', error: 'Kai\u2019s NFT treasury breaker is tripped for today.' } };
+    return { status: 200, payload: { ok: false, reason: 'breaker', error: 'Kai’s treasury breaker is tripped for today.' } };
   }
   if (balance < price || balance - price < CAPS.reserveFloor) {
-    return { status: 200, payload: { ok: false, reason: 'pool', error: 'Kai\u2019s NFT treasury cannot cover this without breaking its reserve.' } };
+    return { status: 200, payload: { ok: false, reason: 'pool', error: 'Kai’s treasury cannot cover this without breaking its reserve.' } };
   }
 
-  const secret = process.env.KAI_TRADE_PRIVATE_KEY ?? '';
-  if (!secret) {
-    return { status: 503, payload: { ok: false, reason: 'not_configured', error: 'Kai trade signer is not configured on the server.' } };
-  }
-  let signer: SignerKey;
+  let txSignature: string;
   try {
-    signer = loadSignerKey(secret, 'KAI_TRADE_PRIVATE_KEY');
-  } catch {
-    return { status: 503, payload: { ok: false, reason: 'not_configured', error: 'Kai trade signer key is misconfigured.' } };
-  }
-
-  let txHash: string;
-  try {
-    txHash = await broadcastKaiBuy(listingId, signer);
+    txSignature = await broadcastKaiSolanaSettlement({
+      recipientWallet: playerWallet,
+      priceRespite: price,
+      listingId,
+      tokenId: session.token_id,
+      signer,
+    });
   } catch (err) {
     await sbFetch(`cerria_trade_sessions?id=eq.${encodeURIComponent(sessionId)}`, {
       method: 'PATCH',
@@ -757,7 +812,7 @@ async function executeSession(body: Record<string, unknown>): Promise<{
       payload: {
         ok: false,
         reason: 'chain_failed',
-        error: `Kai\u2019s purchase transaction failed: ${err instanceof Error ? err.message : String(err)}`,
+        error: `Kai’s Solana settlement transaction failed: ${err instanceof Error ? err.message : String(err)}`,
       },
     };
   }
@@ -770,14 +825,29 @@ async function executeSession(body: Record<string, unknown>): Promise<{
       status: 'settled',
       listing_id: listingId,
       agreed_price_respite: price,
-      tx_hash: txHash,
+      tx_hash: txSignature,
       settled_at: new Date().toISOString(),
     }),
   });
 
+  // Remove purchased listing from the Harbor Board
+  try {
+    await sbFetch(`cerria_fish_listings?listing_id=eq.${encodeURIComponent(listingId)}`, {
+      method: 'DELETE',
+    });
+  } catch {
+    // Non-blocking cleanup
+  }
+
   return {
     status: 200,
-    payload: { ok: true, txHash, priceRespite: price, tokenId: session.token_id },
+    payload: {
+      ok: true,
+      txSignature,
+      txHash: txSignature,
+      priceRespite: price,
+      tokenId: session.token_id,
+    },
   };
 }
 
@@ -789,7 +859,10 @@ export async function handleNpcTradeRequest(body: Record<string, unknown>): Prom
   try {
     if (action === 'create_session') return await createSession(body);
     if (action === 'execute') return await executeSession(body);
-    return { status: 400, payload: { ok: false, reason: 'bad_action', error: `Unsupported npc-trade action: ${action}` } };
+    return {
+      status: 400,
+      payload: { ok: false, reason: 'bad_action', error: `Unsupported npc-trade action: ${action}` },
+    };
   } catch (err) {
     return {
       status: 500,
@@ -802,16 +875,9 @@ export async function handleNpcTradeRequest(body: Record<string, unknown>): Prom
   }
 }
 
-const TRADE_ALLOWED_ORIGINS = [
-  'https://cettac1716.github.io',
-  'https://buddies-rouge.vercel.app',
-  'http://localhost:3000',
-  'http://localhost:5173',
-];
-
 export default async function handler(req: any, res: any): Promise<void> {
   const requestOrigin = String(req.headers?.origin || '');
-  if (TRADE_ALLOWED_ORIGINS.includes(requestOrigin)) {
+  if (ATTEST_ALLOWED_ORIGINS.includes(requestOrigin)) {
     res.setHeader('Access-Control-Allow-Origin', requestOrigin);
     res.setHeader('Vary', 'Origin');
   }

@@ -63,8 +63,8 @@ export const HANA_SMARTPHONE_TOUR_STEPS: readonly HanaSmartphoneTourStep[] = [
   },
   {
     targetId: 'contacts',
-    title: 'Online · Neighbors & Friends',
-    body: 'See who else is exploring Cerria right now, send or accept Friend Requests, and chat privately from anywhere in the city.',
+    title: 'Contacts · Friends & NPCs',
+    body: 'Manage your Friends, Friend Requests, and NPC work contacts—or search for any player by name or handle.',
   },
 ];
 
@@ -90,7 +90,7 @@ export const HANA_BOTTOM_DOCK_TOUR_STEPS: readonly HanaBottomDockTourStep[] = [
   {
     targetId: 'clock_weather',
     title: 'See You at West Plaza!',
-    body: 'City daylight and weather shift naturally as you explore. Come say hi to me at West Plaza whenever you are ready for your Welcome Pass!',
+    body: 'Once you say hi to me at West Plaza, your world syncs to the live city clock and you will join online neighbors exploring Cerria.',
     anchorClassName: 'left-4 right-4 sm:left-6 sm:right-6 bottom-24',
   },
 ];

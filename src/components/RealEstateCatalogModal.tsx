@@ -28,14 +28,21 @@ import {
   type MerchantCatalogItem,
 } from '../game/cerriaMerchantPricing';
 import { buildOriginalCerriaCatalogFurnitureMesh } from '../game/cerriaInteriorAssets';
-import { getNearBlocksNftTokenUrl } from '../game/cerriaUrbanScooterRules';
 import { soundEngine } from '../game/audio';
 import {
-  HOUSE_OWNERSHIP_PRICE_RESPITE,
-  NEAR_CONFIG,
-  getLastNearTransactionError,
-  getNearBlocksTxUrl,
-} from '../lib/nearClient';
+  DEFAULT_FALLBACK_SOL_USD,
+  SOLANA_CONFIG,
+  SOLANA_KNOWN_MINTS,
+  getSolscanTokenUrl,
+  getSolscanTxUrl,
+  respiteToSol,
+  respiteToUsd,
+} from '../lib/solanaConfig';
+import { fetchSolanaSimplePrices } from '../lib/coingecko';
+import { buildCerriaBlinkShareUrl } from '../lib/solanaPay';
+import { CoinGeckoAttributionBadge } from './CoinGeckoAttributionBadge';
+
+const HOUSE_OWNERSHIP_PRICE_RESPITE = 100;
 import type { DbPropertyListingRow } from '../lib/supabaseClient';
 import {
   getProjectedGroupBounds,
@@ -59,6 +66,7 @@ export interface RealEstateCatalogModalProps {
   respiteBalance: number;
   cercoinBalance: number;
   nearTestnetBalance?: number;
+  solUsdPrice?: number;
   walletConnected: boolean;
   playerNearAccount?: string;
   hasHouseOwnership?: boolean;
@@ -111,9 +119,9 @@ const HOUSE_SERIES_CATALOG: readonly HouseSeriesSpec[] = [
   {
     id: 'glass_modern',
     katalogCardId: 'buddies_glass_modern',
-    tokenId: 'nep171:house:glass_modern',
+    tokenId: 'sol:deed:glass_modern',
     title: 'Glass Modern House',
-    subtitle: 'NFT Property Deed · Model House',
+    subtitle: 'Solana Collectible Deed · Model House',
     location: 'Glass Walls & Zen Garden',
     description:
       'Glass-walled modern house wrapped around a private zen garden with lotus pond, bamboo grove, and maple shade, plus a full private cutaway studio inside.',
@@ -124,7 +132,7 @@ const HOUSE_SERIES_CATALOG: readonly HouseSeriesSpec[] = [
       { label: 'Plot Zoning', value: 'Private Residence Deed' },
       { label: 'Architecture', value: 'Glass Modern & Zen Garden' },
       { label: 'Studio Slots', value: '5 Custom Placements' },
-      { label: 'Settlement', value: 'NEAR Testnet NFT' },
+      { label: 'Settlement', value: 'Solana Collectible Deed' },
     ],
   },
 ] as const;
@@ -149,6 +157,7 @@ export const RealEstateCatalogModal: React.FC<RealEstateCatalogModalProps> = ({
   respiteBalance,
   cercoinBalance,
   nearTestnetBalance = 0,
+  solUsdPrice: solUsdPriceProp,
   walletConnected,
   playerNearAccount = '',
   hasHouseOwnership = false,
@@ -191,6 +200,32 @@ export const RealEstateCatalogModal: React.FC<RealEstateCatalogModalProps> = ({
   );
 
   const [isBuyingAsset, setIsBuyingAsset] = useState(false);
+  const [liveSolUsd, setLiveSolUsd] = useState<number>(
+    solUsdPriceProp && solUsdPriceProp > 0 ? solUsdPriceProp : DEFAULT_FALLBACK_SOL_USD,
+  );
+  useEffect(() => {
+    if (!isOpen) return;
+    if (solUsdPriceProp && solUsdPriceProp > 0) {
+      setLiveSolUsd(solUsdPriceProp);
+      return;
+    }
+    let cancelled = false;
+    void fetchSolanaSimplePrices(['solana'])
+      .then((map) => {
+        const usd = map.solana?.usd;
+        if (!cancelled && typeof usd === 'number' && Number.isFinite(usd) && usd > 0) {
+          setLiveSolUsd(usd);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen, solUsdPriceProp]);
+  const effectiveSolUsd =
+    solUsdPriceProp && solUsdPriceProp > 0 ? solUsdPriceProp : liveSolUsd;
+  const networkLabel =
+    SOLANA_CONFIG.cluster === 'devnet' ? 'Solana Devnet' : 'Solana Mainnet';
   const [actionFeedback, setActionFeedback] = useState<{
     ok: boolean;
     text: string;
@@ -551,9 +586,7 @@ export const RealEstateCatalogModal: React.FC<RealEstateCatalogModalProps> = ({
             : 'House Deed minted! Tap Go to Your House to step inside.',
         });
       } else {
-        const detail =
-          getLastNearTransactionError() ||
-          `Could not complete purchase. Ensure ${HOUSE_OWNERSHIP_PRICE_RESPITE} RESPITE and approve the transaction.`;
+        const detail = `Could not complete purchase. Ensure ${HOUSE_OWNERSHIP_PRICE_RESPITE} RESPITE and approve the transaction.`;
         setActionFeedback({ ok: false, text: detail });
       }
     } finally {
@@ -567,10 +600,9 @@ export const RealEstateCatalogModal: React.FC<RealEstateCatalogModalProps> = ({
   const selectedHouseLockedOther = Boolean(
     isHouseOwned && onChainHouseStyleLocked && !selectedHouseIsOwnedDeed,
   );
-  const houseNftExplorerUrl = getNearBlocksNftTokenUrl(
-    NEAR_CONFIG.nep245MultiTokenContractId,
-    selectedHouse.tokenId,
-    NEAR_CONFIG.network,
+  const houseNftExplorerUrl = getSolscanTokenUrl(
+    SOLANA_CONFIG.treasuryWallet || SOLANA_KNOWN_MINTS.WSOL,
+    SOLANA_CONFIG.cluster,
   );
 
   // Selected Furniture quote & state
@@ -605,10 +637,9 @@ export const RealEstateCatalogModal: React.FC<RealEstateCatalogModalProps> = ({
       (qaFreeBuyActive || selectedFurnitureItem.currency === 'CERCOIN' || walletConnected),
   );
   const furnitureNftExplorerUrl = selectedFurnitureItem
-    ? getNearBlocksNftTokenUrl(
-        NEAR_CONFIG.nep245MultiTokenContractId,
-        selectedFurnitureItem.tokenId,
-        NEAR_CONFIG.network,
+    ? getSolscanTokenUrl(
+        SOLANA_CONFIG.treasuryWallet || SOLANA_KNOWN_MINTS.WSOL,
+        SOLANA_CONFIG.cluster,
       )
     : '';
 
@@ -806,8 +837,8 @@ export const RealEstateCatalogModal: React.FC<RealEstateCatalogModalProps> = ({
                     Own a building form and place it on any rented city lot. Empty neutral interior with customizable rooftop sign.
                   </p>
                 </div>
-                <span className="px-3 py-1 rounded-full bg-emerald-500/15 border border-emerald-400/30 text-[11px] font-semibold text-emerald-300">
-                  Lot Rent: 50 RESPITE / 30 days
+                <span className="px-3 py-1 rounded-full bg-emerald-500/15 border border-emerald-400/30 text-[11px] font-semibold text-emerald-300 tabular-nums">
+                  Lot Rent: 50 RESPITE (≈ ${respiteToUsd(50).toFixed(2)} · {respiteToSol(50, effectiveSolUsd).toFixed(4)} SOL) / 30 days
                 </span>
               </div>
 
@@ -872,12 +903,20 @@ export const RealEstateCatalogModal: React.FC<RealEstateCatalogModalProps> = ({
                       </div>
 
                       <div className="px-4 pb-4 pt-2 flex items-center justify-between gap-2 border-t border-white/10">
-                        <div
-                          className={`text-base font-mono font-bold tabular-nums ${
-                            qaFreeBuyActive ? 'text-cyan-300' : 'text-white'
-                          }`}
-                        >
-                          {qaFreeBuyActive ? '0 RESPITE (QA)' : `${item.basePrice} RESPITE`}
+                        <div>
+                          <div
+                            className={`text-base font-mono font-bold tabular-nums ${
+                              qaFreeBuyActive ? 'text-cyan-300' : 'text-white'
+                            }`}
+                          >
+                            {qaFreeBuyActive ? '0 RESPITE (QA)' : `${item.basePrice} RESPITE`}
+                          </div>
+                          {!qaFreeBuyActive && (
+                            <div className="text-[10.5px] text-white/55 tabular-nums">
+                              ≈ ${respiteToUsd(item.basePrice).toFixed(2)} USD ·{' '}
+                              {respiteToSol(item.basePrice, effectiveSolUsd).toFixed(4)} SOL
+                            </div>
+                          )}
                         </div>
                         <button
                           type="button"
@@ -1008,33 +1047,62 @@ export const RealEstateCatalogModal: React.FC<RealEstateCatalogModalProps> = ({
                     </h3>
 
                     <div className="flex items-center justify-between gap-3 pt-0.5">
-                      <div
-                        data-testid="catalog-selected-house-price"
-                        className={`text-2xl font-mono font-bold tabular-nums whitespace-nowrap ${
-                          selectedHouseIsOwnedDeed
-                            ? 'text-emerald-300'
+                      <div>
+                        <div
+                          data-testid="catalog-selected-house-price"
+                          className={`text-2xl font-mono font-bold tabular-nums whitespace-nowrap ${
+                            selectedHouseIsOwnedDeed
+                              ? 'text-emerald-300'
+                              : qaFreeBuyActive
+                                ? 'text-cyan-300'
+                                : 'text-white'
+                          }`}
+                        >
+                          {selectedHouseIsOwnedDeed
+                            ? 'Owned Deed'
                             : qaFreeBuyActive
-                              ? 'text-cyan-300'
-                              : 'text-white'
-                        }`}
-                      >
-                        {selectedHouseIsOwnedDeed
-                          ? 'Owned Deed'
-                          : qaFreeBuyActive
-                            ? '0 RESPITE (QA Free)'
-                            : `${HOUSE_OWNERSHIP_PRICE_RESPITE} RESPITE`}
+                              ? '0 RESPITE (QA Free)'
+                              : `${HOUSE_OWNERSHIP_PRICE_RESPITE} RESPITE`}
+                        </div>
+                        {!selectedHouseIsOwnedDeed && !qaFreeBuyActive && (
+                          <div className="mt-0.5 flex items-center gap-2 flex-wrap">
+                            <span className="text-[11px] text-white/60 tabular-nums">
+                              ≈ ${respiteToUsd(HOUSE_OWNERSHIP_PRICE_RESPITE).toFixed(2)} USD ·{' '}
+                              {respiteToSol(HOUSE_OWNERSHIP_PRICE_RESPITE, effectiveSolUsd).toFixed(4)} SOL
+                            </span>
+                            <CoinGeckoAttributionBadge variant="coingecko" compact />
+                          </div>
+                        )}
                       </div>
-                      <a
-                        href={houseNftExplorerUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        aria-label={`View ${selectedHouse.title} NFT on NEAR Explorer`}
-                        onClick={() => soundEngine.playSoftTap()}
-                        className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/10 hover:bg-white/20 text-white/90 border border-white/15 text-[11px] font-semibold tracking-wide cursor-pointer transition-colors whitespace-nowrap shrink-0"
-                      >
-                        <span>NFT</span>
-                        <ExternalLink className="w-3 h-3" aria-hidden="true" />
-                      </a>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <a
+                          href={buildCerriaBlinkShareUrl({
+                            kind: 'listing',
+                            query: {
+                              item: selectedHouse.id,
+                              title: selectedHouse.title,
+                              amountUsdc: respiteToUsd(HOUSE_OWNERSHIP_PRICE_RESPITE).toFixed(2),
+                            },
+                          })}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-200 border border-emerald-400/35 text-[10.5px] font-semibold cursor-pointer transition-colors whitespace-nowrap"
+                        >
+                          <span>Share Blink</span>
+                          <ExternalLink className="w-3 h-3" aria-hidden="true" />
+                        </a>
+                        <a
+                          href={houseNftExplorerUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          aria-label={`View ${selectedHouse.title} on Solscan`}
+                          onClick={() => soundEngine.playSoftTap()}
+                          className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/10 hover:bg-white/20 text-white/90 border border-white/15 text-[11px] font-semibold tracking-wide cursor-pointer transition-colors whitespace-nowrap shrink-0"
+                        >
+                          <span>Solscan</span>
+                          <ExternalLink className="w-3 h-3" aria-hidden="true" />
+                        </a>
+                      </div>
                     </div>
 
                     <p className="text-xs sm:text-sm text-white/65 leading-relaxed">
@@ -1171,11 +1239,17 @@ export const RealEstateCatalogModal: React.FC<RealEstateCatalogModalProps> = ({
                       >
                         <Coins className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                         <span>
-                          {nearTestnetBalance >= 0.25
-                            ? `Need ${HOUSE_OWNERSHIP_PRICE_RESPITE} RESPITE? Open Wallet to Swap NEAR → RESPITE`
-                            : 'Open Wallet & Swap NEAR → RESPITE'}
+                          {nearTestnetBalance >= 0.05
+                            ? `Need ${HOUSE_OWNERSHIP_PRICE_RESPITE} RESPITE? Open Wallet to Swap SOL / USDC → RESPITE`
+                            : 'Open Wallet & Swap SOL / USDC → RESPITE'}
                         </span>
                       </button>
+                    )}
+                    {!qaFreeBuyActive && !selectedHouseIsOwnedDeed && (
+                      <p className="text-[10.5px] text-white/50 text-center">
+                        Confirming signs a real {networkLabel} on-chain transaction · Verifiable
+                        Solscan receipt.
+                      </p>
                     )}
                   </div>
                 </div>
@@ -1374,19 +1448,30 @@ export const RealEstateCatalogModal: React.FC<RealEstateCatalogModalProps> = ({
                     </h3>
 
                     <div className="flex items-center justify-between gap-3 pt-0.5">
-                      <div
-                        data-testid="catalog-selected-furniture-price"
-                        className={`text-2xl font-mono font-bold tabular-nums whitespace-nowrap ${
-                          qaFreeBuyActive ? 'text-cyan-300' : 'text-white'
-                        }`}
-                      >
-                        {qaFreeBuyActive
-                          ? `0 ${selectedFurnitureItem.currency} (QA Free)`
-                          : `${furnitureQuote.buyPrice} ${
-                              selectedFurnitureItem.currency === 'RESPITE'
-                                ? 'RESPITE'
-                                : selectedFurnitureItem.currency
-                            }`}
+                      <div>
+                        <div
+                          data-testid="catalog-selected-furniture-price"
+                          className={`text-2xl font-mono font-bold tabular-nums whitespace-nowrap ${
+                            qaFreeBuyActive ? 'text-cyan-300' : 'text-white'
+                          }`}
+                        >
+                          {qaFreeBuyActive
+                            ? `0 ${selectedFurnitureItem.currency} (QA Free)`
+                            : `${furnitureQuote.buyPrice} ${
+                                selectedFurnitureItem.currency === 'RESPITE'
+                                  ? 'RESPITE'
+                                  : selectedFurnitureItem.currency
+                              }`}
+                        </div>
+                        {!qaFreeBuyActive && selectedFurnitureItem.currency === 'RESPITE' && (
+                          <div className="mt-0.5 flex items-center gap-2 flex-wrap">
+                            <span className="text-[11px] text-white/60 tabular-nums">
+                              ≈ ${respiteToUsd(furnitureQuote.buyPrice).toFixed(2)} USD ·{' '}
+                              {respiteToSol(furnitureQuote.buyPrice, effectiveSolUsd).toFixed(4)} SOL
+                            </span>
+                            <CoinGeckoAttributionBadge variant="coingecko" compact />
+                          </div>
+                        )}
                       </div>
 
                       {selectedFurnitureItem.isNft && (
@@ -1394,11 +1479,11 @@ export const RealEstateCatalogModal: React.FC<RealEstateCatalogModalProps> = ({
                           href={furnitureNftExplorerUrl}
                           target="_blank"
                           rel="noopener noreferrer"
-                          aria-label={`View ${selectedFurnitureItem.name} NFT on NEAR Explorer`}
+                          aria-label={`View ${selectedFurnitureItem.name} on Solscan`}
                           onClick={() => soundEngine.playSoftTap()}
                           className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/10 hover:bg-white/20 text-white/90 border border-white/15 text-[11px] font-semibold tracking-wide cursor-pointer transition-colors whitespace-nowrap shrink-0"
                         >
-                          <span>NFT</span>
+                          <span>Solscan</span>
                           <ExternalLink className="w-3 h-3" aria-hidden="true" />
                         </a>
                       )}
@@ -1453,13 +1538,13 @@ export const RealEstateCatalogModal: React.FC<RealEstateCatalogModalProps> = ({
                         <a
                           href={
                             lastTxReceipt.explorerUrl ||
-                            getNearBlocksTxUrl(lastTxReceipt.txHash, 'testnet')
+                            getSolscanTxUrl(lastTxReceipt.txHash)
                           }
                           target="_blank"
                           rel="noopener noreferrer"
                           className="text-sky-300 hover:text-sky-200 underline font-mono"
                         >
-                          View Tx on NearBlocks ↗
+                          View Tx on Solscan ↗
                         </a>
                       </div>
                     )}
@@ -1551,9 +1636,15 @@ export const RealEstateCatalogModal: React.FC<RealEstateCatalogModalProps> = ({
                       >
                         <Coins className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                         <span>
-                          Need {selectedFurnitureItem.currency}? Open Wallet to Swap NEAR → RESPITE
+                          Need {selectedFurnitureItem.currency}? Open Wallet to Swap SOL / USDC → RESPITE
                         </span>
                       </button>
+                    )}
+                    {!qaFreeBuyActive && selectedFurnitureItem.currency === 'RESPITE' && (
+                      <p className="text-[10.5px] text-white/50 text-center">
+                        Confirming signs a real {networkLabel} on-chain transaction · Verifiable
+                        Solscan receipt.
+                      </p>
                     )}
                   </div>
                 </div>
@@ -1721,7 +1812,7 @@ export const RealEstateCatalogModal: React.FC<RealEstateCatalogModalProps> = ({
                   <div className="p-3.5 rounded-2xl bg-white/[0.06] border border-white/15 shadow-sm flex items-center justify-between gap-3 text-xs font-medium text-white/75">
                     <div className="flex items-center gap-2">
                       <LogIn className="w-4 h-4 text-sky-400 shrink-0" aria-hidden="true" />
-                      <span>Sign in with your NEAR wallet to list or buy properties.</span>
+                      <span>Sign in with your Solana wallet to list or buy properties.</span>
                     </div>
                     <button
                       type="button"
@@ -1754,7 +1845,7 @@ export const RealEstateCatalogModal: React.FC<RealEstateCatalogModalProps> = ({
                           <div className="text-xs font-semibold truncate text-white">
                             Private House Deed
                           </div>
-                          <div className="text-[11px] text-white/55">NEP-171 Property Deed</div>
+                          <div className="text-[11px] text-white/55">Solana Property Deed</div>
                         </div>
                         <div className="flex items-center gap-1.5 shrink-0">
                           <input
@@ -1993,9 +2084,15 @@ export const RealEstateCatalogModal: React.FC<RealEstateCatalogModalProps> = ({
                             </div>
 
                             <div className="mt-auto pt-2.5 border-t border-white/10 flex items-center justify-between gap-2">
-                              <span className="text-sm font-mono font-bold text-white tabular-nums">
-                                {listing.price_respite} RESPITE
-                              </span>
+                              <div>
+                                <div className="text-sm font-mono font-bold text-white tabular-nums">
+                                  {listing.price_respite} RESPITE
+                                </div>
+                                <div className="text-[10px] text-white/50 tabular-nums">
+                                  ≈ ${respiteToUsd(listing.price_respite).toFixed(2)} ·{' '}
+                                  {respiteToSol(listing.price_respite, effectiveSolUsd).toFixed(4)} SOL
+                                </div>
+                              </div>
 
                               {listing.status === 'paid' ? (
                                 isMine ? (

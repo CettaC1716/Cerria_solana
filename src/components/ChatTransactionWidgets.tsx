@@ -29,16 +29,54 @@ import {
 } from '../game/cerriaMerchantPricing';
 import { soundEngine } from '../game/audio';
 import { HanaTesterPassCard } from './HanaTesterPassCard';
+import { CoinGeckoAttributionBadge } from './CoinGeckoAttributionBadge';
 import {
-  HOUSE_OWNERSHIP_PRICE_RESPITE,
-  RESPITE_NEP141_METADATA,
-  getLastNearTransactionError,
-  getNearBlocksTxUrl,
-  isActiveWalletReadOnlyObserver,
-  isCitizenSubAccountId,
-  type NearRespiteSwapReceipt,
-} from '../lib/nearClient';
+  DEFAULT_FALLBACK_SOL_USD,
+  DEFAULT_RESPITE_USD_ANCHOR,
+  SOLANA_CONFIG,
+  computeRespitePerSol,
+  formatShortSolanaAddress,
+  getSolscanTxUrl,
+  isValidSolanaAddress,
+  respiteToSol,
+  respiteToUsd,
+} from '../lib/solanaConfig';
+import { fetchSolanaSimplePrices } from '../lib/coingecko';
 import { Furniture3dThumbnail } from './Furniture3dThumbnail';
+
+const HOUSE_OWNERSHIP_PRICE_RESPITE = 100;
+
+function useLiveSolUsdPrice(solUsdPriceProp?: number): number {
+  const [liveSolUsd, setLiveSolUsd] = useState<number>(
+    solUsdPriceProp && solUsdPriceProp > 0 ? solUsdPriceProp : DEFAULT_FALLBACK_SOL_USD,
+  );
+  useEffect(() => {
+    if (solUsdPriceProp && solUsdPriceProp > 0) {
+      setLiveSolUsd(solUsdPriceProp);
+      return;
+    }
+    let cancelled = false;
+    void fetchSolanaSimplePrices(['solana'])
+      .then((map) => {
+        const usd = map.solana?.usd;
+        if (!cancelled && typeof usd === 'number' && Number.isFinite(usd) && usd > 0) {
+          setLiveSolUsd(usd);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [solUsdPriceProp]);
+  return solUsdPriceProp && solUsdPriceProp > 0 ? solUsdPriceProp : liveSolUsd;
+}
+
+export interface InlineSwapReceipt {
+  txHash?: string;
+  nearAmount?: number;
+  solAmount?: number;
+  respiteAmount: number;
+}
 
 export interface ChatTxSharedProps {
   merchantLocation: MerchantLocationId;
@@ -47,6 +85,7 @@ export interface ChatTxSharedProps {
   cercoinBalance: number;
   respiteBalance: number;
   nearTestnetBalance: number;
+  solUsdPrice?: number;
   walletConnected: boolean;
   hasHouseOwnership: boolean;
   hanaWelcomeNearClaimed: boolean;
@@ -63,7 +102,7 @@ export interface ChatTxSharedProps {
   onSwapNearAndRespite?: (
     direction: 'near_to_respite' | 'respite_to_near',
     inputAmount: number,
-  ) => Promise<NearRespiteSwapReceipt | null> | NearRespiteSwapReceipt | null | void;
+  ) => Promise<InlineSwapReceipt | null> | InlineSwapReceipt | null | void;
   onInvestInMerchant: () => void;
   onBuyMerchantItem: (
     item: MerchantCatalogItem,
@@ -256,10 +295,11 @@ export function InlineExchangePanel({
   );
 }
 
-/** Shared inline NEAR -> RESPITE swap widget used in Exchange Quick View & Quick Shop Modal. */
+/** Shared inline SOL -> RESPITE swap widget used in Exchange Quick View & Quick Shop Modal. */
 export function InlineSwapNearPanel({
   nearTestnetBalance,
   respiteBalance,
+  solUsdPrice,
   walletConnected,
   playerNearAccount,
   initialNearAmount,
@@ -269,6 +309,7 @@ export function InlineSwapNearPanel({
 }: {
   nearTestnetBalance: number;
   respiteBalance: number;
+  solUsdPrice?: number;
   walletConnected: boolean;
   playerNearAccount: string;
   initialNearAmount?: number | null;
@@ -276,13 +317,16 @@ export function InlineSwapNearPanel({
   onConnectWallet?: () => void;
   onNotifySpeech: (text: string) => void;
 }) {
-  const ratePerNear = RESPITE_NEP141_METADATA.rateRespitePerNear;
+  const effectiveSolUsd = useLiveSolUsdPrice(solUsdPrice);
+  const ratePerSol = computeRespitePerSol(effectiveSolUsd);
+  const networkLabel =
+    SOLANA_CONFIG.cluster === 'devnet' ? 'Solana Devnet' : 'Solana Mainnet';
   const [nearInputStr, setNearInputStr] = useState<string>(() =>
-    String(initialNearAmount && initialNearAmount > 0 ? initialNearAmount : 0.25),
+    String(initialNearAmount && initialNearAmount > 0 ? initialNearAmount : 0.01),
   );
   const [busy, setBusy] = useState(false);
   const [errMsg, setErrMsg] = useState<string | null>(null);
-  const [receipt, setReceipt] = useState<NearRespiteSwapReceipt | null>(null);
+  const [receipt, setReceipt] = useState<InlineSwapReceipt | null>(null);
 
   useEffect(() => {
     if (initialNearAmount && initialNearAmount > 0) {
@@ -291,30 +335,32 @@ export function InlineSwapNearPanel({
     }
   }, [initialNearAmount]);
 
-  const parsedNear = Math.max(0, Number(nearInputStr) || 0);
-  const respiteOut = Math.floor(parsedNear * ratePerNear);
-  const isReadOnlyWallet =
-    walletConnected &&
-    isActiveWalletReadOnlyObserver() &&
-    !isCitizenSubAccountId(playerNearAccount);
+  const parsedSol = Math.max(0, Number(nearInputStr) || 0);
+  const respiteOut = Math.floor(parsedSol * ratePerSol);
   const exceedsBalance =
-    walletConnected && !isReadOnlyWallet && nearTestnetBalance > 0 && parsedNear > nearTestnetBalance;
+    walletConnected && nearTestnetBalance > 0 && parsedSol > nearTestnetBalance;
   const canSwap =
     walletConnected &&
     !busy &&
-    !isReadOnlyWallet &&
-    parsedNear >= 0.0025 &&
+    parsedSol >= 0.001 &&
     respiteOut >= 1 &&
     !exceedsBalance;
+  const walletLabel = isValidSolanaAddress(playerNearAccount)
+    ? formatShortSolanaAddress(playerNearAccount, 4, 4)
+    : playerNearAccount;
 
   return (
     <div className="space-y-2.5">
       <div className="flex items-center justify-between gap-2 text-[11px] font-medium text-slate-500 flex-wrap">
         <span>
-          Rate: <strong className="text-violet-600">1 NEAR = {ratePerNear} RESPITE</strong>
+          <strong className="text-violet-600">
+            1 RESPITE = ${DEFAULT_RESPITE_USD_ANCHOR.toFixed(2)} · 1 SOL ≈{' '}
+            {ratePerSol.toLocaleString()} RESPITE
+          </strong>{' '}
+          (Live CoinGecko)
         </span>
         <span>
-          {respiteBalance.toLocaleString()} RESPITE · {nearTestnetBalance.toFixed(2)} NEAR
+          {respiteBalance.toLocaleString()} RESPITE · {nearTestnetBalance.toFixed(4)} SOL
         </span>
       </div>
 
@@ -323,7 +369,7 @@ export function InlineSwapNearPanel({
       ) : (
         <>
           <div className="flex items-center gap-1.5 flex-wrap">
-            {(['0.05', '0.25', '0.50', '1'] as const).map((preset) => (
+            {(['0.005', '0.01', '0.05', '0.1'] as const).map((preset) => (
               <button
                 key={preset}
                 type="button"
@@ -334,7 +380,7 @@ export function InlineSwapNearPanel({
                 }}
                 className="px-2.5 py-1 rounded-full bg-violet-50 hover:bg-violet-100 text-violet-700 border border-violet-200/80 text-[10px] font-semibold cursor-pointer transition-colors"
               >
-                {preset} NEAR
+                {preset} SOL
               </button>
             ))}
           </div>
@@ -342,19 +388,19 @@ export function InlineSwapNearPanel({
           <div className="flex items-center gap-2 flex-wrap">
             <input
               type="number"
-              min={0.0025}
-              step={0.01}
+              min={0.001}
+              step={0.005}
               value={nearInputStr}
               onChange={(e) => {
                 setNearInputStr(e.target.value);
                 setErrMsg(null);
               }}
               onKeyDown={(e) => e.stopPropagation()}
-              aria-label="NEAR amount to swap"
+              aria-label="SOL amount to swap"
               className="w-28 px-3 py-1.5 rounded-xl bg-slate-50 text-slate-900 border border-slate-200/90 text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-violet-400 focus:bg-white"
             />
             <span className="text-xs font-semibold text-violet-600">
-              -&gt; +{respiteOut} R
+              -&gt; +{respiteOut.toLocaleString()} R (≈ ${respiteToUsd(respiteOut).toFixed(2)} USD)
             </span>
             <button
               type="button"
@@ -367,14 +413,14 @@ export function InlineSwapNearPanel({
                 setReceipt(null);
                 setBusy(true);
                 try {
-                  const res = await onSwapNearAndRespite?.('near_to_respite', parsedNear);
+                  const res = await onSwapNearAndRespite?.('near_to_respite', parsedSol);
                   if (res) {
                     setReceipt(res);
                     onNotifySpeech(
-                      `Swap complete! Swapped ${parsedNear} NEAR for +${respiteOut} RESPITE.`,
+                      `Swap complete! Swapped ${parsedSol} SOL for +${respiteOut.toLocaleString()} RESPITE (${walletLabel}).`,
                     );
                   } else {
-                    const detail = getLastNearTransactionError() || 'Swap failed or was cancelled.';
+                    const detail = 'Swap failed or was cancelled.';
                     setErrMsg(detail);
                     onNotifySpeech(detail);
                   }
@@ -392,14 +438,14 @@ export function InlineSwapNearPanel({
             </button>
           </div>
 
-          {isReadOnlyWallet && (
-            <div className="px-3 py-1.5 rounded-xl bg-amber-50 border border-amber-200/80 text-[11px] font-medium text-amber-800">
-              View-only wallet mode is active ({playerNearAccount}). Switch to your own account to swap.
-            </div>
-          )}
+          <div className="flex items-center justify-between gap-2 text-[10px] text-slate-500">
+            <span>Signs real {networkLabel} tx · Solscan receipt · Fee &lt; $0.001</span>
+            <CoinGeckoAttributionBadge variant="coingecko" theme="light" compact />
+          </div>
+
           {exceedsBalance && (
             <div className="px-3 py-1.5 rounded-xl bg-rose-50 border border-rose-200/80 text-[11px] font-medium text-rose-700">
-              Not enough NEAR ({nearTestnetBalance.toFixed(2)} NEAR available).
+              Not enough SOL ({nearTestnetBalance.toFixed(3)} SOL available).
             </div>
           )}
           {errMsg && (
@@ -410,16 +456,16 @@ export function InlineSwapNearPanel({
           {receipt && (
             <div className="px-3 py-1.5 rounded-xl bg-emerald-50 border border-emerald-200/80 text-[11px] font-medium text-emerald-800 flex items-center justify-between gap-2">
               <span>
-                Swapped {receipt.nearAmount} NEAR -&gt; +{receipt.respiteAmount} RESPITE
+                Swapped {receipt.solAmount ?? receipt.nearAmount ?? parsedSol} SOL -&gt; +{receipt.respiteAmount} RESPITE
               </span>
               {receipt.txHash && (
                 <a
-                  href={getNearBlocksTxUrl(receipt.txHash, 'testnet')}
+                  href={getSolscanTxUrl(receipt.txHash)}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="text-sky-600 hover:text-sky-700 underline font-mono shrink-0"
                 >
-                  Receipt
+                  Solscan
                 </a>
               )}
             </div>
@@ -430,11 +476,14 @@ export function InlineSwapNearPanel({
   );
 }
 
+export const InlineSolanaSwapPanel = InlineSwapNearPanel;
+
 /** Shared inline Private House purchase panel for Exchange Quick View & modal. */
 export function InlineHouseDealPanel({
   walletConnected,
   hasHouseOwnership,
   respiteBalance,
+  solUsdPrice,
   houseArchitectureStyle,
   ownedHouseStyle = null,
   onChainHouseStyleLocked = false,
@@ -450,6 +499,7 @@ export function InlineHouseDealPanel({
   walletConnected: boolean;
   hasHouseOwnership: boolean;
   respiteBalance: number;
+  solUsdPrice?: number;
   houseArchitectureStyle: 'glass_modern';
   ownedHouseStyle?: 'glass_modern' | null;
   onChainHouseStyleLocked?: boolean;
@@ -465,6 +515,9 @@ export function InlineHouseDealPanel({
   onSwitchToSwapNear: (suggestedNear: number) => void;
   onNotifySpeech: (text: string) => void;
 }) {
+  const effectiveSolUsd = useLiveSolUsdPrice(solUsdPrice);
+  const networkLabel =
+    SOLANA_CONFIG.cluster === 'devnet' ? 'Solana Devnet' : 'Solana Mainnet';
   const isOwned = Boolean(walletConnected && hasHouseOwnership);
   const effectiveOwnedStyle = isOwned ? ownedHouseStyle ?? houseArchitectureStyle : null;
   const [selectedStyle, setSelectedStyle] = useState<'glass_modern'>(
@@ -485,9 +538,11 @@ export function InlineHouseDealPanel({
   const isViewingOwnedStyle = isOwned && effectiveOwnedStyle === selectedStyle;
   const deficitRespite = Math.max(0, HOUSE_OWNERSHIP_PRICE_RESPITE - respiteBalance);
   const neededNear = Math.max(
-    0.05,
-    Math.ceil((deficitRespite / RESPITE_NEP141_METADATA.rateRespitePerNear) * 100) / 100,
+    0.005,
+    Math.ceil(respiteToSol(deficitRespite, effectiveSolUsd) * 1000) / 1000,
   );
+  const houseUsd = respiteToUsd(HOUSE_OWNERSHIP_PRICE_RESPITE);
+  const houseSol = respiteToSol(HOUSE_OWNERSHIP_PRICE_RESPITE, effectiveSolUsd);
 
   return (
     <div className="space-y-2.5">
@@ -514,11 +569,17 @@ export function InlineHouseDealPanel({
         ))}
       </div>
 
-      <div className="flex items-center justify-between gap-2 text-[11px] font-medium text-slate-500">
+      <div className="flex items-center justify-between gap-2 text-[11px] font-medium text-slate-500 flex-wrap">
         <span>
-          Price: <strong className="text-violet-600">{HOUSE_OWNERSHIP_PRICE_RESPITE} RESPITE</strong>
+          Price: <strong className="text-violet-600">{HOUSE_OWNERSHIP_PRICE_RESPITE} RESPITE</strong>{' '}
+          <span className="text-[10px] text-slate-400">
+            (≈ ${houseUsd.toFixed(2)} USD · {houseSol.toFixed(4)} SOL)
+          </span>
         </span>
         <span>Your balance: {respiteBalance.toLocaleString()} R</span>
+      </div>
+      <div className="text-[10px] text-slate-500">
+        Confirming signs a real {networkLabel} on-chain tx with a Solscan receipt.
       </div>
 
       {!walletConnected ? (
@@ -548,7 +609,7 @@ export function InlineHouseDealPanel({
               className="px-3 py-1.5 rounded-full bg-violet-100 hover:bg-violet-200 text-violet-800 border border-violet-200/80 text-[11px] font-semibold cursor-pointer inline-flex items-center gap-1 transition-colors"
             >
               <ArrowRightLeft className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>Swap {neededNear} NEAR</span>
+              <span>Swap {neededNear} SOL</span>
             </button>
           )}
           {isOwned ? (
@@ -609,7 +670,6 @@ export function InlineHouseDealPanel({
                     onNotifySpeech(msg);
                   } else {
                     const detail =
-                      getLastNearTransactionError() ||
                       'Could not buy House. Check RESPITE balance and confirm the wallet prompt.';
                     setFeedback({ ok: false, text: detail });
                     onNotifySpeech(detail);
@@ -651,6 +711,7 @@ function InlineCatalogItemPanel({
   marketState,
   cercoinBalance,
   respiteBalance,
+  solUsdPrice,
   walletConnected,
   hasHouseOwnership,
   ownedItemIds,
@@ -666,6 +727,7 @@ function InlineCatalogItemPanel({
   marketState: MerchantAgentMarketState;
   cercoinBalance: number;
   respiteBalance: number;
+  solUsdPrice?: number;
   walletConnected: boolean;
   hasHouseOwnership: boolean;
   ownedItemIds: string[];
@@ -677,6 +739,9 @@ function InlineCatalogItemPanel({
   onNeedFundsSwitch: (currency: 'CERCOIN' | 'RESPITE', neededAmount: number) => void;
   onNotifySpeech: (text: string) => void;
 }) {
+  const effectiveSolUsd = useLiveSolUsdPrice(solUsdPrice);
+  const networkLabel =
+    SOLANA_CONFIG.cluster === 'devnet' ? 'Solana Devnet' : 'Solana Mainnet';
   const quote = evaluateMerchantItemQuote(marketState, item);
   const isOwned = ownedItemIds.includes(item.id);
   const balance = item.currency === 'CERCOIN' ? cercoinBalance : respiteBalance;
@@ -724,11 +789,22 @@ function InlineCatalogItemPanel({
             <span className={item.currency === 'CERCOIN' ? 'text-sky-600' : 'text-violet-600'}>
               {quote.buyPrice} {item.currency}
             </span>
+            {item.currency === 'RESPITE' && (
+              <span className="text-[10px] text-slate-500 font-medium tabular-nums">
+                ≈ ${respiteToUsd(quote.buyPrice).toFixed(2)} USD ·{' '}
+                {respiteToSol(quote.buyPrice, effectiveSolUsd).toFixed(4)} SOL
+              </span>
+            )}
             <span className="text-slate-400 font-medium">Stock {quote.stock}</span>
             <span className="text-slate-400 font-medium">
               Balance: {balance.toLocaleString()} {item.currency}
             </span>
           </div>
+          {item.currency === 'RESPITE' && (
+            <div className="text-[10px] text-slate-500">
+              Signs real {networkLabel} tx · Verifiable Solscan receipt
+            </div>
+          )}
         </div>
       </div>
 
@@ -837,7 +913,7 @@ function InlineCatalogItemPanel({
           <span>{feedback.text}</span>
           {feedback.txHash && (
             <a
-              href={feedback.explorerUrl || getNearBlocksTxUrl(feedback.txHash, 'testnet')}
+              href={feedback.explorerUrl || getSolscanTxUrl(feedback.txHash)}
               target="_blank"
               rel="noopener noreferrer"
               className="text-sky-600 hover:text-sky-700 underline font-mono shrink-0"
@@ -1058,7 +1134,7 @@ export const ChatActionCard: React.FC<
 
   const titleByKind: Record<NpcChatTransactionIntent['kind'], string> = {
     exchange_cerbuck_cercoin: 'In-chat exchange · CerBucks -> CerCoins',
-    swap_near_respite: 'In-chat swap · NEAR -> RESPITE',
+    swap_near_respite: 'In-chat swap · SOL -> RESPITE',
     buy_house: 'In-chat house deal',
     buy_catalog_item: matchedItem ? `Quick buy · ${matchedItem.name}` : 'Quick item deal',
     browse_catalog: 'Quick shop ready',
@@ -1139,6 +1215,7 @@ export const ChatActionCard: React.FC<
         <InlineSwapNearPanel
           nearTestnetBalance={props.nearTestnetBalance}
           respiteBalance={props.respiteBalance}
+          solUsdPrice={props.solUsdPrice}
           walletConnected={props.walletConnected}
           playerNearAccount={props.playerNearAccount}
           initialNearAmount={intent.suggestedNearAmount}
@@ -1153,6 +1230,7 @@ export const ChatActionCard: React.FC<
           walletConnected={props.walletConnected}
           hasHouseOwnership={props.hasHouseOwnership}
           respiteBalance={props.respiteBalance}
+          solUsdPrice={props.solUsdPrice}
           houseArchitectureStyle={props.houseArchitectureStyle}
           ownedHouseStyle={props.ownedHouseStyle}
           onChainHouseStyleLocked={props.onChainHouseStyleLocked}
@@ -1175,6 +1253,7 @@ export const ChatActionCard: React.FC<
           marketState={props.marketState}
           cercoinBalance={props.cercoinBalance}
           respiteBalance={props.respiteBalance}
+          solUsdPrice={props.solUsdPrice}
           walletConnected={props.walletConnected}
           hasHouseOwnership={props.hasHouseOwnership}
           ownedItemIds={props.ownedItemIds}
@@ -1192,11 +1271,11 @@ export const ChatActionCard: React.FC<
                 suggestedCerbuckAmount: packetsNeeded * q.cerbuckCostFor10Cercoin,
               });
             } else {
-              const nearNeeded =
-                Math.ceil((neededAmount / RESPITE_NEP141_METADATA.rateRespitePerNear) * 100) / 100;
+              const solNeeded =
+                Math.ceil(respiteToSol(neededAmount, props.solUsdPrice) * 1000) / 1000;
               onChangeIntent({
                 kind: 'swap_near_respite',
-                suggestedNearAmount: Math.max(0.05, nearNeeded),
+                suggestedNearAmount: Math.max(0.005, solNeeded),
               });
             }
           }}
@@ -1273,8 +1352,9 @@ export const ChatActionCard: React.FC<
           claimed={props.hanaWelcomeNearClaimed}
           onConnectWallet={props.onConnectWallet}
           onClaim={props.onClaimHanaWelcomeNear}
-          onAfterClaimSuccess={({ amountNear }) => {
-            const msg = `Sent! Check your Wallet — +${amountNear.toFixed(2)} NEAR, +350 CerCoins & +1,000 CerBucks are ready to spend!`;
+          onAfterClaimSuccess={({ amountNear, amountSol }) => {
+            const credited = amountSol ?? amountNear;
+            const msg = `Sent! Check your Wallet — +${credited.toFixed(2)} SOL, +350 CerCoins & +1,000 CerBucks are ready to spend!`;
             props.onNotifySpeech(msg);
           }}
         />
@@ -1297,6 +1377,9 @@ export const ChatActionCard: React.FC<
  */
 export const QuickShopItemsPanel: React.FC<ChatTxSharedProps> = (props) => {
   const { merchantLocation } = props;
+  const effectiveSolUsd = useLiveSolUsdPrice(props.solUsdPrice);
+  const networkLabel =
+    SOLANA_CONFIG.cluster === 'devnet' ? 'Solana Devnet' : 'Solana Mainnet';
   const [itemFeedback, setItemFeedback] = useState<{
     ok: boolean;
     text: string;
@@ -1327,7 +1410,7 @@ export const QuickShopItemsPanel: React.FC<ChatTxSharedProps> = (props) => {
             <a
               href={
                 itemFeedback.explorerUrl ||
-                getNearBlocksTxUrl(itemFeedback.txHash, 'testnet')
+                getSolscanTxUrl(itemFeedback.txHash)
               }
               target="_blank"
               rel="noopener noreferrer"
@@ -1382,8 +1465,15 @@ export const QuickShopItemsPanel: React.FC<ChatTxSharedProps> = (props) => {
                   <div className="text-xs font-semibold text-slate-900 truncate">
                     {item.name}
                   </div>
-                  <div className="text-[10.5px] font-medium text-slate-500 mt-0.5">
+                  <div className="text-[10.5px] font-medium text-slate-500 mt-0.5 tabular-nums">
                     {quote.buyPrice} {item.currency} · Stock {quote.stock}
+                    {item.currency === 'RESPITE' && (
+                      <div className="text-[9.5px] text-slate-400">
+                        ≈ ${respiteToUsd(quote.buyPrice).toFixed(2)} ·{' '}
+                        {respiteToSol(quote.buyPrice, effectiveSolUsd).toFixed(4)} SOL ·{' '}
+                        {networkLabel}
+                      </div>
+                    )}
                   </div>
                 </div>
               </div>
@@ -1597,11 +1687,12 @@ export const QuickShopChatModal: React.FC<
               <div className="p-4 rounded-2xl bg-white text-slate-900 border border-slate-200/70 shadow-sm space-y-2.5">
                 <div className="text-xs font-semibold text-violet-600 flex items-center gap-1.5">
                   <Sparkles className="w-4 h-4" aria-hidden="true" />
-                  <span>Swap NEAR -&gt; RESPITE</span>
+                  <span>Swap SOL / USDC -&gt; RESPITE</span>
                 </div>
                 <InlineSwapNearPanel
                   nearTestnetBalance={props.nearTestnetBalance}
                   respiteBalance={props.respiteBalance}
+                  solUsdPrice={props.solUsdPrice}
                   walletConnected={props.walletConnected}
                   playerNearAccount={props.playerNearAccount}
                   initialNearAmount={swapNearOverride}
@@ -1623,6 +1714,7 @@ export const QuickShopChatModal: React.FC<
                 walletConnected={props.walletConnected}
                 hasHouseOwnership={props.hasHouseOwnership}
                 respiteBalance={props.respiteBalance}
+                solUsdPrice={props.solUsdPrice}
                 houseArchitectureStyle={props.houseArchitectureStyle}
                 ownedHouseStyle={props.ownedHouseStyle}
                 onChainHouseStyleLocked={props.onChainHouseStyleLocked}

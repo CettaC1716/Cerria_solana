@@ -49,14 +49,18 @@ export const PinAnchoredInteractionMenu: React.FC<PinAnchoredInteractionMenuProp
     if (isOpen) {
       openedAtRef.current = performance.now();
       canConfirmWithKeyERef.current = false;
-      // Default highlight to primary Talk/Start action if present, otherwise first option
-      const defaultIdx = itemsRef.current.findIndex(
-        (it) =>
-          it.id === 'talk_merchant' ||
-          it.id === 'talk_citizen' ||
-          it.id === 'whisper_player' ||
-          it.id === 'start_work',
-      );
+      // Default highlight to Express Delivery handoff or primary Talk/Start action if present, otherwise first option
+      const deliverIdx = itemsRef.current.findIndex((it) => it.id === 'deliver_order');
+      const defaultIdx =
+        deliverIdx >= 0
+          ? deliverIdx
+          : itemsRef.current.findIndex(
+              (it) =>
+                it.id === 'talk_merchant' ||
+                it.id === 'talk_citizen' ||
+                it.id === 'whisper_player' ||
+                it.id === 'start_work',
+            );
       const nextIdx = defaultIdx >= 0 ? defaultIdx : 0;
       selectedIndexRef.current = nextIdx;
       setSelectedIndex(nextIdx);

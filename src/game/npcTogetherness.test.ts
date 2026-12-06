@@ -10,12 +10,16 @@ import {
   CITY_LIFE_ANCHORS,
   CURATED_NPC_PAIR_POSES,
   ELECTRIC_SCOOTER_PASSENGER_SPEC,
+  NPC_SURPRISE_DETOUR_POOLS,
   RIDE_PASSENGER_HUG_POSE_SPEC,
   applyScooterPillionHugPose,
   computeScooterPassengerTransform,
   getCityLifeAnchor,
   getTimeSlotWindowForHour,
   isHourInScheduleSlot,
+  resolveNpcDailySurpriseDetour,
+  resolveNpcLiveRoutineStatus,
+  resolveNpcScheduledPatrolWaypoints,
   resolveNpcScheduledWaypoint,
   resolveScooterBrakeOverride,
   shouldAllowFramedDialogueCamera,
@@ -31,7 +35,8 @@ function buildStoreWithScore(
   targetScore: number,
 ): NpcClosenessStore {
   let store = createEmptyNpcClosenessStore();
-  const nowMs = Date.UTC(2026, 10, 26, 12, 0, 0);
+  const nowMs = Date.now();
+  const dateKey = new Date(nowMs).toISOString().slice(0, 10);
   let guard = 0;
   while (store.records[npcId].score < targetScore && guard < 40) {
     const gap = targetScore - store.records[npcId].score;
@@ -39,7 +44,7 @@ function buildStoreWithScore(
     const res = recordNpcConversation(store, npcId, {
       closenessDelta: step,
       nowMs,
-      dateKey: '2026-11-26',
+      dateKey,
     });
     store = res.store;
     guard += 1;
@@ -115,6 +120,90 @@ describe('npcTogetherness — deterministic anchors & persona schedules', () => 
     const eveningTarget = resolveNpcScheduledWaypoint('mira', 19.0, schedule);
     assert.ok(eveningTarget);
     assert.equal(eveningTarget.anchor.id, 'oasis_bench_south');
+  });
+
+  it('keeps all 8 named NPCs strictly at their posts during work hours and sends them out during off-duty hours & surprise detours', () => {
+    const npcWorkSampleHour: Record<
+      'hana' | 'kai' | 'mira' | 'nadia' | 'tari' | 'bima' | 'kenji' | 'raka',
+      number
+    > = {
+      hana: 12,
+      kai: 12,
+      mira: 19,
+      nadia: 13,
+      tari: 11,
+      bima: 10,
+      kenji: 8,
+      raka: 11,
+    };
+    const npcOffDutyCandidateHours: Record<
+      'hana' | 'kai' | 'mira' | 'nadia' | 'tari' | 'bima' | 'kenji' | 'raka',
+      readonly number[]
+    > = {
+      hana: [16, 19],
+      kai: [16, 19],
+      mira: [11, 14],
+      nadia: [16, 19],
+      tari: [14, 20],
+      bima: [7, 19],
+      kenji: [14, 19],
+      raka: [7, 14],
+    };
+    const daySeed = '2026-12-05';
+
+    for (const npcId of Object.keys(npcWorkSampleHour) as Array<keyof typeof npcWorkSampleHour>) {
+      const pool = NPC_SURPRISE_DETOUR_POOLS[npcId];
+      assert.ok(pool && pool.options.length >= 2, `Expected >=2 surprise detours for ${npcId}`);
+      for (const option of pool.options) {
+        assert.ok(getCityLifeAnchor(option.anchorId), `Invalid anchor ${option.anchorId} for ${npcId}`);
+      }
+
+      // 1. During active WORK hours, NPCs stay at their work post and NEVER abandon post for a surprise detour
+      const workHour = npcWorkSampleHour[npcId];
+      const workStatus = resolveNpcLiveRoutineStatus(npcId, workHour, daySeed);
+      assert.ok(workStatus);
+      assert.equal(workStatus.shiftKind, 'work', `Expected ${npcId} at ${workHour}h to be on work shift`);
+      assert.equal(workStatus.isSurpriseDetour, false, `Expected ${npcId} not to detour during work shift`);
+
+      const workPatrol = resolveNpcScheduledPatrolWaypoints(npcId, workHour, daySeed);
+      assert.ok(workPatrol && workPatrol.length === 2, `Expected 2-stop anchored post pair for ${npcId}`);
+      assert.equal(workPatrol[0].x, workPatrol[1].x);
+      assert.equal(workPatrol[0].z, workPatrol[1].z);
+
+      // 2. During OFF-DUTY hours, NPCs genuinely leave their post and trigger their daily surprise detour in one off-duty window
+      let activeDetour = null;
+      let activeHour = 14;
+      for (const h of npcOffDutyCandidateHours[npcId]) {
+        const candidate = resolveNpcDailySurpriseDetour(npcId, daySeed, h);
+        if (candidate) {
+          activeDetour = candidate;
+          activeHour = h;
+          break;
+        }
+      }
+      assert.ok(activeDetour, `Expected an off-duty daily surprise detour for ${npcId}`);
+      assert.ok(getCityLifeAnchor(activeDetour.anchor.id));
+
+      const liveSurprise = resolveNpcLiveRoutineStatus(npcId, activeHour, daySeed);
+      assert.ok(liveSurprise);
+      assert.equal(liveSurprise.shiftKind, 'off_duty');
+      assert.equal(liveSurprise.isSurpriseDetour, true);
+      assert.equal(liveSurprise.anchorId, activeDetour.anchor.id);
+
+      const offDutyPatrol = resolveNpcScheduledPatrolWaypoints(npcId, activeHour, daySeed);
+      assert.ok(offDutyPatrol && offDutyPatrol.length === 2);
+      assert.equal(offDutyPatrol[0].x, activeDetour.anchor.x);
+      assert.equal(offDutyPatrol[0].z, activeDetour.anchor.z);
+    }
+
+    // Nadia stays at Central Boutique during 13:00 work shift and shifts out during 19:00 evening off-duty
+    const nadiaWork = resolveNpcScheduledPatrolWaypoints('nadia', 13, daySeed);
+    const nadiaOffDuty = resolveNpcScheduledPatrolWaypoints('nadia', 19, daySeed);
+    assert.ok(nadiaWork && nadiaOffDuty);
+    assert.ok(
+      nadiaWork[0].x !== nadiaOffDuty[0].x || nadiaWork[0].z !== nadiaOffDuty[0].z,
+      'Expected Nadia to leave her boutique post during evening off-duty hours',
+    );
   });
 });
 

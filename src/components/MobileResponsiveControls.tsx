@@ -380,7 +380,11 @@ export const MobileResponsiveControls: React.FC<MobileResponsiveControlsProps> =
                   onPointerCancel={() => {
                     if (fishingPhase === 'fighting') onFishingSetHoldingReel?.(false);
                   }}
-                  onClick={() => onFishingTriggerAction?.()}
+                  onClick={() => {
+                    if (fishingPhase === 'bite' || fishingPhase === 'nibble') {
+                      onFishingTriggerAction?.();
+                    }
+                  }}
                   aria-label="Fishing action"
                   className={`${
                     isCompactLandscape ? 'w-16 h-16' : 'w-20 h-20'

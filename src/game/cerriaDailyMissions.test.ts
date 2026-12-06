@@ -22,22 +22,23 @@ test('getLocalDailyDateKey formats padded YYYY-MM-DD calendar date', () => {
   assert.equal(getLocalDailyDateKey(sample), '2026-03-05');
 });
 
-test('getDailyMissionsStorageKey scopes state cleanly by account or guest', () => {
-  assert.equal(getDailyMissionsStorageKey('Alice.Testnet '), 'bb_daily_missions_v1:alice.testnet');
+test('getDailyMissionsStorageKey scopes state cleanly by case-sensitive Solana wallet or guest', () => {
+  const solWallet = '7xKpR8mQz3vN2wB5cF9hJ4kL6pQ8rS1tU2vW3xY4zA5B';
+  assert.equal(getDailyMissionsStorageKey(` ${solWallet} `), `bb_daily_missions_v1:${solWallet}`);
   assert.equal(getDailyMissionsStorageKey(null), 'bb_daily_missions_v1:guest');
   assert.equal(getDailyMissionsStorageKey(''), 'bb_daily_missions_v1:guest');
 });
 
-test('initial daily missions state separates 4 zero-paywall daily goals and 4 permanent milestones', () => {
+test('initial daily missions state separates 5 zero-paywall daily goals (incl. check_market_pulse) and 4 permanent milestones', () => {
   const state = createInitialDailyMissionsState('2026-11-14');
   assert.equal(state.dateKey, '2026-11-14');
-  assert.equal(DAILY_MISSIONS_CATALOG.length, 8);
-  assert.equal(REPEATABLE_DAILY_MISSIONS.length, 4);
+  assert.equal(DAILY_MISSIONS_CATALOG.length, 9);
+  assert.equal(REPEATABLE_DAILY_MISSIONS.length, 5);
   assert.equal(CITY_MILESTONE_MISSIONS.length, 4);
   assert.equal(REPEATABLE_DAILY_MISSIONS[0].id, 'meet_hana');
   assert.deepEqual(
     REPEATABLE_DAILY_MISSIONS.map((m) => m.id),
-    ['meet_hana', 'work_cafe', 'go_fishing', 'meet_kai'],
+    ['meet_hana', 'work_cafe', 'go_fishing', 'meet_kai', 'check_market_pulse'],
   );
   // Ensure obsolete legacy copy is gone from every mission
   for (const m of DAILY_MISSIONS_CATALOG) {
@@ -46,12 +47,32 @@ test('initial daily missions state separates 4 zero-paywall daily goals and 4 pe
   }
   const summary = summarizeDailyMissions(state);
   assert.equal(summary.completedCount, 0);
-  assert.equal(summary.totalCount, 4);
-  assert.equal(summary.dailyTotalCount, 4);
+  assert.equal(summary.totalCount, 5);
+  assert.equal(summary.dailyTotalCount, 5);
   assert.equal(summary.milestoneTotalCount, 4);
   assert.equal(summary.claimableMissionCount, 0);
   assert.equal(summary.bonusReady, false);
   assert.equal(summary.actionableCount, 0);
+});
+
+test('check_market_pulse repeatable daily mission awards +20 CerBucks / +25 XP and resets daily', () => {
+  const day1 = '2026-12-06';
+  const day2 = '2026-12-07';
+  let state = createInitialDailyMissionsState(day1);
+
+  const prog = recordDailyMissionProgress(state, 'check_market_pulse', 1, day1);
+  assert.equal(prog.newlyCompleted, true);
+  assert.equal(prog.definition.title, "Check Today's Solana Pulse");
+  state = prog.nextState;
+
+  const claim = claimDailyMissionReward(state, 'check_market_pulse', day1);
+  assert.equal(claim.claimed, true);
+  assert.equal(claim.rewardCerbuck, 20);
+  assert.equal(claim.rewardXp, 25);
+
+  const rolled = ensureDailyMissionsCurrentDay(claim.nextState, day2);
+  assert.equal(rolled.missions.check_market_pulse.progress, 0);
+  assert.equal(rolled.missions.check_market_pulse.claimed, false);
 });
 
 test('recordDailyMissionProgress caps progress at targetCount and flags newlyCompleted once', () => {
@@ -92,23 +113,24 @@ test('claimDailyMissionReward awards CerCoins/XP once and blocks double claim or
   assert.equal(doubleClaim.rewardCerbuck, 0);
 });
 
-test('claimDailyAllClearBonus unlocks after completing all 4 daily missions without requiring milestones', () => {
+test('claimDailyAllClearBonus unlocks after completing all 5 daily missions without requiring milestones', () => {
   const day = '2026-11-14';
   let state = createInitialDailyMissionsState(day);
   state = recordDailyMissionProgress(state, 'meet_hana', 1, day).nextState;
   state = recordDailyMissionProgress(state, 'work_cafe', 1, day).nextState;
   state = recordDailyMissionProgress(state, 'go_fishing', 1, day).nextState;
+  state = recordDailyMissionProgress(state, 'meet_kai', 1, day).nextState;
 
   const beforeLast = claimDailyAllClearBonus(state, day);
   assert.equal(beforeLast.claimed, false);
 
-  state = recordDailyMissionProgress(state, 'meet_kai', 1, day).nextState;
+  state = recordDailyMissionProgress(state, 'check_market_pulse', 1, day).nextState;
   const summary = summarizeDailyMissions(state);
-  assert.equal(summary.completedCount, 4);
-  assert.equal(summary.dailyCompletedCount, 4);
+  assert.equal(summary.completedCount, 5);
+  assert.equal(summary.dailyCompletedCount, 5);
   assert.equal(summary.bonusReady, true);
-  assert.equal(summary.claimableMissionCount, 4);
-  assert.equal(summary.actionableCount, 5);
+  assert.equal(summary.claimableMissionCount, 5);
+  assert.equal(summary.actionableCount, 6);
 
   const bonusClaim = claimDailyAllClearBonus(state, day, '2026-11-14T12:00:00Z');
   assert.equal(bonusClaim.claimed, true);

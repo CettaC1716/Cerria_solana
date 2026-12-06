@@ -129,7 +129,7 @@ function renderShieldCrestSvg(variant: KioskCrestVariant) {
       />
 
       {variant === 'claim' && (
-        /* Pre-Claim State: Command Base Beacon & NEAR Uplink Crest */
+        /* Pre-Claim State: Command Base Beacon & Solana Uplink Crest */
         <g stroke="#0d0f12" strokeWidth="2.2" strokeLinejoin="round" strokeLinecap="round">
           <polygon points="48,26 67,44 60,44 60,67 36,67 36,44 29,44" fill="#b8ff3c" />
           <rect x="43" y="51" width="10" height="16" fill="#0f172a" />
@@ -371,8 +371,7 @@ export const TacticalKioskModal: React.FC<TacticalKioskModalProps> = ({
   const hasValidWalletId = Boolean(
     hud.nearWalletId &&
       hud.nearWalletId.trim().length > 0 &&
-      hud.nearWalletId.trim().toLowerCase() !== 'commander-p1.near' &&
-      hud.nearWalletId.trim().toLowerCase() !== 'commander-p1.testnet',
+      hud.nearWalletId.trim() !== 'commander-p1',
   );
   const isGamepassVerified = Boolean(
     hud.nearWalletConnected && hasValidWalletId && hud.nearHasGamepassNft && !isScanningGamepass,

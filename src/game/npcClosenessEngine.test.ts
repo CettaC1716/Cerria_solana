@@ -293,23 +293,26 @@ describe('npcClosenessEngine', () => {
     const storage = createMemoryStorage();
     const t0 = Date.UTC(2026, 10, 10, 8, 0, 0);
 
-    assert.equal(getNpcClosenessStorageKey('Alice.Testnet '), 'bb_npc_closeness_v1:alice.testnet');
+    assert.equal(
+      getNpcClosenessStorageKey('FjTwb92GSFnikFHogRtU22tnbvHoJo1XdrrT9gX1Auru '),
+      `bb_npc_closeness_v1:${'FjTwb92GSFnikFHogRtU22tnbvHoJo1XdrrT9gX1Auru'.toLowerCase()}`,
+    );
     assert.equal(getNpcClosenessStorageKey(null), 'bb_npc_closeness_v1:guest');
 
-    let aliceStore = loadNpcClosenessStore('alice.testnet', storage);
+    let aliceStore = loadNpcClosenessStore('FjTwb92GSFnikFHogRtU22tnbvHoJo1XdrrT9gX1Auru', storage);
     aliceStore = recordNpcConversation(aliceStore, 'bima', {
       closenessDelta: 10,
       nowMs: t0,
       dateKey: '2026-11-10',
     }).store;
-    saveNpcClosenessStore('alice.testnet', aliceStore, storage);
+    saveNpcClosenessStore('FjTwb92GSFnikFHogRtU22tnbvHoJo1XdrrT9gX1Auru', aliceStore, storage);
 
     // Bob's store is completely isolated from Alice's
-    const bobStore = loadNpcClosenessStore('bob.testnet', storage);
+    const bobStore = loadNpcClosenessStore('DUGqKqDb51pcUaP93tBGtdRybsWpu1sWDhzrp5gr6gwz', storage);
     assert.equal(getNpcClosenessRecord(bobStore, 'bima').score, 0);
 
     // Reloading Alice's store restores exact record
-    const reloadedAlice = loadNpcClosenessStore('alice.testnet', storage);
+    const reloadedAlice = loadNpcClosenessStore('FjTwb92GSFnikFHogRtU22tnbvHoJo1XdrrT9gX1Auru', storage);
     assert.equal(getNpcClosenessRecord(reloadedAlice, 'bima').score, 10);
 
     // Compact skins tags round-trip + merge

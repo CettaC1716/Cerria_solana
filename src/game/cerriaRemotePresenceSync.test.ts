@@ -34,7 +34,7 @@ import { getPlanetShortestDelta, wrapPlanetCoord } from './cerriaPlanetCurvature
 describe('cerriaRemotePresenceSync', () => {
   it('classifies flat indoor zones (house:*, cafe:*, casino:*) separately from outdoor world zones', () => {
     assert.equal(isFlatIndoorZoneKey('house:sample'), true);
-    assert.equal(isFlatIndoorZoneKey('house:alice.testnet'), true);
+    assert.equal(isFlatIndoorZoneKey('house:FjTwb92GSFnikFHogRtU22tnbvHoJo1XdrrT9gX1Auru'), true);
     assert.equal(isFlatIndoorZoneKey('cafe:glasshouse'), true);
     assert.equal(isFlatIndoorZoneKey('casino:grand'), true);
     assert.equal(isFlatIndoorZoneKey('city'), false);
@@ -487,7 +487,7 @@ describe('cerriaRemotePresenceSync', () => {
   it('reconciles Broadcast vs Presence peer packets and deduplicates cross-transport chat rows', () => {
     const makePeer = (overrides: Partial<ReconcilablePeerPacket>): ReconcilablePeerPacket => ({
       sessionId: 'mp-peer-1',
-      nearAccountId: 'peer.testnet',
+      nearAccountId: 'DNe8FdyiiRD7Fd2V3xhtB9Gpk3LEWBY9Ahca5HFbw9H1',
       displayName: 'PEER',
       gender: 'female',
       team: 'blue',
@@ -553,7 +553,7 @@ describe('cerriaRemotePresenceSync', () => {
     const bcMsg = {
       id: 'bc-123',
       clientMsgId: 'bc-123',
-      senderId: 'peer.testnet',
+      senderId: 'DNe8FdyiiRD7Fd2V3xhtB9Gpk3LEWBY9Ahca5HFbw9H1',
       senderName: 'PEER',
       text: 'See you at cafe!',
       timestamp: '11:00 AM',
@@ -564,7 +564,7 @@ describe('cerriaRemotePresenceSync', () => {
     };
     const dbMsg = {
       id: '550e8400-e29b-41d4-a716-446655440099',
-      senderId: 'peer.testnet',
+      senderId: 'DNe8FdyiiRD7Fd2V3xhtB9Gpk3LEWBY9Ahca5HFbw9H1',
       senderName: 'PEER',
       text: 'See you at cafe!',
       timestamp: '11:00 AM',
@@ -576,7 +576,7 @@ describe('cerriaRemotePresenceSync', () => {
 
     const step1 = mergeRealtimeSocialChatMessage([], bcMsg, {
       localPlayerName: 'ME',
-      localPlayerUid: 'me.testnet',
+      localPlayerUid: '7LcnbMx6d6MkG7v5qk2d6efuvMxEjTyBeyJMEvMszoqX',
       isOwnFn: () => false,
       simplifyNameFn: (s) => s.trim(),
     });
@@ -585,7 +585,7 @@ describe('cerriaRemotePresenceSync', () => {
 
     const step2 = mergeRealtimeSocialChatMessage(step1.nextMessages, dbMsg, {
       localPlayerName: 'ME',
-      localPlayerUid: 'me.testnet',
+      localPlayerUid: '7LcnbMx6d6MkG7v5qk2d6efuvMxEjTyBeyJMEvMszoqX',
       isOwnFn: () => false,
       simplifyNameFn: (s) => s.trim(),
     });

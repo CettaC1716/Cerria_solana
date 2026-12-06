@@ -790,10 +790,18 @@ test('radial lantern glow curves, camera-distance scaling, and daytime cutoff ra
   assert.ok(fullNight.filamentEmissiveIntensity > fullNight.bulbEmissiveIntensity);
   assert.ok(fullNight.bulbEmissiveIntensity > fullNight.glassEmissiveIntensity);
 
-  // Existing beach lamp anchors place billboard sprite cleanly at arm tip (x = 76.48)
+  // Existing beach lamp anchors sit on outer Fish Market sidewalk edge (x = 74.98) with arm tip at x = 75.61
   const beachAnchor = EXISTING_CITY_LAMP_POOL_ANCHORS.find((a) => a.id === 'existing_beach_lamp_1');
   assert.ok(beachAnchor);
-  assert.ok(Math.abs(beachAnchor.x + (beachAnchor.lanternXOffset ?? 0) - 76.48) < 1e-6);
+  assert.ok(Math.abs(beachAnchor.x + (beachAnchor.lanternXOffset ?? 0) - 75.61) < 1e-6);
+  for (const id of ['existing_beach_lamp_1', 'existing_beach_lamp_2', 'existing_beach_lamp_3', 'existing_beach_lamp_4']) {
+    const a = EXISTING_CITY_LAMP_POOL_ANCHORS.find((entry) => entry.id === id);
+    assert.ok(a && a.x <= 75.05 && a.y === 0.24, `Fish Market lamp ${id} must sit on outer sidewalk edge`);
+  }
+  const seEntryLamp = CITY_LAMP_MANIFEST.find((l) => l.id === 'lamp_t2_se_beach_entry');
+  assert.ok(seEntryLamp && seEntryLamp.x === 78.85 && seEntryLamp.z === 43.4);
+  const seSouthLamp = CITY_LAMP_MANIFEST.find((l) => l.id === 'lamp_t2_se_beach_south');
+  assert.ok(seSouthLamp && seSouthLamp.x <= 75.05 && seSouthLamp.y === 0.24);
 });
 
 test('Relocated Tier 4 lamp_t4_plaza_center_n cleanly replaces smaller NE terrace lamp at (-80.35, -12.4)', () => {

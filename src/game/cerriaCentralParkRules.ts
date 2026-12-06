@@ -288,8 +288,8 @@ export const CENTRAL_PARK_BOTANICAL_BEDS: readonly CentralParkBotanicalClusterSp
     [-4.4, -2.6, 'english_lavender', 1],
     [-2.2, -3.7, 'english_rose', 0],
     [2.2, -3.7, 'english_rose', 2],
-    [4.4, -2.6, 'english_lavender', 0],
-    [4.6, -0.8, 'hydrangea', 2],
+    [3.4, -2.5, 'english_lavender', 0],
+    [3.0, 2.9, 'hydrangea', 2],
   ] as const) {
     const px = Number((pp.centerX + dx).toFixed(2));
     const pz = Number((pp.centerZ + dz).toFixed(2));
@@ -360,6 +360,7 @@ export const CENTRAL_PARK_PROP_RELOCATION_MANIFEST: readonly CentralParkPropRelo
   { id: 521, kind: 'bench', fromX: 2.0, fromZ: -29.5, toX: 4.5, toZ: -29.8, toRotY: -Math.PI / 2, reason: 'Shifted park bench east of relocated Wisteria Pergola Pond behind North Halte' },
   { id: 558, kind: 'river_rock', fromX: 2.0, fromZ: -32.0, toX: -6.2, toZ: -31.8, toRotY: 0.8, reason: 'Shifted park boulder west of relocated Wisteria Pergola Pond behind North Halte' },
   { id: 356, kind: 'flower_cluster', fromX: -4.5, fromZ: -29.5, toX: -5.8, toZ: -29.5, toRotY: 1.35, reason: 'Shifted park flowers cleanly beside relocated Wisteria Pergola Pond apron' },
+  { id: 358, kind: 'flower_cluster', fromX: 5.0, fromZ: -30.5, toX: 9.2, toZ: -30.5, toRotY: 0.85, reason: 'Cleared flower cluster out from underneath relocated bench #521 onto open east lawn' },
 ];
 
 /**

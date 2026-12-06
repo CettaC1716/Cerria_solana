@@ -110,7 +110,7 @@ export const TabletDeviceMockupShell: React.FC<TabletDeviceMockupShellProps> = (
               {headerIcon}
             </div>
           )}
-          <div className="min-w-0">
+          <div className="min-w-0 flex-1">
             {isCerriaFrosted ? (
               <>
                 {subtitle && (

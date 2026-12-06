@@ -29,7 +29,7 @@ test('Wallet tabs contain wallet, exchange, and history (no assets tab)', () => 
   assert.deepEqual([...WALLET_TABS], ['wallet', 'exchange', 'history']);
 });
 
-test('sanitizeOwnedItemLabel strips NFT and NEP token jargon cleanly', () => {
+test('sanitizeOwnedItemLabel strips NFT and Solana token jargon cleanly', () => {
   assert.equal(
     sanitizeOwnedItemLabel('Cyber Neon Shinjuku Theme NFT'),
     'Cyber Neon Shinjuku Theme',
@@ -39,8 +39,12 @@ test('sanitizeOwnedItemLabel strips NFT and NEP token jargon cleanly', () => {
     'Poseidon Golden Kraken Rod',
   );
   assert.equal(
-    sanitizeOwnedItemLabel('Shogun Katana Credenza (NEP-245)'),
+    sanitizeOwnedItemLabel('Shogun Katana Credenza (Solana Collectible)'),
     'Shogun Katana Credenza',
+  );
+  assert.equal(
+    sanitizeOwnedItemLabel('Harbor Koi Lantern (SPL)'),
+    'Harbor Koi Lantern',
   );
   assert.equal(sanitizeOwnedItemLabel('Chabudai Low Tea Table'), 'Chabudai Low Tea Table');
 });

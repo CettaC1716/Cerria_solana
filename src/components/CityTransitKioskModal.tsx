@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { ChevronLeft, MapPin, TrainFront } from 'lucide-react';
+import { ChevronLeft, Lock, MapPin, PhoneCall, TrainFront } from 'lucide-react';
 import {
   CityTransitDestinationSpec,
   CityTransitStationId,
@@ -10,6 +10,24 @@ import { soundEngine } from '../game/audio';
 import { TabletDeviceMockupShell } from './TabletDeviceMockupShell';
 
 import type { HouseArchitectureStyle } from '../game/cerriaRules';
+import {
+  CITIZEN_JOB_CATALOG,
+  CITIZEN_JOB_CATEGORIES,
+  formatJobTrackerHudSummary,
+  type ActiveCitizenJobState,
+  type CitizenJobAccentColor,
+  type CitizenJobCatalogEntry,
+  type CitizenJobCategory,
+  type CitizenJobKind,
+  type KioskJobId,
+} from '../game/cerriaCitizenJobs';
+import {
+  createEmptyNpcClosenessStore,
+  type NpcClosenessStore,
+} from '../game/npcClosenessEngine';
+import {
+  evaluateJobSocialAccess,
+} from '../game/cerriaSocialJobNetwork';
 
 export interface PublicApartmentEntry {
   id: string;
@@ -49,6 +67,12 @@ export interface CityTransitKioskModalProps {
   missionTargetStationId?: CityTransitStationId | null;
   missionAcceptedStationIds?: readonly CityTransitStationId[];
   missionTitle?: string | null;
+  activeCitizenJob?: ActiveCitizenJobState;
+  npcClosenessStore?: NpcClosenessStore;
+  onStartCitizenJob?: (kind: CitizenJobKind) => void;
+  onStartEcoCleanupJob?: () => void;
+  onStartExpressDeliveryJob?: () => void;
+  onCancelCitizenJob?: () => void;
 }
 
 const RECENT_STATIONS_STORAGE_KEY = 'buddies_blitz_recent_transit_stations_v1';
@@ -70,6 +94,12 @@ export const CityTransitKioskModal: React.FC<CityTransitKioskModalProps> = ({
   missionTargetStationId = null,
   missionAcceptedStationIds,
   missionTitle = null,
+  activeCitizenJob = { kind: 'none' },
+  npcClosenessStore,
+  onStartCitizenJob,
+  onStartEcoCleanupJob,
+  onStartExpressDeliveryJob,
+  onCancelCitizenJob,
 }) => {
   void worldMode;
   void hasOwnedHouse;
@@ -80,6 +110,9 @@ export const CityTransitKioskModal: React.FC<CityTransitKioskModalProps> = ({
   >('grid');
   const [selectedApartmentId, setSelectedApartmentId] = useState<string>('');
   const [apartmentSearchQuery, setApartmentSearchQuery] = useState<string>('');
+  const [jobCategoryFilter, setJobCategoryFilter] = useState<CitizenJobCategory>('all');
+  const [jobSearchQuery, setJobSearchQuery] = useState<string>('');
+  const [selectedJobId, setSelectedJobId] = useState<KioskJobId>('cafe_glasshouse');
   const [kioskThumbnails, setKioskThumbnails] = useState<Record<string, string>>(() => {
     if (typeof window !== 'undefined') {
       const winStore = window as unknown as {
@@ -190,6 +223,8 @@ export const CityTransitKioskModal: React.FC<CityTransitKioskModalProps> = ({
     if (isOpen) {
       setSearchQuery('');
       setApartmentSearchQuery('');
+      setJobCategoryFilter('all');
+      setJobSearchQuery('');
       setShowRecentOnly(false);
       const validMissionTarget =
         missionTargetStationId &&
@@ -296,6 +331,127 @@ export const CityTransitKioskModal: React.FC<CityTransitKioskModalProps> = ({
     return found ?? filteredPublicApartments[0] ?? publicApartments[0] ?? null;
   }, [filteredPublicApartments, selectedApartmentId, publicApartments]);
 
+  const effectiveClosenessStore = useMemo(
+    () => npcClosenessStore ?? createEmptyNpcClosenessStore(),
+    [npcClosenessStore],
+  );
+
+  const jobAccessMap = useMemo(() => {
+    const map = new Map<KioskJobId, ReturnType<typeof evaluateJobSocialAccess>>();
+    for (const job of CITIZEN_JOB_CATALOG) {
+      map.set(job.id, evaluateJobSocialAccess(effectiveClosenessStore, job));
+    }
+    return map;
+  }, [effectiveClosenessStore]);
+
+  const availableJobs = useMemo(
+    () => CITIZEN_JOB_CATALOG.filter((job) => Boolean(jobAccessMap.get(job.id)?.isPublicJob)),
+    [jobAccessMap],
+  );
+
+  const filteredJobs = useMemo(() => {
+    const q = jobSearchQuery.trim().toLowerCase();
+    const matched = availableJobs.filter((job) => {
+      if (jobCategoryFilter !== 'all' && job.category !== jobCategoryFilter) {
+        return false;
+      }
+      if (!q) return true;
+      return (
+        job.title.toLowerCase().includes(q) ||
+        job.shortTitle.toLowerCase().includes(q) ||
+        job.employerName.toLowerCase().includes(q) ||
+        job.districtLabel.toLowerCase().includes(q) ||
+        job.categoryLabel.toLowerCase().includes(q) ||
+        job.description.toLowerCase().includes(q)
+      );
+    });
+    // Sort: Public open jobs first (Cafe Glasshouse & Eco Cleanup), then unlocked NPC contracts (VIP -> Regular -> Starter)
+    const tierOrder = { public: 0, vip: 1, regular: 2, starter: 3, locked: 4 } as const;
+    return [...matched].sort((a, b) => {
+      const accA = jobAccessMap.get(a.id);
+      const accB = jobAccessMap.get(b.id);
+      const pubA = accA?.isPublicJob ? 0 : 1;
+      const pubB = accB?.isPublicJob ? 0 : 1;
+      if (pubA !== pubB) return pubA - pubB;
+      const rankA = accA ? tierOrder[accA.contractTier] : 5;
+      const rankB = accB ? tierOrder[accB.contractTier] : 5;
+      return rankA - rankB;
+    });
+  }, [availableJobs, jobAccessMap, jobCategoryFilter, jobSearchQuery]);
+
+  const selectedJob: CitizenJobCatalogEntry = useMemo(() => {
+    const found = filteredJobs.find((job) => job.id === selectedJobId);
+    if (found) return found;
+    if (filteredJobs.length > 0) return filteredJobs[0];
+    if (availableJobs.length > 0) return availableJobs[0];
+    return CITIZEN_JOB_CATALOG[0];
+  }, [availableJobs, filteredJobs, selectedJobId]);
+
+  const activeJobHudSummary = useMemo(
+    () => formatJobTrackerHudSummary(activeCitizenJob, Date.now()),
+    [activeCitizenJob],
+  );
+
+  const resolveJobThumbnail = (job: CitizenJobCatalogEntry): string | null => {
+    for (const key of job.thumbnailKeys) {
+      if (kioskThumbnails[key]) return kioskThumbnails[key];
+    }
+    return (
+      kioskThumbnails.central_plaza ||
+      kioskThumbnails.travel_districts ||
+      job.fallbackImageUrl ||
+      null
+    );
+  };
+
+  const getJobAccentStyles = (accent: CitizenJobAccentColor) => {
+    switch (accent) {
+      case 'cyan':
+        return {
+          rowActive: 'bg-cyan-500/18 border-cyan-400/70 ring-1 ring-cyan-400/35',
+          text: 'text-cyan-300',
+          borderLeft: 'border-l-cyan-400',
+          cta: 'bg-cyan-400 hover:bg-cyan-300 text-slate-950',
+        };
+      case 'rose':
+        return {
+          rowActive: 'bg-rose-500/18 border-rose-400/70 ring-1 ring-rose-400/35',
+          text: 'text-rose-300',
+          borderLeft: 'border-l-rose-400',
+          cta: 'bg-rose-400 hover:bg-rose-300 text-slate-950',
+        };
+      case 'violet':
+        return {
+          rowActive: 'bg-violet-500/18 border-violet-400/70 ring-1 ring-violet-400/35',
+          text: 'text-violet-300',
+          borderLeft: 'border-l-violet-400',
+          cta: 'bg-violet-400 hover:bg-violet-300 text-slate-950',
+        };
+      case 'amber':
+        return {
+          rowActive: 'bg-amber-500/18 border-amber-400/70 ring-1 ring-amber-400/35',
+          text: 'text-amber-300',
+          borderLeft: 'border-l-amber-400',
+          cta: 'bg-amber-400 hover:bg-amber-300 text-slate-950',
+        };
+      case 'sky':
+        return {
+          rowActive: 'bg-sky-500/18 border-sky-400/70 ring-1 ring-sky-400/35',
+          text: 'text-sky-300',
+          borderLeft: 'border-l-sky-400',
+          cta: 'bg-sky-400 hover:bg-sky-300 text-slate-950',
+        };
+      case 'emerald':
+      default:
+        return {
+          rowActive: 'bg-emerald-500/18 border-emerald-400/70 ring-1 ring-emerald-400/35',
+          text: 'text-emerald-300',
+          borderLeft: 'border-l-emerald-400',
+          cta: 'bg-emerald-400 hover:bg-emerald-300 text-slate-950',
+        };
+    }
+  };
+
   if (!isOpen) return null;
 
   const isAlreadyAtSelected = selectedDestination.id === activeOriginId;
@@ -328,7 +484,15 @@ export const CityTransitKioskModal: React.FC<CityTransitKioskModalProps> = ({
 
   const handleOpenJobsBrowser = () => {
     soundEngine.playUiTabSwitch(1);
-    setBrowserSectionTitle('JOBS · SELECT WORKPLACE');
+    setBrowserSectionTitle('City Jobs');
+    setJobCategoryFilter('all');
+    setJobSearchQuery('');
+    if (
+      activeCitizenJob.kind !== 'none' &&
+      availableJobs.some((job) => job.id === activeCitizenJob.kind)
+    ) {
+      setSelectedJobId(activeCitizenJob.kind);
+    }
     setLevelView('jobs');
   };
 
@@ -340,6 +504,30 @@ export const CityTransitKioskModal: React.FC<CityTransitKioskModalProps> = ({
       onClose();
       window.dispatchEvent(new CustomEvent('enter-glasshouse-cafe'));
     }
+  };
+
+  const handleLaunchSelectedJob = (job: CitizenJobCatalogEntry) => {
+    const access = jobAccessMap.get(job.id);
+    if (access && !access.isUnlocked) {
+      soundEngine.playUiClick();
+      setBrowserSectionTitle('TRAVEL & DISTRICTS');
+      setSelectedStationId(access.employerTransitStationId);
+      setLevelView('browser');
+      return;
+    }
+    if (job.id === 'cafe_glasshouse') {
+      handleEnterCafeGlasshouseJob();
+      return;
+    }
+    soundEngine.playUiConfirm();
+    if (onStartCitizenJob) {
+      onStartCitizenJob(job.id);
+    } else if (job.id === 'eco_cleanup') {
+      onStartEcoCleanupJob?.();
+    } else if (job.id === 'express_delivery') {
+      onStartExpressDeliveryJob?.();
+    }
+    onClose();
   };
 
   const handleConfirmEnter = () => {
@@ -462,6 +650,55 @@ export const CityTransitKioskModal: React.FC<CityTransitKioskModalProps> = ({
                 />
               </div>
             </div>
+          ) : levelView === 'jobs' ? (
+            <div className="px-4 sm:px-5 py-2.5 bg-white/[0.04] border-t border-white/[0.12] flex flex-wrap items-center justify-between gap-2.5 shrink-0">
+              <div
+                role="tablist"
+                aria-label="Job categories"
+                className="flex items-center gap-1 overflow-x-auto no-scrollbar"
+              >
+                {CITIZEN_JOB_CATEGORIES.map((cat) => {
+                  const isActive = jobCategoryFilter === cat.id;
+                  const count =
+                    cat.id === 'all'
+                      ? availableJobs.length
+                      : availableJobs.filter((j) => j.category === cat.id).length;
+                  if (cat.id !== 'all' && count === 0) return null;
+                  return (
+                    <button
+                      key={cat.id}
+                      type="button"
+                      role="tab"
+                      aria-selected={isActive}
+                      data-transit-job-category={cat.id}
+                      onClick={() => {
+                        soundEngine.playUiClick();
+                        setJobCategoryFilter(cat.id);
+                      }}
+                      className={`px-3 py-1.5 rounded-lg border text-[11px] font-bold uppercase tracking-wide cursor-pointer transition-colors whitespace-nowrap shrink-0 tabular-nums ${
+                        isActive
+                          ? 'bg-emerald-400 border-emerald-300 text-slate-950 shadow-xs'
+                          : 'bg-white/[0.07] hover:bg-white/[0.14] border-white/12 text-white/80'
+                      }`}
+                    >
+                      {cat.label} ({count})
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="w-full sm:w-56">
+                <input
+                  type="text"
+                  data-transit-job-search-input="true"
+                  value={jobSearchQuery}
+                  onChange={(e) => setJobSearchQuery(e.target.value)}
+                  placeholder="Search jobs, NPCs, districts..."
+                  aria-label="Search citizen jobs"
+                  className="w-full px-3.5 py-1.5 rounded-full bg-white/10 border border-white/15 focus:border-emerald-400/70 focus:bg-white/15 focus:ring-2 focus:ring-emerald-400/25 text-xs font-semibold text-white placeholder:text-white/40 focus:outline-none transition-all"
+                />
+              </div>
+            </div>
           ) : undefined
         }
       >
@@ -501,7 +738,7 @@ export const CityTransitKioskModal: React.FC<CityTransitKioskModalProps> = ({
                     TRAVEL &amp; DISTRICTS
                   </div>
                   <p className="mt-0.5 text-[11.5px] font-medium text-slate-200/90 line-clamp-2">
-                    Fast-travel by City Tram across Central Plaza, Central Park, Beachfront Harbor, NW Fishing Lake, and Residences.
+                    Fast-travel by City Tram across Cerria districts.
                   </p>
                 </div>
               </button>
@@ -534,7 +771,7 @@ export const CityTransitKioskModal: React.FC<CityTransitKioskModalProps> = ({
                     PUBLIC APARTMENT
                   </div>
                   <p className="mt-0.5 text-[11.5px] font-medium text-slate-200/90 line-clamp-2">
-                    Tour open public apartments and city model residences. Access your own apartment anytime via Smartphone &rarr; My Apartment.
+                    Tour open public apartments and model residences.
                   </p>
                 </div>
               </button>
@@ -562,7 +799,7 @@ export const CityTransitKioskModal: React.FC<CityTransitKioskModalProps> = ({
                     CRYPTO &amp; DEX
                   </span>
                   <span className="px-2 py-0.5 rounded-full bg-slate-900/75 text-white border border-white/20 text-[9.5px] font-bold uppercase shrink-0">
-                    NEAR / RESPITE
+                    SOLANA / RESPITE
                   </span>
                 </div>
 
@@ -571,8 +808,11 @@ export const CityTransitKioskModal: React.FC<CityTransitKioskModalProps> = ({
                     DEX &amp; MARKETPLACE
                   </div>
                   <p className="mt-0.5 text-[11px] font-medium text-slate-200/90 line-clamp-2">
-                    Live candlestick chart, swap terminal, and player marketplace.
+                    Live CoinGecko candlestick charts, Jupiter Solana swaps &amp; city marketplace.
                   </p>
+                  <div className="mt-1.5 text-[9.5px] font-semibold text-emerald-300/90">
+                    Powered by CoinGecko
+                  </div>
                 </div>
               </button>
 
@@ -600,14 +840,14 @@ export const CityTransitKioskModal: React.FC<CityTransitKioskModalProps> = ({
 
                 <div className="relative z-10 p-3 flex items-center justify-between gap-1.5">
                   <span className="px-2.5 py-0.5 rounded-full bg-emerald-500/90 text-white text-[10px] font-bold uppercase tracking-wider shadow-xs truncate">
-                    WORK &amp; EARN CERBUCKS
+                    PUBLIC OPEN JOBS
                   </span>
-                  <span className="px-2.5 py-0.5 rounded-full bg-slate-900/75 text-white border border-white/20 text-[10px] font-bold uppercase shrink-0">
-                    {cafeJobStatus
-                      ? cafeJobStatus.workerName
-                        ? `ON SHIFT`
-                        : 'APRON FREE'
-                      : '1 JOB OPEN'}
+                  <span className="px-2.5 py-0.5 rounded-full bg-slate-900/75 text-white border border-white/20 text-[10px] font-bold uppercase shrink-0 tabular-nums">
+                    {activeCitizenJob.kind !== 'none'
+                      ? 'SHIFT ACTIVE'
+                      : cafeJobStatus?.workerName
+                        ? 'ON SHIFT'
+                        : '2 OPEN'}
                   </span>
                 </div>
 
@@ -616,7 +856,7 @@ export const CityTransitKioskModal: React.FC<CityTransitKioskModalProps> = ({
                     JOBS
                   </div>
                   <p className="mt-0.5 text-[11.5px] font-medium text-slate-200/90 line-clamp-2">
-                    Take a citizen job shift across the city to earn CerBucks &amp; XP.
+                    2 public jobs open · Meet citizens to unlock more in Contacts.
                   </p>
                 </div>
               </button>
@@ -624,70 +864,297 @@ export const CityTransitKioskModal: React.FC<CityTransitKioskModalProps> = ({
           </div>
         ) : levelView === 'jobs' ? (
           /* =================================================================
-             JOBS SUB-VIEW: SAME CARD LAYOUT WITH 1 JOB (CAFE GLASSHOUSE)
+             JOBS MASTER-DETAIL BROWSER (9 CITIZEN JOBS + CATEGORY FILTERS)
              ================================================================= */
-          <div className="flex-1 overflow-y-auto p-4 sm:p-5">
-            <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
-              <div className="text-[11px] font-bold uppercase tracking-wider text-white/60">
-                SELECT A CITIZEN JOB TO START WORKING
-              </div>
-              <div className="px-3 py-1 rounded-full bg-white/[0.08] border border-white/15 text-[11px] font-semibold uppercase tracking-wide text-white/80">
-                1 AVAILABLE JOB
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              {/* JOB CARD 1: CAFE GLASSHOUSE */}
-              <button
-                type="button"
-                data-transit-job-card="cafe_glasshouse"
-                onClick={handleEnterCafeGlasshouseJob}
-                className="group relative h-[196px] sm:h-[214px] rounded-2xl bg-slate-900/70 border border-white/15 shadow-md hover:border-emerald-400/60 hover:shadow-[0_12px_30px_rgba(0,0,0,0.45)] hover:-translate-y-0.5 transition-all text-left overflow-hidden flex flex-col justify-between cursor-pointer"
-              >
-                {(kioskThumbnails.jobs_cafe || kioskThumbnails.glasshouse_cafe || kioskThumbnails.cafe_glasshouse) ? (
-                  <img
-                    src={
-                      kioskThumbnails.jobs_cafe ||
-                      kioskThumbnails.glasshouse_cafe ||
-                      kioskThumbnails.cafe_glasshouse
-                    }
-                    alt="Cafe Glasshouse"
-                    className="absolute inset-0 w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                  />
-                ) : (
-                  <div className="absolute inset-0 bg-gradient-to-br from-slate-800 via-slate-900 to-slate-950 animate-pulse" />
-                )}
-                <div className="absolute inset-0 bg-gradient-to-t from-slate-950/90 via-slate-950/35 to-slate-950/15" />
-
-                <div className="relative z-10 p-3.5 flex items-center justify-between">
-                  <span className="px-2.5 py-1 rounded-full bg-emerald-500/90 text-white text-[10px] font-bold uppercase tracking-wider shadow-xs">
-                    BARISTA SHIFT
-                  </span>
-                  <span className="px-2.5 py-1 rounded-full bg-slate-900/75 text-white border border-white/20 text-[10px] font-bold uppercase">
-                    CerBucks / XP
-                  </span>
-                </div>
-
-                <div className="relative z-10 p-4 pt-0">
-                  <div className="text-lg sm:text-xl font-extrabold uppercase tracking-tight text-white">
-                    CAFE GLASSHOUSE
+          <div className="flex-1 min-h-0 overflow-hidden flex flex-col md:flex-row">
+            {/* LEFT SIDEBAR (~35% WIDTH): ACTIVE SHIFT BANNER + JOB LIST */}
+            <div
+              data-transit-jobs-sidebar="true"
+              className="w-full md:w-[35%] h-[165px] md:h-full md:min-h-0 overflow-y-auto border-b md:border-b-0 md:border-r border-white/[0.12] bg-white/[0.03] p-3 space-y-2"
+            >
+              {activeCitizenJob.kind !== 'none' && activeJobHudSummary.active && (
+                <div
+                  data-transit-active-job-banner={activeCitizenJob.kind}
+                  className="p-2.5 rounded-xl bg-emerald-500/14 border border-emerald-400/40 flex items-center justify-between gap-2"
+                >
+                  <div className="min-w-0">
+                    <div className="text-[10px] font-extrabold uppercase tracking-wider text-emerald-300 truncate">
+                      Active · {activeJobHudSummary.badgeLabel}
+                    </div>
+                    <div className="text-[11px] text-white/80 truncate mt-0.5">
+                      {activeJobHudSummary.headline}
+                    </div>
                   </div>
-                  <p className="mt-1 text-xs font-medium text-slate-200/90 line-clamp-2">
-                    Register at the Work Rota board inside Cafe Glasshouse, prepare customer drinks and pastries, and earn XP for every serve.
-                  </p>
+                  {onCancelCitizenJob && (
+                    <button
+                      type="button"
+                      data-transit-cancel-job="true"
+                      onClick={() => {
+                        soundEngine.playUiClick();
+                        onCancelCitizenJob();
+                      }}
+                      className="px-2.5 py-1 rounded-lg bg-rose-500/85 hover:bg-rose-500 text-white text-[10px] font-bold uppercase tracking-wider cursor-pointer transition-colors whitespace-nowrap shrink-0"
+                    >
+                      Cancel
+                    </button>
+                  )}
                 </div>
-              </button>
+              )}
+
+              {filteredJobs.length === 0 ? (
+                <div className="p-4 text-center text-xs font-semibold text-white/55">
+                  No jobs match your filter.
+                </div>
+              ) : (
+                filteredJobs.map((job) => {
+                  const isSelected = selectedJob.id === job.id;
+                  const isRunning = activeCitizenJob.kind === job.id;
+                  const thumb = resolveJobThumbnail(job);
+                  const accent = getJobAccentStyles(job.accentColor);
+                  const access = jobAccessMap.get(job.id);
+                  const isLocked = access ? !access.isUnlocked : false;
+                  return (
+                    <button
+                      key={job.id}
+                      type="button"
+                      data-transit-job-card={job.id}
+                      data-transit-job-locked={isLocked ? 'true' : 'false'}
+                      onClick={() => {
+                        soundEngine.playUiClick();
+                        setSelectedJobId(job.id);
+                      }}
+                      className={`w-full p-2.5 rounded-xl flex items-center gap-2.5 text-left transition-all cursor-pointer border ${
+                        isSelected
+                          ? `${accent.rowActive} shadow-sm`
+                          : isLocked
+                            ? 'bg-white/[0.03] hover:bg-white/[0.07] border-white/8 opacity-75'
+                            : 'bg-white/[0.05] hover:bg-white/[0.1] border-white/10'
+                      }`}
+                    >
+                      <div className="relative w-11 h-11 rounded-lg overflow-hidden shrink-0 bg-slate-900 border border-white/12">
+                        {thumb && (
+                          <img
+                            src={thumb}
+                            alt={job.shortTitle}
+                            className={`w-full h-full object-cover ${isLocked ? 'grayscale brightness-50' : ''}`}
+                          />
+                        )}
+                        {isLocked && (
+                          <div className="absolute inset-0 flex items-center justify-center bg-slate-950/55">
+                            <Lock className="w-4 h-4 text-amber-300" aria-hidden="true" />
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-bold text-white truncate">
+                            {job.shortTitle}
+                          </span>
+                          <span
+                            className={`text-[11px] font-bold tabular-nums whitespace-nowrap shrink-0 ${
+                              isLocked ? 'text-white/45' : accent.text
+                            }`}
+                          >
+                            {access ? access.scaledPayRangeLabel : job.payRangeLabel}
+                          </span>
+                        </div>
+                        <div className="text-[10.5px] text-white/65 truncate mt-0.5">
+                          {job.employerName} · {job.districtLabel}
+                        </div>
+                        <div className="text-[10px] font-semibold uppercase tracking-wide mt-0.5 flex items-center justify-between gap-2">
+                          <span
+                            className={
+                              isLocked
+                                ? 'text-amber-300/85'
+                                : access?.contractTier === 'vip'
+                                  ? 'text-amber-300'
+                                  : access?.contractTier === 'regular'
+                                    ? 'text-sky-300'
+                                    : access?.isPublicJob
+                                      ? 'text-emerald-300'
+                                      : 'text-white/55'
+                            }
+                          >
+                            {access?.contractBadgeLabel ?? job.categoryLabel}
+                          </span>
+                          {isRunning && (
+                            <span className="text-emerald-300 font-bold">In Progress</span>
+                          )}
+                        </div>
+                      </div>
+                    </button>
+                  );
+                })
+              )}
+
+              <p className="px-1 pt-1 text-[11px] leading-snug text-white/50">
+                Meet citizens around town to unlock private contracts in Contacts.
+              </p>
             </div>
+
+            {/* RIGHT SHOWCASE PANEL (~65% WIDTH): SELECTED JOB DETAILS */}
+            {(() => {
+              const heroThumb = resolveJobThumbnail(selectedJob);
+              const accent = getJobAccentStyles(selectedJob.accentColor);
+              const isThisJobActive = activeCitizenJob.kind === selectedJob.id;
+              const selectedAccess = jobAccessMap.get(selectedJob.id);
+              const isSelectedLocked = selectedAccess ? !selectedAccess.isUnlocked : false;
+              return (
+                <div
+                  data-transit-selected-job-panel={selectedJob.id}
+                  className="w-full md:w-[65%] flex-1 md:flex-none md:h-full md:min-h-0 relative bg-slate-900 overflow-hidden flex flex-col justify-between"
+                >
+                  {heroThumb ? (
+                    <img
+                      src={heroThumb}
+                      alt={selectedJob.title}
+                      className={`absolute inset-0 w-full h-full object-cover ${
+                        isSelectedLocked ? 'grayscale-[45%] brightness-75' : ''
+                      }`}
+                    />
+                  ) : (
+                    <div className="absolute inset-0 bg-gradient-to-br from-slate-800 via-slate-900 to-slate-950" />
+                  )}
+                  <div className="absolute inset-0 bg-gradient-to-t from-slate-950 via-slate-950/78 to-slate-950/35" />
+
+                  {/* Top Metadata Strip (Unboxed Editorial Typography) */}
+                  <div className="relative z-10 px-5 pt-4 flex items-center justify-between gap-3">
+                    <div className="text-[11px] font-bold uppercase tracking-wider text-white/90 truncate">
+                      <span className={isSelectedLocked ? 'text-amber-300' : accent.text}>
+                        {selectedAccess?.contractBadgeLabel ?? selectedJob.categoryLabel}
+                      </span>
+                      <span className="text-white/40 mx-1.5" aria-hidden="true">
+                        ·
+                      </span>
+                      <span>
+                        {selectedJob.employerName} ({selectedJob.employerRole})
+                      </span>
+                    </div>
+                    <div className="text-[11px] font-bold uppercase tracking-wider text-white/90 tabular-nums whitespace-nowrap shrink-0">
+                      <span className={accent.text}>
+                        {selectedAccess?.scaledPayRangeLabel ?? selectedJob.payRangeLabel}
+                      </span>
+                      <span className="text-white/40 mx-1.5" aria-hidden="true">
+                        ·
+                      </span>
+                      <span>+{selectedJob.xpReward} XP</span>
+                    </div>
+                  </div>
+
+                  {/* Bottom Showcase Body */}
+                  <div className="relative z-10 p-5 bg-slate-950/86 border-t border-white/10 flex flex-col gap-3">
+                    <div>
+                      <div className="text-[11px] font-semibold uppercase tracking-wider text-white/60">
+                        District · {selectedJob.districtLabel}
+                      </div>
+                      <h3
+                        data-transit-selected-job-title="true"
+                        className="mt-0.5 text-xl sm:text-2xl font-extrabold uppercase tracking-tight text-white leading-tight"
+                      >
+                        {selectedJob.title}
+                      </h3>
+                      <p className="mt-1.5 text-xs sm:text-[13px] font-medium text-slate-200 leading-snug">
+                        {selectedJob.description}
+                      </p>
+                    </div>
+
+                    {isSelectedLocked && selectedAccess?.lockHintText ? (
+                      <div className="flex items-start gap-2.5 rounded-xl border border-amber-400/35 bg-amber-500/12 px-3.5 py-2 text-xs text-amber-100">
+                        <Lock className="w-4 h-4 text-amber-300 shrink-0 mt-0.5" aria-hidden="true" />
+                        <p className="text-amber-100/90 leading-snug">
+                          {selectedAccess.lockHintText}
+                        </p>
+                      </div>
+                    ) : (
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                        {selectedJob.stepsSummary.map((step, idx) => (
+                          <div
+                            key={step}
+                            className="px-2.5 py-2 rounded-lg bg-white/[0.05] border border-white/10 text-[11px] leading-snug text-slate-200/90"
+                          >
+                            <span className={`font-extrabold tabular-nums mr-1 ${accent.text}`}>
+                              0{idx + 1}.
+                            </span>
+                            {step}
+                          </div>
+                        ))}
+                      </div>
+                    )}
+
+                    {/* Primary Action Row */}
+                    <div className="pt-0.5 flex items-center justify-between gap-3">
+                      <div className="text-[11px] text-white/75 truncate">
+                        {isSelectedLocked ? (
+                          <span>
+                            Meet {selectedJob.employerName} at{' '}
+                            {selectedAccess?.employerDistrictHint ?? selectedJob.districtLabel}
+                          </span>
+                        ) : (
+                          <>
+                            <span className={`font-semibold ${accent.text}`}>Bonus: </span>
+                            <span>{selectedJob.bonusSummary}</span>
+                          </>
+                        )}
+                      </div>
+
+                      <div className="flex items-center gap-2 shrink-0">
+                        {isThisJobActive && onCancelCitizenJob ? (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              soundEngine.playUiClick();
+                              onCancelCitizenJob();
+                            }}
+                            className="px-4 py-2 rounded-full font-bold text-xs uppercase tracking-wider bg-rose-500/85 hover:bg-rose-500 text-white cursor-pointer transition-colors whitespace-nowrap"
+                          >
+                            Cancel Shift
+                          </button>
+                        ) : isSelectedLocked ? (
+                          <button
+                            type="button"
+                            data-transit-meet-npc-btn={selectedJob.id}
+                            onClick={() => handleLaunchSelectedJob(selectedJob)}
+                            className="px-5 py-2 rounded-full font-extrabold text-xs uppercase tracking-wider bg-amber-400 hover:bg-amber-300 text-slate-950 shadow-md cursor-pointer active:scale-95 transition-all whitespace-nowrap inline-flex items-center gap-1.5"
+                          >
+                            <MapPin className="w-3.5 h-3.5" aria-hidden="true" />
+                            <span>VISIT {selectedJob.employerName.toUpperCase()}&apos;S DISTRICT</span>
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            data-transit-start-job-btn={selectedJob.id}
+                            onClick={() => handleLaunchSelectedJob(selectedJob)}
+                            className={`px-6 py-2.5 rounded-full font-extrabold text-xs sm:text-sm uppercase tracking-wider shadow-md cursor-pointer active:scale-95 transition-all whitespace-nowrap inline-flex items-center gap-1.5 ${accent.cta}`}
+                          >
+                            {selectedJob.id !== 'cafe_glasshouse' && selectedJob.id !== 'eco_cleanup' && (
+                              <PhoneCall className="w-3.5 h-3.5" aria-hidden="true" />
+                            )}
+                            <span>
+                              {selectedJob.id === 'cafe_glasshouse'
+                                ? 'ENTER CAFE >'
+                                : selectedJob.id === 'eco_cleanup'
+                                  ? 'START SHIFT >'
+                                  : `CALL ${selectedJob.employerName.toUpperCase()} >`}
+                            </span>
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              );
+            })()}
           </div>
         ) : levelView === 'publicApartments' ? (
           /* =================================================================
              PUBLIC APARTMENT MASTER-DETAIL BROWSER (SAME UX AS TRAVEL)
              ================================================================= */
-          <div className="flex-1 min-h-0 flex flex-col md:flex-row">
+          <div className="flex-1 min-h-0 overflow-hidden flex flex-col md:flex-row">
             {/* LEFT SIDEBAR (~30% WIDTH) */}
             <div
               data-transit-public-apartments-sidebar="true"
-              className="w-full md:w-[30%] h-[165px] md:h-[430px] overflow-y-auto border-b md:border-b-0 md:border-r border-white/[0.12] bg-white/[0.03] p-3 space-y-2"
+              className="w-full md:w-[30%] h-[160px] md:h-full md:min-h-0 overflow-y-auto border-b md:border-b-0 md:border-r border-white/[0.12] bg-white/[0.03] p-3 space-y-2"
             >
               {filteredPublicApartments.length === 0 ? (
                 <div className="p-4 text-center text-xs font-bold uppercase text-white/50">
@@ -747,7 +1214,7 @@ export const CityTransitKioskModal: React.FC<CityTransitKioskModalProps> = ({
 
             {/* RIGHT SHOWCASE PANEL (~70% WIDTH) */}
             {selectedPublicApartment ? (
-              <div className="w-full md:w-[70%] h-[280px] md:h-[430px] relative bg-slate-900 overflow-hidden flex flex-col justify-between">
+              <div className="w-full md:w-[70%] flex-1 md:flex-none md:h-full md:min-h-0 relative bg-slate-900 overflow-hidden flex flex-col justify-between">
                 <img
                   src={
                     selectedPublicApartment.id === 'public_hana_west_penthouse' &&
@@ -799,10 +1266,10 @@ export const CityTransitKioskModal: React.FC<CityTransitKioskModalProps> = ({
                 </div>
               </div>
             ) : (
-              <div className="w-full md:w-[70%] h-[280px] md:h-[430px] flex flex-col items-center justify-center text-center px-8 gap-2 text-white/60">
+              <div className="w-full md:w-[70%] flex-1 md:flex-none md:h-full md:min-h-0 flex flex-col items-center justify-center text-center px-8 gap-2 text-white/60">
                 <p className="text-sm font-bold text-white/80">No Public Player Apartments Open</p>
                 <p className="text-xs text-white/55 max-w-sm leading-relaxed">
-                  Only apartments owned by players with Visitor Access set to Public appear here. Manage your apartment privacy in Smartphone → My Apartment.
+                  Only apartments with Visitor Access set to Public appear here.
                 </p>
               </div>
             )}
@@ -813,11 +1280,11 @@ export const CityTransitKioskModal: React.FC<CityTransitKioskModalProps> = ({
              - Left Sidebar (~30% width, scrollable)
              - Right Showcase Panel (~70% width, hero preview + ENTER >)
              ================================================================= */
-          <div className="flex-1 min-h-0 flex flex-col md:flex-row">
+          <div className="flex-1 min-h-0 overflow-hidden flex flex-col md:flex-row">
             {/* LEFT SIDEBAR (~30% WIDTH) */}
             <div
               data-transit-sidebar="true"
-              className="w-full md:w-[30%] h-[165px] md:h-[430px] overflow-y-auto border-b md:border-b-0 md:border-r border-white/[0.12] bg-white/[0.03] p-3 space-y-2"
+              className="w-full md:w-[30%] h-[160px] md:h-full md:min-h-0 overflow-y-auto border-b md:border-b-0 md:border-r border-white/[0.12] bg-white/[0.03] p-3 space-y-2"
             >
               {filteredDestinations.length === 0 ? (
                 <div className="p-4 text-center text-xs font-bold uppercase text-white/50">
@@ -885,7 +1352,7 @@ export const CityTransitKioskModal: React.FC<CityTransitKioskModalProps> = ({
             </div>
 
             {/* RIGHT SHOWCASE PANEL (~70% WIDTH) */}
-            <div className="w-full md:w-[70%] h-[280px] md:h-[430px] relative bg-slate-900 overflow-hidden flex flex-col justify-between">
+            <div className="w-full md:w-[70%] flex-1 md:flex-none md:h-full md:min-h-0 relative bg-slate-900 overflow-hidden flex flex-col justify-between">
               {kioskThumbnails[selectedDestination.id] || selectedDestination.heroImageUrl ? (
                 <img
                   src={

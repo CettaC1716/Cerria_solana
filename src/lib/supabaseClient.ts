@@ -4,7 +4,7 @@
  * - Real-time Social Chat (`cerria_social_messages`)
  * - Player Profile & Balances (`cerria_profiles`)
  * - Autonomous AI Merchant State & Market Transactions (`cerria_npc_merchants`, `cerria_market_transactions`)
- * - NEP-171 Gamepass Sub-Account Ledgers (`cerria_gamepass_nfts`)
+ * - Solana Citizen Pass Ledgers (`cerria_gamepass_nfts`)
  * - Safezone / Warzone Claimed Base Plots (`cerria_base_plots`)
  * - 3D Private House Interior State (`cerria_house_interiors`)
  */
@@ -19,11 +19,12 @@ import {
   type CerriaLetterKind,
   type CerriaLetterPayload,
 } from './lettersRules';
+import { SOLANA_CONFIG } from './solanaConfig';
 import type {
-  Nep171GamepassSubAccountLedger,
-  Nep171OwnershipHistoryEntry,
-  NearNetworkId,
-} from './nearClient';
+  SolanaCitizenPassLedger,
+  SolanaCluster,
+  SolanaCollectibleOwnershipEntry,
+} from './solanaTypes';
 import {
   FISH_SPECIES_CATALOG,
   type FishNftMarketplaceListing,
@@ -89,8 +90,9 @@ export const supabase: SupabaseClient | null = isSupabaseConfigured
 
 export interface DbPlayerProfile {
   id: string;
+  wallet_address?: string;
   near_account_id: string;
-  auth_mode: 'social_invisible' | 'wallet_selector';
+  auth_mode: 'privy_google_solana' | 'solana_wallet' | 'guest' | 'social_invisible' | 'wallet_selector';
   display_name: string;
   email: string | null;
   cerbuck_balance: number;
@@ -105,6 +107,7 @@ export interface DbPlayerProfile {
 export interface DbNpcMerchantRow {
   merchant_id: 'lobby_cafe' | 'beach_house';
   npc_name: string;
+  solana_wallet_address?: string;
   near_wallet_address: string;
   cercoin_treasury: number;
   respite_treasury: number;
@@ -125,6 +128,7 @@ export interface DbNpcMerchantRow {
 export interface DbSocialMessageRow {
   id: string;
   sender_name: string;
+  sender_wallet_address?: string | null;
   sender_near_account: string | null;
   recipient_name: string | null;
   message: string;
@@ -137,6 +141,7 @@ export interface DbSocialMessageRow {
 }
 
 export interface DbHouseInteriorRow {
+  owner_wallet_address?: string;
   owner_near_account: string;
   active_theme_id: string;
   daylight_hour: number;
@@ -147,15 +152,18 @@ export interface DbHouseInteriorRow {
 
 export interface DbGamepassNftRow {
   token_id: string;
+  owner_wallet_address?: string;
   owner_near_account: string;
+  embedded_wallet_address?: string;
   sub_account_id: string;
   treasury_respite: number;
   total_earned_respite: number;
   total_paid_out_respite: number;
   pending_payout_respite: number;
   active_access_key: string;
-  ownership_history: Nep171OwnershipHistoryEntry[];
-  network: NearNetworkId;
+  ownership_history: SolanaCollectibleOwnershipEntry[];
+  network: SolanaCluster;
+  tx_signature?: string | null;
   tx_hash: string | null;
   updated_at?: string;
 }
@@ -166,6 +174,7 @@ export interface DbBasePlotRow {
   plot_index: number;
   is_model_estate: boolean;
   is_claimed: boolean;
+  claimed_by_wallet_address?: string | null;
   claimed_by_near_account: string | null;
   claimed_by_token_id: string | null;
   base_level: number;
@@ -177,8 +186,12 @@ export interface DbBasePlotRow {
   updated_at?: string;
 }
 
+/**
+ * Normalizes a Solana Base58 wallet address or citizen handle while strictly
+ * PRESERVING CASE (NEVER call `.toLowerCase()` on Solana Base58 public keys).
+ */
 function sanitizeAccountId(raw: string): string {
-  return raw.trim().toLowerCase().slice(0, 64);
+  return raw.trim().slice(0, 64);
 }
 
 function sanitizeDisplayName(raw: string): string {
@@ -290,9 +303,18 @@ export function subscribeToSupabaseAuthUser(
  * Fetches an existing player profile by Google email address.
  * Emails are stored in the locked `cerria_profile_contacts` table and are never
  * exposed through the REST API; the SECURITY DEFINER RPC
- * `cerria_lookup_account_by_email` returns only the matching NEAR account id,
- * then the public profile row is loaded by account id.
+ * `cerria_lookup_account_by_email` returns only the matching Solana wallet address,
+ * then the public profile row is loaded by `wallet_address`.
  */
+function normalizeDbProfileRow(raw: Record<string, unknown>): DbPlayerProfile {
+  const wallet = sanitizeAccountId(String(raw.wallet_address ?? raw.near_account_id ?? ''));
+  return {
+    ...(raw as unknown as DbPlayerProfile),
+    wallet_address: wallet,
+    near_account_id: wallet,
+  };
+}
+
 export async function fetchPlayerProfileByEmail(email: string): Promise<DbPlayerProfile | null> {
   if (!supabase) return null;
   const cleanEmail = email.trim().toLowerCase();
@@ -307,27 +329,26 @@ export async function fetchPlayerProfileByEmail(email: string): Promise<DbPlayer
     const { data, error } = await supabase
       .from('cerria_profiles')
       .select('*')
-      .eq('near_account_id', accountId as string)
+      .eq('wallet_address', sanitizeAccountId(String(accountId)))
       .maybeSingle();
 
     if (error || !data) return null;
-    return data as DbPlayerProfile;
+    return normalizeDbProfileRow(data as Record<string, unknown>);
   } catch {
     return null;
   }
 }
 
 /**
- * Mirrors a recipient's verified on-chain `ft_balance_of` (`market.buddiesblitz.testnet`)
- * into `cerria_profiles.respite_balance` strictly as a non-authoritative UI read-cache after an
- * on-chain `ft_transfer` or `buy_fish_nft` settlement.
+ * Mirrors a recipient's verified Solana settlement RESPITE balance into
+ * `cerria_profiles.respite_balance` as a UI read-cache.
  */
 export async function mirrorRecipientOnChainRespiteCacheInSupabase(
-  recipientNearAccount: string,
+  recipientWalletAddress: string,
   verifiedOnChainRespite: number,
 ): Promise<boolean> {
   if (!supabase) return false;
-  const cleanRecipient = sanitizeAccountId(recipientNearAccount);
+  const cleanRecipient = sanitizeAccountId(recipientWalletAddress);
   const cleanBalance = clampSafeBalance(verifiedOnChainRespite, 100_000);
   if (cleanRecipient.length < 2) return false;
 
@@ -335,17 +356,17 @@ export async function mirrorRecipientOnChainRespiteCacheInSupabase(
     const { data: existing } = await supabase
       .from('cerria_profiles')
       .select('display_name')
-      .eq('near_account_id', cleanRecipient)
+      .eq('wallet_address', cleanRecipient)
       .maybeSingle();
 
     const { error } = await supabase.from('cerria_profiles').upsert(
       {
-        near_account_id: cleanRecipient,
-        display_name: existing?.display_name || cleanRecipient.split('.')[0] || 'CITIZEN',
+        wallet_address: cleanRecipient,
+        display_name: existing?.display_name || cleanRecipient.slice(0, 8) || 'CITIZEN',
         respite_balance: cleanBalance,
         updated_at: new Date().toISOString(),
       },
-      { onConflict: 'near_account_id' },
+      { onConflict: 'wallet_address' },
     );
     return !error;
   } catch {
@@ -354,24 +375,32 @@ export async function mirrorRecipientOnChainRespiteCacheInSupabase(
 }
 
 /**
- * Fetches or creates a Player Profile in `cerria_profiles` keyed by `near_account_id`.
- * Never grants fake initial balances or unpurchased tokens.
+ * Fetches or creates a Player Profile in `cerria_profiles` keyed by `wallet_address`.
+ * Preserves exact Solana Base58 casing and never grants fake initial balances.
  */
 export async function fetchOrCreatePlayerProfile(params: {
-  nearAccountId: string;
-  authMode: 'social_invisible' | 'wallet_selector';
+  walletAddress?: string;
+  nearAccountId?: string;
+  authMode: 'privy_google_solana' | 'solana_wallet' | 'guest' | 'social_invisible' | 'wallet_selector';
   displayName: string;
   email?: string;
 }): Promise<DbPlayerProfile | null> {
   if (!supabase) return null;
-  const cleanAccount = sanitizeAccountId(params.nearAccountId);
+  const cleanAccount = sanitizeAccountId(params.walletAddress || params.nearAccountId || '');
   if (cleanAccount.length < 2) return null;
+
+  const normalizedAuthMode =
+    params.authMode === 'social_invisible'
+      ? 'privy_google_solana'
+      : params.authMode === 'wallet_selector'
+        ? 'solana_wallet'
+        : params.authMode;
 
   try {
     const { data: existing, error: fetchErr } = await supabase
       .from('cerria_profiles')
       .select('*')
-      .eq('near_account_id', cleanAccount)
+      .eq('wallet_address', cleanAccount)
       .maybeSingle();
 
     if (!fetchErr && existing) {
@@ -383,17 +412,16 @@ export async function fetchOrCreatePlayerProfile(params: {
             display_name: sanitizeDisplayName(params.displayName),
             updated_at: new Date().toISOString(),
           })
-          .eq('near_account_id', cleanAccount);
+          .eq('wallet_address', cleanAccount);
       }
-      return existing as DbPlayerProfile;
+      return normalizeDbProfileRow(existing as Record<string, unknown>);
     }
 
     const newRow = {
-      near_account_id: cleanAccount,
-      auth_mode: params.authMode,
+      wallet_address: cleanAccount,
+      auth_mode: normalizedAuthMode,
       display_name: sanitizeDisplayName(params.displayName),
       email: params.email ? params.email.trim().toLowerCase().slice(0, 120) : null,
-      // Auto welcome off-chain balance for new citizens (zero free RESPITE on-chain)
       cerbuck_balance: 100,
       cercoin_balance: 20,
       respite_balance: 0,
@@ -404,22 +432,23 @@ export async function fetchOrCreatePlayerProfile(params: {
 
     const { data: inserted, error: insertErr } = await supabase
       .from('cerria_profiles')
-      .upsert(newRow, { onConflict: 'near_account_id' })
+      .upsert(newRow, { onConflict: 'wallet_address' })
       .select('*')
       .single();
 
-    if (insertErr) return null;
-    return inserted as DbPlayerProfile;
+    if (insertErr || !inserted) return null;
+    return normalizeDbProfileRow(inserted as Record<string, unknown>);
   } catch {
     return null;
   }
 }
 
 /**
- * Syncs updated player balances and owned NEP-245 tokens to `cerria_profiles`.
+ * Syncs updated player balances and owned Solana collectibles to `cerria_profiles`.
  */
 export async function syncPlayerBalancesToSupabase(params: {
-  nearAccountId: string;
+  walletAddress?: string;
+  nearAccountId?: string;
   cerbuckBalance: number;
   cercoinBalance: number;
   respiteBalance: number;
@@ -429,12 +458,12 @@ export async function syncPlayerBalancesToSupabase(params: {
   displayName?: string;
 }): Promise<boolean> {
   if (!supabase) return false;
-  const cleanAccount = sanitizeAccountId(params.nearAccountId);
+  const cleanAccount = sanitizeAccountId(params.walletAddress || params.nearAccountId || '');
   if (cleanAccount.length < 2) return false;
 
   try {
     const updatePayload: Record<string, unknown> = {
-      near_account_id: cleanAccount,
+      wallet_address: cleanAccount,
       cerbuck_balance: clampSafeBalance(params.cerbuckBalance),
       cercoin_balance: clampSafeBalance(params.cercoinBalance),
       respite_balance: clampSafeBalance(params.respiteBalance, 100_000),
@@ -455,7 +484,7 @@ export async function syncPlayerBalancesToSupabase(params: {
 
     const { error } = await supabase
       .from('cerria_profiles')
-      .upsert(updatePayload, { onConflict: 'near_account_id' });
+      .upsert(updatePayload, { onConflict: 'wallet_address' });
     return !error;
   } catch {
     return false;
@@ -470,7 +499,14 @@ export async function fetchNpcMerchantsFromSupabase(): Promise<DbNpcMerchantRow[
   try {
     const { data, error } = await supabase.from('cerria_npc_merchants').select('*');
     if (error || !data) return [];
-    return data as DbNpcMerchantRow[];
+    return (data as Array<Record<string, unknown>>).map((row) => {
+      const wallet = sanitizeAccountId(String(row.solana_wallet_address ?? row.near_wallet_address ?? ''));
+      return {
+        ...(row as unknown as DbNpcMerchantRow),
+        solana_wallet_address: wallet,
+        near_wallet_address: wallet,
+      };
+    });
   } catch {
     return [];
   }
@@ -483,6 +519,7 @@ export async function syncNpcMerchantToSupabase(params: {
   merchantId?: 'lobby_cafe' | 'beach_house';
   merchant_id?: 'lobby_cafe' | 'beach_house';
   npcName?: string;
+  solanaWalletAddress?: string;
   nearWalletAddress?: string;
   cercoinTreasury?: number;
   cercoin_treasury?: number;
@@ -508,8 +545,9 @@ export async function syncNpcMerchantToSupabase(params: {
       updated_at: new Date().toISOString(),
     };
     if (params.npcName !== undefined) payload.npc_name = params.npcName.slice(0, 64);
-    if (params.nearWalletAddress !== undefined) {
-      payload.near_wallet_address = sanitizeAccountId(params.nearWalletAddress);
+    const merchantWallet = params.solanaWalletAddress ?? params.nearWalletAddress;
+    if (merchantWallet !== undefined) {
+      payload.solana_wallet_address = sanitizeAccountId(merchantWallet);
     }
     const cercoin = params.cercoinTreasury ?? params.cercoin_treasury;
     if (cercoin !== undefined) payload.cercoin_treasury = clampSafeBalance(cercoin, 5_000_000);
@@ -585,14 +623,17 @@ export async function saveNpcTreasuryLedgerToSupabase(
 export interface DbMarketTransactionRow {
   id: string;
   merchant_id: 'lobby_cafe' | 'beach_house' | null;
+  actor_wallet_address?: string;
   actor_near_account: string;
   action_type: string;
   item_id: string | null;
+  collectible_token_id?: string | null;
   nep245_token_id: string | null;
-  currency: 'CERBUCK' | 'CERCOIN' | 'RESPITE' | 'NEAR';
+  currency: 'CERBUCK' | 'CERCOIN' | 'RESPITE' | 'SOL' | 'USDC' | 'NEAR';
   amount: number;
   unit_price: number;
   reasoning_summary: string;
+  tx_signature?: string | null;
   near_tx_hash: string | null;
   created_at: string;
 }
@@ -611,49 +652,71 @@ export function subscribeToMarketTransactions(
 }
 
 /**
- * Logs an economy or NFT transaction to `cerria_market_transactions`.
+ * Logs an economy or Solana collectible transaction to `cerria_market_transactions`.
  */
 export async function logMarketTransactionToSupabase(params: {
   merchantId?: 'lobby_cafe' | 'beach_house' | null;
   merchant_id?: 'lobby_cafe' | 'beach_house' | null;
+  actorWalletAddress?: string;
+  actor_wallet_address?: string;
   actorNearAccount?: string;
   actor_near_account?: string;
   actionType?: string;
   action_type?: string;
   itemId?: string;
   item_id?: string;
+  collectibleTokenId?: string;
+  collectible_token_id?: string;
   nep245TokenId?: string;
   nep245_token_id?: string;
-  currency: 'CERBUCK' | 'CERCOIN' | 'RESPITE' | 'NEAR';
+  currency: 'CERBUCK' | 'CERCOIN' | 'RESPITE' | 'SOL' | 'USDC' | 'NEAR';
   amount: number;
   unitPrice?: number;
   unit_price?: number;
   reasoningSummary?: string;
   reasoning_summary?: string;
+  txSignature?: string;
+  tx_signature?: string;
   nearTxHash?: string;
   near_tx_hash?: string;
 }): Promise<boolean> {
-  const rawActor = params.actorNearAccount || params.actor_near_account || '';
+  const rawActor =
+    params.actorWalletAddress ||
+    params.actor_wallet_address ||
+    params.actorNearAccount ||
+    params.actor_near_account ||
+    '';
   const cleanActor = sanitizeAccountId(rawActor);
   const summary = (params.reasoningSummary || params.reasoning_summary || '')
     .replace(/[<>]/g, '')
     .slice(0, 280);
-  const txHash = params.nearTxHash || params.near_tx_hash;
+  const txSig =
+    params.txSignature || params.tx_signature || params.nearTxHash || params.near_tx_hash;
+  const collectibleId =
+    params.collectibleTokenId ??
+    params.collectible_token_id ??
+    params.nep245TokenId ??
+    params.nep245_token_id ??
+    null;
   const actionType = (params.actionType || params.action_type || 'BUY_ITEM').toUpperCase();
+  const normalizedCurrency = params.currency === 'NEAR' ? 'SOL' : params.currency;
   const createdAt = new Date().toISOString();
 
   const localEntry: DbMarketTransactionRow = {
     id: `tx-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
     merchant_id: params.merchantId ?? params.merchant_id ?? null,
+    actor_wallet_address: cleanActor || 'guest-session',
     actor_near_account: cleanActor || 'guest-session',
     action_type: actionType,
     item_id: params.itemId ?? params.item_id ?? null,
-    nep245_token_id: params.nep245TokenId ?? params.nep245_token_id ?? null,
-    currency: params.currency,
+    collectible_token_id: collectibleId,
+    nep245_token_id: collectibleId,
+    currency: normalizedCurrency,
     amount: clampSafeBalance(params.amount),
     unit_price: clampSafeBalance(params.unitPrice ?? params.unit_price ?? 0),
     reasoning_summary: summary,
-    near_tx_hash: txHash ? txHash.slice(0, 96) : null,
+    tx_signature: txSig ? txSig.slice(0, 96) : null,
+    near_tx_hash: txSig ? txSig.slice(0, 96) : null,
     created_at: createdAt,
   };
 
@@ -670,15 +733,15 @@ export async function logMarketTransactionToSupabase(params: {
   try {
     const { error } = await supabase.from('cerria_market_transactions').insert({
       merchant_id: localEntry.merchant_id,
-      actor_near_account: cleanActor,
+      actor_wallet_address: cleanActor,
       action_type: localEntry.action_type,
       item_id: localEntry.item_id,
-      nep245_token_id: localEntry.nep245_token_id,
-      currency: localEntry.currency,
+      collectible_token_id: localEntry.collectible_token_id,
+      currency: normalizedCurrency,
       amount: localEntry.amount,
       unit_price: localEntry.unit_price,
       reasoning_summary: localEntry.reasoning_summary,
-      near_tx_hash: localEntry.near_tx_hash,
+      tx_signature: localEntry.tx_signature,
     });
     return !error;
   } catch {
@@ -690,13 +753,15 @@ export async function logMarketTransactionToSupabase(params: {
  * Fetches transaction history from `cerria_market_transactions` in Supabase merged with current session transactions.
  */
 export async function fetchMarketTransactionsFromSupabase(
-  actorNearAccount?: string | null,
+  actorWalletAddress?: string | null,
   limit = 40,
 ): Promise<DbMarketTransactionRow[]> {
-  const cleanActor = actorNearAccount ? sanitizeAccountId(actorNearAccount) : '';
+  const cleanActor = actorWalletAddress ? sanitizeAccountId(actorWalletAddress) : '';
   const localFiltered = cleanActor
     ? sessionMarketTransactions.filter(
-        (tx) => tx.actor_near_account === cleanActor || tx.actor_near_account === 'guest-session',
+        (tx) =>
+          (tx.actor_wallet_address || tx.actor_near_account) === cleanActor ||
+          tx.actor_near_account === 'guest-session',
       )
     : [...sessionMarketTransactions];
 
@@ -708,7 +773,7 @@ export async function fetchMarketTransactionsFromSupabase(
     const { data, error } = await supabase
       .from('cerria_market_transactions')
       .select('*')
-      .eq('actor_near_account', cleanActor)
+      .eq('actor_wallet_address', cleanActor)
       .order('created_at', { ascending: false })
       .limit(Math.min(100, Math.max(1, limit)));
 
@@ -716,25 +781,33 @@ export async function fetchMarketTransactionsFromSupabase(
       return localFiltered.slice(0, limit);
     }
 
-    const remoteRows = (data as Array<Record<string, unknown>>).map((r, idx) => ({
-      id: String(r.id ?? `db-tx-${idx}`),
-      merchant_id: (r.merchant_id as 'lobby_cafe' | 'beach_house' | null) ?? null,
-      actor_near_account: String(r.actor_near_account ?? cleanActor),
-      action_type: String(r.action_type ?? 'TRANSACTION'),
-      item_id: r.item_id ? String(r.item_id) : null,
-      nep245_token_id: r.nep245_token_id ? String(r.nep245_token_id) : null,
-      currency: (r.currency as DbMarketTransactionRow['currency']) ?? 'CERBUCK',
-      amount: Number(r.amount ?? 0),
-      unit_price: Number(r.unit_price ?? 0),
-      reasoning_summary: String(r.reasoning_summary ?? ''),
-      near_tx_hash: r.near_tx_hash ? String(r.near_tx_hash) : null,
-      created_at: String(r.created_at ?? new Date().toISOString()),
-    }));
+    const remoteRows = (data as Array<Record<string, unknown>>).map((r, idx) => {
+      const actor = String(r.actor_wallet_address ?? r.actor_near_account ?? cleanActor);
+      const tokenId = r.collectible_token_id ?? r.nep245_token_id;
+      const sig = r.tx_signature ?? r.near_tx_hash;
+      return {
+        id: String(r.id ?? `db-tx-${idx}`),
+        merchant_id: (r.merchant_id as 'lobby_cafe' | 'beach_house' | null) ?? null,
+        actor_wallet_address: actor,
+        actor_near_account: actor,
+        action_type: String(r.action_type ?? 'TRANSACTION'),
+        item_id: r.item_id ? String(r.item_id) : null,
+        collectible_token_id: tokenId ? String(tokenId) : null,
+        nep245_token_id: tokenId ? String(tokenId) : null,
+        currency: (r.currency as DbMarketTransactionRow['currency']) ?? 'CERBUCK',
+        amount: Number(r.amount ?? 0),
+        unit_price: Number(r.unit_price ?? 0),
+        reasoning_summary: String(r.reasoning_summary ?? ''),
+        tx_signature: sig ? String(sig) : null,
+        near_tx_hash: sig ? String(sig) : null,
+        created_at: String(r.created_at ?? new Date().toISOString()),
+      };
+    });
 
     const seenKeys = new Set<string>();
     const merged: DbMarketTransactionRow[] = [];
     for (const row of [...remoteRows, ...localFiltered]) {
-      const dedupeKey = `${row.action_type}:${row.currency}:${row.amount}:${row.near_tx_hash ?? row.reasoning_summary}`;
+      const dedupeKey = `${row.action_type}:${row.currency}:${row.amount}:${row.tx_signature ?? row.near_tx_hash ?? row.reasoning_summary}`;
       if (!seenKeys.has(dedupeKey)) {
         seenKeys.add(dedupeKey);
         merged.push(row);
@@ -783,15 +856,15 @@ function parseFishNftSaleRow(row: DbMarketTransactionRow): FishNftSaleRecord | n
     speciesName,
     weightKg,
     priceRespite,
-    buyerAccount: String(row.actor_near_account || 'player'),
+    buyerAccount: String(row.actor_wallet_address || row.actor_near_account || 'player'),
     sellerAccount: sellerMatch?.[1] ? sellerMatch[1].trim() : null,
-    txHash: row.near_tx_hash ? String(row.near_tx_hash) : null,
+    txHash: row.tx_signature || row.near_tx_hash ? String(row.tx_signature || row.near_tx_hash) : null,
     soldAtIso: String(row.created_at || new Date().toISOString()),
   };
 }
 
 /**
- * Fetches live completed Fish NFT sales stats (`BUY_FISH_NFT`) from `cerria_market_transactions`
+ * Fetches live completed Fish Collectible sales stats (`BUY_FISH_NFT`) from `cerria_market_transactions`
  * merged with in-memory session sales so Hana and Kai can answer market record questions accurately.
  */
 export async function fetchFishNftMarketSalesStats(): Promise<FishNftMarketSalesStats> {
@@ -811,20 +884,28 @@ export async function fetchFishNftMarketSalesStats(): Promise<FishNftMarketSales
         .limit(40);
 
       if (!error && Array.isArray(data)) {
-        remoteRows = (data as Array<Record<string, unknown>>).map((r, idx) => ({
-          id: String(r.id ?? `fish-sale-${idx}`),
-          merchant_id: (r.merchant_id as 'lobby_cafe' | 'beach_house' | null) ?? 'beach_house',
-          actor_near_account: String(r.actor_near_account ?? 'player'),
-          action_type: String(r.action_type ?? 'BUY_FISH_NFT'),
-          item_id: r.item_id ? String(r.item_id) : null,
-          nep245_token_id: r.nep245_token_id ? String(r.nep245_token_id) : null,
-          currency: (r.currency as DbMarketTransactionRow['currency']) ?? 'RESPITE',
-          amount: Number(r.amount ?? 0),
-          unit_price: Number(r.unit_price ?? 0),
-          reasoning_summary: String(r.reasoning_summary ?? ''),
-          near_tx_hash: r.near_tx_hash ? String(r.near_tx_hash) : null,
-          created_at: String(r.created_at ?? new Date().toISOString()),
-        }));
+        remoteRows = (data as Array<Record<string, unknown>>).map((r, idx) => {
+          const actor = String(r.actor_wallet_address ?? r.actor_near_account ?? 'player');
+          const tokenId = r.collectible_token_id ?? r.nep245_token_id;
+          const sig = r.tx_signature ?? r.near_tx_hash;
+          return {
+            id: String(r.id ?? `fish-sale-${idx}`),
+            merchant_id: (r.merchant_id as 'lobby_cafe' | 'beach_house' | null) ?? 'beach_house',
+            actor_wallet_address: actor,
+            actor_near_account: actor,
+            action_type: String(r.action_type ?? 'BUY_FISH_NFT'),
+            item_id: r.item_id ? String(r.item_id) : null,
+            collectible_token_id: tokenId ? String(tokenId) : null,
+            nep245_token_id: tokenId ? String(tokenId) : null,
+            currency: (r.currency as DbMarketTransactionRow['currency']) ?? 'RESPITE',
+            amount: Number(r.amount ?? 0),
+            unit_price: Number(r.unit_price ?? 0),
+            reasoning_summary: String(r.reasoning_summary ?? ''),
+            tx_signature: sig ? String(sig) : null,
+            near_tx_hash: sig ? String(sig) : null,
+            created_at: String(r.created_at ?? new Date().toISOString()),
+          };
+        });
       }
     } catch {
       // fall back to local sales
@@ -834,7 +915,10 @@ export async function fetchFishNftMarketSalesStats(): Promise<FishNftMarketSales
   const seenKeys = new Set<string>();
   const parsedSales: FishNftSaleRecord[] = [];
   for (const row of [...remoteRows, ...localSales]) {
-    const key = row.near_tx_hash || `${row.actor_near_account}:${row.nep245_token_id}:${row.amount}:${row.created_at}`;
+    const key =
+      row.tx_signature ||
+      row.near_tx_hash ||
+      `${row.actor_wallet_address || row.actor_near_account}:${row.collectible_token_id || row.nep245_token_id}:${row.amount}:${row.created_at}`;
     if (seenKeys.has(key)) continue;
     seenKeys.add(key);
     const parsed = parseFishNftSaleRow(row);
@@ -876,7 +960,14 @@ export async function fetchRecentSocialMessages(limit = 35): Promise<DbSocialMes
       .limit(Math.min(100, Math.max(1, limit)));
 
     if (error || !data) return [];
-    return (data as DbSocialMessageRow[]).reverse();
+    return (data as Array<Record<string, unknown>>).reverse().map((r) => {
+      const senderWallet = r.sender_wallet_address ?? r.sender_near_account ?? null;
+      return {
+        ...(r as unknown as DbSocialMessageRow),
+        sender_wallet_address: senderWallet ? String(senderWallet) : null,
+        sender_near_account: senderWallet ? String(senderWallet) : null,
+      };
+    });
   } catch {
     return [];
   }
@@ -888,6 +979,8 @@ export async function fetchRecentSocialMessages(limit = 35): Promise<DbSocialMes
 export async function insertSocialMessageToSupabase(params: {
   senderName?: string;
   sender_name?: string;
+  senderWalletAddress?: string;
+  sender_wallet_address?: string;
   senderNearAccount?: string;
   sender_near_account?: string;
   recipientName?: string | null;
@@ -902,14 +995,18 @@ export async function insertSocialMessageToSupabase(params: {
   if (!cleanMsg) return false;
 
   const sender = params.senderName || params.sender_name || 'COMMANDER';
-  const senderAccount = params.senderNearAccount || params.sender_near_account;
+  const senderAccount =
+    params.senderWalletAddress ||
+    params.sender_wallet_address ||
+    params.senderNearAccount ||
+    params.sender_near_account;
   const recipient = params.recipientName ?? params.recipient_name;
   const color = params.bubbleColor || params.bubble_color || '#38bdf8';
 
   try {
     const { error } = await supabase.from('cerria_social_messages').insert({
       sender_name: sanitizeDisplayName(sender),
-      sender_near_account: senderAccount ? sanitizeAccountId(senderAccount) : null,
+      sender_wallet_address: senderAccount ? sanitizeAccountId(senderAccount) : null,
       recipient_name: recipient ? sanitizeDisplayName(recipient) : null,
       message: cleanMsg,
       bubble_color: color.slice(0, 16),
@@ -931,6 +1028,8 @@ export function broadcastSocialChatMessage(params: {
   clientMsgId?: string;
   senderName?: string;
   sender_name?: string;
+  senderWalletAddress?: string | null;
+  sender_wallet_address?: string | null;
   senderNearAccount?: string | null;
   sender_near_account?: string | null;
   recipientName?: string | null;
@@ -949,7 +1048,11 @@ export function broadcastSocialChatMessage(params: {
   if (!cleanMsg) return false;
 
   const sender = params.senderName || params.sender_name || 'COMMANDER';
-  const senderAccount = params.senderNearAccount ?? params.sender_near_account;
+  const senderAccount =
+    params.senderWalletAddress ??
+    params.sender_wallet_address ??
+    params.senderNearAccount ??
+    params.sender_near_account;
   const recipient = params.recipientName ?? params.recipient_name;
   const bg = sanitizeHexColor(params.bubbleColor || params.bubble_color, '#38bdf8');
   const txt = sanitizeHexColor(
@@ -960,6 +1063,7 @@ export function broadcastSocialChatMessage(params: {
     params.clientMsgId ||
     `bc-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
 
+  const cleanSenderWallet = senderAccount ? sanitizeAccountId(senderAccount) : null;
   try {
     void activeSocialChatChannel.send({
       type: 'broadcast',
@@ -968,7 +1072,8 @@ export function broadcastSocialChatMessage(params: {
         id: clientMsgId,
         client_msg_id: clientMsgId,
         sender_name: sanitizeDisplayName(sender),
-        sender_near_account: senderAccount ? sanitizeAccountId(senderAccount) : null,
+        sender_wallet_address: cleanSenderWallet,
+        sender_near_account: cleanSenderWallet,
         recipient_name: recipient ? sanitizeDisplayName(recipient) : null,
         message: cleanMsg,
         bubble_color: bg,
@@ -1022,10 +1127,13 @@ export function subscribeToSocialMessagesRealtime(
         { event: 'INSERT', schema: 'public', table: 'cerria_social_messages' },
         (payload) => {
           if (payload.new) {
-            const raw = payload.new as DbSocialMessageRow;
+            const raw = payload.new as DbSocialMessageRow & { sender_wallet_address?: string | null };
+            const senderWallet = raw.sender_wallet_address ?? raw.sender_near_account ?? null;
             const bg = sanitizeHexColor(raw.bubble_color, '#ffffff');
             onNewMessage({
               ...raw,
+              sender_wallet_address: senderWallet,
+              sender_near_account: senderWallet,
               bubble_color: bg,
               bubble_text_color: sanitizeHexColor(
                 raw.bubble_text_color,
@@ -1053,14 +1161,18 @@ export function subscribeToSocialMessagesRealtime(
             : typeof raw.id === 'string' && raw.id
               ? raw.id
               : `bc-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
+        const rawSender =
+          typeof raw.sender_wallet_address === 'string' && raw.sender_wallet_address
+            ? sanitizeAccountId(raw.sender_wallet_address)
+            : typeof raw.sender_near_account === 'string' && raw.sender_near_account
+              ? sanitizeAccountId(raw.sender_near_account)
+              : null;
         onNewMessage({
           id: cid,
           client_msg_id: cid,
           sender_name: sender,
-          sender_near_account:
-            typeof raw.sender_near_account === 'string' && raw.sender_near_account
-              ? sanitizeAccountId(raw.sender_near_account)
-              : null,
+          sender_wallet_address: rawSender,
+          sender_near_account: rawSender,
           recipient_name:
             typeof raw.recipient_name === 'string' && raw.recipient_name.trim()
               ? sanitizeDisplayName(raw.recipient_name)
@@ -1092,27 +1204,28 @@ export function subscribeToSocialMessagesRealtime(
  * Persists a player's 3D Private House Interior placement & mood scores to `cerria_house_interiors`.
  */
 export async function syncHouseInteriorToSupabase(params: {
-  ownerNearAccount: string;
+  ownerWalletAddress?: string;
+  ownerNearAccount?: string;
   activeThemeId: string;
   daylightHour: number;
   placedFurniture: unknown[];
   moodScores?: Record<string, number>;
 }): Promise<boolean> {
   if (!supabase) return false;
-  const cleanOwner = sanitizeAccountId(params.ownerNearAccount);
+  const cleanOwner = sanitizeAccountId(params.ownerWalletAddress || params.ownerNearAccount || '');
   if (cleanOwner.length < 2) return false;
 
   try {
     const { error } = await supabase.from('cerria_house_interiors').upsert(
       {
-        owner_near_account: cleanOwner,
+        owner_wallet_address: cleanOwner,
         active_theme_id: params.activeThemeId.slice(0, 64),
         daylight_hour: Math.max(0, Math.min(24, Number(params.daylightHour) || 14)),
         placed_furniture: params.placedFurniture.slice(0, 60),
         mood_scores: params.moodScores ?? {},
         updated_at: new Date().toISOString(),
       },
-      { onConflict: 'owner_near_account' },
+      { onConflict: 'owner_wallet_address' },
     );
     return !error;
   } catch {
@@ -1124,33 +1237,39 @@ export async function syncHouseInteriorToSupabase(params: {
  * Fetches a player's saved 3D Private House Interior from `cerria_house_interiors`.
  */
 export async function fetchHouseInteriorFromSupabase(
-  ownerNearAccount: string,
+  ownerWalletAddress: string,
 ): Promise<DbHouseInteriorRow | null> {
   if (!supabase) return null;
-  const cleanOwner = sanitizeAccountId(ownerNearAccount);
+  const cleanOwner = sanitizeAccountId(ownerWalletAddress);
   if (cleanOwner.length < 2) return null;
 
   try {
     const { data, error } = await supabase
       .from('cerria_house_interiors')
       .select('*')
-      .eq('owner_near_account', cleanOwner)
+      .eq('owner_wallet_address', cleanOwner)
       .maybeSingle();
 
     if (error || !data) return null;
-    return data as DbHouseInteriorRow;
+    const raw = data as Record<string, unknown>;
+    const owner = sanitizeAccountId(String(raw.owner_wallet_address ?? raw.owner_near_account ?? cleanOwner));
+    return {
+      ...(raw as unknown as DbHouseInteriorRow),
+      owner_wallet_address: owner,
+      owner_near_account: owner,
+    };
   } catch {
     return null;
   }
 }
 
 /**
- * Fetches the NEP-171 Gamepass Sub-Account Ledger (`cerria_gamepass_nfts`) from Supabase.
+ * Fetches the Solana Citizen Pass Ledger (`cerria_gamepass_nfts`) from Supabase.
  * Never fabricates fallback balances or fake keys.
  */
 export async function fetchGamepassNftLedgerFromSupabase(
-  tokenId = 'nep171-gamepass-estate-01',
-): Promise<Nep171GamepassSubAccountLedger | null> {
+  tokenId = 'sol-citizen-pass-01',
+): Promise<SolanaCitizenPassLedger | null> {
   if (!supabase) return null;
   try {
     const { data, error } = await supabase
@@ -1160,20 +1279,24 @@ export async function fetchGamepassNftLedgerFromSupabase(
       .maybeSingle();
 
     if (error || !data) return null;
-    const row = data as DbGamepassNftRow;
+    const row = data as Record<string, unknown>;
+    const owner = sanitizeAccountId(String(row.owner_wallet_address ?? row.owner_near_account ?? ''));
+    const embedded = sanitizeAccountId(String(row.embedded_wallet_address ?? row.sub_account_id ?? ''));
+    const netRaw = String(row.network || SOLANA_CONFIG.cluster);
+    const cluster: SolanaCluster = netRaw === 'mainnet-beta' ? 'mainnet-beta' : 'devnet';
     return {
-      tokenId: row.token_id,
-      ownerNearAccount: row.owner_near_account,
-      subAccountId: row.sub_account_id,
-      network: (row.network || 'testnet') as NearNetworkId,
+      tokenId: String(row.token_id || tokenId),
+      ownerWalletAddress: owner,
+      embeddedWalletAddress: embedded,
+      cluster,
       treasuryRespite: Number(row.treasury_respite ?? 0),
       totalEarnedRespite: Number(row.total_earned_respite ?? 0),
       totalPaidOutRespite: Number(row.total_paid_out_respite ?? 0),
       pendingPayoutRespite: Number(row.pending_payout_respite ?? 0),
-      activeAccessKey: row.active_access_key || '',
-      revokedAccessKeys: [],
-      lastTransferTxHash: row.tx_hash || '',
-      ownershipHistory: Array.isArray(row.ownership_history) ? row.ownership_history : [],
+      lastTransferTxSignature: String(row.tx_signature ?? row.tx_hash ?? ''),
+      ownershipHistory: Array.isArray(row.ownership_history)
+        ? (row.ownership_history as SolanaCollectibleOwnershipEntry[])
+        : [],
     };
   } catch {
     return null;
@@ -1191,7 +1314,14 @@ export async function fetchBasePlotsFromSupabase(): Promise<DbBasePlotRow[]> {
       .select('*')
       .order('plot_key', { ascending: true });
     if (error || !data) return [];
-    return data as DbBasePlotRow[];
+    return (data as Array<Record<string, unknown>>).map((row) => {
+      const claimer = row.claimed_by_wallet_address ?? row.claimed_by_near_account ?? null;
+      return {
+        ...(row as unknown as DbBasePlotRow),
+        claimed_by_wallet_address: claimer ? sanitizeAccountId(String(claimer)) : null,
+        claimed_by_near_account: claimer ? sanitizeAccountId(String(claimer)) : null,
+      };
+    });
   } catch {
     return [];
   }
@@ -1206,7 +1336,8 @@ export async function syncBasePlotToSupabase(params: {
   team: 'blue' | 'red';
   plotIndex: number;
   isClaimed: boolean;
-  claimedByNearAccount: string | null;
+  claimedByWalletAddress?: string | null;
+  claimedByNearAccount?: string | null;
   claimedByTokenId?: string | null;
   baseLevel?: number;
   skinThemeId?: string;
@@ -1219,6 +1350,8 @@ export async function syncBasePlotToSupabase(params: {
   const plotKey = params.plotKey || `${params.team}_${params.plotIndex}`;
   if (plotKey === 'blue_0') return false;
 
+  const claimer = params.claimedByWalletAddress ?? params.claimedByNearAccount ?? null;
+
   try {
     const { error } = await supabase.from('cerria_base_plots').upsert(
       {
@@ -1227,9 +1360,7 @@ export async function syncBasePlotToSupabase(params: {
         plot_index: params.plotIndex,
         is_model_estate: false,
         is_claimed: Boolean(params.isClaimed),
-        claimed_by_near_account: params.claimedByNearAccount
-          ? sanitizeAccountId(params.claimedByNearAccount)
-          : null,
+        claimed_by_wallet_address: claimer ? sanitizeAccountId(claimer) : null,
         claimed_by_token_id: params.claimedByTokenId ? params.claimedByTokenId.slice(0, 96) : null,
         base_level: Math.max(1, Math.min(3, params.baseLevel ?? 1)),
         skin_theme_id: (params.skinThemeId || 'default').slice(0, 64),
@@ -1273,7 +1404,7 @@ export async function fetchFishMarketplaceListingsFromSupabase(): Promise<
           waterZoneRaw === 'central_oasis' || waterZoneRaw.toLowerCase().includes('oasis')
             ? 'central_oasis'
             : spec?.waterZone || 'east_beach';
-        const sellerNearAccount = String(r.seller_near_account || '');
+        const sellerWallet = String(r.seller_wallet_address ?? r.seller_near_account ?? '');
         const weightKg = Number(r.weight_kg ?? 1);
         const priceRespite = Number(r.price_respite ?? 1);
         return {
@@ -1289,11 +1420,11 @@ export async function fetchFishMarketplaceListingsFromSupabase(): Promise<
           lengthCm: Number(r.length_cm ?? 30),
           isTrophy: spec ? weightKg >= spec.maxWeightKg * 0.7 : false,
           colorHex: spec?.colorHex || '#38bdf8',
-          caughtByAccount: String(r.seller_display_name || sellerNearAccount || 'Citizen Angler'),
-          sellerNearAccount,
+          caughtByAccount: String(r.seller_display_name || sellerWallet || 'Citizen Angler'),
+          sellerNearAccount: sellerWallet,
           priceRespite,
           priceCerbuck: priceRespite,
-          nearTxHash: String(r.tx_hash || ''),
+          nearTxHash: String(r.tx_signature ?? r.tx_hash ?? ''),
           listedAtIso: String(r.listed_at || new Date().toISOString()),
         };
       });
@@ -1321,28 +1452,43 @@ export async function fetchFishMarketplaceListingsFromSupabase(): Promise<
 export async function syncFishMarketplaceListingsToSupabase(params: {
   listings: FishNftMarketplaceListing[];
   removedListingId?: string;
+  actorWalletAddress?: string;
   actorNearAccount?: string;
   actionSummary?: string;
+  txSignature?: string;
   nearTxHash?: string;
   amountCerbuck?: number;
   transaction?: {
     merchant_id?: 'lobby_cafe' | 'beach_house' | null;
+    actor_wallet_address?: string;
     actor_near_account?: string;
     action_type?: string;
     item_id?: string;
+    collectible_token_id?: string;
     nep245_token_id?: string;
-    currency?: 'CERBUCK' | 'CERCOIN' | 'RESPITE' | 'NEAR';
+    currency?: 'CERBUCK' | 'CERCOIN' | 'RESPITE' | 'SOL' | 'USDC' | 'NEAR';
     amount?: number;
     unit_price?: number;
     reasoning_summary?: string;
+    tx_signature?: string;
     near_tx_hash?: string;
   };
 }): Promise<boolean> {
   if (!supabase) return false;
   const cleanActor = sanitizeAccountId(
-    params.actorNearAccount || params.transaction?.actor_near_account || '',
+    params.actorWalletAddress ||
+      params.actorNearAccount ||
+      params.transaction?.actor_wallet_address ||
+      params.transaction?.actor_near_account ||
+      '',
   );
-  const txHash = params.nearTxHash || params.transaction?.near_tx_hash || '';
+  const txSig =
+    params.txSignature ||
+    params.nearTxHash ||
+    params.transaction?.tx_signature ||
+    params.transaction?.near_tx_hash ||
+    '';
+  const defaultTreasuryLabel = SOLANA_CONFIG.treasuryWallet || 'CerriaSolanaCitizen';
   try {
     let persisted = false;
 
@@ -1358,8 +1504,8 @@ export async function syncFishMarketplaceListingsToSupabase(params: {
       const upsertRows = boundedListings.map((item) => ({
         listing_id: item.listingId.slice(0, 96),
         token_id: item.nftTokenId.slice(0, 96),
-        seller_near_account: sanitizeAccountId(
-          item.sellerNearAccount || cleanActor || 'citizen.testnet',
+        seller_wallet_address: sanitizeAccountId(
+          item.sellerNearAccount || cleanActor || defaultTreasuryLabel,
         ),
         seller_display_name: sanitizeDisplayName(item.caughtByAccount || 'Citizen Angler'),
         species_id: String(item.speciesId).slice(0, 64),
@@ -1369,7 +1515,7 @@ export async function syncFishMarketplaceListingsToSupabase(params: {
         weight_kg: Math.max(0.01, Math.min(500, Number(item.weightKg) || 1)),
         length_cm: Math.max(1, Math.min(1000, Number(item.lengthCm) || 30)),
         price_respite: Math.max(1, Math.min(100_000, Math.round(Number(item.priceRespite) || 1))),
-        tx_hash: (item.nearTxHash || txHash).slice(0, 96),
+        tx_signature: (item.nearTxHash || txSig).slice(0, 96),
         listed_at: item.listedAtIso || new Date().toISOString(),
       }));
 
@@ -1385,16 +1531,16 @@ export async function syncFishMarketplaceListingsToSupabase(params: {
       const { error: fallbackErr } = await supabase.from('cerria_gamepass_nfts').upsert(
         {
           token_id: FISH_MARKETPLACE_ROW_ID,
-          owner_near_account: cleanActor || 'kai-merchant.buddiesblitz.testnet',
-          sub_account_id: 'fishmarket.kai-merchant.buddiesblitz.testnet',
+          owner_wallet_address: cleanActor || defaultTreasuryLabel,
+          embedded_wallet_address: defaultTreasuryLabel,
           treasury_respite: 0,
           total_earned_respite: 0,
           total_paid_out_respite: 0,
           pending_payout_respite: 0,
-          active_access_key: 'ed25519:kai_fish_marketplace',
+          active_access_key: 'kai_solana_fish_marketplace',
           ownership_history: boundedListings,
-          network: 'testnet',
-          tx_hash: (txHash || 'kai-fish-marketplace-sync').slice(0, 96),
+          network: SOLANA_CONFIG.cluster,
+          tx_signature: (txSig || 'kai-fish-marketplace-sync').slice(0, 96),
           updated_at: new Date().toISOString(),
         },
         { onConflict: 'token_id' },
@@ -1405,26 +1551,27 @@ export async function syncFishMarketplaceListingsToSupabase(params: {
     if (params.transaction) {
       await logMarketTransactionToSupabase({
         merchant_id: params.transaction.merchant_id ?? 'beach_house',
-        actor_near_account: cleanActor,
+        actor_wallet_address: cleanActor,
         action_type: params.transaction.action_type ?? 'BUY_ITEM',
-        item_id: params.transaction.item_id ?? 'nep171_fish_nft',
-        nep245_token_id: params.transaction.nep245_token_id,
+        item_id: params.transaction.item_id ?? 'sol_fish_collectible',
+        collectible_token_id:
+          params.transaction.collectible_token_id ?? params.transaction.nep245_token_id,
         currency: params.transaction.currency ?? 'RESPITE',
         amount: params.transaction.amount ?? 0,
         unit_price: params.transaction.unit_price ?? 0,
         reasoning_summary: params.transaction.reasoning_summary ?? '',
-        near_tx_hash: txHash,
+        tx_signature: txSig,
       });
     } else if (cleanActor.length >= 2) {
       await logMarketTransactionToSupabase({
         merchantId: 'beach_house',
-        actorNearAccount: cleanActor,
+        actorWalletAddress: cleanActor,
         actionType: 'BUY_ITEM',
-        itemId: 'nep171_fish_nft',
+        itemId: 'sol_fish_collectible',
         currency: 'RESPITE',
         amount: params.amountCerbuck ?? 0,
         reasoningSummary: params.actionSummary || '',
-        nearTxHash: txHash,
+        txSignature: txSig,
       });
     }
     return persisted;
@@ -1890,7 +2037,7 @@ export function subscribeToWorldMultiplayer(handlers: {
         peersById.delete(sid);
         continue;
       }
-      const acct = (peer.nearAccountId ?? '').trim().toLowerCase();
+      const acct = sanitizeAccountId(peer.nearAccountId ?? '');
       if (!acct) continue;
       const existingBest = bestByAccount.get(acct);
       if (!existingBest) {
@@ -2115,9 +2262,9 @@ export function subscribeToWorldMultiplayer(handlers: {
         if (!payload || typeof payload !== 'object' || !handlers.onRemoteFriendSignal) return;
         const raw = payload as Partial<WorldMultiplayerFriendSignalEvent>;
         if (!raw.fromSessionId || raw.fromSessionId === sessionId) return;
-        const fromAccount = typeof raw.fromAccount === 'string' ? raw.fromAccount.trim().toLowerCase() : '';
+        const fromAccount = typeof raw.fromAccount === 'string' ? sanitizeAccountId(raw.fromAccount) : '';
         const targetAccount =
-          typeof raw.targetAccount === 'string' ? raw.targetAccount.trim().toLowerCase() : '';
+          typeof raw.targetAccount === 'string' ? sanitizeAccountId(raw.targetAccount) : '';
         if (fromAccount.length < 2 || targetAccount.length < 2) return;
         const kind = raw.kind === 'friend_accepted' ? 'friend_accepted' : 'friend_request';
         handlers.onRemoteFriendSignal({
@@ -2136,9 +2283,9 @@ export function subscribeToWorldMultiplayer(handlers: {
         if (isSuperseded || !payload || typeof payload !== 'object') return;
         const raw = payload as { nearAccountId?: unknown; newSessionId?: unknown };
         const incomingAcct =
-          typeof raw.nearAccountId === 'string' ? raw.nearAccountId.trim().toLowerCase() : '';
+          typeof raw.nearAccountId === 'string' ? sanitizeAccountId(raw.nearAccountId) : '';
         const newSid = typeof raw.newSessionId === 'string' ? raw.newSessionId : '';
-        const localAcct = latestLocalPose?.nearAccountId?.trim().toLowerCase() ?? '';
+        const localAcct = sanitizeAccountId(latestLocalPose?.nearAccountId ?? '');
         if (!incomingAcct || !newSid || newSid === sessionId || incomingAcct !== localAcct) return;
         isSuperseded = true;
         isSubscribed = false;
@@ -2161,7 +2308,7 @@ export function subscribeToWorldMultiplayer(handlers: {
             const now = Date.now();
             lastPresenceTrackMs = now;
             lastBroadcastSentAtMs = now;
-            const acct = (latestLocalPose.nearAccountId ?? '').trim().toLowerCase();
+            const acct = sanitizeAccountId(latestLocalPose.nearAccountId ?? '');
             if (acct && acct !== lastTakeoverAccountId) {
               lastTakeoverAccountId = acct;
               channel
@@ -2263,7 +2410,7 @@ export function subscribeToWorldMultiplayer(handlers: {
           profileDidChange ||
           now - lastFullProfileBroadcastMs >= 2500;
         if (isSuperseded || !isSubscribed) return;
-        const acct = (packet.nearAccountId ?? '').trim().toLowerCase();
+        const acct = sanitizeAccountId(packet.nearAccountId ?? '');
         if (acct && acct !== lastTakeoverAccountId) {
           lastTakeoverAccountId = acct;
           channel
@@ -2650,6 +2797,7 @@ export async function updateLetterDecision(
 /* ------------------------------------------------------------------ */
 
 export interface SearchedPlayerProfile {
+  walletAddress?: string;
   nearAccountId: string;
   displayName: string;
   roleBadge: PlayerRoleBadgeId;
@@ -2666,7 +2814,8 @@ export interface SearchedPlayerProfile {
 }
 
 function mapDbProfileToSearchedProfile(row: {
-  near_account_id: string;
+  wallet_address?: string;
+  near_account_id?: string;
   display_name: string | null;
   unlocked_skins: string[] | null;
 }): SearchedPlayerProfile {
@@ -2674,9 +2823,11 @@ function mapDbProfileToSearchedProfile(row: {
   const identity = parseProfileIdentityFromSkinsTags(skins);
   const privacy = parsePrivacySettingsFromSkinsTags(skins);
   const social = parseSocialGraphFromSkinsTags(skins);
+  const wallet = sanitizeAccountId(row.wallet_address || row.near_account_id || '');
   return {
-    nearAccountId: sanitizeAccountId(row.near_account_id),
-    displayName: sanitizeDisplayName(row.display_name || row.near_account_id),
+    walletAddress: wallet,
+    nearAccountId: wallet,
+    displayName: sanitizeDisplayName(row.display_name || wallet),
     roleBadge: identity.roleBadge ?? DEFAULT_PLAYER_ROLE_BADGE,
     buildingProject: identity.buildingProject ?? '',
     socialX: identity.links?.x ?? '',
@@ -2702,16 +2853,16 @@ export async function searchPlayerProfiles(
     const pattern = `%${cleaned}%`;
     const { data, error } = await supabase
       .from('cerria_profiles')
-      .select('near_account_id, display_name, unlocked_skins')
-      .or(`display_name.ilike.${pattern},near_account_id.ilike.${pattern}`)
+      .select('wallet_address, display_name, unlocked_skins')
+      .or(`display_name.ilike.${pattern},wallet_address.ilike.${pattern}`)
       .limit(Math.min(30, Math.max(1, limit)));
     if (error || !Array.isArray(data)) return [];
     return (data as Array<{
-      near_account_id: string;
+      wallet_address: string;
       display_name: string | null;
       unlocked_skins: string[] | null;
     }>)
-      .filter((r) => Boolean(r.near_account_id))
+      .filter((r) => Boolean(r.wallet_address))
       .map(mapDbProfileToSearchedProfile);
   } catch {
     return [];
@@ -2729,15 +2880,15 @@ export async function fetchPlayerProfilesByAccounts(
   try {
     const { data, error } = await supabase
       .from('cerria_profiles')
-      .select('near_account_id, display_name, unlocked_skins')
-      .in('near_account_id', cleanIds);
+      .select('wallet_address, display_name, unlocked_skins')
+      .in('wallet_address', cleanIds);
     if (error || !Array.isArray(data)) return [];
     return (data as Array<{
-      near_account_id: string;
+      wallet_address: string;
       display_name: string | null;
       unlocked_skins: string[] | null;
     }>)
-      .filter((r) => Boolean(r.near_account_id))
+      .filter((r) => Boolean(r.wallet_address))
       .map(mapDbProfileToSearchedProfile);
   } catch {
     return [];

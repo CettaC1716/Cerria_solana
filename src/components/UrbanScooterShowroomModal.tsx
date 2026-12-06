@@ -11,7 +11,6 @@ import {
 } from 'lucide-react';
 import {
   URBAN_SCOOTER_CATALOG_ITEMS,
-  getNearBlocksNftTokenUrl,
   type UrbanScooterCatalogItem,
   type UrbanScooterKind,
 } from '../game/cerriaUrbanScooterRules';
@@ -24,7 +23,16 @@ import {
   prepareFittedStudioGroup,
   renderTexturedGroupTo2dCanvas,
 } from './furniture3dRasterizer';
-import { NEAR_CONFIG } from '../lib/nearClient';
+import {
+  DEFAULT_FALLBACK_SOL_USD,
+  SOLANA_CONFIG,
+  SOLANA_KNOWN_MINTS,
+  getSolscanTokenUrl,
+  respiteToSol,
+  respiteToUsd,
+} from '../lib/solanaConfig';
+import { fetchSolanaSimplePrices } from '../lib/coingecko';
+import { CoinGeckoAttributionBadge } from './CoinGeckoAttributionBadge';
 import { soundEngine } from '../game/audio';
 import { TabletDeviceMockupShell } from './TabletDeviceMockupShell';
 
@@ -32,6 +40,7 @@ export interface UrbanScooterShowroomModalProps {
   isOpen: boolean;
   onClose: () => void;
   respiteBalance: number;
+  solUsdPrice?: number;
   walletConnected: boolean;
   walletAccountId: string | null;
   ownedScooterIds: readonly string[];
@@ -146,6 +155,7 @@ export const UrbanScooterShowroomModal: React.FC<UrbanScooterShowroomModalProps>
   isOpen,
   onClose,
   respiteBalance,
+  solUsdPrice: solUsdPriceProp,
   walletConnected,
   walletAccountId: _walletAccountId,
   ownedScooterIds,
@@ -156,6 +166,32 @@ export const UrbanScooterShowroomModal: React.FC<UrbanScooterShowroomModalProps>
   const [selectedKind, setSelectedKind] = useState<UrbanScooterKind>('electric_scooter_bike');
   const [kickPreviewFolded, setKickPreviewFolded] = useState(false);
   const [isPurchasing, setIsPurchasing] = useState(false);
+  const [liveSolUsd, setLiveSolUsd] = useState<number>(
+    solUsdPriceProp && solUsdPriceProp > 0 ? solUsdPriceProp : DEFAULT_FALLBACK_SOL_USD,
+  );
+  useEffect(() => {
+    if (!isOpen) return;
+    if (solUsdPriceProp && solUsdPriceProp > 0) {
+      setLiveSolUsd(solUsdPriceProp);
+      return;
+    }
+    let cancelled = false;
+    void fetchSolanaSimplePrices(['solana'])
+      .then((map) => {
+        const usd = map.solana?.usd;
+        if (!cancelled && typeof usd === 'number' && Number.isFinite(usd) && usd > 0) {
+          setLiveSolUsd(usd);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen, solUsdPriceProp]);
+  const effectiveSolUsd =
+    solUsdPriceProp && solUsdPriceProp > 0 ? solUsdPriceProp : liveSolUsd;
+  const networkLabel =
+    SOLANA_CONFIG.cluster === 'devnet' ? 'Solana Devnet' : 'Solana Mainnet';
   const [statusFeedback, setStatusFeedback] = useState<{
     tone: 'success' | 'error';
     message: string;
@@ -180,10 +216,9 @@ export const UrbanScooterShowroomModal: React.FC<UrbanScooterShowroomModalProps>
     URBAN_SCOOTER_CATALOG_ITEMS[0];
   const isOwned = ownedScooterIds.includes(selectedItem.id);
   const canAfford = respiteBalance >= selectedItem.priceRespite;
-  const nftExplorerUrl = getNearBlocksNftTokenUrl(
-    NEAR_CONFIG.nep245MultiTokenContractId,
-    selectedItem.tokenId,
-    NEAR_CONFIG.network,
+  const nftExplorerUrl = getSolscanTokenUrl(
+    SOLANA_CONFIG.treasuryWallet || SOLANA_KNOWN_MINTS.WSOL,
+    SOLANA_CONFIG.cluster,
   );
 
   const portraitByKind = useMemo(() => {
@@ -543,23 +578,32 @@ export const UrbanScooterShowroomModal: React.FC<UrbanScooterShowroomModalProps>
                 </h3>
 
                 <div className="flex items-center justify-between gap-3 pt-0.5">
-                  <div
-                    data-testid="scooter-selected-price"
-                    className="text-2xl font-mono font-bold text-white tabular-nums whitespace-nowrap"
-                  >
-                    {selectedItem.priceRespite} RESPITE
+                  <div>
+                    <div
+                      data-testid="scooter-selected-price"
+                      className="text-2xl font-mono font-bold text-white tabular-nums whitespace-nowrap"
+                    >
+                      {selectedItem.priceRespite} RESPITE
+                    </div>
+                    <div className="mt-0.5 flex items-center gap-2 flex-wrap">
+                      <span className="text-[11px] text-white/60 tabular-nums">
+                        ≈ ${respiteToUsd(selectedItem.priceRespite).toFixed(2)} USD ·{' '}
+                        {respiteToSol(selectedItem.priceRespite, effectiveSolUsd).toFixed(4)} SOL
+                      </span>
+                      <CoinGeckoAttributionBadge variant="coingecko" compact />
+                    </div>
                   </div>
 
                   <a
                     href={nftExplorerUrl}
                     target="_blank"
                     rel="noopener noreferrer"
-                    aria-label={`View ${selectedItem.name} NFT on NEAR Explorer`}
+                    aria-label={`View ${selectedItem.name} on Solscan`}
                     data-scooter-nft-explorer-link="true"
                     onClick={() => soundEngine.playSoftTap()}
                     className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/10 hover:bg-white/20 text-white/90 border border-white/15 text-[11px] font-semibold tracking-wide cursor-pointer transition-colors whitespace-nowrap shrink-0"
                   >
-                    <span>NFT</span>
+                    <span>Solscan</span>
                     <ExternalLink className="w-3 h-3" aria-hidden="true" />
                   </a>
                 </div>
@@ -638,6 +682,12 @@ export const UrbanScooterShowroomModal: React.FC<UrbanScooterShowroomModalProps>
                         : `Buy ${selectedItem.name} · ${selectedItem.priceRespite} RESPITE`}
                     </span>
                   </button>
+                )}
+                {!isOwned && (
+                  <p className="text-[10.5px] text-white/50 text-center">
+                    Confirming signs a real {networkLabel} on-chain transaction · Verifiable
+                    Solscan receipt.
+                  </p>
                 )}
               </div>
             </div>

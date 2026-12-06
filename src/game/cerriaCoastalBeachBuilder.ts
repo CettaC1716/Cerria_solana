@@ -2,7 +2,10 @@ import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { computeDeterministicWindowSeed, tagCityWindowMesh } from './cerriaNightLightingRules';
-import { BEACHFRONT_STILT_CABIN_SPEC } from './cerriaPlanetCurvature';
+import {
+  BEACHFRONT_STILT_CABIN_SPEC,
+  createHorizontalPolygonSlabGeometry,
+} from './cerriaPlanetCurvature';
 
 export interface CoastalBeachfrontBuildOptions<TWind> {
   parentGroup: THREE.Group;
@@ -1685,40 +1688,65 @@ export function buildSouthEastCoastalBeachfront3D<TWind>(
   const COL_STAINLESS = '#d8e0e8';
   const COL_STAINLESS_DARK = '#7c8794';
 
-  // 1A. Rounded Limestone/Travertine Walkway & Chamfered Promenade Stairs
+  // 1A. Widened Limestone/Travertine Fish Market Walkway (x in [74.40..78.00]) trimmed cleanly
+  //     outside the curved SE Main Road Sidewalk outer arc (R = 16.33m around (62.0, 44.0)) — ZERO overlap!
+  const seCornerCx = 62.0;
+  const seCornerCz = 44.0;
+  const fishMarketCutR = 16.35; // 2cm expansion joint outside main road sidewalk R = 16.33m
+  const fishSlabMinX = 74.74;
+  const fishSlabMaxX = 78.0;
+  const fishCurbMinX = 74.4;
+  const fishCurbCenterX = 74.58;
+  const fishWalkwayMaxZ = 103.0;
+  const fishArcThEast = Math.acos((fishSlabMaxX - seCornerCx) / fishMarketCutR);
+  const fishArcThWest = Math.acos((fishSlabMinX - seCornerCx) / fishMarketCutR);
+  const fishWalkwayPoly: [number, number][] = [];
+  const fishArcSteps = 14;
+  for (let i = 0; i <= fishArcSteps; i++) {
+    const th = fishArcThEast + (fishArcThWest - fishArcThEast) * (i / fishArcSteps);
+    fishWalkwayPoly.push([
+      seCornerCx + Math.cos(th) * fishMarketCutR,
+      seCornerCz + Math.sin(th) * fishMarketCutR,
+    ]);
+  }
+  fishWalkwayPoly.push([fishSlabMinX, fishWalkwayMaxZ], [fishSlabMaxX, fishWalkwayMaxZ]);
+  const fishWalkwaySlabGeo = createHorizontalPolygonSlabGeometry(
+    fishWalkwayPoly,
+    -0.02,
+    0.24,
+    2.75,
+  );
+  fishWalkwaySlabGeo.userData.preserveCustomUv = true;
   addBeachPart(
     seBeachGroup,
-    makeRoundedBoxGeo(2.60, 0.26, 57.5, 0.045, 2),
+    fishWalkwaySlabGeo,
     '#d8d4c8',
-    [76.70, 0.11, 74.25],
+    [0, 0, 0],
     [0, 0, 0],
     0.020,
     coastalTravertineTex,
   );
-  // Smooth Pedestrian Transition Apron bridging SE Outer Tram Sidewalk (+0.09m at z=45.45) to Seaside Walkway (+0.24m at z=45.50)
+
+  // Widened outer curb starting cleanly south of the curved SE Main Road Sidewalk (zero overlap!)
+  const fishCurbStartZ =
+    seCornerCz + Math.sqrt(fishMarketCutR * fishMarketCutR - (fishCurbMinX - seCornerCx) ** 2);
+  const fishCurbEndZ = 103.1;
+  const fishCurbLenZ = fishCurbEndZ - fishCurbStartZ;
   addBeachPart(
     seBeachGroup,
-    makeRoundedBoxGeo(2.58, 0.16, 1.35, 0.035, 2),
-    '#d8d4c8',
-    [76.70, 0.085, 45.05],
-    [-0.11, 0, 0],
-    0.015,
-    coastalTravertineTex,
-  );
-  addBeachPart(
-    seBeachGroup,
-    makeRoundedBoxGeo(0.36, 0.32, 57.7, 0.06, 2),
+    makeRoundedBoxGeo(0.36, 0.32, fishCurbLenZ, 0.06, 2),
     '#9e9b93',
-    [75.20, 0.14, 74.25],
+    [fishCurbCenterX, 0.14, (fishCurbStartZ + fishCurbEndZ) * 0.5],
     [0, 0, 0],
     0.016,
     coastalTravertineTex,
   );
+  // Chamfered Promenade Steps up to Timber Boardwalk (lower riser extends cleanly to y=+0.08m so it never floats above +0.09m main sidewalk)
   addBeachPart(
     seBeachGroup,
-    makeRoundedBoxGeo(0.56, 0.20, 56.5, 0.04, 2),
+    makeRoundedBoxGeo(0.56, 0.37, 56.5, 0.04, 2),
     '#c4bfb4',
-    [77.52, 0.35, 74.25],
+    [77.52, 0.265, 74.25],
     [0, 0, 0],
     0.015,
     coastalTravertineTex,
@@ -1759,16 +1787,17 @@ export function buildSouthEastCoastalBeachfront3D<TWind>(
     );
   }
 
-  // Smooth Rounded Urban Promenade Streetlamps
+  // Smooth Rounded Urban Promenade Streetlamps aligned on outer west edge of +0.24m Fish Market sidewalk
   const lampFootGeo = makeBullnoseDiscGeo(0.18, 0.42, 18, 0.04);
   const lampPoleGeo = new THREE.CylinderGeometry(0.075, 0.098, 4.65, 16);
   const lampArmGeo = makeRoundedBoxGeo(0.98, 0.11, 0.16, 0.03, 2);
   const lampHeadGeo = makeRoundedBoxGeo(0.48, 0.07, 0.22, 0.025, 2);
-  for (const lz of [49.5, 63.0, 76.5, 91.5]) {
-    addBeachPart(seBeachGroup, lampFootGeo, '#383e47', [75.85, 0.44, lz], [0, 0, 0], 0.012);
-    addBeachPart(seBeachGroup, lampPoleGeo, '#474f5c', [75.85, 2.75, lz], [0, 0, 0], 0.012);
-    addBeachPart(seBeachGroup, lampArmGeo, '#474f5c', [76.26, 5.04, lz], [0, 0, 0], 0.010);
-    registerCoastalNightGlowPart(seBeachGroup, lampHeadGeo, [76.48, 4.96, lz]);
+  for (const lz of [59.5, 72.5, 85.5, 95.5]) {
+    const baseY = 0.24;
+    addBeachPart(seBeachGroup, lampFootGeo, '#383e47', [74.98, baseY + 0.2, lz], [0, 0, 0], 0.012);
+    addBeachPart(seBeachGroup, lampPoleGeo, '#474f5c', [74.98, baseY + 2.51, lz], [0, 0, 0], 0.012);
+    addBeachPart(seBeachGroup, lampArmGeo, '#474f5c', [75.39, baseY + 4.8, lz], [0, 0, 0], 0.010);
+    registerCoastalNightGlowPart(seBeachGroup, lampHeadGeo, [75.61, baseY + 4.72, lz]);
   }
 
   // 1B. Elevated Weathered Timber Boardwalk Deck (top y = +0.82m preserved)
@@ -1861,7 +1890,7 @@ export function buildSouthEastCoastalBeachfront3D<TWind>(
   const railLedGeo = makeRoundedBoxGeo(0.33, 0.12, 0.33, 0.025, 2);
   const railCollarGeo = makeBullnoseDiscGeo(0.18, 0.07, 16, 0.018);
 
-  const buildNauticalRopeRailingRun = (pts: [number, number][]) => {
+  const buildNauticalRopeRailingRun = (pts: [number, number][], includeRopes = true) => {
     for (let i = 0; i < pts.length; i++) {
       const [px, pz] = pts[i];
       addBeachPart(seBeachGroup, railPostGeo, '#a67b4e', [px, BOARDWALK_Y + 0.69, pz], [0, 0, 0], 0.016, coastalTimberTex);
@@ -1870,7 +1899,7 @@ export function buildSouthEastCoastalBeachfront3D<TWind>(
       addBeachPart(seBeachGroup, railCollarGeo, '#3b4048', [px, BOARDWALK_Y + 1.15, pz], [0, 0, 0], 0.009);
       addBeachPart(seBeachGroup, railCollarGeo, '#3b4048', [px, BOARDWALK_Y + 0.68, pz], [0, 0, 0], 0.009);
 
-      if (i + 1 < pts.length) {
+      if (includeRopes && i + 1 < pts.length) {
         const [nx, nz] = pts[i + 1];
         for (const ropeBaseY of [BOARDWALK_Y + 1.15, BOARDWALK_Y + 0.68]) {
           const curvePts: THREE.Vector3[] = [];
@@ -1895,10 +1924,17 @@ export function buildSouthEastCoastalBeachfront3D<TWind>(
     }
   };
 
+  // North boardwalk divider along z = 46.3: keep wooden bollard posts intact, remove ropes only so passage stays open
+  buildNauticalRopeRailingRun(
+    [
+      [78.5, 46.3],
+      [83.0, 46.3],
+      [87.5, 46.3],
+    ],
+    false,
+  );
+  // Seaward north-east edge from corner post [91.9, 46.3] southward keeps both posts and nautical ropes
   buildNauticalRopeRailingRun([
-    [78.5, 46.3],
-    [83.0, 46.3],
-    [87.5, 46.3],
     [91.9, 46.3],
     [91.9, 50.9],
     [91.9, 55.5],

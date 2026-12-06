@@ -3785,7 +3785,7 @@ test('Model Estate Base Layout retains Bottom-Left Base (blue plot 0), places st
   }
 });
 
-test('Lobby Safezone 2 Portals (North Red & South Blue), Modern Urban Tram Stop Shelter Return Pad, Zero Friendly-Fire, Public Warzone Crate Pads, and NEAR NEP-171 Gamepass Online Session Base + AI Harvester Swarm', () => {
+test('Lobby Safezone 2 Portals (North Red & South Blue), Modern Urban Tram Stop Shelter Return Pad, Zero Friendly-Fire, Public Warzone Crate Pads, and Solana Citizen Pass Online Session Base + AI Harvester Swarm', () => {
   // 1. Lobby Safezone bounds & 2 Faction Portals (North = Red, South = Blue, Center closed)
   assert.equal(isPointInsideLobbySafezone(-85.0, 0.0), true);
   assert.equal(isPointInsideLobbySafezone(0.0, 0.0), false);
@@ -3830,25 +3830,26 @@ test('Lobby Safezone 2 Portals (North Red & South Blue), Modern Urban Tram Stop 
     'Victim inside Lobby Safezone cannot take damage',
   );
 
-  // 4. NEAR NEP-171 Gamepass Minting, Claiming Online Session Base on Empty Grass Plot, AI Harvester Swarm, & Releasing Base on Offline
+  // 4. Solana Citizen Pass Minting, Claiming Online Session Base on Empty Grass Plot, AI Harvester Swarm, & Releasing Base on Offline
   const bluePlots = createIndividualCommanderBasesState('blue');
   assert.equal(isCommanderBasePlotActive(bluePlots[0]), true, 'Plot 0 Model Estate is always active');
   assert.equal(isCommanderBasePlotActive(bluePlots[1]), false, 'Plot 1 starts as empty grass plot');
 
+  const commanderWallet = '7xKpR8mQz3vN2wB5cF9hJ4kL6pQ8rS1tU2vW3xY4zA5B';
   let session = createInitialNearGamepassSessionState();
-  session = connectNearWalletAndMintGamepass(session, 'commander-alpha.near');
+  session = connectNearWalletAndMintGamepass(session, commanderWallet);
   assert.equal(session.walletConnected, true);
   assert.equal(session.hasGamepassNft, true);
-  assert.ok(session.tokenId?.startsWith('nep171-gamepass-'));
+  assert.ok(session.tokenId?.startsWith('sol-pass-'));
 
-  // Claim Blue Plot 1 with NEAR Gamepass
+  // Claim Blue Plot 1 with Solana Citizen Pass
   const claimRes = claimEmptyBasePlotWithNearGamepass(session, bluePlots, 'blue', 'blue', 1);
   assert.equal(claimRes.claimed, true);
   session = claimRes.updatedSession;
   assert.equal(isCommanderBasePlotActive(bluePlots[1]), true, 'Claimed plot 1 becomes an active full base');
-  assert.equal(bluePlots[1].claimedByNearWallet, 'commander-alpha.near');
+  assert.equal(bluePlots[1].claimedByNearWallet, commanderWallet);
   assert.equal(session.activeHarvesterSubAccounts.length, 2);
-  assert.equal(session.activeHarvesterSubAccounts[0], 'harvester-1.commander-alpha.near');
+  assert.equal(session.activeHarvesterSubAccounts[0], `harvester-1.${commanderWallet.slice(0, 8)}`);
 
   // Verify dynamic colliders appear for claimed Blue Plot 1
   const structuresWhileOnline = buildStaticWorldStructuresList({
@@ -4284,7 +4285,7 @@ test('Safezone Non-Military Plot Claiming & Kiosk Gate Access Settings (PUBLIC, 
   // 1. Non-military plot claiming in Safezone mode (zero AI Harvesters, zero Skyshield turrets, zero military building colliders)
   const bluePlots = createIndividualCommanderBasesState('blue');
   let session = createInitialNearGamepassSessionState();
-  session = connectNearWalletAndMintGamepass(session, 'owner-alpha.near');
+  session = connectNearWalletAndMintGamepass(session, '2ttjWb4U5T1rUWe124oMFkfgZYiDSueVqJRkMFZ8FfRq');
 
   const claimRes = claimEmptyBasePlotWithNearGamepass(
     session,
@@ -4321,7 +4322,7 @@ test('Safezone Non-Military Plot Claiming & Kiosk Gate Access Settings (PUBLIC, 
     canUnitEnterCommanderBaseGate('red', 3, 'blue', 1, null, {
       isSafezoneMode: true,
       plot: bluePlots[1],
-      unitWalletOrId: 'stranger-visitor.near',
+      unitWalletOrId: '3H3ETR7hiRzmXWscSmrwhENheTu18Zg9quxneugGHQZC',
       isPlotOwnerOverride: false,
     }),
     true,
@@ -4330,14 +4331,16 @@ test('Safezone Non-Military Plot Claiming & Kiosk Gate Access Settings (PUBLIC, 
 
   // 3. Gate Access Mode: FRIENDS_ONLY -> opens only for owner and allowed friends list
   setSafezonePlotAccessMode(bluePlots[1], 'FRIENDS_ONLY');
-  addSafezonePlotFriend(bluePlots[1], 'best-buddy.near');
-  assert.deepEqual(bluePlots[1].safezoneAllowedFriends, ['best-buddy.near']);
+  addSafezonePlotFriend(bluePlots[1], '4PzBAy95MzpX3xViB1pN9A6g59arcr3ZV4ZKXR4gjwuY');
+  assert.deepEqual(bluePlots[1].safezoneAllowedFriends, [
+    '4PzBAy95MzpX3xViB1pN9A6g59arcr3ZV4ZKXR4gjwuY'.toLowerCase(),
+  ]);
 
   assert.equal(
     canUnitEnterCommanderBaseGate('blue', 1, 'blue', 1, null, {
       isSafezoneMode: true,
       plot: bluePlots[1],
-      unitWalletOrId: 'owner-alpha.near',
+      unitWalletOrId: '2ttjWb4U5T1rUWe124oMFkfgZYiDSueVqJRkMFZ8FfRq',
       isPlotOwnerOverride: true,
     }),
     true,
@@ -4347,7 +4350,7 @@ test('Safezone Non-Military Plot Claiming & Kiosk Gate Access Settings (PUBLIC, 
     canUnitEnterCommanderBaseGate('red', 2, 'blue', 1, null, {
       isSafezoneMode: true,
       plot: bluePlots[1],
-      unitWalletOrId: 'best-buddy.near',
+      unitWalletOrId: '4PzBAy95MzpX3xViB1pN9A6g59arcr3ZV4ZKXR4gjwuY',
       isPlotOwnerOverride: false,
     }),
     true,
@@ -4357,7 +4360,7 @@ test('Safezone Non-Military Plot Claiming & Kiosk Gate Access Settings (PUBLIC, 
     canUnitEnterCommanderBaseGate('red', 2, 'blue', 1, null, {
       isSafezoneMode: true,
       plot: bluePlots[1],
-      unitWalletOrId: 'stranger-visitor.near',
+      unitWalletOrId: '3H3ETR7hiRzmXWscSmrwhENheTu18Zg9quxneugGHQZC',
       isPlotOwnerOverride: false,
     }),
     false,
@@ -4365,11 +4368,11 @@ test('Safezone Non-Military Plot Claiming & Kiosk Gate Access Settings (PUBLIC, 
   );
 
   // Removing friend revokes gate access
-  removeSafezonePlotFriend(bluePlots[1], 'best-buddy.near');
+  removeSafezonePlotFriend(bluePlots[1], '4PzBAy95MzpX3xViB1pN9A6g59arcr3ZV4ZKXR4gjwuY');
   assert.equal(
     canUnitEnterSafezonePlotGate({
       plot: bluePlots[1],
-      unitWalletOrId: 'best-buddy.near',
+      unitWalletOrId: '4PzBAy95MzpX3xViB1pN9A6g59arcr3ZV4ZKXR4gjwuY',
       isPlotOwner: false,
     }),
     false,
@@ -4377,12 +4380,12 @@ test('Safezone Non-Military Plot Claiming & Kiosk Gate Access Settings (PUBLIC, 
 
   // 4. Gate Access Mode: PRIVATE -> opens strictly for plot owner only
   setSafezonePlotAccessMode(bluePlots[1], 'PRIVATE');
-  addSafezonePlotFriend(bluePlots[1], 'best-buddy.near');
+  addSafezonePlotFriend(bluePlots[1], '4PzBAy95MzpX3xViB1pN9A6g59arcr3ZV4ZKXR4gjwuY');
   assert.equal(
     canUnitEnterCommanderBaseGate('blue', 1, 'blue', 1, null, {
       isSafezoneMode: true,
       plot: bluePlots[1],
-      unitWalletOrId: 'owner-alpha.near',
+      unitWalletOrId: '2ttjWb4U5T1rUWe124oMFkfgZYiDSueVqJRkMFZ8FfRq',
       isPlotOwnerOverride: true,
     }),
     true,
@@ -4392,7 +4395,7 @@ test('Safezone Non-Military Plot Claiming & Kiosk Gate Access Settings (PUBLIC, 
     canUnitEnterCommanderBaseGate('blue', 2, 'blue', 1, null, {
       isSafezoneMode: true,
       plot: bluePlots[1],
-      unitWalletOrId: 'best-buddy.near',
+      unitWalletOrId: '4PzBAy95MzpX3xViB1pN9A6g59arcr3ZV4ZKXR4gjwuY',
       isPlotOwnerOverride: false,
     }),
     false,
@@ -5220,20 +5223,31 @@ test('Procedural interior 3D furniture builders and mixamo-locomotion-anim.glb /
   assert.ok(zeroDtJump.vy > 9.0, 'Jump press with dt=0 must preserve positive launch velocity vy');
 });
 
-test('NearBlocks Explorer URL builders resolve testnet and mainnet URLs accurately', async () => {
-  const { getNearBlocksAccountUrl, getNearBlocksTxUrl } = await import('./cerriaRules');
+test('Solscan Explorer URL builders resolve devnet and mainnet-beta URLs accurately', async () => {
+  const { getSolscanAccountUrl, getSolscanTxUrl, getNearBlocksAccountUrl, getNearBlocksTxUrl } =
+    await import('./cerriaRules');
 
+  const sampleWallet = 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v';
   assert.equal(
-    getNearBlocksAccountUrl('market.buddiesblitz.testnet', 'testnet'),
-    'https://testnet.nearblocks.io/address/market.buddiesblitz.testnet',
+    getSolscanAccountUrl(sampleWallet, 'devnet'),
+    `https://solscan.io/account/${sampleWallet}?cluster=devnet`,
   );
   assert.equal(
-    getNearBlocksAccountUrl('alice.near', 'mainnet'),
-    'https://nearblocks.io/address/alice.near',
+    getSolscanAccountUrl(sampleWallet, 'mainnet-beta'),
+    `https://solscan.io/account/${sampleWallet}`,
   );
   assert.equal(
-    getNearBlocksTxUrl('txHash123', 'testnet'),
-    'https://testnet.nearblocks.io/txns/txHash123',
+    getSolscanTxUrl('5xSolanaTxSig123', 'devnet'),
+    'https://solscan.io/tx/5xSolanaTxSig123?cluster=devnet',
+  );
+  // Backward-compatible aliases also route to Solscan
+  assert.equal(
+    getNearBlocksAccountUrl(sampleWallet, 'mainnet'),
+    `https://solscan.io/account/${sampleWallet}`,
+  );
+  assert.equal(
+    getNearBlocksTxUrl('5xSolanaTxSig123', 'testnet'),
+    'https://solscan.io/tx/5xSolanaTxSig123?cluster=devnet',
   );
 });
 
@@ -5375,7 +5389,7 @@ test('Zero Ghost Command Plot & House Door Triggers Across Central Plaza and Unc
   });
   assert.equal(hiddenHouseDoor.canTriggerEnterHouseDoor, false);
 
-  // 4. Guest / unverified session never fabricates commander-p1.near or auto-verifies gamepass
+  // 4. Guest / unverified session never fabricates DPJTZjnsQ7a91nbqDNQ1LMenZsV2Q78ZWaxMhwatWgd4 or auto-verifies gamepass
   const guestSession = connectNearWalletAndMintGamepass(createInitialNearGamepassSessionState());
   assert.equal(guestSession.walletConnected, false);
   assert.equal(guestSession.walletId, null);
@@ -5743,7 +5757,7 @@ test('World multiplayer session ID isolates separate tabs/devices while persisti
     assert.equal(ctrl.sessionId, idB1);
     assert.ok(receivedPeersCount === 0 || receivedPeersCount === -1);
     ctrl.publishLocalPose({
-      nearAccountId: 'alice.testnet',
+      nearAccountId: '7xKpR8mQz3vN2wB5cF9hJ4kL6pQ8rS1tU2vW3xY4zA5B',
       displayName: 'ALICE',
       gender: 'female',
       team: 'blue',
@@ -6016,7 +6030,7 @@ test('resolveOwnedHouseStyle, claimEmptyBasePlotWithNearGamepass, and syncMilita
 
   const legacySession = syncNearWalletSessionOwnership(
     createInitialNearGamepassSessionState(),
-    'legacy.buddiesblitz.testnet',
+    '7xKpR8mQz3vN2wB5cF9hJ4kL6pQ8rS1tU2vW3xY4zA5B',
     true,
     'house-deed-0010',
     parseOptionalHouseArchitectureStyle('plaza_manor'),
@@ -6028,7 +6042,7 @@ test('resolveOwnedHouseStyle, claimEmptyBasePlotWithNearGamepass, and syncMilita
 
   const glassSession = syncNearWalletSessionOwnership(
     createInitialNearGamepassSessionState(),
-    'glass.buddiesblitz.testnet',
+    '9mQzA5B3xY4vW2tU1rS8pQ6kL4hJ9cF5wB2vN3mR8xKp7',
     true,
     'house-deed-0011',
     'glass_modern',

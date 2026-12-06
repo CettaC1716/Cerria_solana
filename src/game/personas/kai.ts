@@ -128,6 +128,7 @@ export const KAI_PERSONA: NpcPersonaPack = registerNpcPersona({
       anchorId: 'kai_fish_market_pier',
       startHour: 6,
       endHour: 10,
+      shiftKind: 'work',
       activityLabel: 'checking the morning tide and casting lines off the harbor pier',
     },
     {
@@ -136,6 +137,7 @@ export const KAI_PERSONA: NpcPersonaPack = registerNpcPersona({
       anchorId: 'kai_fish_market_pier',
       startHour: 10,
       endHour: 12,
+      shiftKind: 'work',
       activityLabel: 'running the fish market stall and weighing fresh catches',
     },
     {
@@ -144,6 +146,7 @@ export const KAI_PERSONA: NpcPersonaPack = registerNpcPersona({
       anchorId: 'kai_fish_market_pier',
       startHour: 12,
       endHour: 15,
+      shiftKind: 'work',
       activityLabel: 'watching the beach surf and tending the harbor fish market',
     },
     {
@@ -152,6 +155,7 @@ export const KAI_PERSONA: NpcPersonaPack = registerNpcPersona({
       anchorId: 'nw_lake_shore',
       startHour: 15,
       endHour: 17,
+      shiftKind: 'off_duty',
       activityLabel: 'checking the afternoon freshwater bite along the Oasis Lake shore',
     },
     {
@@ -160,6 +164,7 @@ export const KAI_PERSONA: NpcPersonaPack = registerNpcPersona({
       anchorId: 'oasis_bench_south',
       startHour: 17,
       endHour: 21,
+      shiftKind: 'off_duty',
       activityLabel: 'unwinding on the waterfront bench as the sun drops',
     },
     {
@@ -168,6 +173,7 @@ export const KAI_PERSONA: NpcPersonaPack = registerNpcPersona({
       anchorId: 'kai_fish_market_pier',
       startHour: 21,
       endHour: 6,
+      shiftKind: 'work',
       activityLabel: 'keeping a quiet night watch over the harbor pier',
     },
   ],

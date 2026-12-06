@@ -1,0 +1,32 @@
+{
+  "rules": [
+    {
+      "pathPattern": "/pay",
+      "apiPath": "/api/actions/pay"
+    },
+    {
+      "pathPattern": "/pay/**",
+      "apiPath": "/api/actions/pay"
+    },
+    {
+      "pathPattern": "/listing",
+      "apiPath": "/api/actions/listing"
+    },
+    {
+      "pathPattern": "/listing/**",
+      "apiPath": "/api/actions/listing"
+    },
+    {
+      "pathPattern": "/blink/pay/**",
+      "apiPath": "/api/actions/pay"
+    },
+    {
+      "pathPattern": "/blink/listing/**",
+      "apiPath": "/api/actions/listing"
+    },
+    {
+      "pathPattern": "/api/actions/**",
+      "apiPath": "/api/actions/**"
+    }
+  ]
+}

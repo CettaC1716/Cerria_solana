@@ -18,8 +18,8 @@ export const KENJI_PERSONA: NpcPersonaPack = registerNpcPersona({
   npcId: 'kenji',
   citizenId: 'citizen_kenji',
   displayName: 'Kenji',
-  roleTitle: 'City Citizen',
-  homeDistrict: 'Cerria City',
+  roleTitle: 'Park Steward & Scenic Guide',
+  homeDistrict: 'Central Park · Oasis Lake',
   identity:
     'Orderly, quietly kind Cerria citizen who roams across the entire city—browsing the North and South Shopping Boulevards, grabbing coffee in Central and West Plaza, and unwinding by Oasis Lake.',
   emotionalCharacter:
@@ -120,11 +120,12 @@ export const KENJI_PERSONA: NpcPersonaPack = registerNpcPersona({
   schedule: [
     {
       window: 'morning',
-      waypointId: 'north_shops_center_walk',
-      anchorId: 'north_shops_center_walk',
+      waypointId: 'oasis_bench_north',
+      anchorId: 'oasis_bench_north',
       startHour: 6,
       endHour: 10,
-      activityLabel: 'taking a crisp morning walk down the North Shopping Boulevard',
+      shiftKind: 'work',
+      activityLabel: 'tending the morning garden beds and quiet paths around Oasis Lake',
     },
     {
       window: 'morning',
@@ -132,6 +133,7 @@ export const KENJI_PERSONA: NpcPersonaPack = registerNpcPersona({
       anchorId: 'central_cozy_cafe_front',
       startHour: 10,
       endHour: 13,
+      shiftKind: 'off_duty',
       activityLabel: 'stopping by Cozy Bites in Central Plaza for coffee and a croissant',
       holdingCafeItemId: 'croissant',
     },
@@ -141,6 +143,7 @@ export const KENJI_PERSONA: NpcPersonaPack = registerNpcPersona({
       anchorId: 'south_shops_center_walk',
       startHour: 13,
       endHour: 16,
+      shiftKind: 'off_duty',
       activityLabel: 'browsing storefronts along the South Shopping Boulevard',
     },
     {
@@ -149,6 +152,7 @@ export const KENJI_PERSONA: NpcPersonaPack = registerNpcPersona({
       anchorId: 'south_shops_se_walk',
       startHour: 16,
       endHour: 18,
+      shiftKind: 'off_duty',
       activityLabel: 'strolling along the east end of the South Shopping District',
     },
     {
@@ -157,6 +161,7 @@ export const KENJI_PERSONA: NpcPersonaPack = registerNpcPersona({
       anchorId: 'clock_tower_bench',
       startHour: 18,
       endHour: 21,
+      shiftKind: 'off_duty',
       activityLabel: 'resting on the West Plaza Clock Tower bench at dusk',
     },
     {
@@ -165,6 +170,7 @@ export const KENJI_PERSONA: NpcPersonaPack = registerNpcPersona({
       anchorId: 'oasis_bench_south',
       startHour: 21,
       endHour: 6,
+      shiftKind: 'work',
       activityLabel: 'enjoying the quiet night reflection by Oasis Lake',
     },
   ],

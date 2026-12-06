@@ -25,7 +25,7 @@ test('applyPaidLotRentalRecord locks paid RESPITE rate and rejects unauthenticat
   const paid = applyPaidLotRentalRecord({
     store: empty,
     lotId: 'lot-n-06',
-    accountId: 'alice.testnet',
+    accountId: 'FjTwb92GSFnikFHogRtU22tnbvHoJo1XdrrT9gX1Auru',
     amountRespite: 50,
     termDays: 30,
     gracePeriodDays: 3,
@@ -34,7 +34,7 @@ test('applyPaidLotRentalRecord locks paid RESPITE rate and rejects unauthenticat
   assert.equal(paid.ok, true);
   if (!paid.ok) return;
 
-  assert.equal(paid.record.renterAccountId, 'alice.testnet');
+  assert.equal(paid.record.renterAccountId, 'FjTwb92GSFnikFHogRtU22tnbvHoJo1XdrrT9gX1Auru');
   assert.equal(paid.record.lockedRentRespite, 50);
   assert.equal(paid.record.termDays, 30);
   assert.equal(paid.record.gracePeriodDays, 3);
@@ -44,7 +44,7 @@ test('applyPaidLotRentalRecord locks paid RESPITE rate and rejects unauthenticat
   const second = applyPaidLotRentalRecord({
     store: paid.store,
     lotId: 'lot-n-06',
-    accountId: 'bob.testnet',
+    accountId: 'DUGqKqDb51pcUaP93tBGtdRybsWpu1sWDhzrp5gr6gwz',
     amountRespite: 50,
     termDays: 30,
     gracePeriodDays: 3,
@@ -59,7 +59,7 @@ test('applyPaidLotRentalExtension extends from current expiry and enforces rente
   const paid = applyPaidLotRentalRecord({
     store: empty,
     lotId: 'lot-n-06',
-    accountId: 'alice.testnet',
+    accountId: 'FjTwb92GSFnikFHogRtU22tnbvHoJo1XdrrT9gX1Auru',
     amountRespite: 50,
     termDays: 30,
     gracePeriodDays: 3,
@@ -71,7 +71,7 @@ test('applyPaidLotRentalExtension extends from current expiry and enforces rente
   const wrongOwner = applyPaidLotRentalExtension({
     store: paid.store,
     lotId: 'lot-n-06',
-    accountId: 'bob.testnet',
+    accountId: 'DUGqKqDb51pcUaP93tBGtdRybsWpu1sWDhzrp5gr6gwz',
     termDays: 30,
     nowMs: t0 + 10 * MS_PER_DAY,
   });
@@ -80,7 +80,7 @@ test('applyPaidLotRentalExtension extends from current expiry and enforces rente
   const extended = applyPaidLotRentalExtension({
     store: paid.store,
     lotId: 'lot-n-06',
-    accountId: 'alice.testnet',
+    accountId: 'FjTwb92GSFnikFHogRtU22tnbvHoJo1XdrrT9gX1Auru',
     termDays: 30,
     nowMs: t0 + 10 * MS_PER_DAY,
   });

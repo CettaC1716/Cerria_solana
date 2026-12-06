@@ -404,7 +404,7 @@ const RAW_CITY_LAMPS: readonly RawLampEntry[] = [
   { id: 'lamp_t1_park_ws_8', tier: 1, district: 'inner_boulevard', x: -51.6, z: 32.0, rotY: 0 },
   // Center-North City Park Lawn (framing seating & flowerbeds)
   { id: 'lamp_t1_park_cn_1', tier: 1, district: 'inner_boulevard', x: -14.2, z: -27.0, rotY: 0 },
-  { id: 'lamp_t1_park_cn_2', tier: 1, district: 'inner_boulevard', x: -7.5, z: -32.2, rotY: 0 },
+  { id: 'lamp_t1_park_cn_2', tier: 1, district: 'inner_boulevard', x: -8.1, z: -30.2, rotY: 0 },
   { id: 'lamp_t1_park_cn_3', tier: 1, district: 'inner_boulevard', x: -1.4, z: -27.4, rotY: 0 },
   { id: 'lamp_t1_park_cn_4', tier: 1, district: 'inner_boulevard', x: 7.4, z: -34.6, rotY: 0 },
   { id: 'lamp_t1_park_cn_5', tier: 1, district: 'inner_boulevard', x: 12.6, z: -32.2, rotY: 0 },
@@ -444,11 +444,11 @@ const RAW_CITY_LAMPS: readonly RawLampEntry[] = [
   { id: 'lamp_t2_casino_valet_s', tier: 2, district: 'grand_casino', x: -66.0, z: -59.4, rotY: Math.PI / 2 },
   { id: 'lamp_t2_casino_valet_n', tier: 2, district: 'grand_casino', x: -66.0, z: -81.3, rotY: Math.PI / 2 },
   // WS20: Removed legacy Model Estate gatepost lamps (lamp_t2_res_blue0_w / lamp_t2_res_blue0_e)
-  // Beach Club Promenade Entry Piers & SE Beachfront Collinear Framing (x = 75.85 matches beach_lamp_1..4)
+  // Beach Club Promenade Entry Piers (x = 78.85) & SE Beachfront Outer Curb Edge (x = 75.02)
   { id: 'lamp_t2_beach_club_entry_n', tier: 2, district: 'beach_club', x: 78.85, z: -87.0, rotY: 0 },
   { id: 'lamp_t2_beach_club_entry_s', tier: 2, district: 'beach_club', x: 78.85, z: 35.5, rotY: 0 },
-  { id: 'lamp_t2_se_beach_entry', tier: 2, district: 'se_beach', x: 75.85, z: 45.2, rotY: 0 },
-  { id: 'lamp_t2_se_beach_south', tier: 2, district: 'se_beach', x: 75.85, z: 103.5, rotY: 0 },
+  { id: 'lamp_t2_se_beach_entry', tier: 2, district: 'se_beach', x: 78.85, z: 43.4, rotY: 0 },
+  { id: 'lamp_t2_se_beach_south', tier: 2, district: 'se_beach', x: 75.02, z: 102.0, rotY: 0 },
   // Note: Commercial block avenue sidewalk brick pedestal garden lanterns were removed per user request
   // so commercial plot sidewalks stay clean beside claim kiosks.
 
@@ -594,10 +594,10 @@ export const EXISTING_CITY_LAMP_POOL_ANCHORS: readonly CityLampPoolAnchor[] = [
     poolRadius: 9.2,
     haloScale: 0.96,
   })),
-  // SE Beachfront 4 Walkway Lamps (arm projects +0.63m East to x=76.48, luminaire underside y=4.90m)
-  ...[49.5, 63.0, 76.5, 91.5].map((bz, idx) => ({
+  // SE Beachfront 4 Walkway Lamps aligned on outer curb edge of +0.24m Fish Market sidewalk (arm projects +0.63m East to x=75.61)
+  ...[59.5, 72.5, 85.5, 95.5].map((bz, idx) => ({
     id: `existing_beach_lamp_${idx + 1}`,
-    x: 75.85,
+    x: 74.98,
     y: 0.24,
     z: bz,
     lanternXOffset: 0.63,
