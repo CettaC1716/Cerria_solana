@@ -365,3 +365,200 @@ export function clearWalletPin(
     // ignore
   }
 }
+
+// ============================================================================
+// WebAuthn Biometric Passkey (Face ID / Touch ID / Windows Hello)
+// Bound per Solana wallet address in localStorage for Unlock & Tx Confirm
+// ============================================================================
+
+const WALLET_PASSKEY_STORAGE_KEY = 'cerria_wallet_passkey_v1';
+
+interface StoredWalletPasskeyRecord {
+  version: 1;
+  walletId: string;
+  credentialIdBase64Url: string;
+  createdAtMs: number;
+}
+
+function bytesToBase64Url(bytes: Uint8Array): string {
+  let bin = '';
+  for (let i = 0; i < bytes.length; i += 1) {
+    bin += String.fromCharCode(bytes[i]);
+  }
+  return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
+}
+
+function base64UrlToBytes(b64u: string): Uint8Array {
+  const padded = b64u.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((b64u.length + 3) % 4);
+  const bin = atob(padded);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i += 1) {
+    out[i] = bin.charCodeAt(i);
+  }
+  return out;
+}
+
+export function isWebAuthnPasskeySupported(): boolean {
+  return (
+    typeof window !== 'undefined' &&
+    typeof window.PublicKeyCredential !== 'undefined' &&
+    typeof navigator !== 'undefined' &&
+    Boolean(navigator.credentials?.create) &&
+    Boolean(navigator.credentials?.get)
+  );
+}
+
+function readWalletPasskeyRecord(
+  walletId: string | null | undefined,
+  storage: PinStorageLike | null = getDefaultStorage(),
+): StoredWalletPasskeyRecord | null {
+  const ownerId = normalizeWalletPinOwnerId(walletId);
+  if (!ownerId || !storage) return null;
+  try {
+    const raw = storage.getItem(WALLET_PASSKEY_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<StoredWalletPasskeyRecord>;
+    if (
+      !parsed ||
+      parsed.version !== 1 ||
+      parsed.walletId !== ownerId ||
+      typeof parsed.credentialIdBase64Url !== 'string' ||
+      !parsed.credentialIdBase64Url
+    ) {
+      return null;
+    }
+    return parsed as StoredWalletPasskeyRecord;
+  } catch {
+    return null;
+  }
+}
+
+export function hasWalletPasskey(
+  walletId: string | null | undefined,
+  storage: PinStorageLike | null = getDefaultStorage(),
+): boolean {
+  return readWalletPasskeyRecord(walletId, storage) !== null;
+}
+
+export function clearWalletPasskey(
+  walletId: string | null = null,
+  storage: PinStorageLike | null = getDefaultStorage(),
+): void {
+  if (!storage) return;
+  try {
+    if (walletId !== null) {
+      const rec = readWalletPasskeyRecord(walletId, storage);
+      if (!rec) return;
+    }
+    storage.removeItem(WALLET_PASSKEY_STORAGE_KEY);
+  } catch {
+    // ignore
+  }
+}
+
+export async function registerWalletPasskey(
+  walletId: string | null | undefined,
+  storage: PinStorageLike | null = getDefaultStorage(),
+): Promise<{ ok: boolean; error?: string }> {
+  if (!isWebAuthnPasskeySupported()) {
+    return { ok: false, error: 'Passkeys are not supported on this browser/device.' };
+  }
+  const ownerId = normalizeWalletPinOwnerId(walletId);
+  if (!ownerId || !storage) {
+    return { ok: false, error: 'Connect a Solana wallet first.' };
+  }
+
+  try {
+    const challenge = new Uint8Array(32);
+    crypto.getRandomValues(challenge);
+    const userIdBytes = new TextEncoder().encode(ownerId.slice(0, 32));
+    const shortWallet =
+      ownerId.length > 10 ? `${ownerId.slice(0, 4)}...${ownerId.slice(-4)}` : ownerId;
+
+    const cred = (await navigator.credentials.create({
+      publicKey: {
+        challenge,
+        rp: {
+          name: 'Cerria Solana Wallet',
+          id: window.location.hostname,
+        },
+        user: {
+          id: userIdBytes,
+          name: shortWallet,
+          displayName: `Cerria (${shortWallet})`,
+        },
+        pubKeyCredParams: [
+          { type: 'public-key', alg: -7 },
+          { type: 'public-key', alg: -257 },
+        ],
+        authenticatorSelection: {
+          userVerification: 'required',
+          residentKey: 'preferred',
+        },
+        timeout: 60_000,
+      },
+    })) as PublicKeyCredential | null;
+
+    if (!cred?.rawId) {
+      return { ok: false, error: 'Passkey setup was cancelled.' };
+    }
+
+    const record: StoredWalletPasskeyRecord = {
+      version: 1,
+      walletId: ownerId,
+      credentialIdBase64Url: bytesToBase64Url(new Uint8Array(cred.rawId)),
+      createdAtMs: Date.now(),
+    };
+    storage.setItem(WALLET_PASSKEY_STORAGE_KEY, JSON.stringify(record));
+    return { ok: true };
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : 'Passkey registration cancelled or failed.',
+    };
+  }
+}
+
+export async function verifyWalletPasskey(
+  walletId: string | null | undefined,
+  storage: PinStorageLike | null = getDefaultStorage(),
+): Promise<{ ok: boolean; error?: string }> {
+  if (!isWebAuthnPasskeySupported()) {
+    return { ok: false, error: 'Passkeys are not supported on this browser.' };
+  }
+  const rec = readWalletPasskeyRecord(walletId, storage);
+  if (!rec) {
+    return { ok: false, error: 'No Passkey registered for this wallet.' };
+  }
+
+  try {
+    const challenge = new Uint8Array(32);
+    crypto.getRandomValues(challenge);
+    const credIdBytes = base64UrlToBytes(rec.credentialIdBase64Url);
+
+    const assertion = await navigator.credentials.get({
+      publicKey: {
+        challenge,
+        rpId: window.location.hostname,
+        allowCredentials: [
+          {
+            type: 'public-key',
+            id: credIdBytes.buffer as ArrayBuffer,
+          },
+        ],
+        userVerification: 'required',
+        timeout: 60_000,
+      },
+    });
+
+    if (!assertion) {
+      return { ok: false, error: 'Passkey verification cancelled.' };
+    }
+    return { ok: true };
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : 'Passkey verification cancelled or failed.',
+    };
+  }
+}

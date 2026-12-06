@@ -1,8 +1,9 @@
-import React from 'react';
-import { AlertTriangle, CheckCircle2, Clock, ExternalLink, ShieldCheck, X } from 'lucide-react';
+import React, { useState } from 'react';
+import { AlertTriangle, CheckCircle2, Clock, ExternalLink, Fingerprint, ShieldCheck, X } from 'lucide-react';
 import { soundEngine } from '../game/audio';
 import { CoinGeckoAttributionBadge } from './CoinGeckoAttributionBadge';
 import { formatShortSolanaAddress, isValidSolanaAddress } from '../lib/solanaConfig';
+import { hasWalletPasskey, verifyWalletPasskey } from '../lib/walletPinLock';
 import {
   canConfirmPendingTx,
   formatPendingTxCountdown,
@@ -32,6 +33,9 @@ export const InGameWalletConfirmModal: React.FC<InGameWalletConfirmModalProps> =
   onReject,
   onClose,
 }) => {
+  const [passkeyBusy, setPasskeyBusy] = useState(false);
+  const [passkeyError, setPasskeyError] = useState<string | null>(null);
+
   if (!pendingTx) return null;
 
   const summary = formatPendingTxSummary(pendingTx.request);
@@ -216,6 +220,12 @@ export const InGameWalletConfirmModal: React.FC<InGameWalletConfirmModalProps> =
           )}
 
           {/* Actions */}
+          {passkeyError && (
+            <div className="px-3 py-2 rounded-xl bg-rose-500/15 border border-rose-400/35 text-[11px] text-rose-200 text-center">
+              {passkeyError}
+            </div>
+          )}
+
           {isExpired ? (
             <button
               type="button"
@@ -244,13 +254,30 @@ export const InGameWalletConfirmModal: React.FC<InGameWalletConfirmModalProps> =
               <button
                 type="button"
                 data-ingame-wallet-approve="true"
-                onClick={() => {
+                disabled={passkeyBusy}
+                onClick={async () => {
                   soundEngine.playUiClick();
+                  setPasskeyError(null);
+                  if (hasWalletPasskey(pendingTx.request.signerAccountId)) {
+                    setPasskeyBusy(true);
+                    try {
+                      const res = await verifyWalletPasskey(pendingTx.request.signerAccountId);
+                      if (!res.ok) {
+                        setPasskeyError(res.error || 'Passkey verification failed.');
+                        return;
+                      }
+                    } finally {
+                      setPasskeyBusy(false);
+                    }
+                  }
                   onConfirm(pendingTx.id);
                 }}
-                className="flex-1 py-2.5 px-4 rounded-full bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold text-xs shadow-sm transition-colors cursor-pointer active:scale-[0.98]"
+                className="flex-1 py-2.5 px-4 rounded-full bg-emerald-500 hover:bg-emerald-400 disabled:opacity-60 text-slate-950 font-semibold text-xs shadow-sm transition-colors cursor-pointer active:scale-[0.98] inline-flex items-center justify-center gap-1.5"
               >
-                Confirm
+                {hasWalletPasskey(pendingTx.request.signerAccountId) && (
+                  <Fingerprint className="w-3.5 h-3.5" aria-hidden="true" />
+                )}
+                <span>{passkeyBusy ? 'Verifying...' : 'Confirm'}</span>
               </button>
             </div>
           )}

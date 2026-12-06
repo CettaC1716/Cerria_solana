@@ -46,13 +46,18 @@ import {
   type PendingWalletTxItem,
 } from '../lib/pendingWalletTxQueue';
 import {
+  clearWalletPasskey,
   clearWalletPinUnlockSession,
   DEFAULT_WALLET_PIN_SESSION_DURATION,
+  hasWalletPasskey,
   hasWalletPinConfigured,
   isValidWalletPinFormat,
   isWalletPinSessionUnlocked,
+  isWebAuthnPasskeySupported,
+  registerWalletPasskey,
   saveWalletPin,
   saveWalletPinUnlockSession,
+  verifyWalletPasskey,
   verifyWalletPin,
   WALLET_PIN_MAX_LENGTH,
   WALLET_PIN_MIN_LENGTH,
@@ -201,6 +206,10 @@ export const PersonalWalletPanel: React.FC<PersonalWalletPanelProps> = ({
   const [firstPinDraft, setFirstPinDraft] = useState<string>('');
   const [pinError, setPinError] = useState<string | null>(null);
   const [isVerifyingPin, setIsVerifyingPin] = useState<boolean>(false);
+  const [passkeyConfigured, setPasskeyConfigured] = useState<boolean>(() =>
+    hasWalletPasskey(walletId),
+  );
+  const [passkeyBusy, setPasskeyBusy] = useState<boolean>(false);
   const [keepSessionUnlocked, setKeepSessionUnlocked] = useState<boolean>(true);
   const [sessionDurationId, setSessionDurationId] = useState<WalletPinSessionDurationId>(
     DEFAULT_WALLET_PIN_SESSION_DURATION,
@@ -289,6 +298,7 @@ export const PersonalWalletPanel: React.FC<PersonalWalletPanelProps> = ({
   useEffect(() => {
     const configured = hasWalletPinConfigured(walletId);
     setHasPin(configured);
+    setPasskeyConfigured(hasWalletPasskey(walletId));
     if (!isUnlocked) {
       if (configured && isWalletPinSessionUnlocked(walletId)) {
         onUnlock();
@@ -306,6 +316,7 @@ export const PersonalWalletPanel: React.FC<PersonalWalletPanelProps> = ({
     if (!isUnlocked) {
       const configured = hasWalletPinConfigured(walletId);
       setHasPin(configured);
+    setPasskeyConfigured(hasWalletPasskey(walletId));
       setPinStep(configured ? 'enter' : 'create');
       setPinDraft('');
       setFirstPinDraft('');
@@ -727,6 +738,77 @@ export const PersonalWalletPanel: React.FC<PersonalWalletPanelProps> = ({
                     ? 'Save PIN'
                     : 'Unlock Wallet'}
             </button>
+
+            {isWebAuthnPasskeySupported() && (
+              <div className="pt-1 flex flex-col gap-1.5">
+                {pinStep === 'enter' && passkeyConfigured && (
+                  <button
+                    type="button"
+                    disabled={passkeyBusy}
+                    onClick={async () => {
+                      soundEngine.playUiClick();
+                      setPinError(null);
+                      setPasskeyBusy(true);
+                      try {
+                        const res = await verifyWalletPasskey(walletId);
+                        if (!res.ok) {
+                          setPinError(res.error || 'Passkey unlock failed.');
+                          return;
+                        }
+                        if (keepSessionUnlocked) {
+                          saveWalletPinUnlockSession(walletId, sessionDurationId);
+                        }
+                        onUnlock();
+                      } finally {
+                        setPasskeyBusy(false);
+                      }
+                    }}
+                    className="w-full py-2 px-4 rounded-full bg-emerald-500/18 hover:bg-emerald-500/28 border border-emerald-400/40 text-emerald-200 font-semibold text-xs transition-colors cursor-pointer"
+                  >
+                    {passkeyBusy ? 'Verifying Passkey...' : 'Unlock with Passkey (Face ID / Touch ID)'}
+                  </button>
+                )}
+
+                {!passkeyConfigured ? (
+                  <button
+                    type="button"
+                    disabled={passkeyBusy}
+                    onClick={async () => {
+                      soundEngine.playUiClick();
+                      setPinError(null);
+                      setPasskeyBusy(true);
+                      try {
+                        const res = await registerWalletPasskey(walletId);
+                        if (!res.ok) {
+                          setPinError(res.error || 'Could not enable Passkey.');
+                          return;
+                        }
+                        setPasskeyConfigured(true);
+                      } finally {
+                        setPasskeyBusy(false);
+                      }
+                    }}
+                    className="w-full py-1.5 px-3 rounded-full bg-white/[0.06] hover:bg-white/[0.12] border border-white/14 text-white/80 text-[11px] font-medium transition-colors cursor-pointer"
+                  >
+                    {passkeyBusy ? 'Setting up Passkey...' : '+ Enable Passkey (Face ID / Touch ID)'}
+                  </button>
+                ) : (
+                  <div className="flex items-center justify-between px-2 text-[10.5px] text-emerald-300/85">
+                    <span>✓ Passkey active for Unlock &amp; Confirm</span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        clearWalletPasskey(walletId);
+                        setPasskeyConfigured(false);
+                      }}
+                      className="text-white/45 hover:text-rose-300 underline cursor-pointer"
+                    >
+                      Remove
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
           </div>
         </div>
       </div>
