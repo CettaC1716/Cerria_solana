@@ -1,6 +1,12 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useWallet } from '@solana/wallet-adapter-react';
-import { SOLANA_KNOWN_MINTS } from '../lib/solanaConfig';
+import {
+  SOLANA_KNOWN_MINTS,
+  formatShortSolanaAddress,
+  getActiveSolanaWalletRecord,
+  isValidSolanaAddress,
+} from '../lib/solanaClient';
+import type { SolanaWalletSource } from '../lib/solanaTypes';
 
 export const CERRIA_JUPITER_REFERRAL_ACCOUNT =
   'AVodcdR1E2BAcoUaj4kWH8HhPoECHU9bgqyv6ajFhPoW';
@@ -27,6 +33,9 @@ export interface JupiterIntegratedWidgetProps {
   outputMint: string;
   inputMint?: string;
   symbol?: string;
+  walletConnected?: boolean;
+  walletAddress?: string;
+  walletSource?: SolanaWalletSource | null;
   onRequestConnectWallet: () => void;
   onSwapSuccess?: (txid: string, symbol: string) => void;
 }
@@ -99,11 +108,15 @@ export const JupiterIntegratedWidget: React.FC<JupiterIntegratedWidgetProps> = (
   outputMint,
   inputMint = SOLANA_KNOWN_MINTS.USDC_MAINNET,
   symbol = 'TOKEN',
+  walletConnected = false,
+  walletAddress = '',
+  walletSource = null,
   onRequestConnectWallet,
   onSwapSuccess,
 }) => {
   const walletContext = useWallet();
   const initializedRef = useRef(false);
+  const autoSyncAttemptedRef = useRef(false);
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [retryNonce, setRetryNonce] = useState(0);
@@ -122,6 +135,55 @@ export const JupiterIntegratedWidget: React.FC<JupiterIntegratedWidgetProps> = (
         : SOLANA_KNOWN_MINTS.USDC_MAINNET
       : inputMint;
 
+  const activeRecord = getActiveSolanaWalletRecord();
+  const isReadOnlyWallet =
+    walletConnected &&
+    (walletSource === 'read_only' || activeRecord?.providerKind === 'read_only');
+  const isEmbeddedWallet =
+    walletConnected &&
+    (walletSource === 'privy_embedded' || activeRecord?.providerKind === 'privy_embedded');
+  const hasExternalAppWallet =
+    walletConnected &&
+    isValidSolanaAddress(walletAddress) &&
+    !isReadOnlyWallet &&
+    !isEmbeddedWallet;
+
+  // Attempt silent adapter sync when user already connected Phantom/Solflare in Cerria
+  useEffect(() => {
+    if (!hasExternalAppWallet || walletContext.connected || autoSyncAttemptedRef.current) return;
+    const targetKind = activeRecord?.providerKind || '';
+    const matching = walletContext.wallets.find((w) => {
+      const n = w.adapter.name.toLowerCase();
+      if (targetKind === 'phantom') return n.includes('phantom');
+      if (targetKind === 'solflare') return n.includes('solflare');
+      if (targetKind === 'backpack') return n.includes('backpack');
+      return w.readyState === 'Installed';
+    });
+    if (!matching || (matching.readyState !== 'Installed' && matching.readyState !== 'Loadable')) {
+      return;
+    }
+    autoSyncAttemptedRef.current = true;
+    try {
+      walletContext.select(matching.adapter.name);
+      // Only auto-connect silently if provider already permits trusted connect without disruptive popup
+      const win = window as unknown as {
+        phantom?: { solana?: { isConnected?: boolean; connect?: (opts?: { onlyIfTrusted?: boolean }) => Promise<unknown> } };
+        solana?: { isPhantom?: boolean; isConnected?: boolean; connect?: (opts?: { onlyIfTrusted?: boolean }) => Promise<unknown> };
+      };
+      const phantomProvider = win.phantom?.solana || (win.solana?.isPhantom ? win.solana : null);
+      if (targetKind === 'phantom' && phantomProvider?.connect) {
+        void phantomProvider
+          .connect({ onlyIfTrusted: true })
+          .then(() => matching.adapter.connect().catch(() => undefined))
+          .catch(() => undefined);
+      } else if (matching.adapter.connected) {
+        void matching.adapter.connect().catch(() => undefined);
+      }
+    } catch {
+      // Ignore silent auto-sync failure; user can still click Connect / Sync
+    }
+  }, [hasExternalAppWallet, walletContext, activeRecord?.providerKind]);
+
   useEffect(() => {
     let cancelled = false;
 
@@ -137,8 +199,6 @@ export const JupiterIntegratedWidget: React.FC<JupiterIntegratedWidgetProps> = (
           throw new Error('Jupiter widget mount container not found.');
         }
 
-        // Only enable passthrough when wallet-adapter context is actively connected;
-        // otherwise let Jupiter's built-in Unified Wallet Kit auto-detect Phantom/Solflare/etc.
         const usePassthrough = Boolean(walletContext.connected && walletContext.publicKey);
 
         await jup.init({
@@ -165,7 +225,7 @@ export const JupiterIntegratedWidget: React.FC<JupiterIntegratedWidgetProps> = (
           },
           containerStyles: {
             width: '100%',
-            minHeight: '355px',
+            minHeight: '360px',
           },
           onSuccess: (payload: { txid?: string }) => {
             if (payload?.txid) {
@@ -216,33 +276,135 @@ export const JupiterIntegratedWidget: React.FC<JupiterIntegratedWidgetProps> = (
     }
   }, [walletContext]);
 
+  // Remove the duplicate top-right "Connect Wallet" button inside Jupiter's header
+  // so only the primary bottom "Connect Wallet" CTA remains visible when disconnected.
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof MutationObserver === 'undefined') return;
+    const container = document.getElementById(JUPITER_CONTAINER_ID);
+    if (!container) return;
+
+    const observedRoots = new WeakSet<Node>();
+    const childObservers: MutationObserver[] = [];
+
+    const collectRoots = (root: ParentNode, acc: ParentNode[]) => {
+      acc.push(root);
+      const elements = root.querySelectorAll('*');
+      elements.forEach((el) => {
+        if (el.shadowRoot) {
+          collectRoots(el.shadowRoot, acc);
+        }
+      });
+    };
+
+    const syncButtons = () => {
+      const roots: ParentNode[] = [];
+      collectRoots(container, roots);
+
+      const allButtons: HTMLButtonElement[] = [];
+      for (const root of roots) {
+        if (!observedRoots.has(root)) {
+          observedRoots.add(root);
+          const obs = new MutationObserver(() => {
+            syncButtons();
+          });
+          obs.observe(root, { childList: true, subtree: true, characterData: true });
+          childObservers.push(obs);
+        }
+        root.querySelectorAll('button').forEach((btn) => {
+          allButtons.push(btn);
+        });
+      }
+
+      const connectButtons: HTMLButtonElement[] = [];
+      for (const btn of allButtons) {
+        const text = (btn.textContent || '').replace(/\s+/g, ' ').trim().toLowerCase();
+        if (text === 'connect wallet') {
+          connectButtons.push(btn);
+        } else if (btn.dataset.cerriaDeduped === '1') {
+          btn.style.removeProperty('display');
+          delete btn.dataset.cerriaDeduped;
+        }
+      }
+
+      if (connectButtons.length >= 2) {
+        // Keep only the primary bottom form CTA button; hide earlier header Connect Wallet button(s)
+        const primaryBtn = connectButtons[connectButtons.length - 1];
+        for (const btn of connectButtons) {
+          if (btn === primaryBtn) {
+            if (btn.dataset.cerriaDeduped === '1') {
+              btn.style.removeProperty('display');
+              delete btn.dataset.cerriaDeduped;
+            }
+          } else {
+            btn.style.setProperty('display', 'none', 'important');
+            btn.dataset.cerriaDeduped = '1';
+          }
+        }
+      }
+    };
+
+    syncButtons();
+    const pollTimer = window.setInterval(syncButtons, 200);
+    const stopPollTimer = window.setTimeout(() => {
+      window.clearInterval(pollTimer);
+    }, 10_000);
+
+    return () => {
+      window.clearInterval(pollTimer);
+      window.clearTimeout(stopPollTimer);
+      childObservers.forEach((obs) => obs.disconnect());
+    };
+  }, [outputMint, resolvedInputMint, retryNonce, status]);
+
+  const showWalletSyncHint =
+    isReadOnlyWallet &&
+    isValidSolanaAddress(walletAddress) &&
+    !(walletContext.connected && walletContext.publicKey);
+
   return (
     <div
       onKeyDown={(e) => e.stopPropagation()}
       onKeyUp={(e) => e.stopPropagation()}
-      className="relative flex-1 w-full rounded-xl bg-[#0d1017] border border-white/12 overflow-hidden min-h-[355px]"
+      className="relative w-full shrink-0 rounded-xl bg-[#0d1017] border border-white/12 overflow-hidden"
     >
-      {status === 'loading' && (
-        <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 text-xs text-white/65 pointer-events-none">
-          <div className="w-5 h-5 rounded-full border-2 border-emerald-400/40 border-t-emerald-400 animate-spin" />
-          <span>Loading Jupiter Official Swap...</span>
-        </div>
-      )}
-      {status === 'error' && (
-        <div className="p-4 flex flex-col items-center justify-center gap-2.5 min-h-[355px] text-center">
-          <div className="text-xs text-rose-300 max-w-xs">
-            {errorMsg || 'Unable to load Jupiter Official Swap.'}
-          </div>
+      {showWalletSyncHint && (
+        <div className="px-2.5 py-1.5 bg-white/[0.04] border-b border-white/10 flex items-center justify-between gap-2 text-[10px]">
+          <span className="text-white/70 truncate">
+            View-Only (<span className="font-mono text-amber-300">{formatShortSolanaAddress(walletAddress, 4, 4)}</span>) · Connect signer below to swap
+          </span>
           <button
             type="button"
-            onClick={() => setRetryNonce((n) => n + 1)}
-            className="px-3 py-1.5 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/40 text-emerald-200 text-xs font-semibold cursor-pointer"
+            onClick={() => onRequestConnectRef.current()}
+            className="px-2 py-0.5 rounded bg-white/10 hover:bg-white/18 text-white/90 font-semibold whitespace-nowrap shrink-0 cursor-pointer"
           >
-            Retry Jupiter Widget
+            Switch
           </button>
         </div>
       )}
-      <div id={JUPITER_CONTAINER_ID} className="w-full min-h-[355px]" />
+
+      <div className="relative w-full min-h-[360px]">
+        {status === 'loading' && (
+          <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 text-xs text-white/65 pointer-events-none z-10">
+            <div className="w-5 h-5 rounded-full border-2 border-emerald-400/40 border-t-emerald-400 animate-spin" />
+            <span>Loading Jupiter Official Swap...</span>
+          </div>
+        )}
+        {status === 'error' && (
+          <div className="p-4 flex flex-col items-center justify-center gap-2.5 min-h-[360px] text-center">
+            <div className="text-xs text-rose-300 max-w-xs">
+              {errorMsg || 'Unable to load Jupiter Official Swap.'}
+            </div>
+            <button
+              type="button"
+              onClick={() => setRetryNonce((n) => n + 1)}
+              className="px-3 py-1.5 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/40 text-emerald-200 text-xs font-semibold cursor-pointer"
+            >
+              Retry Jupiter Widget
+            </button>
+          </div>
+        )}
+        <div id={JUPITER_CONTAINER_ID} className="w-full min-h-[360px]" />
+      </div>
     </div>
   );
 };

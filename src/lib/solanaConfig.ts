@@ -110,7 +110,164 @@ export const SOLANA_KNOWN_MINTS = {
   BONK: 'DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263',
   WIF: 'EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm',
   JTO: 'jtojtomepa8beP8AuQc6eXt5FriJwfFMwQx2v2f9mCL',
+  // Verified Backed Finance xStocks (Tokenized U.S. Equities / ETFs on Solana Mainnet)
+  TSLAX: 'XsDoVfqeBukxuZHWhdvWHBhgEHjGNst4MLodqsJHzoB',
+  NVDAX: 'Xsc9qvGR1efVDFGLrVsmkzv3qi45LTBjeUKSPmx9qEh',
+  AAPLX: 'XsbEhLAtcf6HdfpFZ5xEMdqW8nfAvcsP5bdudRLJzJp',
+  SPYX: 'XsoCS1TfEyfFhfvj8EtZ528L3CaKBDBRqRapnBbDF2W',
+  GOOGLX: 'XsCPL9dNWBMvFtTmwcCA5v3xWPSMEBCszbQdiLLq6aN',
+  MSTRX: 'XsP7xzNPvEHS1m6qfanPUGjNmdnmsLKEoNAnHjdxxyZ',
 } as const;
+
+export const SOLANA_KNOWN_TOKEN_LOGOS: Readonly<Record<string, string>> = {
+  [SOLANA_KNOWN_MINTS.WSOL]:
+    'https://coin-images.coingecko.com/coins/images/21629/large/solana.jpg?1696520989',
+  [SOLANA_KNOWN_MINTS.USDC_MAINNET]:
+    'https://coin-images.coingecko.com/coins/images/6319/large/USDC.png?1769615602',
+  [SOLANA_KNOWN_MINTS.JUP]:
+    'https://coin-images.coingecko.com/coins/images/34188/large/jup.png?1704266489',
+  [SOLANA_KNOWN_MINTS.BONK]:
+    'https://coin-images.coingecko.com/coins/images/28600/large/bonk.jpg?1696527587',
+  [SOLANA_KNOWN_MINTS.WIF]:
+    'https://coin-images.coingecko.com/coins/images/33566/large/dogwifhat.jpg?1702499428',
+  [SOLANA_KNOWN_MINTS.JTO]:
+    'https://coin-images.coingecko.com/coins/images/33228/large/jto.png?1701137022',
+  [SOLANA_KNOWN_MINTS.TSLAX]:
+    'https://coin-images.coingecko.com/coins/images/55638/large/Ticker_TSLA__Company_Name_Tesla_Inc.__size_200x200_2x.png?1746863299',
+  [SOLANA_KNOWN_MINTS.NVDAX]:
+    'https://coin-images.coingecko.com/coins/images/55633/large/Ticker_NVDA__Company_Name_NVIDIA_Corp__size_200x200_2x.png?1746862704',
+  [SOLANA_KNOWN_MINTS.AAPLX]:
+    'https://coin-images.coingecko.com/coins/images/55586/large/Ticker_AAPL__Company_Name_Apple_Inc.__size_200x200_2x.png?1746807196',
+  [SOLANA_KNOWN_MINTS.SPYX]:
+    'https://coin-images.coingecko.com/coins/images/66695/large/Ticker_SPX__Company_Name_SP500__size_200x200_2x.png?1750266819',
+  [SOLANA_KNOWN_MINTS.GOOGLX]:
+    'https://coin-images.coingecko.com/coins/images/55610/large/Ticker_GOOG__Company_Name_Alphabet_Inc.__size_200x200_2x.png?1746858803',
+  [SOLANA_KNOWN_MINTS.MSTRX]:
+    'https://coin-images.coingecko.com/coins/images/55631/large/Ticker_MSTR__Company_Name_MicroStrategy__size_200x200_2x.png?1746862528',
+};
+
+export interface VerifiedXStockMeta {
+  id: 'tslax_usdc' | 'nvdax_usdc' | 'aaplx_usdc' | 'spyx_usdc' | 'googlx_usdc' | 'mstrx_usdc';
+  symbol: string;
+  name: string;
+  referenceAsset: string;
+  issuer: string;
+  category: 'Tokenized Stock' | 'Tokenized ETF';
+  mint: string;
+  poolAddress: string;
+  decimals: number;
+  logoUrl: string;
+}
+
+export const SOLANA_XSTOCKS_TOKENS: readonly VerifiedXStockMeta[] = [
+  {
+    id: 'tslax_usdc',
+    symbol: 'TSLAx',
+    name: 'Tesla xStock',
+    referenceAsset: 'Tesla (TSLA)',
+    issuer: 'Backed Finance',
+    category: 'Tokenized Stock',
+    mint: SOLANA_KNOWN_MINTS.TSLAX,
+    poolAddress: '8aDaBQkTrS6HVMjyc6EZebgdiaXhLYGriDWKWWp1NpFF',
+    decimals: 8,
+    logoUrl: SOLANA_KNOWN_TOKEN_LOGOS[SOLANA_KNOWN_MINTS.TSLAX],
+  },
+  {
+    id: 'nvdax_usdc',
+    symbol: 'NVDAx',
+    name: 'NVIDIA xStock',
+    referenceAsset: 'NVIDIA (NVDA)',
+    issuer: 'Backed Finance',
+    category: 'Tokenized Stock',
+    mint: SOLANA_KNOWN_MINTS.NVDAX,
+    poolAddress: '49iMatQtoyabsYAQc8GafVq6aeBFVDxSRH44oiatyyw6',
+    decimals: 8,
+    logoUrl: SOLANA_KNOWN_TOKEN_LOGOS[SOLANA_KNOWN_MINTS.NVDAX],
+  },
+  {
+    id: 'googlx_usdc',
+    symbol: 'GOOGLx',
+    name: 'Alphabet xStock',
+    referenceAsset: 'Alphabet (GOOGL)',
+    issuer: 'Backed Finance',
+    category: 'Tokenized Stock',
+    mint: SOLANA_KNOWN_MINTS.GOOGLX,
+    poolAddress: 'B8YAwjGYk6qidWzGBXMAxP7nYfG8g74EZ3Y4gFSsobRw',
+    decimals: 8,
+    logoUrl: SOLANA_KNOWN_TOKEN_LOGOS[SOLANA_KNOWN_MINTS.GOOGLX],
+  },
+  {
+    id: 'aaplx_usdc',
+    symbol: 'AAPLx',
+    name: 'Apple xStock',
+    referenceAsset: 'Apple (AAPL)',
+    issuer: 'Backed Finance',
+    category: 'Tokenized Stock',
+    mint: SOLANA_KNOWN_MINTS.AAPLX,
+    poolAddress: 'CKwJZwm7oj3nu4653N1EpDrqXbXAYXoPFiPeEnLouF8y',
+    decimals: 8,
+    logoUrl: SOLANA_KNOWN_TOKEN_LOGOS[SOLANA_KNOWN_MINTS.AAPLX],
+  },
+  {
+    id: 'spyx_usdc',
+    symbol: 'SPYx',
+    name: 'S&P 500 xStock',
+    referenceAsset: 'S&P 500 ETF (SPY)',
+    issuer: 'Backed Finance',
+    category: 'Tokenized ETF',
+    mint: SOLANA_KNOWN_MINTS.SPYX,
+    poolAddress: '6truu3rZuiB9rKQg4VYC3Dt3QwV7DgwGqXrYUcrvnDDE',
+    decimals: 8,
+    logoUrl: SOLANA_KNOWN_TOKEN_LOGOS[SOLANA_KNOWN_MINTS.SPYX],
+  },
+  {
+    id: 'mstrx_usdc',
+    symbol: 'MSTRx',
+    name: 'MicroStrategy xStock',
+    referenceAsset: 'Strategy (MSTR)',
+    issuer: 'Backed Finance',
+    category: 'Tokenized Stock',
+    mint: SOLANA_KNOWN_MINTS.MSTRX,
+    poolAddress: '2ngTuP7xA581dqX9uJkGRqxmKuehY3k4SDfPebeoRG2J',
+    decimals: 8,
+    logoUrl: SOLANA_KNOWN_TOKEN_LOGOS[SOLANA_KNOWN_MINTS.MSTRX],
+  },
+] as const;
+
+export interface SolanaDemoWalletPreset {
+  label: string;
+  blurb: string;
+  address: string;
+}
+
+export const SOLANA_DEMO_WALLET_PRESETS: readonly SolanaDemoWalletPreset[] = [
+  {
+    label: 'xStocks trader',
+    blurb: 'Tesla, Alphabet, Nvidia and Strategy xStocks on Solana',
+    address: '4gtnFprfzM2CRtRZeh8BuscNFTKvkvF4Cfzb1uneuAJs',
+  },
+  {
+    label: 'Stocks & stablecoins',
+    blurb: 'S&P 500 xStock, USDC, USDY and SOL',
+    address: 'E9LBfA9FkqXnNF86WqN4fQJmDNUEevJruvGUJ1tPDA8E',
+  },
+  {
+    label: 'Memecoin whale',
+    blurb: 'SOL, RENDER, WIF, BOME and long-tail memecoins',
+    address: '6QJzieMYfp7yr3EdrePaQoG3Ghxs2wM98xSLRu8Xh56U',
+  },
+] as const;
+
+export function getVerifiedXStockMeta(mint: string | null | undefined): VerifiedXStockMeta | null {
+  if (!mint) return null;
+  const clean = mint.trim();
+  return SOLANA_XSTOCKS_TOKENS.find((item) => item.mint === clean) ?? null;
+}
+
+export function getKnownSolanaTokenLogo(mint: string | null | undefined): string | null {
+  if (!mint) return null;
+  return SOLANA_KNOWN_TOKEN_LOGOS[mint.trim()] ?? null;
+}
 
 export function resolveSolanaCluster(input?: string | null): SolanaCluster {
   const clean = (input || '').trim().toLowerCase();

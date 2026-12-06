@@ -1,0 +1,959 @@
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  ArrowRight,
+  Check,
+  ChevronRight,
+  Copy,
+  ExternalLink,
+  Loader2,
+  RefreshCw,
+  ShieldCheck,
+  Wallet,
+} from 'lucide-react';
+import {
+  fetchSolanaOhlcv,
+  fetchSolanaTokenCheck,
+  fetchSolanaWalletPortfolio,
+  isValidSolanaMintAddress,
+  type CoinGeckoFullTokenCheck,
+  type CoinGeckoOhlcvCandle,
+  type SolanaWalletHolding,
+  type SolanaWalletPortfolio,
+} from '../lib/coingecko';
+import {
+  formatShortSolanaAddress,
+  getSolscanAccountUrl,
+  getVerifiedXStockMeta,
+  SOLANA_DEMO_WALLET_PRESETS,
+} from '../lib/solanaConfig';
+import { evaluateFullTokenCheckSafety } from '../lib/tokenSafetyScore';
+import { soundEngine } from '../game/audio';
+import { TokenLogo } from './TokenLogo';
+
+export interface ConsumerWalletViewProps {
+  connectedWalletAddress?: string | null;
+  onConnectWallet?: () => void;
+  onSelectTokenForTrade: (mint: string, poolAddress?: string | null, symbol?: string) => void;
+}
+
+const ALLOCATION_COLORS = ['#5cce14', '#a855f7', '#58a6ff', '#f5b13d', '#f0616d', '#3dd6c6'];
+
+function formatUsdFull(value: number | null | undefined): string {
+  if (value === null || value === undefined || !Number.isFinite(value)) return '—';
+  return new Intl.NumberFormat('en-US', {
+    style: 'currency',
+    currency: 'USD',
+    minimumFractionDigits: value >= 1000 ? 0 : 2,
+    maximumFractionDigits: value >= 1000 ? 2 : value >= 1 ? 2 : 4,
+  }).format(value);
+}
+
+function formatTokenPrice(price: number | null | undefined): string {
+  if (price === null || price === undefined || !Number.isFinite(price)) return '—';
+  if (price >= 1000) {
+    return `$${price.toLocaleString('en-US', { maximumFractionDigits: 2 })}`;
+  }
+  if (price >= 1) return `$${price.toFixed(2)}`;
+  if (price >= 0.01) return `$${price.toFixed(4)}`;
+  if (price >= 0.0001) return `$${price.toFixed(6)}`;
+  return `$${price.toFixed(8)}`;
+}
+
+function formatCompactUsd(value: number | null | undefined): string {
+  if (value === null || value === undefined || !Number.isFinite(value)) return '—';
+  const abs = Math.abs(value);
+  const sign = value < 0 ? '-' : '';
+  if (abs >= 1_000_000_000) return `${sign}$${(abs / 1_000_000_000).toFixed(2)}B`;
+  if (abs >= 1_000_000) return `${sign}$${(abs / 1_000_000).toFixed(2)}M`;
+  if (abs >= 1_000) return `${sign}$${(abs / 1_000).toFixed(1)}K`;
+  return `${sign}$${abs.toFixed(2)}`;
+}
+
+function formatSignedUsd(value: number | null | undefined): string {
+  if (value === null || value === undefined || !Number.isFinite(value)) return '—';
+  const sign = value >= 0 ? '+' : '-';
+  return `${sign}${formatCompactUsd(Math.abs(value))}`;
+}
+
+function formatPct(value: number | null | undefined): string {
+  if (value === null || value === undefined || !Number.isFinite(value)) return '—';
+  return `${value >= 0 ? '+' : ''}${value.toFixed(2)}%`;
+}
+
+function formatBalance(val: number): string {
+  if (!Number.isFinite(val)) return '0';
+  if (val >= 1_000_000) return `${(val / 1_000_000).toFixed(2)}M`;
+  if (val >= 10_000) return `${(val / 1_000).toFixed(2)}K`;
+  if (val >= 1) return val.toLocaleString('en-US', { maximumFractionDigits: 4 });
+  return val.toFixed(6).replace(/0+$/, '').replace(/\.$/, '');
+}
+
+function isPrimaryHolding(h: SolanaWalletHolding): boolean {
+  return !h.isLowLiquidity && h.valueUsd !== null && h.valueUsd >= 1;
+}
+
+function getGtTone(score: number | null | undefined): {
+  cls: string;
+  label: string;
+} {
+  if (score === null || score === undefined || !Number.isFinite(score)) {
+    return { cls: 'text-[#8796a6] bg-[#19212a] border-white/10', label: 'n/a' };
+  }
+  if (score >= 70) {
+    return {
+      cls: 'text-[#5cce14] bg-[#4bcc00]/10 border-[#5cce14]/30',
+      label: `GT ${Math.round(score)}`,
+    };
+  }
+  if (score >= 40) {
+    return {
+      cls: 'text-[#f5b13d] bg-[#f5b13d]/12 border-[#f5b13d]/30',
+      label: `GT ${Math.round(score)}`,
+    };
+  }
+  return {
+    cls: 'text-[#f0616d] bg-[#f0616d]/12 border-[#f0616d]/30',
+    label: `GT ${Math.round(score)}`,
+  };
+}
+
+const MiniSparkline: React.FC<{ candles: CoinGeckoOhlcvCandle[] }> = ({ candles }) => {
+  const closes = candles.map((c) => c.close).filter((n) => Number.isFinite(n));
+  if (closes.length < 2) {
+    return <p className="text-xs text-[#8796a6]">No recent price history available.</p>;
+  }
+  const min = Math.min(...closes);
+  const max = Math.max(...closes);
+  const span = Math.max(max - min, max * 0.0001 || 1e-9);
+  const w = 260;
+  const h = 88;
+  const padY = 8;
+
+  const pts = closes.map((val, idx) => {
+    const x = (idx / (closes.length - 1)) * w;
+    const y = h - padY - ((val - min) / span) * (h - padY * 2);
+    return `${x.toFixed(1)},${y.toFixed(1)}`;
+  });
+  const first = closes[0];
+  const last = closes[closes.length - 1];
+  const isUp = last >= first;
+  const deltaPct = first > 0 ? ((last - first) / first) * 100 : 0;
+  const stroke = isUp ? '#5cce14' : '#f0616d';
+  const fill = isUp ? 'rgba(92,206,20,0.14)' : 'rgba(240,97,109,0.14)';
+  const areaPath = `M 0,${h} L ${pts.join(' L ')} L ${w},${h} Z`;
+
+  return (
+    <div className="space-y-2">
+      <svg viewBox={`0 0 ${w} ${h}`} className="w-full h-[88px] block overflow-visible">
+        <path d={areaPath} fill={fill} />
+        <polyline
+          fill="none"
+          stroke={stroke}
+          strokeWidth="2"
+          strokeLinejoin="round"
+          strokeLinecap="round"
+          points={pts.join(' ')}
+        />
+      </svg>
+      <div className="flex items-center justify-between text-[11px] font-mono tabular-nums text-[#8796a6]">
+        <span>L {formatTokenPrice(min)}</span>
+        <span className={isUp ? 'text-[#5cce14] font-semibold' : 'text-[#f0616d] font-semibold'}>
+          {formatPct(deltaPct)} (7d)
+        </span>
+        <span>H {formatTokenPrice(max)}</span>
+      </div>
+    </div>
+  );
+};
+
+export const ConsumerWalletView: React.FC<ConsumerWalletViewProps> = ({
+  connectedWalletAddress,
+  onConnectWallet,
+  onSelectTokenForTrade,
+}) => {
+  const defaultWallet = SOLANA_DEMO_WALLET_PRESETS[0].address;
+  const [addressInput, setAddressInput] = useState(defaultWallet);
+  const [activeWallet, setActiveWallet] = useState(defaultWallet);
+  const [portfolio, setPortfolio] = useState<SolanaWalletPortfolio | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [copiedAddr, setCopiedAddr] = useState(false);
+  const [showMoreRows, setShowMoreRows] = useState(false);
+
+  const [expandedMint, setExpandedMint] = useState<string | null>(null);
+  const [checksByMint, setChecksByMint] = useState<Record<string, CoinGeckoFullTokenCheck>>({});
+  const [checkingMints, setCheckingMints] = useState<Record<string, boolean>>({});
+  const [chartsByMint, setChartsByMint] = useState<
+    Record<string, CoinGeckoOhlcvCandle[] | 'loading' | null>
+  >({});
+
+  const runTokenSafetyCheck = useCallback(async (mint: string) => {
+    setCheckingMints((prev) => ({ ...prev, [mint]: true }));
+    try {
+      const check = await fetchSolanaTokenCheck(mint);
+      setChecksByMint((prev) => ({ ...prev, [mint]: check }));
+    } catch {
+      // Ignore transient single-token safety check errors
+    } finally {
+      setCheckingMints((prev) => ({ ...prev, [mint]: false }));
+    }
+  }, []);
+
+  const loadWallet = useCallback(
+    async (targetAddress: string) => {
+      const clean = targetAddress.trim();
+      if (!isValidSolanaMintAddress(clean)) {
+        setError('Please enter a valid Solana wallet address (Base58).');
+        return;
+      }
+      setActiveWallet(clean);
+      setAddressInput(clean);
+      setLoading(true);
+      setError(null);
+      setExpandedMint(null);
+      setShowMoreRows(false);
+
+      try {
+        const data = await fetchSolanaWalletPortfolio(clean);
+        setPortfolio(data);
+
+        // Automatically run safety checks for the top 6 primary holdings (just like the recipe!)
+        const topPrimary = data.holdings.filter(isPrimaryHolding).slice(0, 6);
+        void Promise.allSettled(topPrimary.map((h) => runTokenSafetyCheck(h.mint)));
+      } catch (err) {
+        setError(
+          err instanceof Error
+            ? err.message
+            : 'Could not load Solana wallet holdings right now. Try again shortly.',
+        );
+      } finally {
+        setLoading(false);
+      }
+    },
+    [runTokenSafetyCheck],
+  );
+
+  useEffect(() => {
+    void loadWallet(defaultWallet);
+  }, [defaultWallet, loadWallet]);
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    soundEngine.playUiClick();
+    void loadWallet(addressInput);
+  };
+
+  const handleToggleRow = async (h: SolanaWalletHolding) => {
+    soundEngine.playUiClick();
+    if (expandedMint === h.mint) {
+      setExpandedMint(null);
+      return;
+    }
+    setExpandedMint(h.mint);
+
+    if (!checksByMint[h.mint] && !checkingMints[h.mint]) {
+      void runTokenSafetyCheck(h.mint);
+    }
+
+    if (chartsByMint[h.mint] === undefined) {
+      setChartsByMint((prev) => ({ ...prev, [h.mint]: 'loading' }));
+      try {
+        const ohlcv = await fetchSolanaOhlcv({
+          pool: h.topPoolAddress ?? undefined,
+          address: h.topPoolAddress ? undefined : h.mint,
+          timeframe: 'hour',
+          aggregate: 4,
+          limit: 42,
+        });
+        setChartsByMint((prev) => ({
+          ...prev,
+          [h.mint]: ohlcv.candles.length >= 2 ? ohlcv.candles : null,
+        }));
+      } catch {
+        setChartsByMint((prev) => ({ ...prev, [h.mint]: null }));
+      }
+    }
+  };
+
+  const handleCopyAddress = () => {
+    if (!activeWallet) return;
+    navigator.clipboard?.writeText(activeWallet).catch(() => {});
+    setCopiedAddr(true);
+    window.setTimeout(() => setCopiedAddr(false), 1400);
+  };
+
+  const { primaryHoldings, secondaryHoldings, rwaStats, safetyStats, allocationSegments } =
+    useMemo(() => {
+      const holdings = portfolio?.holdings ?? [];
+      const primary = holdings.filter(isPrimaryHolding);
+      const secondary = holdings.filter((h) => !isPrimaryHolding(h));
+
+      const rwaItems = primary.filter((h) => Boolean(getVerifiedXStockMeta(h.mint)));
+      const rwaValueUsd = rwaItems.reduce((sum, h) => sum + (h.valueUsd ?? 0), 0);
+      const rwaIssuers = Array.from(
+        new Set(
+          rwaItems
+            .map((h) => getVerifiedXStockMeta(h.mint)?.issuer)
+            .filter((v): v is string => Boolean(v)),
+        ),
+      );
+
+      let checkedCount = 0;
+      let flaggedCount = 0;
+      let lowScoreCount = 0;
+      for (const h of primary) {
+        const check = checksByMint[h.mint];
+        if (!check) continue;
+        checkedCount += 1;
+        const safety = evaluateFullTokenCheckSafety(check);
+        if (safety.tone === 'amber' || safety.tone === 'rose') {
+          flaggedCount += 1;
+        }
+        if ((check.security?.gtScore ?? 100) < 40) {
+          lowScoreCount += 1;
+        }
+      }
+
+      const totalVal = portfolio?.totals.valueUsd ?? 0;
+      const segs: Array<{ label: string; value: number; pct: number; color: string }> = [];
+      if (totalVal > 0 && primary.length > 0) {
+        const top = primary.slice(0, 6);
+        let used = 0;
+        top.forEach((h, idx) => {
+          const val = h.valueUsd ?? 0;
+          used += val;
+          segs.push({
+            label: h.symbol,
+            value: val,
+            pct: (val / totalVal) * 100,
+            color: ALLOCATION_COLORS[idx % ALLOCATION_COLORS.length],
+          });
+        });
+        const rest = Math.max(0, totalVal - used);
+        if (rest > totalVal * 0.002) {
+          segs.push({
+            label: 'Other',
+            value: rest,
+            pct: (rest / totalVal) * 100,
+            color: '#5b6876',
+          });
+        }
+      }
+
+      return {
+        primaryHoldings: primary,
+        secondaryHoldings: secondary,
+        rwaStats: {
+          count: rwaItems.length,
+          valueUsd: rwaValueUsd,
+          sharePct: totalVal > 0 ? (rwaValueUsd / totalVal) * 100 : 0,
+          issuers: rwaIssuers,
+        },
+        safetyStats: {
+          checkedCount,
+          flaggedCount,
+          lowScoreCount,
+        },
+        allocationSegments: segs,
+      };
+    }, [portfolio, checksByMint]);
+
+  const renderHoldingRow = (h: SolanaWalletHolding) => {
+    const xStock = getVerifiedXStockMeta(h.mint);
+    const isOpen = expandedMint === h.mint;
+    const check = checksByMint[h.mint];
+    const isChecking = Boolean(checkingMints[h.mint]);
+    const safetyEval = check ? evaluateFullTokenCheckSafety(check) : null;
+    const gtScore = check?.security?.gtScore ?? null;
+    const gtTone = getGtTone(gtScore);
+    const chartData = chartsByMint[h.mint];
+    const rowBg = isOpen ? '#13191f' : '#0a0e12';
+
+    const formatAuthority = (val: string | boolean | null | undefined) => {
+      if (val === false || val === 'no' || val === null) {
+        return <span className="text-[#5cce14]">Off</span>;
+      }
+      if (val === true || (typeof val === 'string' && val.length > 0)) {
+        return <span className="text-[#f0616d]">On</span>;
+      }
+      return <span className="text-[#8796a6]">n/a</span>;
+    };
+
+    return (
+      <div key={h.mint} className="border-b border-white/[0.08] last:border-b-0">
+        <div
+          role="button"
+          tabIndex={0}
+          aria-expanded={isOpen}
+          onClick={() => void handleToggleRow(h)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault();
+              void handleToggleRow(h);
+            }
+          }}
+          className={`grid grid-cols-1 md:grid-cols-[minmax(0,2.4fr)_minmax(0,1fr)_minmax(0,0.85fr)_minmax(0,1.25fr)_minmax(0,1fr)_minmax(0,1fr)_20px] items-center gap-3 px-4 py-3.5 transition-colors cursor-pointer ${
+            isOpen ? 'bg-[#13191f]' : 'bg-[#0a0e12] hover:bg-white/[0.03]'
+          } ${h.isLowLiquidity ? 'opacity-65' : ''}`}
+        >
+          {/* Token Logo + Symbol + RWA tag + Name */}
+          <div className="flex items-center gap-3.5 min-w-0">
+            <TokenLogo
+              symbol={h.symbol}
+              mint={h.mint}
+              imageUrl={h.imageUrl ?? check?.imageUrl ?? xStock?.logoUrl}
+              size={36}
+              showSolanaVenn={Boolean(xStock)}
+              ringColor={rowBg}
+            />
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center flex-wrap gap-2">
+                <span className="text-[14.5px] font-semibold text-[#dfe5ec] truncate">
+                  {h.symbol}
+                </span>
+                {xStock && (
+                  <span
+                    className="text-[10.5px] font-mono font-semibold text-[#d8b8ff] bg-[#a855f7]/15 border border-[#a855f7]/35 rounded px-1.5 py-0.5 whitespace-nowrap"
+                    title={`${xStock.name}, issued by ${xStock.issuer}`}
+                  >
+                    {xStock.category === 'Tokenized ETF' ? 'ETF' : 'Stock'} · {xStock.issuer}
+                  </span>
+                )}
+                {h.isLowLiquidity && (
+                  <span className="text-[10.5px] font-mono font-semibold text-[#f5b13d] bg-[#f5b13d]/12 border border-[#f5b13d]/30 rounded px-1.5 py-0.5 whitespace-nowrap">
+                    Low liquidity
+                  </span>
+                )}
+              </div>
+              <div className="text-[12.5px] text-[#8796a6] truncate">{h.name}</div>
+            </div>
+          </div>
+
+          {/* Price */}
+          <div className="flex items-center justify-between md:block font-mono tabular-nums text-[13.5px] text-[#dfe5ec]">
+            <span className="md:hidden text-[11px] text-[#8796a6] font-sans">Price</span>
+            <span>{formatTokenPrice(h.priceUsd)}</span>
+          </div>
+
+          {/* 24h Change */}
+          <div className="flex items-center justify-between md:block font-mono tabular-nums text-[13.5px]">
+            <span className="md:hidden text-[11px] text-[#8796a6] font-sans">24h</span>
+            <span
+              className={
+                h.change24h === null
+                  ? 'text-[#8796a6]'
+                  : h.change24h >= 0
+                    ? 'text-[#5cce14]'
+                    : 'text-[#f0616d]'
+              }
+            >
+              {formatPct(h.change24h)}
+            </span>
+          </div>
+
+          {/* Value & Balance */}
+          <div className="flex items-center justify-between md:block md:text-right font-mono tabular-nums">
+            <span className="md:hidden text-[11px] text-[#8796a6] font-sans">Value</span>
+            <div>
+              <div
+                className={`text-[13.5px] font-semibold ${
+                  h.isLowLiquidity ? 'text-[#8796a6] line-through' : 'text-[#dfe5ec]'
+                }`}
+              >
+                {formatUsdFull(h.valueUsd)}
+              </div>
+              <div className="text-[11.5px] text-[#8796a6] truncate">
+                {formatBalance(h.balance)} {h.symbol}
+              </div>
+            </div>
+          </div>
+
+          {/* Pool Liquidity */}
+          <div className="flex items-center justify-between md:block md:text-right font-mono tabular-nums text-[13px] text-[#becbda]">
+            <span className="md:hidden text-[11px] text-[#8796a6] font-sans">Liquidity</span>
+            <span>{h.isNative ? 'Native' : formatCompactUsd(h.reserveUsd)}</span>
+          </div>
+
+          {/* Safety GT Score */}
+          <div className="flex items-center justify-between md:justify-start">
+            <span className="md:hidden text-[11px] text-[#8796a6]">Safety</span>
+            {check ? (
+              <span
+                className={`inline-flex items-center gap-1.5 text-[11.5px] font-mono font-bold px-2.5 py-1 rounded-full border whitespace-nowrap ${gtTone.cls}`}
+              >
+                <span>{gtTone.label}</span>
+                {safetyEval && safetyEval.tone !== 'emerald' && (
+                  <span className="font-normal opacity-85">{safetyEval.verdict}</span>
+                )}
+              </span>
+            ) : isChecking ? (
+              <span className="inline-flex items-center gap-1.5 text-[11px] text-[#8796a6]">
+                <Loader2 className="w-3 h-3 animate-spin" />
+                Checking
+              </span>
+            ) : (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  void runTokenSafetyCheck(h.mint);
+                }}
+                className="text-[11.5px] font-semibold text-[#becbda] hover:text-white bg-[#13191f] hover:bg-[#19212a] border border-white/15 rounded-full px-2.5 py-1 transition-colors cursor-pointer whitespace-nowrap"
+              >
+                Check
+              </button>
+            )}
+          </div>
+
+          {/* Chevron */}
+          <div className="hidden md:flex justify-end">
+            <ChevronRight
+              className={`w-4 h-4 transition-transform ${
+                isOpen ? 'rotate-90 text-[#5cce14]' : 'text-[#5b6876]'
+              }`}
+            />
+          </div>
+        </div>
+
+        {/* Inline Expanded Detail Drawer (matches recipe cw-detail) */}
+        {isOpen && (
+          <div className="bg-[#13191f] px-4 pb-4 pt-1 grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3">
+            {/* Block 1: 7d Price Sparkline */}
+            <div className="bg-[#0a0e12] border border-white/[0.08] rounded-xl p-3.5 space-y-2.5">
+              <div className="text-[11px] font-mono text-[#8796a6]">Price · Last 7 days</div>
+              {chartData === undefined || chartData === 'loading' ? (
+                <div className="h-[88px] rounded-lg bg-[#19212a] animate-pulse" />
+              ) : chartData === null ? (
+                <p className="text-xs text-[#8796a6]">No OHLCV pool history available.</p>
+              ) : (
+                <MiniSparkline candles={chartData} />
+              )}
+            </div>
+
+            {/* Block 2: Safety Checks */}
+            <div className="bg-[#0a0e12] border border-white/[0.08] rounded-xl p-3.5 space-y-2.5">
+              <div className="text-[11px] font-mono text-[#8796a6]">Safety checks</div>
+              {check?.security ? (
+                <ul className="space-y-1.5 text-[12.5px]">
+                  <li className="flex items-center justify-between gap-2">
+                    <span className="text-[#8796a6]">GT Score</span>
+                    <span className={`font-mono font-bold text-xs px-2 py-0.5 rounded-full border ${gtTone.cls}`}>
+                      {gtScore !== null ? `${Math.round(gtScore)} / 100` : 'n/a'}
+                    </span>
+                  </li>
+                  <li className="flex items-center justify-between gap-2">
+                    <span className="text-[#8796a6]">Mint authority</span>
+                    <span className="font-mono font-semibold">{formatAuthority(check.security.mintAuthority)}</span>
+                  </li>
+                  <li className="flex items-center justify-between gap-2">
+                    <span className="text-[#8796a6]">Freeze authority</span>
+                    <span className="font-mono font-semibold">{formatAuthority(check.security.freezeAuthority)}</span>
+                  </li>
+                  <li className="flex items-center justify-between gap-2">
+                    <span className="text-[#8796a6]">Top 10 holders</span>
+                    <span
+                      className={`font-mono font-semibold ${
+                        (check.security.top10HoldersPct ?? 0) > 50 ? 'text-[#f0616d]' : 'text-[#dfe5ec]'
+                      }`}
+                    >
+                      {check.security.top10HoldersPct !== null
+                        ? `${check.security.top10HoldersPct.toFixed(1)}%`
+                        : 'n/a'}
+                    </span>
+                  </li>
+                  <li className="flex items-center justify-between gap-2">
+                    <span className="text-[#8796a6]">Holders</span>
+                    <span className="font-mono font-semibold text-[#dfe5ec]">
+                      {check.security.holdersCount !== null
+                        ? check.security.holdersCount.toLocaleString('en-US')
+                        : 'n/a'}
+                    </span>
+                  </li>
+                </ul>
+              ) : (
+                <div className="space-y-2">
+                  <p className="text-xs text-[#8796a6]">
+                    {isChecking ? 'Checking CoinGecko Onchain security…' : 'Security report not loaded yet.'}
+                  </p>
+                  {!isChecking && (
+                    <button
+                      type="button"
+                      onClick={() => void runTokenSafetyCheck(h.mint)}
+                      className="text-xs font-semibold text-[#dfe5ec] bg-[#19212a] hover:bg-white/10 border border-white/15 rounded-lg px-3 py-1.5 cursor-pointer"
+                    >
+                      Run safety check
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
+
+            {/* Block 3: Market & RWA */}
+            <div className="bg-[#0a0e12] border border-white/[0.08] rounded-xl p-3.5 space-y-2.5">
+              <div className="text-[11px] font-mono text-[#8796a6]">Market & verification</div>
+              <ul className="space-y-1.5 text-[12.5px]">
+                <li className="flex items-center justify-between gap-2">
+                  <span className="text-[#8796a6]">Pool liquidity</span>
+                  <span className="font-mono font-semibold text-[#dfe5ec]">
+                    {formatCompactUsd(h.reserveUsd ?? check?.reserveUsd)}
+                  </span>
+                </li>
+                <li className="flex items-center justify-between gap-2">
+                  <span className="text-[#8796a6]">24h volume</span>
+                  <span className="font-mono font-semibold text-[#dfe5ec]">
+                    {formatCompactUsd(h.volume24hUsd ?? check?.volume24hUsd)}
+                  </span>
+                </li>
+                <li className="flex items-center justify-between gap-2">
+                  <span className="text-[#8796a6]">Market cap / FDV</span>
+                  <span className="font-mono font-semibold text-[#dfe5ec]">
+                    {formatCompactUsd(h.marketCapUsd ?? h.fdvUsd ?? check?.fdvUsd)}
+                  </span>
+                </li>
+              </ul>
+              {xStock && (
+                <p className="text-[12px] text-[#d8b8ff] leading-relaxed">
+                  <strong className="text-[#ecdcff]">{xStock.name}</strong> · issued by {xStock.issuer}, verified by Solana mint address.
+                </p>
+              )}
+              <div className="flex items-center flex-wrap gap-3 text-[11.5px] pt-0.5">
+                <code className="font-mono text-[#8796a6]">{formatShortSolanaAddress(h.mint, 5, 5)}</code>
+                <a
+                  href={`https://www.geckoterminal.com/solana/tokens/${h.mint}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="text-[#5cce14] hover:underline inline-flex items-center gap-0.5"
+                >
+                  GeckoTerminal <ExternalLink className="w-3 h-3" />
+                </a>
+                {h.coingeckoCoinId && (
+                  <a
+                    href={`https://www.coingecko.com/en/coins/${h.coingeckoCoinId}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="text-[#5cce14] hover:underline inline-flex items-center gap-0.5"
+                  >
+                    CoinGecko <ExternalLink className="w-3 h-3" />
+                  </a>
+                )}
+              </div>
+            </div>
+
+            {/* Block 4: Jupiter Trade Action */}
+            <div className="bg-[#0a0e12] border border-white/[0.08] rounded-xl p-3.5 flex flex-col justify-between gap-3">
+              <div className="space-y-1.5">
+                <div className="text-[11px] font-mono text-[#8796a6]">Trade on Cerria DEX</div>
+                <p className="text-[12.5px] text-[#becbda] leading-relaxed">
+                  Open live candlestick chart, pool swaps, and instant Jupiter routing for{' '}
+                  <strong className="text-[#dfe5ec]">{h.symbol}</strong>.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  soundEngine.playUiClick();
+                  onSelectTokenForTrade(h.mint, h.topPoolAddress ?? check?.topPoolAddress, h.symbol);
+                }}
+                className="w-full py-2.5 px-4 rounded-xl bg-[#4bcc00] hover:bg-[#5cce14] text-[#0b2a00] font-bold text-xs flex items-center justify-center gap-2 transition-colors cursor-pointer whitespace-nowrap"
+              >
+                <span>Chart & Swap {h.symbol} on Jupiter</span>
+                <ArrowRight className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
+    );
+  };
+
+  return (
+    <div className="flex-1 min-h-0 overflow-y-auto px-4 sm:px-6 py-5 bg-[#0d1217]">
+      <div className="max-w-[1160px] mx-auto space-y-5">
+        {/* Top Search + Real Wallet Presets (exact Consumer Wallet recipe flow) */}
+        <div className="bg-[#13191f] border border-white/[0.09] rounded-2xl p-4 space-y-3">
+          <form onSubmit={handleSubmit} className="flex flex-wrap items-center gap-2.5">
+            <input
+              type="text"
+              value={addressInput}
+              onChange={(e) => setAddressInput(e.target.value)}
+              spellCheck={false}
+              placeholder="Paste a Solana wallet address"
+              className="flex-1 min-w-[220px] h-10 px-3.5 rounded-xl bg-[#0a0e12] border border-white/[0.12] focus:border-[#5cce14] text-[13.5px] font-mono text-[#dfe5ec] placeholder:text-[#5b6876] outline-none transition-colors"
+            />
+            <button
+              type="submit"
+              disabled={loading}
+              className="h-10 px-4 rounded-xl bg-[#4bcc00] hover:bg-[#5cce14] text-[#0b2a00] font-bold text-[13px] transition-colors cursor-pointer whitespace-nowrap shrink-0 disabled:opacity-60"
+            >
+              {loading ? 'Loading…' : 'View wallet'}
+            </button>
+            {connectedWalletAddress ? (
+              <button
+                type="button"
+                onClick={() => {
+                  soundEngine.playUiClick();
+                  void loadWallet(connectedWalletAddress);
+                }}
+                className="h-10 px-3.5 rounded-xl bg-[#19212a] hover:bg-white/[0.09] border border-white/[0.14] text-[#dfe5ec] font-semibold text-[13px] inline-flex items-center gap-2 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              >
+                <Wallet className="w-4 h-4 text-[#a855f7]" />
+                <span>My Wallet ({formatShortSolanaAddress(connectedWalletAddress, 4, 4)})</span>
+              </button>
+            ) : onConnectWallet ? (
+              <button
+                type="button"
+                onClick={() => {
+                  soundEngine.playUiClick();
+                  onConnectWallet();
+                }}
+                className="h-10 px-3.5 rounded-xl bg-[#19212a] hover:bg-white/[0.09] border border-white/[0.14] text-[#dfe5ec] font-semibold text-[13px] inline-flex items-center gap-2 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              >
+                <Wallet className="w-4 h-4 text-[#ab9ff2]" />
+                <span>Connect Wallet</span>
+              </button>
+            ) : null}
+          </form>
+
+          {/* Preset Real Solana Wallets */}
+          <div className="flex items-center flex-wrap gap-2">
+            <span className="text-xs text-[#8796a6] mr-1">Try a real wallet:</span>
+            {SOLANA_DEMO_WALLET_PRESETS.map((preset) => {
+              const isSelected = activeWallet === preset.address;
+              return (
+                <button
+                  key={preset.address}
+                  type="button"
+                  title={preset.blurb}
+                  onClick={() => {
+                    soundEngine.playUiClick();
+                    void loadWallet(preset.address);
+                  }}
+                  className={`px-3 py-1.5 rounded-lg border text-xs transition-colors cursor-pointer inline-flex items-center gap-2 whitespace-nowrap ${
+                    isSelected
+                      ? 'bg-[#4bcc00]/12 border-[#5cce14]/45 text-[#dfe5ec]'
+                      : 'bg-[#0a0e12] border-white/[0.09] text-[#becbda] hover:bg-[#19212a]'
+                  }`}
+                >
+                  <strong className="font-semibold">{preset.label}</strong>
+                  <span className="font-mono text-[11px] text-[#8796a6]">
+                    {formatShortSolanaAddress(preset.address, 4, 4)}
+                  </span>
+                </button>
+              );
+            })}
+            <button
+              type="button"
+              onClick={() => {
+                soundEngine.playUiClick();
+                void loadWallet(activeWallet);
+              }}
+              aria-label="Refresh portfolio"
+              className="ml-auto p-1.5 rounded-lg text-[#8796a6] hover:text-[#dfe5ec] hover:bg-[#19212a] transition-colors cursor-pointer"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin text-[#5cce14]' : ''}`} />
+            </button>
+          </div>
+        </div>
+
+        {error && (
+          <div className="rounded-xl bg-[#f0616d]/12 border border-[#f0616d]/35 px-4 py-3 text-sm text-[#f0616d]">
+            {error}
+          </div>
+        )}
+
+        {/* 2-Column Summary Strip (Total Value + Allocation Bar | 3 KPI Blocks) */}
+        <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1.45fr)_minmax(0,1fr)] gap-4">
+          {/* Left: Total Portfolio Value & Allocation */}
+          <div className="bg-[#13191f] border border-white/[0.09] rounded-2xl p-5 flex flex-col justify-between gap-4">
+            <div className="space-y-2.5">
+              <div className="flex items-center flex-wrap gap-2 text-xs text-[#8796a6]">
+                <span className="font-mono font-semibold text-[#dfe5ec] bg-[#19212a] border border-white/10 px-2 py-0.5 rounded">
+                  Solana
+                </span>
+                <code className="font-mono text-[#becbda]" title={activeWallet}>
+                  {formatShortSolanaAddress(activeWallet, 6, 6)}
+                </code>
+                <button
+                  type="button"
+                  onClick={handleCopyAddress}
+                  className="inline-flex items-center gap-1 text-[#8796a6] hover:text-[#dfe5ec] cursor-pointer"
+                >
+                  {copiedAddr ? <Check className="w-3.5 h-3.5 text-[#5cce14]" /> : <Copy className="w-3.5 h-3.5" />}
+                  <span>{copiedAddr ? 'Copied' : 'Copy'}</span>
+                </button>
+                <a
+                  href={getSolscanAccountUrl(activeWallet, 'mainnet-beta')}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="text-[#5cce14] hover:underline inline-flex items-center gap-0.5"
+                >
+                  Explorer <ExternalLink className="w-3 h-3" />
+                </a>
+              </div>
+
+              <div className="text-xs text-[#8796a6]">Total value</div>
+              {loading && !portfolio ? (
+                <div className="h-10 w-52 rounded-lg bg-[#19212a] animate-pulse" />
+              ) : (
+                <div className="flex items-baseline flex-wrap gap-3">
+                  <div className="text-3xl sm:text-4xl font-bold font-mono tabular-nums text-[#dfe5ec] tracking-tight">
+                    {formatUsdFull(portfolio?.totals.valueUsd ?? 0)}
+                  </div>
+                  {portfolio?.totals.change24hUsd !== null &&
+                    portfolio?.totals.change24hUsd !== undefined && (
+                      <div
+                        className={`text-sm font-mono tabular-nums font-semibold ${
+                          portfolio.totals.change24hUsd >= 0 ? 'text-[#5cce14]' : 'text-[#f0616d]'
+                        }`}
+                      >
+                        {formatSignedUsd(portfolio.totals.change24hUsd)} (
+                        {formatPct(portfolio.totals.change24hPct)}){' '}
+                        <span className="text-[#8796a6] font-normal">24h</span>
+                      </div>
+                    )}
+                </div>
+              )}
+            </div>
+
+            {/* Allocation Bar + Legend */}
+            {allocationSegments.length > 0 && (
+              <div className="space-y-2.5">
+                <div className="h-2.5 w-full rounded-full overflow-hidden flex gap-0.5 bg-[#0a0e12]">
+                  {allocationSegments.map((seg) => (
+                    <div
+                      key={seg.label}
+                      style={{ flexGrow: Math.max(seg.pct, 0.5), backgroundColor: seg.color }}
+                      title={`${seg.label}: ${seg.pct.toFixed(1)}%`}
+                    />
+                  ))}
+                </div>
+                <div className="flex items-center flex-wrap gap-x-4 gap-y-1 text-xs text-[#becbda]">
+                  {allocationSegments.map((seg) => (
+                    <span key={seg.label} className="inline-flex items-center gap-1.5 font-mono tabular-nums">
+                      <span
+                        className="w-2 h-2 rounded-full shrink-0"
+                        style={{ backgroundColor: seg.color }}
+                      />
+                      <span>{seg.label}</span>
+                      <strong className="text-[#dfe5ec]">{seg.pct.toFixed(1)}%</strong>
+                    </span>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {(portfolio?.totals.excludedCount ?? 0) > 0 && (
+              <p className="text-xs text-[#8796a6]">
+                Not counted: {portfolio?.totals.excludedCount} low-liquidity token
+                {(portfolio?.totals.excludedCount ?? 0) > 1 ? 's' : ''} quoted at{' '}
+                {formatCompactUsd(portfolio?.totals.excludedUsd)}, each with under $10K in pools.
+              </p>
+            )}
+          </div>
+
+          {/* Right: 3 Compact Stat Cards */}
+          <div className="grid grid-cols-1 sm:grid-cols-3 lg:grid-cols-1 gap-3">
+            <div className="bg-[#13191f] border border-white/[0.09] rounded-xl px-4 py-3.5 flex flex-col justify-center">
+              <span className="text-xs text-[#8796a6]">Tokenized stocks & ETFs (RWA)</span>
+              <span className="text-xl font-bold font-mono tabular-nums text-[#dfe5ec] mt-0.5">
+                {rwaStats.count > 0 ? formatCompactUsd(rwaStats.valueUsd) : 'None'}
+              </span>
+              <span className="text-xs text-[#d8b8ff] mt-0.5">
+                {rwaStats.count > 0
+                  ? `${rwaStats.count} xStock${rwaStats.count > 1 ? 's' : ''} · ${rwaStats.issuers.join(', ')} · ${rwaStats.sharePct.toFixed(0)}% of wallet`
+                  : 'No Backed Finance xStocks detected in this wallet'}
+              </span>
+            </div>
+
+            <div className="bg-[#13191f] border border-white/[0.09] rounded-xl px-4 py-3.5 flex flex-col justify-center">
+              <span className="text-xs text-[#8796a6]">Pre-swap safety checks</span>
+              <span className="text-xl font-bold font-mono tabular-nums text-[#dfe5ec] mt-0.5">
+                {safetyStats.checkedCount} checked
+              </span>
+              <span className="text-xs text-[#8796a6] mt-0.5">
+                {safetyStats.flaggedCount} with flags
+                {safetyStats.lowScoreCount > 0
+                  ? ` · ${safetyStats.lowScoreCount} with GT Score under 40`
+                  : ' · Live CoinGecko Onchain scores'}
+              </span>
+            </div>
+
+            <div className="bg-[#13191f] border border-white/[0.09] rounded-xl px-4 py-3.5 flex items-center justify-between gap-3">
+              <div>
+                <span className="text-xs text-[#8796a6] block">Trade any holding</span>
+                <span className="text-sm font-semibold text-[#dfe5ec] mt-0.5 inline-flex items-center gap-1.5">
+                  <ShieldCheck className="w-4 h-4 text-[#5cce14]" />
+                  <span>Jupiter Swap ready</span>
+                </span>
+                <span className="text-xs text-[#8796a6] block mt-0.5">
+                  Click any token row for chart, safety & instant swap
+                </span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* Holdings Table with Crystal-Clear Logos (cw-list) */}
+        <div className="border border-white/[0.09] rounded-2xl overflow-hidden bg-[#0a0e12]">
+          {/* Table Header */}
+          <div className="hidden md:grid grid-cols-[minmax(0,2.4fr)_minmax(0,1fr)_minmax(0,0.85fr)_minmax(0,1.25fr)_minmax(0,1fr)_minmax(0,1fr)_20px] items-center gap-3 px-4 py-3 border-b border-white/[0.09] text-[11px] font-mono text-[#8796a6] tracking-wider">
+            <span>TOKEN</span>
+            <span>PRICE</span>
+            <span>24H</span>
+            <span className="text-right">VALUE</span>
+            <span className="text-right">LIQUIDITY</span>
+            <span>SAFETY</span>
+            <span />
+          </div>
+
+          {loading && !portfolio ? (
+            <div className="divide-y divide-white/[0.07]">
+              {[0, 1, 2, 3, 4].map((idx) => (
+                <div key={idx} className="px-4 py-4 flex items-center gap-3.5">
+                  <div className="w-9 h-9 rounded-full bg-[#19212a] animate-pulse shrink-0" />
+                  <div className="flex-1 space-y-2">
+                    <div className="h-3.5 w-32 rounded bg-[#19212a] animate-pulse" />
+                    <div className="h-3 w-48 rounded bg-[#13191f] animate-pulse" />
+                  </div>
+                </div>
+              ))}
+            </div>
+          ) : primaryHoldings.length === 0 ? (
+            <div className="px-4 py-10 text-center text-sm text-[#8796a6]">
+              No priced holdings worth $1 or more with ≥ $10K pool liquidity found in this wallet.
+            </div>
+          ) : (
+            <div>{primaryHoldings.map(renderHoldingRow)}</div>
+          )}
+
+          {/* Show More (dust / low liquidity) */}
+          {secondaryHoldings.length > 0 && (
+            <>
+              <button
+                type="button"
+                onClick={() => {
+                  soundEngine.playUiClick();
+                  setShowMoreRows((prev) => !prev);
+                }}
+                className="w-full text-left px-4 py-3.5 border-t border-white/[0.08] text-[13.5px] font-semibold text-[#5cce14] hover:bg-white/[0.03] transition-colors cursor-pointer"
+              >
+                {showMoreRows ? 'Hide' : 'Show'} {secondaryHoldings.length} more{' '}
+                <span className="font-normal text-[#8796a6]">
+                  (under $1, unpriced, or under $10K liquidity)
+                </span>
+              </button>
+              {showMoreRows && <div>{secondaryHoldings.map(renderHoldingRow)}</div>}
+            </>
+          )}
+        </div>
+
+        {/* Clean Data Attribution Footer */}
+        <p className="text-xs text-[#8796a6] leading-relaxed pb-2">
+          Live Solana SPL &amp; Token-2022 balances enriched with CoinGecko Onchain logos (`tokens/multi`), real-time USD prices, 7-day OHLCV sparklines, GT Score safety checks, and verified Backed Finance xStocks mint detection. Holdings under $1 or under $10K pool liquidity are excluded from the total.
+        </p>
+      </div>
+    </div>
+  );
+};
+
+export default ConsumerWalletView;

@@ -17,10 +17,6 @@ import {
 } from 'lucide-react';
 import { soundEngine } from '../game/audio';
 import {
-  isExcludedUglyPoseItem,
-  type WardrobeCatalogItem,
-} from '../game/cerriaWardrobeStudioRules';
-import {
   AVATAR_PHOTO_STORAGE_KEY,
   PROFILE_IDENTITY_UPDATED_EVENT,
   STATUS_PHOTO_STORAGE_KEY,
@@ -134,12 +130,10 @@ export interface CitySelfieCameraOverlayProps {
   playerDisplayName: string;
   characterGender: 'male' | 'female';
   nearAccountId?: string | null;
-  quickPoseItems: WardrobeCatalogItem[];
   activeQuickPoseId: string | null;
-  onTriggerQuickPose: (item: WardrobeCatalogItem) => void;
-  onStopQuickPose: () => void;
-  onTriggerEmote: (emoteId: string) => void;
-  onStopEmote: () => void;
+  isPoseModalOpen: boolean;
+  onTogglePoseModal: () => void;
+  onClosePoseModal: () => void;
   photoJobStatus?: CitySelfiePhotoJobStatus | null;
   onPhotoJobCaptured?: () => { captured: boolean; message?: string; completed?: boolean } | void;
   onClose: () => void;
@@ -151,11 +145,10 @@ export const CitySelfieCameraOverlay: React.FC<CitySelfieCameraOverlayProps> = (
   playerDisplayName,
   characterGender,
   nearAccountId = null,
-  quickPoseItems,
   activeQuickPoseId,
-  onTriggerQuickPose,
-  onStopQuickPose,
-  onStopEmote,
+  isPoseModalOpen,
+  onTogglePoseModal,
+  onClosePoseModal,
   photoJobStatus = null,
   onPhotoJobCaptured,
   onClose,
@@ -167,7 +160,6 @@ export const CitySelfieCameraOverlay: React.FC<CitySelfieCameraOverlayProps> = (
   const [timerSec, setTimerSec] = useState<0 | 3>(0);
   const [countdown, setCountdown] = useState<number | null>(null);
   const [shutterFlash, setShutterFlash] = useState<boolean>(false);
-  const [showPoseStrip, setShowPoseStrip] = useState<boolean>(false);
   const [gallery, setGallery] = useState<StoredSelfieShot[]>(() => readStoredSelfieGallery());
   const [reviewShot, setReviewShot] = useState<StoredSelfieShot | null>(null);
   const [feedCaption, setFeedCaption] = useState<string>('');
@@ -180,18 +172,11 @@ export const CitySelfieCameraOverlay: React.FC<CitySelfieCameraOverlayProps> = (
 
   const countdownTimerRef = useRef<number | null>(null);
   const toastTimerRef = useRef<number | null>(null);
+  const wasOpenRef = useRef<boolean>(false);
 
   const activeFilter = useMemo(
     () => FILTER_PRESETS.find((f) => f.id === filterId) ?? FILTER_PRESETS[0],
     [filterId],
-  );
-
-  const visibleSelfiePoses = useMemo(
-    () =>
-      quickPoseItems.filter(
-        (item) => Boolean(item.dancePose?.animGlbUrl) && !isExcludedUglyPoseItem(item),
-      ),
-    [quickPoseItems],
   );
 
   const showToast = useCallback((msg: string) => {
@@ -220,7 +205,10 @@ export const CitySelfieCameraOverlay: React.FC<CitySelfieCameraOverlayProps> = (
     if (!isOpen) {
       setReviewShot(null);
       setCountdown(null);
-      setShowPoseStrip(false);
+      if (wasOpenRef.current) {
+        wasOpenRef.current = false;
+        onClosePoseModal();
+      }
       if (countdownTimerRef.current !== null) {
         window.clearInterval(countdownTimerRef.current);
         countdownTimerRef.current = null;
@@ -233,6 +221,7 @@ export const CitySelfieCameraOverlay: React.FC<CitySelfieCameraOverlayProps> = (
       return;
     }
 
+    wasOpenRef.current = true;
     const initialDist =
       FRAMING_PRESETS.find((f) => f.id === framing)?.distScale ?? 0.88;
     window.dispatchEvent(
@@ -321,12 +310,13 @@ export const CitySelfieCameraOverlay: React.FC<CitySelfieCameraOverlayProps> = (
                 ? `${photoJobStatus.landmarkLabel} · Cerria Feature`
                 : `Selfie at ${locationLabel}`,
             );
+            onClosePoseModal();
             setReviewShot(shot);
           },
         },
       }),
     );
-  }, [aspect, activeFilter, locationLabel, showToast, onPhotoJobCaptured, photoJobStatus]);
+  }, [aspect, activeFilter, locationLabel, showToast, onPhotoJobCaptured, photoJobStatus, onClosePoseModal]);
 
   const handleShutterPress = useCallback(() => {
     if (countdown !== null) {
@@ -373,6 +363,8 @@ export const CitySelfieCameraOverlay: React.FC<CitySelfieCameraOverlayProps> = (
         e.preventDefault();
         if (reviewShot) {
           setReviewShot(null);
+        } else if (isPoseModalOpen) {
+          onClosePoseModal();
         } else {
           onClose();
         }
@@ -383,7 +375,7 @@ export const CitySelfieCameraOverlay: React.FC<CitySelfieCameraOverlayProps> = (
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [isOpen, reviewShot, onClose, handleShutterPress]);
+  }, [isOpen, reviewShot, isPoseModalOpen, onClosePoseModal, onClose, handleShutterPress]);
 
   const handleSelectFraming = (next: CitySelfieFraming) => {
     soundEngine.playUiClick();
@@ -695,44 +687,6 @@ export const CitySelfieCameraOverlay: React.FC<CitySelfieCameraOverlayProps> = (
           className="fixed left-1/2 -translate-x-1/2 z-[74] w-[min(450px,calc(100vw-24px))] flex flex-col items-center gap-1.5 pointer-events-none"
           style={{ bottom: 'max(0.65rem, var(--safe-bottom))' }}
         >
-          {/* Optional Collapsible Pose Strip */}
-          {showPoseStrip && (
-            <div className="pointer-events-auto w-full px-2 py-1.5 rounded-xl bg-[#0d1118]/90 border border-white/14 shadow-[0_10px_26px_rgba(0,0,0,0.48)] flex items-center gap-1 overflow-x-auto no-scrollbar">
-              <button
-                type="button"
-                onClick={() => {
-                  soundEngine.playUiClick();
-                  onStopQuickPose();
-                  onStopEmote();
-                }}
-                className={`px-2.5 py-1 rounded-md text-[10.5px] font-medium cursor-pointer transition-colors whitespace-nowrap shrink-0 ${
-                  !activeQuickPoseId
-                    ? 'bg-white text-slate-950'
-                    : 'bg-white/[0.08] text-white/80 hover:bg-white/[0.15]'
-                }`}
-              >
-                Natural
-              </button>
-              {visibleSelfiePoses.map((item) => (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => {
-                    soundEngine.playUiClick();
-                    onTriggerQuickPose(item);
-                  }}
-                  className={`px-2.5 py-1 rounded-md text-[10.5px] font-medium cursor-pointer transition-colors whitespace-nowrap shrink-0 ${
-                    activeQuickPoseId === item.id
-                      ? 'bg-rose-500 text-white'
-                      : 'bg-white/[0.08] text-white/80 hover:bg-white/[0.15]'
-                  }`}
-                >
-                  {item.name}
-                </button>
-              ))}
-            </div>
-          )}
-
           {/* Main Compact Camera Dock */}
           <div className="pointer-events-auto w-full px-2.5 py-1.5 rounded-xl bg-[#0d1118]/88 border border-white/14 shadow-[0_12px_32px_rgba(0,0,0,0.52)] flex flex-col gap-1.5">
             {/* Row 1: Framing · Aspect · Filters */}
@@ -807,6 +761,7 @@ export const CitySelfieCameraOverlay: React.FC<CitySelfieCameraOverlayProps> = (
                     type="button"
                     onClick={() => {
                       soundEngine.playUiClick();
+                      onClosePoseModal();
                       setFeedCaption(`Selfie at ${gallery[0].location}`);
                       setReviewShot(gallery[0]);
                     }}
@@ -831,13 +786,15 @@ export const CitySelfieCameraOverlay: React.FC<CitySelfieCameraOverlayProps> = (
 
                 <button
                   type="button"
+                  data-selfie-pose-drawer-btn="true"
                   onClick={() => {
                     soundEngine.playUiClick();
-                    setShowPoseStrip((p) => !p);
+                    onTogglePoseModal();
                   }}
-                  aria-pressed={showPoseStrip}
+                  aria-pressed={isPoseModalOpen}
+                  aria-expanded={isPoseModalOpen}
                   className={`h-7 px-2.5 rounded-lg border text-[10.5px] font-medium flex items-center gap-1 cursor-pointer transition-colors whitespace-nowrap shrink-0 ${
-                    showPoseStrip || activeQuickPoseId
+                    isPoseModalOpen || activeQuickPoseId
                       ? 'bg-rose-500 border-rose-400 text-white'
                       : 'bg-white/[0.08] border-white/12 text-white/85 hover:bg-white/[0.15]'
                   }`}

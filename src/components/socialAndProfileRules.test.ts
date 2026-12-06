@@ -261,11 +261,11 @@ describe('SocialChatModal & CharacterProfileModal pure rules (Solana Base58)', (
     assert.equal(hanaDisplay.headerRoleLabel, 'Merchant');
     assert.equal(hanaDisplay.shortDistrict, 'West Plaza');
     assert.match(hanaDisplay.roleTitle, /West Plaza/i);
-    assert.equal(hanaDisplay.workScheduleLine, 'West Plaza · 06:00–15:00, 21:00–06:00');
     assert.equal(
-      hanaDisplay.breakScheduleLine,
-      'Central Plaza, West Plaza · 15:00–21:00',
+      hanaDisplay.workScheduleLine,
+      'West Plaza Real Estate & Interior Studio · 06:00–21:00, 21:00–06:00',
     );
+    assert.equal(hanaDisplay.breakScheduleLine, 'Around the city');
     assert.ok(hanaDisplay.favoriteTags.length >= 2);
     assert.doesNotMatch(hanaDisplay.roleTitle, /The City/i);
 

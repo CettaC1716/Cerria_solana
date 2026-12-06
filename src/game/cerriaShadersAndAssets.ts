@@ -44,6 +44,10 @@ import {
   type CafeHeldFoodRigHandle,
   type CafePropAddPartFn,
 } from './cerriaCafeFoodPropBuilder';
+import {
+  createRainUmbrellaGroup,
+  type RainUmbrellaRigHandle,
+} from './cerriaRainUmbrellaPropBuilder';
 import type { ScooterRiderRigPose } from './cerriaScooterRidePose';
 import { createOrnateBronzeLampKit } from './cerriaOrnateBronzeLampAsset';
 import { computeCityIlluminationLevels } from './cerriaCityLightingAndTrafficRules';
@@ -64,6 +68,7 @@ import {
   createPushKickScooter3D,
 } from './cerriaUrbanScooterBuilder';
 import { buildPlazaCommercialArcade3D } from './cerriaPlazaKioskArcadeBuilder';
+import { buildWestPlazaHeroCubesMonument } from './cerriaWestPlazaHeroCubesBuilder';
 import {
   PLANET_CURVATURE_STRENGTH,
   PLANET_HALF_EXTENT,
@@ -10440,6 +10445,9 @@ export interface BuddyCharacterRig {
   cafeConsumingItemId?: CafeMenuItemId | null;
   cafeHeldFoodHandle?: CafeHeldFoodRigHandle;
   cafeFoodAddPartFn?: CafePropAddPartFn;
+  holdingUmbrella?: boolean;
+  umbrellaColorHex?: string;
+  umbrellaHandle?: RainUmbrellaRigHandle;
 }
 
 type AddWeaponPartFn = (
@@ -17033,6 +17041,119 @@ function syncRigCafeHeldFoodPose(
   }
 }
 
+const _umbrellaShoulderLocal = new THREE.Vector3();
+const _umbrellaShaftUpAxis = new THREE.Vector3();
+const _umbrellaShaftFwdAxis = new THREE.Vector3();
+const _umbrellaShaftRightAxis = new THREE.Vector3();
+const _umbrellaBasisMat = new THREE.Matrix4();
+const _umbrellaRefFwd = new THREE.Vector3(0, 0, 1);
+
+function ensureRainUmbrellaGroup(rig: BuddyCharacterRig): RainUmbrellaRigHandle | null {
+  if (rig.umbrellaHandle) return rig.umbrellaHandle;
+  if (!rig.bodyGroupRef) return null;
+  const handle = createRainUmbrellaGroup(rig.cafeFoodAddPartFn, rig.umbrellaColorHex);
+  rig.bodyGroupRef.add(handle.root);
+  rig.umbrellaHandle = handle;
+  return handle;
+}
+
+/** Orients Right Hand so fingers wrap across the front of a near-vertical umbrella handle with thumb/index facing up. */
+function orientUmbrellaHandOnShaft(
+  ctrl: CharCerriaGlbRigController,
+  bodyGroup: THREE.Group,
+  shaftAxisBody: THREE.Vector3,
+  blend: number,
+) {
+  const hand = ctrl.bones.get('RightHand');
+  const mid1 = ctrl.bones.get('RightHandMiddle1') ?? ctrl.bones.get('RightOthers1');
+  const idx1 = ctrl.bones.get('RightHandIndex1') ?? ctrl.bones.get('RightIndex1');
+  const pinky1 = ctrl.bones.get('RightHandPinky1') ?? ctrl.bones.get('RightOthers1');
+  if (!hand || !mid1) return;
+
+  hand.updateWorldMatrix(true, true);
+  hand.getWorldPosition(_scooterIkRootPos);
+  mid1.getWorldPosition(_scooterIkMidPos);
+
+  _scooterIkDesDir
+    .set(-0.76, 0.08, 0.64)
+    .normalize()
+    .transformDirection(bodyGroup.matrixWorld)
+    .normalize();
+  _scooterIkCurDir.copy(_scooterIkMidPos).sub(_scooterIkRootPos);
+  swingBoneWorldVector(hand, _scooterIkCurDir, _scooterIkDesDir, blend);
+
+  if (idx1 && pinky1) {
+    hand.getWorldPosition(_scooterIkRootPos);
+    mid1.getWorldPosition(_scooterIkMidPos);
+    idx1.getWorldPosition(_scooterIkBodyPosA);
+    pinky1.getWorldPosition(_scooterIkBodyPosB);
+
+    const fingerDir = _scooterIkDesDir.copy(_scooterIkMidPos).sub(_scooterIkRootPos);
+    if (fingerDir.lengthSq() > 1e-6) {
+      fingerDir.normalize();
+      _scooterIkSideCur.copy(_scooterIkBodyPosB).sub(_scooterIkBodyPosA);
+      _scooterIkSideCur.addScaledVector(fingerDir, -_scooterIkSideCur.dot(fingerDir));
+
+      // Handle index-side upward toward the canopy (`-shaftAxisBody` for Pinky->Index vector)
+      _scooterIkSideDes
+        .set(-shaftAxisBody.x, -shaftAxisBody.y, -shaftAxisBody.z)
+        .transformDirection(bodyGroup.matrixWorld);
+      _scooterIkSideDes.addScaledVector(fingerDir, -_scooterIkSideDes.dot(fingerDir));
+
+      if (_scooterIkSideCur.lengthSq() > 1e-6 && _scooterIkSideDes.lengthSq() > 1e-6) {
+        swingBoneWorldVector(hand, _scooterIkSideCur, _scooterIkSideDes, blend);
+      }
+    }
+  }
+}
+
+function syncRigRainUmbrellaPose(
+  rig: BuddyCharacterRig,
+  isVisibleState: boolean,
+  walkCycle: number,
+  isMoving: boolean,
+  nowMs: number,
+): void {
+  if (!isVisibleState) {
+    if (rig.umbrellaHandle) {
+      rig.umbrellaHandle.setVisible(false);
+    }
+    return;
+  }
+  const handle = ensureRainUmbrellaGroup(rig);
+  if (!handle) return;
+  handle.setVisible(true);
+
+  const ctrl = rig.customGlbController;
+  if (ctrl && ctrl.hasHandBonePositions) {
+    handle.gripAnchor.position.copy(ctrl.rightHandLocalPos);
+    const sway = isMoving ? Math.sin(nowMs * 0.0055) * 0.022 : Math.sin(nowMs * 0.0018) * 0.01;
+    _umbrellaShaftUpAxis.set(-0.04 + sway * 0.4, 1.0, 0.065 + sway).normalize();
+    _umbrellaShaftRightAxis.crossVectors(_umbrellaShaftUpAxis, _umbrellaRefFwd);
+    if (_umbrellaShaftRightAxis.lengthSq() < 1e-5) {
+      _umbrellaShaftRightAxis.set(1, 0, 0);
+    } else {
+      _umbrellaShaftRightAxis.normalize();
+    }
+    _umbrellaShaftFwdAxis.crossVectors(_umbrellaShaftRightAxis, _umbrellaShaftUpAxis).normalize();
+    _umbrellaBasisMat.makeBasis(
+      _umbrellaShaftRightAxis,
+      _umbrellaShaftUpAxis,
+      _umbrellaShaftFwdAxis,
+    );
+    handle.shaftGroup.quaternion.setFromRotationMatrix(_umbrellaBasisMat);
+
+    const standingHeadY = ctrl.standingHeadLocalY ?? 1.66;
+    const headClearanceSpan = standingHeadY + 0.30 - ctrl.rightHandLocalPos.y;
+    handle.setShaftSpanM(Math.max(0.56, Math.min(0.88, headClearanceSpan)));
+  } else {
+    const walkBob = isMoving ? Math.sin(walkCycle * 2) * 0.042 : 0;
+    handle.gripAnchor.position.set(-0.28, 1.24 + walkBob, 0.28);
+    handle.shaftGroup.rotation.set(0.06, 0, 0.04);
+    handle.setShaftSpanM(0.68);
+  }
+}
+
 const _ikShoulderWorldPos = new THREE.Vector3();
 const _ikElbowWorldPos = new THREE.Vector3();
 const _ikElbowUpperDir = new THREE.Vector3();
@@ -22155,6 +22276,24 @@ function stepCharCerriaGlbRigController(
   const isPlayingCustomIdleOverride = Boolean(
     rig.idleClipOverrideName && targetClip === rig.idleClipOverrideName,
   );
+  const isActuallySeatedOrSpecial =
+    Boolean(rig.isSeatedRiderRef) ||
+    isDriving ||
+    isSitting ||
+    isSleeping ||
+    hasScooterPose ||
+    isCafeWorkPose ||
+    isPlayingSocialClip;
+  const isHoldingUmbrellaPose = Boolean(
+    rig.holdingUmbrella &&
+      isAlive &&
+      !isActuallySeatedOrSpecial &&
+      !carryingCrate &&
+      !isCafeEatingPose &&
+      punchTimer <= 0 &&
+      kickTimer <= 0 &&
+      weaponId === 'unarmed',
+  );
   const minStepInterval =
     isMoving ||
     ctrl.turnInPlaceTimer > 0 ||
@@ -22431,7 +22570,10 @@ function stepCharCerriaGlbRigController(
   let footGroundShiftY = 0;
   const needHandSampling =
     !hasScooterPose &&
-    (carryingCrate || isCafeEatingPose || (punchTimer <= 0 && weaponId !== 'unarmed'));
+    (carryingCrate ||
+      isCafeEatingPose ||
+      isHoldingUmbrellaPose ||
+      (punchTimer <= 0 && weaponId !== 'unarmed'));
   const surfaceAnchorSpec =
     !hasScooterPose && ((isSleeping && targetClip === 'sleeping.001') || isSitting)
       ? CUSTOM_POSE_SURFACE_ANCHOR[targetClip]
@@ -22484,6 +22626,70 @@ function stepCharCerriaGlbRigController(
           ctrl.leftPalmNormalLocal,
           ctrl.leftPalmFwdLocal,
         );
+      } else if (isHoldingUmbrellaPose) {
+        curlScooterHandFingers(ctrl, 'Right', 0.92, 1.0);
+        const rArmBone = ctrl.bones.get('RightArm');
+        const rForeArmBone = ctrl.bones.get('RightForeArm');
+        const rHandBone = ctrl.bones.get('RightHand');
+        if (rArmBone && rForeArmBone && rHandBone) {
+          bodyGroup.updateWorldMatrix(true, false);
+          rArmBone.getWorldPosition(_umbrellaShoulderLocal);
+          bodyGroup.worldToLocal(_umbrellaShoulderLocal);
+          const umbrellaSwayY = isMoving ? Math.sin(nowMs * 0.011) * 0.012 : 0;
+          const targetGripX = _umbrellaShoulderLocal.x - 0.045;
+          const targetGripY = _umbrellaShoulderLocal.y - 0.165 + umbrellaSwayY;
+          const targetGripZ = _umbrellaShoulderLocal.z + 0.275;
+          const shaftAxisBody = _umbrellaShaftUpAxis.set(-0.04, 1.0, 0.065).normalize();
+          solveTwoBoneLimbPoleIkBodyLocal(
+            bodyGroup,
+            rArmBone,
+            rForeArmBone,
+            rHandBone,
+            targetGripX,
+            targetGripY,
+            targetGripZ,
+            -0.36,
+            -0.58,
+            -0.72,
+            0.94,
+          );
+          orientUmbrellaHandOnShaft(ctrl, bodyGroup, shaftAxisBody, 0.92);
+          bodyGroup.updateWorldMatrix(true, true);
+          if (sampleMixamoHandPalmLocal(ctrl, bodyGroup, true, _scooterGripPalmScratch)) {
+            rHandBone.getWorldPosition(_scooterGripWristScratch);
+            bodyGroup.worldToLocal(_scooterGripWristScratch);
+            solveTwoBoneLimbPoleIkBodyLocal(
+              bodyGroup,
+              rArmBone,
+              rForeArmBone,
+              rHandBone,
+              _scooterGripWristScratch.x + (targetGripX - _scooterGripPalmScratch.x),
+              _scooterGripWristScratch.y + (targetGripY - _scooterGripPalmScratch.y),
+              _scooterGripWristScratch.z + (targetGripZ - _scooterGripPalmScratch.z),
+              -0.36,
+              -0.58,
+              -0.72,
+              0.94,
+            );
+            orientUmbrellaHandOnShaft(ctrl, bodyGroup, shaftAxisBody, 0.92);
+          }
+          bodyGroup.updateWorldMatrix(true, true);
+        }
+        const hasRight = sampleMixamoHandPalmLocal(
+          ctrl,
+          bodyGroup,
+          true,
+          ctrl.rightHandLocalPos,
+          ctrl.rightHandGripAxisLocal,
+        );
+        const hasLeft = sampleMixamoHandPalmLocal(
+          ctrl,
+          bodyGroup,
+          false,
+          ctrl.leftHandLocalPos,
+          ctrl.leftHandGripAxisLocal,
+        );
+        ctrl.hasHandBonePositions = hasRight && hasLeft;
       } else {
         const hasRight = sampleMixamoHandPalmLocal(
           ctrl,
@@ -22636,8 +22842,10 @@ export function updateCharacterWeaponStance(
   sittingVariant: SitAnimVariant = 'chair',
   cafeConsumingItemId: CafeMenuItemId | null = rig.cafeConsumingItemId ?? null,
   secondaryPhysicsLod?: SecondaryPhysicsLodMode,
+  holdingUmbrella = false,
 ) {
   rig.cafeConsumingItemId = cafeConsumingItemId;
+  rig.holdingUmbrella = holdingUmbrella;
   if (rig.customGlbController) {
     stepCharCerriaGlbRigController(
       rig.customGlbController,
@@ -22684,6 +22892,28 @@ export function updateCharacterWeaponStance(
     rig,
     cafeConsumingItemId,
     showCafeConsumingProp,
+    typeof performance !== 'undefined' ? performance.now() : 0,
+  );
+  const showRainUmbrellaProp = Boolean(
+    holdingUmbrella &&
+      isAlive &&
+      !rig.isSeatedRiderRef &&
+      !(scooterRidePose && scooterRidePose.blend > 0.001) &&
+      !carryingCrate &&
+      !isDriving &&
+      !isSitting &&
+      !isSleeping &&
+      cafeWorkAction === 'idle' &&
+      !showCafeConsumingProp &&
+      punchTimer <= 0 &&
+      kickTimer <= 0 &&
+      weaponId === 'unarmed',
+  );
+  syncRigRainUmbrellaPose(
+    rig,
+    showRainUmbrellaProp,
+    walkCycle,
+    isMoving,
     typeof performance !== 'undefined' ? performance.now() : 0,
   );
   if (
@@ -22778,6 +23008,14 @@ export function updateCharacterWeaponStance(
       charLeftArm.rotation.set(-1.05, -0.45, 0.08);
       charRightArm.position.set(-0.48, 1.34 + walkBob * 0.5, 0.16);
       charRightArm.rotation.set(-0.65 - eatWave * 0.85, 0.35 + eatWave * 0.22, -0.06);
+      return;
+    }
+    if (showRainUmbrellaProp && !rig.customGlbController && punchTimer <= 0) {
+      const swingL = isMoving ? -legSwing * 0.55 : 0;
+      charRightArm.position.set(-0.48, 1.36 + walkBob, 0.12);
+      charRightArm.rotation.set(-1.32, 0.22, -0.06);
+      charLeftArm.position.set(0.56, 1.36 + walkBob, 0.12);
+      charLeftArm.rotation.set(-1.02 + swingL, -0.42, 0.16);
       return;
     }
 
@@ -27914,6 +28152,12 @@ export function createCurvedPlanetEnvironment(
     },
     createPlazaLeafPetalShrubInstanced,
     createPlazaFlowerPetalClusterInstanced,
+  });
+
+  // 4F-B. CoinGecko × Solana "Long Tail" Hero Cubes Monument with smooth glowing ring on West Plaza
+  const westPlazaHeroCubesMonument = buildWestPlazaHeroCubesMonument({
+    westPlantGroup,
+    isSoftwareGl,
   });
 
   // 4G. 2 Outdoor Café Tables with Cream Octagonal Parasol Umbrellas moved near the Flowering Pink Tree on the East-South Plaza Wing (pindah kursi payung.png)
@@ -34482,7 +34726,11 @@ export function createCurvedPlanetEnvironment(
   bakeStaticGroupMeshes(quayGroup, { minShadowCasterSpan: 0.55 });
   bakeStaticGroupMeshes(westPlantGroup, {
     minShadowCasterSpan: 0.55,
-    excludeObjects: new Set([lobbyPortalsGrp, tennisFloodlightLightingGrp]),
+    excludeObjects: new Set([
+      lobbyPortalsGrp,
+      tennisFloodlightLightingGrp,
+      westPlazaHeroCubesMonument.group,
+    ]),
   });
   bakeStaticGroupMeshes(constructionYardGroup, { minShadowCasterSpan: 0.55 });
   bakeStaticGroupMeshes(seBeachGroup, { minShadowCasterSpan: 0.65 });
@@ -34623,6 +34871,13 @@ export function createCurvedPlanetEnvironment(
       const dxWest = Math.max(-106 - pivotX, 0, pivotX - -74);
       const dzWest = Math.max(-42 - pivotZ, 0, pivotZ - 42);
       westPlantGroup.visible = !cullActive || dxWest * dxWest + dzWest * dzWest <= rSq;
+      if (westPlantGroup.visible) {
+        westPlazaHeroCubesMonument.update(
+          timeSec,
+          plazaIllum.nightFactor01,
+          plazaIllum.duskDawnFactor01,
+        );
+      }
 
       // 2. East Coast Tropical Beach Club (x in [78, 138], z in [-100, +48])
       const dxClub = Math.max(78 - pivotX, 0, pivotX - 138);

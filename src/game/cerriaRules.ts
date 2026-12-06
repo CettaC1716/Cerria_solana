@@ -6550,9 +6550,8 @@ export interface CityTrafficSignSpec {
  * or Halte deck corners, keeping pedestrian sidewalks, Plaza stair landings, and crosswalks wide open.
  */
 export const CITY_TRAFFIC_SIGN_SPECS: readonly CityTrafficSignSpec[] = [
-  // Dedicated Inner Tram Corridor ("TRAM ONLY") - anchored cleanly at each Halte approach/corner clear of ramps & walkways
+  // Dedicated Inner Tram Corridor ("TRAM ONLY") - anchored cleanly at Halte deck corners clear of ramps, benches & walkways
   { id: 'sign_tram_west_s', kind: 'tram_lane_only', x: -61.72, y: 0.26, z: 12.18, rotY: 0 },
-  { id: 'sign_tram_north_w', kind: 'tram_lane_only', x: -11.05, y: 0.085, z: -43.72, rotY: -Math.PI / 2 },
   { id: 'sign_tram_east_n', kind: 'tram_lane_only', x: 61.72, y: 0.26, z: 36.18, rotY: Math.PI },
   { id: 'sign_tram_south_e', kind: 'tram_lane_only', x: -28.92, y: 0.26, z: 43.72, rotY: Math.PI / 2 },
 
@@ -15634,7 +15633,7 @@ export const CITY_AMBIENT_NPC_PRESETS: readonly CityAmbientNpcPreset[] = [
     sitOverrideClip: 'nadia_sit.001',
     waypoints: [
       { x: -81.23, z: -24.85, yaw: Math.PI, moveMode: 'walk', activity: 'sit_relax', label: 'PLAZA BENCH REST', durationSec: 25.0, seatLiftY: 0.07 },
-      { x: -97.05, z: 4.3, yaw: Math.PI, moveMode: 'walk', activity: 'sightseeing', label: 'BROWSING FASHION BOUTIQUE', durationSec: 18.0 },
+      { x: -95.6, z: 3.2, yaw: Math.PI, moveMode: 'walk', activity: 'sightseeing', label: 'BROWSING FASHION BOUTIQUE', durationSec: 18.0 },
       { x: -95.65, z: -5.3, yaw: Math.PI, moveMode: 'walk', activity: 'sightseeing', label: 'VIEWING INTERIOR DESIGNS', durationSec: 17.0 },
       { x: -90.55, z: 20.8, yaw: -Math.PI / 2, moveMode: 'walk', activity: 'cafe_hangout', label: 'BUYING CARAMEL LATTE', durationSec: 10.5, holdingCafeItemId: 'latte' },
       { x: -86.55, z: 13.3, yaw: 0.0, moveMode: 'walk', activity: 'cafe_hangout', label: 'SIPPING LATTE AT PATIO', durationSec: 16.5, holdingCafeItemId: 'latte' },

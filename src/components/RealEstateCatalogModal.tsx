@@ -40,7 +40,6 @@ import {
 } from '../lib/solanaConfig';
 import { fetchSolanaSimplePrices } from '../lib/coingecko';
 import { buildCerriaBlinkShareUrl } from '../lib/solanaPay';
-import { CoinGeckoAttributionBadge } from './CoinGeckoAttributionBadge';
 
 const HOUSE_OWNERSHIP_PRICE_RESPITE = 100;
 import type { DbPropertyListingRow } from '../lib/supabaseClient';
@@ -1070,7 +1069,6 @@ export const RealEstateCatalogModal: React.FC<RealEstateCatalogModalProps> = ({
                               ≈ ${respiteToUsd(HOUSE_OWNERSHIP_PRICE_RESPITE).toFixed(2)} USD ·{' '}
                               {respiteToSol(HOUSE_OWNERSHIP_PRICE_RESPITE, effectiveSolUsd).toFixed(4)} SOL
                             </span>
-                            <CoinGeckoAttributionBadge variant="coingecko" compact />
                           </div>
                         )}
                       </div>
@@ -1469,7 +1467,6 @@ export const RealEstateCatalogModal: React.FC<RealEstateCatalogModalProps> = ({
                               ≈ ${respiteToUsd(furnitureQuote.buyPrice).toFixed(2)} USD ·{' '}
                               {respiteToSol(furnitureQuote.buyPrice, effectiveSolUsd).toFixed(4)} SOL
                             </span>
-                            <CoinGeckoAttributionBadge variant="coingecko" compact />
                           </div>
                         )}
                       </div>

@@ -42,6 +42,8 @@ export const SUPPORTED_COINGECKO_ACTIONS = [
   'markets',
   'simple_price',
   'token_prices',
+  'tokens_multi',
+  'wallet_portfolio',
   'token',
   'token_info',
   'token_check',
@@ -69,6 +71,8 @@ const CACHE_TTL_POLICY: Record<CoinGeckoProxyAction, { ttlSec: number; swrSec: n
   markets: { ttlSec: 30, swrSec: 60 },
   simple_price: { ttlSec: 20, swrSec: 45 },
   token_prices: { ttlSec: 20, swrSec: 45 },
+  tokens_multi: { ttlSec: 60, swrSec: 120 },
+  wallet_portfolio: { ttlSec: 30, swrSec: 60 },
   token: { ttlSec: 30, swrSec: 60 },
   token_info: { ttlSec: 120, swrSec: 300 },
   token_check: { ttlSec: 30, swrSec: 60 },
@@ -391,10 +395,15 @@ async function fetchUpstreamCached(params: {
   }
 }
 
-export function extractTopPoolAddressFromTokenPayload(payload: unknown): string | null {
+export function extractTopPoolAddressFromTokenPayload(
+  payload: unknown,
+  targetTokenAddress?: string,
+): string | null {
   if (!payload || typeof payload !== 'object') return null;
   const root = payload as {
     data?: {
+      id?: string;
+      attributes?: { address?: string };
       relationships?: {
         top_pools?: {
           data?: Array<{ id?: string; type?: string }>;
@@ -404,7 +413,11 @@ export function extractTopPoolAddressFromTokenPayload(payload: unknown): string 
     included?: Array<{
       id?: string;
       type?: string;
-      attributes?: { address?: string };
+      attributes?: { address?: string; name?: string };
+      relationships?: {
+        base_token?: { data?: { id?: string } };
+        quote_token?: { data?: { id?: string } };
+      };
     }>;
   };
 
@@ -412,14 +425,74 @@ export function extractTopPoolAddressFromTokenPayload(payload: unknown): string 
     ? root.included.filter((item) => item && item.type === 'pool')
     : [];
 
+  const targetAddr =
+    (typeof targetTokenAddress === 'string' && targetTokenAddress.trim()) ||
+    (typeof root.data?.attributes?.address === 'string' ? root.data.attributes.address.trim() : '') ||
+    (typeof root.data?.id === 'string' ? root.data.id.replace(/^solana_/, '').trim() : '');
+  const expectedBaseId = targetAddr ? `solana_${targetAddr}` : '';
+
+  const resolvePoolAddr = (pool: (typeof includedPools)[number]): string | null => {
+    const addr = pool.attributes?.address?.trim();
+    if (isValidSolanaAddress(addr)) return addr;
+    const stripped = typeof pool.id === 'string' ? pool.id.replace(/^solana_/, '').trim() : '';
+    return isValidSolanaAddress(stripped) ? stripped : null;
+  };
+
   const relTopPools = root.data?.relationships?.top_pools?.data;
+  const orderedPools: Array<(typeof includedPools)[number]> = [];
+  const seenIds = new Set<string>();
+
+  if (Array.isArray(relTopPools)) {
+    for (const rel of relTopPools) {
+      if (!rel?.id || seenIds.has(rel.id)) continue;
+      const matched = includedPools.find((pool) => pool.id === rel.id);
+      if (matched) {
+        orderedPools.push(matched);
+        seenIds.add(rel.id);
+      }
+    }
+  }
+  for (const pool of includedPools) {
+    const pid = pool.id || pool.attributes?.address || '';
+    if (pid && seenIds.has(pid)) continue;
+    orderedPools.push(pool);
+    if (pid) seenIds.add(pid);
+  }
+
+  // First pass: prefer pools where the requested token is the base_token (prevents quote pools like MONERO/SOL from hijacking SOL)
+  if (expectedBaseId) {
+    const baseMatched = orderedPools.filter(
+      (pool) => pool.relationships?.base_token?.data?.id === expectedBaseId,
+    );
+    const usdcBaseMatched = baseMatched.find(
+      (pool) =>
+        pool.relationships?.quote_token?.data?.id ===
+        'solana_EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v',
+    );
+    if (usdcBaseMatched) {
+      const addr = resolvePoolAddr(usdcBaseMatched);
+      if (addr) return addr;
+    }
+    for (const pool of baseMatched) {
+      const addr = resolvePoolAddr(pool);
+      if (addr) return addr;
+    }
+    if (
+      targetAddr === 'So11111111111111111111111111111111111111112' &&
+      includedPools.length > 0
+    ) {
+      return 'Czfq3xZZDmsdGdUyrNLtRhGc47cXcZtLG4crryfu44zE';
+    }
+  }
+
+  // Second pass: legacy relationship top_pools[0] fallback
   if (Array.isArray(relTopPools) && relTopPools.length > 0) {
     const firstId = relTopPools[0]?.id;
     if (typeof firstId === 'string') {
       const matchedIncluded = includedPools.find((pool) => pool.id === firstId);
-      const includedAddr = matchedIncluded?.attributes?.address?.trim();
-      if (isValidSolanaAddress(includedAddr)) {
-        return includedAddr;
+      if (matchedIncluded) {
+        const includedAddr = resolvePoolAddr(matchedIncluded);
+        if (includedAddr) return includedAddr;
       }
       const stripped = firstId.replace(/^solana_/, '').trim();
       if (isValidSolanaAddress(stripped)) {
@@ -429,14 +502,8 @@ export function extractTopPoolAddressFromTokenPayload(payload: unknown): string 
   }
 
   for (const pool of includedPools) {
-    const addr = pool.attributes?.address?.trim();
-    if (isValidSolanaAddress(addr)) {
-      return addr;
-    }
-    const stripped = typeof pool.id === 'string' ? pool.id.replace(/^solana_/, '').trim() : '';
-    if (isValidSolanaAddress(stripped)) {
-      return stripped;
-    }
+    const addr = resolvePoolAddr(pool);
+    if (addr) return addr;
   }
 
   return null;
@@ -653,6 +720,394 @@ export async function executeCoinGeckoAction(
     };
   }
 
+  if (action === 'tokens_multi') {
+    const addresses = parseSolanaAddressList(url.searchParams.get('addresses'), 30);
+    if (!addresses) {
+      return badRequest('Invalid Solana token mint addresses (expected 1-30 comma-separated Base58 addresses)');
+    }
+    const joined = addresses.join(',');
+    const target = `${routing.onchainBaseUrl}/networks/solana/tokens/multi/${encodeURIComponent(joined)}?include=top_pools`;
+
+    const outcome = await fetchUpstreamCached({
+      cacheKey: `tokens_multi:${routing.tier}:${joined}`,
+      url: target,
+      headers: routing.onchainHeaders,
+      ttlSec: policy.ttlSec,
+      source: routing.source,
+      options,
+    });
+
+    if (!outcome.ok) {
+      return {
+        status: outcome.status,
+        cacheControl: 'no-store',
+        body: { error: outcome.error, errorCode: outcome.errorCode },
+      };
+    }
+
+    return {
+      status: 200,
+      cacheControl: buildCacheControlHeader(action, outcome.stale),
+      body: {
+        source: outcome.source,
+        tier: routing.tier,
+        stale: outcome.stale,
+        cached: outcome.cached,
+        ...(outcome.warning ? { warning: outcome.warning } : {}),
+        data: outcome.data,
+      },
+    };
+  }
+
+  if (action === 'wallet_portfolio') {
+    const walletAddress = url.searchParams.get('address')?.trim();
+    if (!isValidSolanaAddress(walletAddress)) {
+      return badRequest('Invalid Solana wallet address');
+    }
+
+    const cacheKey = `wallet_portfolio:${routing.tier}:${walletAddress}`;
+    const nowFn = options.nowFn ?? Date.now;
+    const fetchFn = options.fetchFn ?? fetch;
+    const freshHit = cacheGetFresh(cacheKey, nowFn());
+    if (freshHit) {
+      return {
+        status: 200,
+        cacheControl: buildCacheControlHeader(action, false),
+        body: {
+          source: freshHit.source,
+          tier: routing.tier,
+          stale: false,
+          cached: true,
+          data: freshHit.data,
+        },
+      };
+    }
+
+    const env = options.env ?? process.env;
+    const rpcUrl =
+      (env.SOLANA_RPC_URL || env.VITE_SOLANA_RPC_URL || '').trim() ||
+      'https://api.mainnet-beta.solana.com';
+    const WSOL_MINT = 'So11111111111111111111111111111111111111112';
+
+    const rpcCall = async (method: string, params: unknown[]): Promise<unknown> => {
+      const resp = await fetchFn(rpcUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }),
+      });
+      if (!resp.ok) {
+        throw new Error(`Solana RPC error (${resp.status})`);
+      }
+      const parsed = (await resp.json()) as { result?: unknown; error?: { message?: string } };
+      if (parsed.error) {
+        throw new Error(parsed.error.message || 'Solana RPC returned an error');
+      }
+      return parsed.result;
+    };
+
+    try {
+      const [balRes, splRes, token2022Res] = await Promise.all([
+        rpcCall('getBalance', [walletAddress]),
+        rpcCall('getTokenAccountsByOwner', [
+          walletAddress,
+          { programId: 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA' },
+          { encoding: 'jsonParsed' },
+        ]),
+        rpcCall('getTokenAccountsByOwner', [
+          walletAddress,
+          { programId: 'TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb' },
+          { encoding: 'jsonParsed' },
+        ]),
+      ]);
+
+      const solLamports = Number((balRes as { value?: number } | null)?.value ?? 0);
+      const solBalance = Number.isFinite(solLamports) ? solLamports / 1_000_000_000 : 0;
+
+      const balanceMap = new Map<string, { balance: number; decimals: number; isNative: boolean }>();
+      if (solBalance > 0.000001) {
+        balanceMap.set(WSOL_MINT, { balance: solBalance, decimals: 9, isNative: true });
+      }
+
+      const rawAccounts = [
+        ...(((splRes as { value?: unknown[] } | null)?.value ?? []) as Array<Record<string, unknown>>),
+        ...(((token2022Res as { value?: unknown[] } | null)?.value ?? []) as Array<Record<string, unknown>>),
+      ];
+
+      for (const acc of rawAccounts) {
+        const info = (
+          (acc.account as { data?: { parsed?: { info?: Record<string, unknown> } } } | undefined)
+            ?.data?.parsed?.info ?? null
+        ) as {
+          mint?: string;
+          tokenAmount?: { uiAmount?: number; uiAmountString?: string; decimals?: number };
+        } | null;
+        if (!info?.mint || !isValidSolanaAddress(info.mint)) continue;
+        const amount = Number(info.tokenAmount?.uiAmount ?? info.tokenAmount?.uiAmountString ?? 0);
+        if (!Number.isFinite(amount) || amount <= 0) continue;
+        const decimals = Number(info.tokenAmount?.decimals ?? 6);
+        const existing = balanceMap.get(info.mint);
+        if (existing) {
+          existing.balance += amount;
+        } else {
+          balanceMap.set(info.mint, { balance: amount, decimals, isNative: false });
+        }
+      }
+
+      const allMints = Array.from(balanceMap.keys()).slice(0, 30);
+      let multiPayload: unknown = null;
+      let pricePayload: unknown = null;
+
+      if (allMints.length > 0) {
+        const joined = allMints.join(',');
+        const [multiOutcome, priceOutcome] = await Promise.all([
+          fetchUpstreamCached({
+            cacheKey: `tokens_multi:${routing.tier}:${joined}`,
+            url: `${routing.onchainBaseUrl}/networks/solana/tokens/multi/${encodeURIComponent(joined)}?include=top_pools`,
+            headers: routing.onchainHeaders,
+            ttlSec: CACHE_TTL_POLICY.tokens_multi.ttlSec,
+            source: routing.source,
+            options,
+          }),
+          fetchUpstreamCached({
+            cacheKey: `token_prices:${routing.tier}:${joined}`,
+            url: `${routing.onchainBaseUrl}/simple/networks/solana/token_price/${encodeURIComponent(joined)}?include_24hr_price_change=true`,
+            headers: routing.onchainHeaders,
+            ttlSec: CACHE_TTL_POLICY.token_prices.ttlSec,
+            source: routing.source,
+            options,
+          }),
+        ]);
+        if (multiOutcome.ok) multiPayload = multiOutcome.data;
+        if (priceOutcome.ok) pricePayload = priceOutcome.data;
+      }
+
+      const priceAttrs = (
+        (pricePayload as { data?: { attributes?: Record<string, unknown> } } | null)?.data
+          ?.attributes ?? {}
+      ) as {
+        token_prices?: Record<string, string | number | null>;
+        h24_price_change_percentage?: Record<string, string | number | null>;
+      };
+
+      const multiRoot = (multiPayload ?? {}) as {
+        data?: Array<{
+          id?: string;
+          attributes?: Record<string, unknown>;
+          relationships?: { top_pools?: { data?: Array<{ id?: string }> } };
+        }>;
+        included?: Array<{
+          id?: string;
+          type?: string;
+          attributes?: Record<string, unknown>;
+          relationships?: {
+            base_token?: { data?: { id?: string } };
+            quote_token?: { data?: { id?: string } };
+          };
+        }>;
+      };
+
+      const metaByMint = new Map<
+        string,
+        {
+          symbol: string;
+          name: string;
+          imageUrl: string | null;
+          priceUsd: number | null;
+          reserveUsd: number | null;
+          fdvUsd: number | null;
+          marketCapUsd: number | null;
+          volume24hUsd: number | null;
+          coingeckoCoinId: string | null;
+          topPoolAddress: string | null;
+        }
+      >();
+
+      const includedPools = Array.isArray(multiRoot.included)
+        ? multiRoot.included.filter((i) => i && i.type === 'pool')
+        : [];
+
+      for (const item of Array.isArray(multiRoot.data) ? multiRoot.data : []) {
+        const attrs = item.attributes ?? {};
+        const mint =
+          (typeof attrs.address === 'string' && attrs.address.trim()) ||
+          (typeof item.id === 'string' ? item.id.replace(/^solana_/, '').trim() : '');
+        if (!mint) continue;
+
+        const relPoolId = item.relationships?.top_pools?.data?.[0]?.id;
+        const matchedPool = includedPools.find((p) => p.id === relPoolId);
+        const topPoolAddress =
+          mint === WSOL_MINT
+            ? 'Czfq3xZZDmsdGdUyrNLtRhGc47cXcZtLG4crryfu44zE'
+            : (typeof matchedPool?.attributes?.address === 'string'
+                ? matchedPool.attributes.address.trim()
+                : typeof relPoolId === 'string'
+                  ? relPoolId.replace(/^solana_/, '').trim()
+                  : null) || null;
+
+        const poolReserve = Number(matchedPool?.attributes?.reserve_in_usd ?? NaN);
+        const tokenReserve = Number(attrs.total_reserve_in_usd ?? NaN);
+        const reserveUsd = Number.isFinite(tokenReserve)
+          ? tokenReserve
+          : Number.isFinite(poolReserve)
+            ? poolReserve
+            : null;
+        const volObj = (attrs.volume_usd ?? {}) as Record<string, unknown>;
+        const priceNum = Number(attrs.price_usd ?? NaN);
+        const fdvNum = Number(attrs.fdv_usd ?? NaN);
+        const mcapNum = Number(attrs.market_cap_usd ?? NaN);
+        const volNum = Number(volObj.h24 ?? NaN);
+
+        metaByMint.set(mint, {
+          symbol:
+            mint === WSOL_MINT
+              ? 'SOL'
+              : typeof attrs.symbol === 'string' && attrs.symbol.trim()
+                ? attrs.symbol.trim()
+                : mint.slice(0, 4),
+          name:
+            mint === WSOL_MINT
+              ? 'Solana'
+              : typeof attrs.name === 'string' && attrs.name.trim()
+                ? attrs.name.trim()
+                : 'Solana Token',
+          imageUrl:
+            typeof attrs.image_url === 'string' && attrs.image_url.trim()
+              ? attrs.image_url.trim()
+              : null,
+          priceUsd: Number.isFinite(priceNum) ? priceNum : null,
+          reserveUsd,
+          fdvUsd: Number.isFinite(fdvNum) ? fdvNum : null,
+          marketCapUsd: Number.isFinite(mcapNum) ? mcapNum : null,
+          volume24hUsd: Number.isFinite(volNum) ? volNum : null,
+          coingeckoCoinId:
+            typeof attrs.coingecko_coin_id === 'string' && attrs.coingecko_coin_id.trim()
+              ? attrs.coingecko_coin_id.trim()
+              : null,
+          topPoolAddress,
+        });
+      }
+
+      const holdings = Array.from(balanceMap.entries()).map(([mint, info]) => {
+        const meta = metaByMint.get(mint);
+        const fallbackPrice = Number(priceAttrs.token_prices?.[mint] ?? NaN);
+        const priceUsd = meta?.priceUsd ?? (Number.isFinite(fallbackPrice) ? fallbackPrice : null);
+        const changeRaw = Number(priceAttrs.h24_price_change_percentage?.[mint] ?? NaN);
+        const change24h = Number.isFinite(changeRaw) ? changeRaw : null;
+        const valueUsd = priceUsd !== null ? info.balance * priceUsd : null;
+        const reserveUsd = meta?.reserveUsd ?? null;
+        const isLowLiquidity =
+          !info.isNative && reserveUsd !== null && reserveUsd < 10_000;
+
+        return {
+          mint,
+          symbol: meta?.symbol ?? (info.isNative ? 'SOL' : `${mint.slice(0, 4)}...`),
+          name: meta?.name ?? (info.isNative ? 'Solana' : 'Unknown Token'),
+          balance: info.balance,
+          decimals: info.decimals,
+          isNative: info.isNative,
+          priceUsd,
+          change24h,
+          valueUsd,
+          reserveUsd,
+          fdvUsd: meta?.fdvUsd ?? null,
+          marketCapUsd: meta?.marketCapUsd ?? null,
+          volume24hUsd: meta?.volume24hUsd ?? null,
+          imageUrl: meta?.imageUrl ?? null,
+          coingeckoCoinId: meta?.coingeckoCoinId ?? null,
+          topPoolAddress: meta?.topPoolAddress ?? null,
+          isLowLiquidity,
+        };
+      });
+
+      holdings.sort((a, b) => (b.valueUsd ?? -1) - (a.valueUsd ?? -1));
+
+      let totalValueUsd = 0;
+      let weightedPrevUsd = 0;
+      let excludedUsd = 0;
+      let excludedCount = 0;
+
+      for (const h of holdings) {
+        if (h.valueUsd === null) continue;
+        if (h.isLowLiquidity) {
+          excludedUsd += h.valueUsd;
+          excludedCount += 1;
+          continue;
+        }
+        if (h.valueUsd >= 1) {
+          totalValueUsd += h.valueUsd;
+          if (h.change24h !== null && h.change24h > -99.9) {
+            weightedPrevUsd += h.valueUsd / (1 + h.change24h / 100);
+          } else {
+            weightedPrevUsd += h.valueUsd;
+          }
+        }
+      }
+
+      const change24hUsd = totalValueUsd > 0 ? totalValueUsd - weightedPrevUsd : null;
+      const change24hPct =
+        weightedPrevUsd > 0 && change24hUsd !== null
+          ? (change24hUsd / weightedPrevUsd) * 100
+          : null;
+
+      const portfolioData = {
+        address: walletAddress,
+        chain: 'solana',
+        fetchedAt: new Date(nowFn()).toISOString(),
+        holdings,
+        totals: {
+          valueUsd: totalValueUsd,
+          change24hUsd,
+          change24hPct,
+          excludedUsd,
+          excludedCount,
+        },
+      };
+
+      const storedAt = nowFn();
+      cacheSet(cacheKey, {
+        data: portfolioData,
+        storedAt,
+        freshUntil: storedAt + policy.ttlSec * 1000,
+        staleUntil: storedAt + Math.max(STALE_MAX_AGE_MS, policy.ttlSec * 1000),
+        source: routing.source,
+      });
+
+      return {
+        status: 200,
+        cacheControl: buildCacheControlHeader(action, false),
+        body: {
+          source: routing.source,
+          tier: routing.tier,
+          stale: false,
+          cached: false,
+          data: portfolioData,
+        },
+      };
+    } catch (err) {
+      const stale = cacheGetStale(cacheKey, nowFn());
+      if (stale) {
+        return {
+          status: 200,
+          cacheControl: buildCacheControlHeader(action, true),
+          body: {
+            source: stale.source,
+            tier: routing.tier,
+            stale: true,
+            cached: true,
+            data: stale.data,
+          },
+        };
+      }
+      return {
+        status: 502,
+        cacheControl: 'no-store',
+        body: {
+          error: err instanceof Error ? err.message : 'Unable to fetch Solana wallet portfolio',
+        },
+      };
+    }
+  }
+
   if (action === 'token') {
     const address = url.searchParams.get('address')?.trim();
     if (!isValidSolanaAddress(address)) {
@@ -685,7 +1140,7 @@ export async function executeCoinGeckoAction(
         tier: routing.tier,
         stale: outcome.stale,
         cached: outcome.cached,
-        topPoolAddress: extractTopPoolAddressFromTokenPayload(outcome.data),
+        topPoolAddress: extractTopPoolAddressFromTokenPayload(outcome.data, address),
         ...(outcome.warning ? { warning: outcome.warning } : {}),
         data: outcome.data,
       },
@@ -864,7 +1319,7 @@ export async function executeCoinGeckoAction(
       };
     }
 
-    const topPoolAddress = extractTopPoolAddressFromTokenPayload(tokenOutcome.data);
+    const topPoolAddress = extractTopPoolAddressFromTokenPayload(tokenOutcome.data, address);
     const stale = Boolean(tokenOutcome.stale || (infoOutcome.ok && infoOutcome.stale));
     const topHoldersMeta =
       routing.tier !== 'pro'
@@ -975,7 +1430,7 @@ export async function executeCoinGeckoAction(
         };
       }
 
-      resolvedPoolAddress = extractTopPoolAddressFromTokenPayload(tokenOutcome.data);
+      resolvedPoolAddress = extractTopPoolAddressFromTokenPayload(tokenOutcome.data, addressParam);
       if (!resolvedPoolAddress) {
         return {
           status: 404,
@@ -1058,7 +1513,7 @@ export async function executeCoinGeckoAction(
           body: { error: tokenOutcome.error, errorCode: tokenOutcome.errorCode },
         };
       }
-      const extracted = extractTopPoolAddressFromTokenPayload(tokenOutcome.data);
+      const extracted = extractTopPoolAddressFromTokenPayload(tokenOutcome.data, addressParam);
       if (!extracted) {
         return {
           status: 404,
@@ -1227,12 +1682,98 @@ export async function executeCoinGeckoAction(
   };
 }
 
+const ALLOWED_LOGO_HOSTS = new Set([
+  'coin-images.coingecko.com',
+  'assets.coingecko.com',
+  'static.geckoterminal.com',
+]);
+
+const logoProxyCache = new Map<
+  string,
+  { contentType: string; bytes: Buffer; expiresAt: number }
+>();
+
+async function handleTokenLogoProxy(
+  rawUrl: string,
+  res: ServerResponse,
+): Promise<void> {
+  let parsed: URL;
+  try {
+    parsed = new URL(rawUrl);
+  } catch {
+    res.setHeader('Cache-Control', 'no-store');
+    res.statusCode = 400;
+    res.end(JSON.stringify({ error: 'Invalid logo URL' }));
+    return;
+  }
+
+  if (parsed.protocol !== 'https:' || !ALLOWED_LOGO_HOSTS.has(parsed.hostname)) {
+    res.setHeader('Cache-Control', 'no-store');
+    res.statusCode = 403;
+    res.end(JSON.stringify({ error: 'Logo host not allowed' }));
+    return;
+  }
+
+  const cacheKey = parsed.toString();
+  const cached = logoProxyCache.get(cacheKey);
+  if (cached && cached.expiresAt > Date.now()) {
+    res.setHeader('Content-Type', cached.contentType);
+    res.setHeader('Cache-Control', 'public, max-age=86400, s-maxage=86400');
+    res.statusCode = 200;
+    res.end(cached.bytes);
+    return;
+  }
+
+  try {
+    const upstream = await fetch(cacheKey, {
+      headers: {
+        Accept: 'image/webp,image/png,image/jpeg,image/svg+xml,image/*;q=0.8',
+        'User-Agent': 'CerriaSolanaApp/1.0',
+      },
+      signal: AbortSignal.timeout(8_000),
+    });
+
+    if (!upstream.ok) {
+      res.setHeader('Cache-Control', 'public, max-age=300');
+      res.statusCode = upstream.status;
+      res.end();
+      return;
+    }
+
+    const contentType = upstream.headers.get('content-type') || 'image/png';
+    if (!contentType.startsWith('image/')) {
+      res.setHeader('Cache-Control', 'no-store');
+      res.statusCode = 415;
+      res.end();
+      return;
+    }
+
+    const bytes = Buffer.from(await upstream.arrayBuffer());
+    if (logoProxyCache.size >= 150) {
+      const oldestKey = logoProxyCache.keys().next().value;
+      if (oldestKey) logoProxyCache.delete(oldestKey);
+    }
+    logoProxyCache.set(cacheKey, {
+      contentType,
+      bytes,
+      expiresAt: Date.now() + 12 * 60 * 60 * 1000,
+    });
+
+    res.setHeader('Content-Type', contentType);
+    res.setHeader('Cache-Control', 'public, max-age=86400, s-maxage=86400');
+    res.statusCode = 200;
+    res.end(bytes);
+  } catch {
+    res.setHeader('Cache-Control', 'no-store');
+    res.statusCode = 502;
+    res.end();
+  }
+}
+
 export async function handleCoinGeckoRequest(
   req: IncomingMessage,
   res: ServerResponse,
 ): Promise<void> {
-  res.setHeader('Content-Type', 'application/json; charset=utf-8');
-
   if (req.method === 'OPTIONS') {
     res.statusCode = 204;
     res.end();
@@ -1240,12 +1781,21 @@ export async function handleCoinGeckoRequest(
   }
 
   if (req.method !== 'GET') {
+    res.setHeader('Content-Type', 'application/json; charset=utf-8');
     res.setHeader('Cache-Control', 'no-store');
     res.statusCode = 405;
     res.end(JSON.stringify({ error: 'Method not allowed' }));
     return;
   }
 
+  const reqUrl = new URL(req.url || '/', 'http://localhost');
+  if (reqUrl.searchParams.get('action') === 'token_logo') {
+    const targetUrl = reqUrl.searchParams.get('url') || '';
+    await handleTokenLogoProxy(targetUrl, res);
+    return;
+  }
+
+  res.setHeader('Content-Type', 'application/json; charset=utf-8');
   try {
     const result = await executeCoinGeckoAction(req.url || '/');
     res.setHeader('Cache-Control', result.cacheControl);

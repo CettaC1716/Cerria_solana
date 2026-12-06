@@ -32,6 +32,7 @@ export interface QuickPoseStyleModalProps {
   onStopQuickPose: () => void;
   onTriggerEmote: (emoteId: string) => void;
   onStopEmote: () => void;
+  elevatedForCamera?: boolean;
 }
 
 const RAIL_CATEGORIES: ReadonlyArray<{
@@ -83,6 +84,7 @@ export const QuickPoseStyleModal: React.FC<QuickPoseStyleModalProps> = ({
   onStopQuickPose,
   onTriggerEmote,
   onStopEmote,
+  elevatedForCamera = false,
 }) => {
   const [activeCategory, setActiveCategory] = useState<QuickPoseModalCategory>('style_pose');
   const [searchQuery, setSearchQuery] = useState('');
@@ -160,8 +162,13 @@ export const QuickPoseStyleModal: React.FC<QuickPoseStyleModalProps> = ({
       aria-label={`Style · ${activeCategoryMeta.headerLabel}`}
       data-quick-pose-modal="true"
       onPointerDown={(e) => e.stopPropagation()}
+      onWheel={(e) => e.stopPropagation()}
       onKeyDown={(e) => e.stopPropagation()}
-      className={`fixed inset-x-2.5 sm:inset-x-auto sm:left-4 top-[max(0.5rem,var(--safe-top))] sm:top-14 bottom-[calc(64px+var(--safe-bottom))] sm:bottom-[76px] my-auto z-50 sm:w-[356px] max-w-[400px] mx-auto sm:mx-0 max-h-[min(620px,calc(100dvh-4.75rem))] pointer-events-auto select-none transition-all duration-250 ease-out ${
+      className={`fixed inset-x-2.5 sm:inset-x-auto sm:left-4 my-auto sm:w-[356px] max-w-[400px] mx-auto sm:mx-0 max-h-[min(620px,calc(100dvh-4.75rem))] pointer-events-auto select-none transition-all duration-250 ease-out ${
+        elevatedForCamera
+          ? 'z-[75] top-[calc(3.5rem+var(--safe-top))] sm:top-14 bottom-[calc(112px+var(--safe-bottom))] sm:bottom-[84px]'
+          : 'z-50 top-[max(0.5rem,var(--safe-top))] sm:top-14 bottom-[calc(64px+var(--safe-bottom))] sm:bottom-[76px]'
+      } ${
         hasEntered ? 'translate-x-0 opacity-100' : '-translate-x-8 opacity-0'
       }`}
     >

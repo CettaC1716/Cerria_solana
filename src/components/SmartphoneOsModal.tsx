@@ -13,7 +13,6 @@ import {
   Minimize2,
   Newspaper,
   Settings,
-  ShieldCheck,
   Shirt,
   TrendingUp,
   User,
@@ -22,12 +21,7 @@ import {
   Wifi,
   X,
 } from 'lucide-react';
-import {
-  computeSolanaMarketMood,
-  fetchSolanaEcosystemMarkets,
-  type CoinGeckoMarketToken,
-} from '../lib/coingecko';
-import { CoinGeckoAttributionBadge } from './CoinGeckoAttributionBadge';
+import { RotatingCoinGeckoPriceAlertCard } from './CoinGeckoPriceAlertWidget';
 import { TokenCheckPhoneApp } from './TokenCheckPhoneApp';
 import { soundEngine } from '../game/audio';
 import { formatClock24h } from '../game/cerriaWeatherSystem';
@@ -143,49 +137,6 @@ export const HudSmartphoneIcon: React.FC<{ className?: string }> = ({
   </svg>
 );
 
-/**
- * inZOI-inspired Translucent Frosted Glass Smartphone OS Launcher Modal.
- * Serves as the unified single-entry hub replacing the old World button:
- * Clock + Weather header, 2 white Bento Widgets (Missions + Wallet),
- * 4-column squircle app grid, and 4-icon bottom phone dock.
- */
-const MiniSparklineSvg: React.FC<{ prices?: number[]; up: boolean }> = ({ prices, up }) => {
-  if (!prices || prices.length < 2) return null;
-  // Downsample to ~18 points for crisp micro sparkline rendering
-  const step = Math.max(1, Math.floor(prices.length / 18));
-  const sampled: number[] = [];
-  for (let i = 0; i < prices.length; i += step) {
-    sampled.push(prices[i]);
-  }
-  if (sampled[sampled.length - 1] !== prices[prices.length - 1]) {
-    sampled.push(prices[prices.length - 1]);
-  }
-  const min = Math.min(...sampled);
-  const max = Math.max(...sampled);
-  const span = Math.max(1e-9, max - min);
-  const w = 64;
-  const h = 16;
-  const pts = sampled
-    .map((p, idx) => {
-      const x = (idx / Math.max(1, sampled.length - 1)) * w;
-      const y = 2 + ((max - p) / span) * (h - 4);
-      return `${x.toFixed(1)},${y.toFixed(1)}`;
-    })
-    .join(' ');
-  return (
-    <svg viewBox={`0 0 ${w} ${h}`} className="w-full h-3.5 mt-1 overflow-visible" aria-hidden="true">
-      <polyline
-        fill="none"
-        stroke={up ? '#34d399' : '#fb7185'}
-        strokeWidth="1.6"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        points={pts}
-      />
-    </svg>
-  );
-};
-
 export const SmartphoneOsModal: React.FC<SmartphoneOsModalProps> = ({
   isOpen,
   onClose,
@@ -200,10 +151,10 @@ export const SmartphoneOsModal: React.FC<SmartphoneOsModalProps> = ({
   weatherCondition,
   cityNews,
   pendingWalletTxCount = 0,
-  completedMissionsCount,
-  totalMissionsCount,
+  completedMissionsCount: _completedMissionsCount,
+  totalMissionsCount: _totalMissionsCount,
   actionableMissionsCount,
-  activeMissionTitle,
+  activeMissionTitle: _activeMissionTitle,
   unreadMessagesCount,
   unreadLettersCount = 0,
   pendingFriendRequestsCount = 0,
@@ -253,28 +204,6 @@ export const SmartphoneOsModal: React.FC<SmartphoneOsModalProps> = ({
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [isOpen, activeApp, isExpanded, onGoHome, onClose]);
-
-  const [cgTokens, setCgTokens] = useState<CoinGeckoMarketToken[]>([]);
-  const [cgLoading, setCgLoading] = useState(false);
-
-  useEffect(() => {
-    if (!isOpen || activeApp !== 'home') return;
-    let cancelled = false;
-    setCgLoading(true);
-    fetchSolanaEcosystemMarkets()
-      .then((rows) => {
-        if (!cancelled) setCgTokens(rows);
-      })
-      .catch(() => {
-        // Keep silent fallback if rate-limited offline
-      })
-      .finally(() => {
-        if (!cancelled) setCgLoading(false);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [isOpen, activeApp]);
 
   if (!isOpen) return null;
 
@@ -405,25 +334,12 @@ export const SmartphoneOsModal: React.FC<SmartphoneOsModalProps> = ({
     },
     {
       id: 'token_check',
-      label: 'Token Check',
+      label: 'Cerria DEX',
       gradient: 'from-emerald-400 to-cyan-600',
-      icon: <ShieldCheck className="w-6 h-6 text-white stroke-[1.9]" />,
+      icon: <TrendingUp className="w-6 h-6 text-white stroke-[1.9]" />,
       onClick: () => openInPhone('token_check'),
     },
   ];
-
-  const pulseTokens = cgTokens
-    .filter((t) => t.id !== 'usd-coin' && t.symbol.toLowerCase() !== 'usdc')
-    .slice(0, 3);
-  const marketMood = computeSolanaMarketMood(cgTokens);
-  const moodBadgeClass =
-    marketMood.tone === 'emerald'
-      ? 'bg-emerald-500/25 text-emerald-200 border-emerald-400/35'
-      : marketMood.tone === 'rose'
-        ? 'bg-rose-500/25 text-rose-200 border-rose-400/35'
-        : marketMood.tone === 'amber'
-          ? 'bg-amber-500/25 text-amber-200 border-amber-400/35'
-          : 'bg-sky-500/25 text-sky-200 border-sky-400/35';
 
   return (
     <div
@@ -567,32 +483,8 @@ export const SmartphoneOsModal: React.FC<SmartphoneOsModalProps> = ({
                   </div>
                 ) : (
                   <div className="grid grid-cols-2 gap-2.5 mb-3.5">
-                  {/* Widget 1: Daily Mission Notes */}
-                  <button
-                    type="button"
-                    onClick={() => openInPhone('missions')}
-                    className="group rounded-2xl bg-white/95 hover:bg-white text-slate-900 overflow-hidden shadow-[0_8px_22px_rgba(0,0,0,0.22)] text-left flex flex-col cursor-pointer transition-transform active:scale-[0.98]"
-                  >
-                    <div className="px-2.5 py-1.5 bg-gradient-to-r from-violet-400 to-purple-500 text-white text-[10px] font-semibold flex items-center justify-between">
-                      <span className="flex items-center gap-1 truncate">
-                        <ClipboardList className="w-3 h-3 shrink-0" />
-                        <span>Missions</span>
-                      </span>
-                      <span className="font-mono tabular-nums text-[9.5px] opacity-90">
-                        {completedMissionsCount}/{totalMissionsCount}
-                      </span>
-                    </div>
-                    <div className="p-2.5 flex-1 flex flex-col justify-between min-h-[72px]">
-                      <div className="text-[11px] font-semibold text-slate-900 leading-snug line-clamp-2">
-                        {activeMissionTitle || 'Daily City Goals'}
-                      </div>
-                      <div className="text-[9.5px] text-slate-500 mt-1">
-                        {actionableMissionsCount > 0
-                          ? `${actionableMissionsCount} reward ready`
-                          : 'Tap to view tasks'}
-                      </div>
-                    </div>
-                  </button>
+                  {/* Widget 1: CoinGecko Rotating Price Alert */}
+                  <RotatingCoinGeckoPriceAlertCard />
 
                   {/* Widget 2: City News (City Feed / Letters pulse — no open balances on home) */}
                   <button
@@ -619,74 +511,6 @@ export const SmartphoneOsModal: React.FC<SmartphoneOsModalProps> = ({
                       </div>
                     </div>
                   </button>
-
-                  {/* Widget 3: CoinGecko Solana Pulse (Non-button outer card so attribution link is valid HTML) */}
-                  <div
-                    role="group"
-                    aria-label="Solana Market Pulse"
-                    data-smartphone-solana-pulse="true"
-                    className="col-span-2 rounded-2xl bg-slate-900/90 border border-emerald-400/25 text-white overflow-hidden shadow-[0_8px_22px_rgba(0,0,0,0.22)]"
-                  >
-                    <div className="px-2.5 py-1.5 bg-gradient-to-r from-emerald-500/20 to-teal-500/15 border-b border-white/10 flex items-center justify-between gap-1.5">
-                      <span className="flex items-center gap-1.5 text-[10px] font-semibold text-emerald-300 min-w-0">
-                        <TrendingUp className="w-3 h-3 shrink-0" aria-hidden="true" />
-                        <span className="truncate">Solana Pulse</span>
-                        {cgTokens.length > 0 && (
-                          <span
-                            className={`px-1.5 py-0.5 rounded-full text-[8.5px] font-bold border leading-none shrink-0 ${moodBadgeClass}`}
-                          >
-                            {marketMood.label}
-                          </span>
-                        )}
-                      </span>
-                      <CoinGeckoAttributionBadge variant="market" compact />
-                    </div>
-                    <button
-                      type="button"
-                      data-smartphone-pulse-open-check="true"
-                      onClick={() => openInPhone('token_check')}
-                      className="w-full px-2.5 py-2 hover:bg-white/[0.04] transition-colors text-left cursor-pointer"
-                    >
-                      <div className="grid grid-cols-3 gap-2">
-                        {pulseTokens.length > 0 ? (
-                          pulseTokens.map((t) => {
-                            const chg = t.price_change_percentage_24h ?? 0;
-                            const up = chg >= 0;
-                            return (
-                              <div key={t.id} className="min-w-0">
-                                <div className="flex items-center justify-between gap-1">
-                                  <span className="text-[10px] font-bold uppercase text-white truncate">
-                                    {t.symbol}
-                                  </span>
-                                  <span
-                                    className={`text-[9px] font-mono tabular-nums ${
-                                      up ? 'text-emerald-400' : 'text-rose-400'
-                                    }`}
-                                  >
-                                    {up ? '+' : ''}
-                                    {chg.toFixed(1)}%
-                                  </span>
-                                </div>
-                                <div className="text-[10.5px] font-mono tabular-nums text-slate-200 truncate">
-                                  $
-                                  {t.current_price < 0.01
-                                    ? t.current_price.toFixed(6)
-                                    : t.current_price.toFixed(2)}
-                                </div>
-                                <MiniSparklineSvg prices={t.sparkline_in_7d?.price} up={up} />
-                              </div>
-                            );
-                          })
-                        ) : (
-                          <div className="col-span-3 text-[10px] text-slate-400 py-0.5">
-                            {cgLoading
-                              ? 'Loading live Solana prices...'
-                              : 'Tap to run a Pre-Swap Token Check'}
-                          </div>
-                        )}
-                      </div>
-                    </button>
-                  </div>
                 </div>
                 )}
 

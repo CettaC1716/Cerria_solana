@@ -241,10 +241,10 @@ export function computeRealEstateKioskWorldColliders(): StaticWorldStructureObb[
       id: 'lobby_kiosk_arcade_bench',
       x: +benchWorld.x.toFixed(2),
       z: +benchWorld.z.toFixed(2),
-      halfX: 0.38,
-      halfZ: 0.94,
+      halfX: 0.52,
+      halfZ: 1.62,
       rotY: 0,
-      heightY: 3.45,
+      heightY: 4.35,
       mat: 'wood',
     },
     {

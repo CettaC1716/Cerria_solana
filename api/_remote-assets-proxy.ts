@@ -9,7 +9,7 @@ const PUBLIC_ASSETS_DIR = path.resolve(import.meta.dirname, '..', 'public', 'ass
 const ASSETS_CACHE_DIR = path.resolve(os.tmpdir(), 'buddies_assets_cache');
 const REMOTE_ASSETS_BASE_URL = (
   process.env.REMOTE_ASSETS_BASE_URL ||
-  'https://raw.githubusercontent.com/CettaC1716/cerria/main/public/assets'
+  'https://raw.githubusercontent.com/CettaC1716/Cerria_solana/main/public/assets'
 ).replace(/\/+$/, '');
 
 const MAX_CONCURRENT_UPSTREAM = 8;

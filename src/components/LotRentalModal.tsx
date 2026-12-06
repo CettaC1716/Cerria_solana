@@ -50,7 +50,6 @@ import {
 } from '../lib/solanaConfig';
 import { fetchSolanaSimplePrices } from '../lib/coingecko';
 import { buildCerriaBlinkShareUrl } from '../lib/solanaPay';
-import { CoinGeckoAttributionBadge } from './CoinGeckoAttributionBadge';
 import {
   clearWalletPinUnlockSession,
   DEFAULT_WALLET_PIN_SESSION_DURATION,
@@ -450,11 +449,6 @@ export const LotRentalModal: React.FC<LotRentalModalProps> = ({
                     ? '0 RESPITE (QA Free)'
                     : `${rentFee.toLocaleString()} RESPITE`}
                 </span>
-                {!qaFreeSimActive && (
-                  <div className="mt-1 flex justify-end">
-                    <CoinGeckoAttributionBadge variant="coingecko" compact />
-                  </div>
-                )}
               </div>
             </div>
           </div>
@@ -941,8 +935,7 @@ export const LotRentalModal: React.FC<LotRentalModalProps> = ({
                       ? `Rent Lot ${spec.shortCode} — Free (QA)`
                       : `Rent Lot ${spec.shortCode} — ${commercialConfig.rentPriceRespite.toLocaleString()} RESPITE (≈ $${respiteToUsd(commercialConfig.rentPriceRespite).toFixed(2)} · ${respiteToSol(commercialConfig.rentPriceRespite, effectiveSolUsd).toFixed(4)} SOL)`}
                   </button>
-                  <div className="flex items-center justify-between gap-2 px-1">
-                    <CoinGeckoAttributionBadge variant="coingecko" compact />
+                  <div className="flex items-center justify-end gap-2 px-1">
                     <a
                       href={buildCerriaBlinkShareUrl({
                         kind: 'pay',

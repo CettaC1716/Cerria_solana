@@ -431,11 +431,23 @@ export function parseTokenDetailPayload(
     }
   }
 
+  const isWsolMint = address === 'So11111111111111111111111111111111111111112';
   const relTopPoolId = root.data?.relationships?.top_pools?.data?.[0]?.id;
+  const baseMatchedPool = topPools.find((p) => p.baseTokenAddress === address);
+  const usdcBaseMatchedPool = topPools.find(
+    (p) =>
+      p.baseTokenAddress === address &&
+      p.quoteTokenAddress === 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v',
+  );
+  const primaryPool =
+    usdcBaseMatchedPool ?? baseMatchedPool ?? (isWsolMint ? undefined : topPools[0]);
   const topPoolAddress =
-    topPools[0]?.address ?? stripSolanaPrefix(relTopPoolId) ?? null;
+    primaryPool?.address ??
+    (isWsolMint && topPools.length > 0
+      ? 'Czfq3xZZDmsdGdUyrNLtRhGc47cXcZtLG4crryfu44zE'
+      : stripSolanaPrefix(relTopPoolId)) ??
+    null;
 
-  const primaryPool = topPools[0];
   const volumeObj = (attrs.volume_usd ?? {}) as Record<string, unknown>;
   const changeObj = (attrs.price_change_percentage ?? {}) as Record<string, unknown>;
 
@@ -450,7 +462,7 @@ export function parseTokenDetailPayload(
     fdvUsd: toFiniteNumber(attrs.fdv_usd) ?? primaryPool?.fdvUsd ?? null,
     marketCapUsd: toFiniteNumber(attrs.market_cap_usd),
     volume24hUsd: toFiniteNumber(volumeObj.h24) ?? primaryPool?.volume24hUsd ?? null,
-    reserveUsd: toFiniteNumber(attrs.total_reserve_in_usd) ?? primaryPool?.reserveUsd ?? null,
+    reserveUsd: primaryPool?.reserveUsd ?? toFiniteNumber(attrs.total_reserve_in_usd) ?? null,
     priceChange24h: toFiniteNumber(changeObj.h24) ?? primaryPool?.priceChange24h ?? null,
     imageUrl:
       typeof attrs.image_url === 'string' && attrs.image_url.trim() ? attrs.image_url.trim() : null,
@@ -842,9 +854,17 @@ export async function fetchSolanaTokenCheck(address: string): Promise<CoinGeckoF
       ]);
       if (tokenGt) {
         const includedPools = Array.isArray(tokenGt.included)
-          ? (tokenGt.included as Array<{ id?: string; type?: string; attributes?: { address?: string } }>)
+          ? (tokenGt.included as Array<{
+              id?: string;
+              type?: string;
+              attributes?: { address?: string };
+              relationships?: { base_token?: { data?: { id?: string } } };
+            }>)
           : [];
-        const firstPool = includedPools.find((p) => p?.type === 'pool');
+        const firstPool =
+          includedPools.find(
+            (p) => p?.type === 'pool' && p.relationships?.base_token?.data?.id === `solana_${clean}`,
+          ) ?? includedPools.find((p) => p?.type === 'pool');
         const topPoolAddr =
           firstPool?.attributes?.address ||
           (typeof firstPool?.id === 'string' ? firstPool.id.replace(/^solana_/, '') : null) ||
@@ -951,9 +971,18 @@ export async function fetchSolanaOhlcv(params: {
           `/networks/solana/tokens/${encodeURIComponent(address)}?include=top_pools`,
         );
         const includedPools = Array.isArray(tokenGt?.included)
-          ? (tokenGt.included as Array<{ id?: string; type?: string; attributes?: { address?: string } }>)
+          ? (tokenGt.included as Array<{
+              id?: string;
+              type?: string;
+              attributes?: { address?: string };
+              relationships?: { base_token?: { data?: { id?: string } } };
+            }>)
           : [];
-        const firstPool = includedPools.find((p) => p?.type === 'pool');
+        const firstPool =
+          includedPools.find(
+            (p) =>
+              p?.type === 'pool' && p.relationships?.base_token?.data?.id === `solana_${address}`,
+          ) ?? includedPools.find((p) => p?.type === 'pool');
         resolvedPool =
           firstPool?.attributes?.address ||
           (typeof firstPool?.id === 'string' ? firstPool.id.replace(/^solana_/, '') : '') ||
@@ -1066,9 +1095,17 @@ export async function fetchSolanaPoolTrades(
           `/networks/solana/tokens/${encodeURIComponent(clean)}?include=top_pools`,
         );
         const includedPools = Array.isArray(tokenGt?.included)
-          ? (tokenGt.included as Array<{ id?: string; type?: string; attributes?: { address?: string } }>)
+          ? (tokenGt.included as Array<{
+              id?: string;
+              type?: string;
+              attributes?: { address?: string };
+              relationships?: { base_token?: { data?: { id?: string } } };
+            }>)
           : [];
-        const firstPool = includedPools.find((p) => p?.type === 'pool');
+        const firstPool =
+          includedPools.find(
+            (p) => p?.type === 'pool' && p.relationships?.base_token?.data?.id === `solana_${clean}`,
+          ) ?? includedPools.find((p) => p?.type === 'pool');
         resolvedPool =
           firstPool?.attributes?.address ||
           (typeof firstPool?.id === 'string' ? firstPool.id.replace(/^solana_/, '') : '') ||
@@ -1333,3 +1370,176 @@ export function computeSolanaMarketMood(tokens: CoinGeckoMarketToken[]): SolanaM
   }
   return { label: 'Calm', avgChange24h: roundedAvg, tone: 'sky' };
 }
+
+const UNSAFE_TRENDING_RE =
+  /(penis|p=nis|p3nis|cock|dick|pussy|porn|nsfw|cum|boob|tits|fuck|bitch|shit|nigg|rape|sex|anal|hentai|whore|slut|retard)/i;
+
+/**
+ * Filters out NSFW/profanity spam tickers and ultra-thin noise pools from trending feeds.
+ */
+export function filterSafeTrendingPools(pools: CoinGeckoPoolSummary[]): CoinGeckoPoolSummary[] {
+  return pools.filter((pool) => {
+    const label = `${pool.name || ''} ${pool.baseTokenSymbol || ''} ${pool.baseTokenName || ''}`;
+    if (UNSAFE_TRENDING_RE.test(label)) return false;
+    if (pool.reserveUsd !== null && pool.reserveUsd < 5_000) return false;
+    return Boolean(pool.baseTokenAddress);
+  });
+}
+
+export interface CoinGeckoMultiTokenItem {
+  address: string;
+  symbol: string;
+  name: string;
+  imageUrl: string | null;
+  priceUsd: number | null;
+  reserveUsd: number | null;
+  fdvUsd: number | null;
+  marketCapUsd: number | null;
+  volume24hUsd: number | null;
+  coingeckoCoinId: string | null;
+  topPoolAddress: string | null;
+}
+
+export interface SolanaWalletHolding {
+  mint: string;
+  symbol: string;
+  name: string;
+  balance: number;
+  decimals: number;
+  isNative: boolean;
+  priceUsd: number | null;
+  change24h: number | null;
+  valueUsd: number | null;
+  reserveUsd: number | null;
+  fdvUsd: number | null;
+  marketCapUsd: number | null;
+  volume24hUsd: number | null;
+  imageUrl: string | null;
+  coingeckoCoinId: string | null;
+  topPoolAddress: string | null;
+  isLowLiquidity: boolean;
+}
+
+export interface SolanaWalletPortfolio {
+  address: string;
+  chain: 'solana';
+  fetchedAt: string;
+  holdings: SolanaWalletHolding[];
+  totals: {
+    valueUsd: number;
+    change24hUsd: number | null;
+    change24hPct: number | null;
+    excludedUsd: number;
+    excludedCount: number;
+  };
+}
+
+/**
+ * Fetches logos, prices, liquidity, and top pools for up to 30 Solana mints in one call (`tokens/multi`).
+ */
+export async function fetchSolanaTokensMulti(
+  addresses: string[],
+): Promise<Record<string, CoinGeckoMultiTokenItem>> {
+  const clean = Array.from(new Set(addresses.map((a) => a.trim()).filter(isValidSolanaMintAddress))).slice(
+    0,
+    30,
+  );
+  if (clean.length === 0) return {};
+  const joined = clean.join(',');
+
+  return cachedRequest(`tokens_multi:${joined}`, 60_000, async () => {
+    let { ok, status, json } = await fetchProxyJson(
+      `/api/coingecko?action=tokens_multi&addresses=${encodeURIComponent(joined)}`,
+    );
+    if ((!ok || !json?.data) && shouldFallbackToGeckoTerminal(status, json)) {
+      const gtData = await fetchDirectGeckoTerminal(
+        `/networks/solana/tokens/multi/${encodeURIComponent(joined)}?include=top_pools`,
+      );
+      if (gtData) {
+        ok = true;
+        status = 200;
+        json = { data: gtData };
+      }
+    }
+    if (!ok || !json?.data || typeof json.data !== 'object') {
+      return {};
+    }
+
+    const root = json.data as {
+      data?: Array<{
+        id?: string;
+        attributes?: Record<string, unknown>;
+        relationships?: { top_pools?: { data?: Array<{ id?: string }> } };
+      }>;
+      included?: Array<{ id?: string; type?: string; attributes?: Record<string, unknown> }>;
+    };
+    const includedPools = Array.isArray(root.included)
+      ? root.included.filter((i) => i && i.type === 'pool')
+      : [];
+
+    const out: Record<string, CoinGeckoMultiTokenItem> = {};
+    for (const item of Array.isArray(root.data) ? root.data : []) {
+      const attrs = item.attributes ?? {};
+      const mint =
+        (typeof attrs.address === 'string' && attrs.address.trim()) ||
+        stripSolanaPrefix(item.id) ||
+        '';
+      if (!mint) continue;
+      const relPoolId = item.relationships?.top_pools?.data?.[0]?.id;
+      const matchedPool = includedPools.find((p) => p.id === relPoolId);
+      const topPoolAddress =
+        (typeof matchedPool?.attributes?.address === 'string'
+          ? matchedPool.attributes.address.trim()
+          : stripSolanaPrefix(relPoolId)) ?? null;
+      const volObj = (attrs.volume_usd ?? {}) as Record<string, unknown>;
+      out[mint] = {
+        address: mint,
+        symbol: typeof attrs.symbol === 'string' && attrs.symbol.trim() ? attrs.symbol.trim() : 'TOKEN',
+        name: typeof attrs.name === 'string' && attrs.name.trim() ? attrs.name.trim() : 'Solana Token',
+        imageUrl:
+          typeof attrs.image_url === 'string' && attrs.image_url.trim()
+            ? attrs.image_url.trim()
+            : null,
+        priceUsd: toFiniteNumber(attrs.price_usd),
+        reserveUsd:
+          toFiniteNumber(attrs.total_reserve_in_usd) ??
+          toFiniteNumber(matchedPool?.attributes?.reserve_in_usd),
+        fdvUsd: toFiniteNumber(attrs.fdv_usd),
+        marketCapUsd: toFiniteNumber(attrs.market_cap_usd),
+        volume24hUsd: toFiniteNumber(volObj.h24),
+        coingeckoCoinId:
+          typeof attrs.coingecko_coin_id === 'string' && attrs.coingecko_coin_id.trim()
+            ? attrs.coingecko_coin_id.trim()
+            : null,
+        topPoolAddress,
+      };
+    }
+    return out;
+  });
+}
+
+/**
+ * Fetches live Solana wallet balances (SOL + SPL + Token-2022) enriched with CoinGecko logos, prices, and 24h changes.
+ */
+export async function fetchSolanaWalletPortfolio(
+  walletAddress: string,
+): Promise<SolanaWalletPortfolio> {
+  const clean = walletAddress.trim();
+  if (!SOLANA_BASE58_REGEX.test(clean)) {
+    throw new Error('Invalid Solana wallet address');
+  }
+  return cachedRequest(`wallet_portfolio:${clean}`, 30_000, async () => {
+    const { ok, status, json } = await fetchProxyJson(
+      `/api/coingecko?action=wallet_portfolio&address=${encodeURIComponent(clean)}`,
+    );
+    if (!ok || !json?.data || typeof json.data !== 'object') {
+      throw new Error(
+        typeof json?.error === 'string'
+          ? json.error
+          : `Unable to load Solana wallet portfolio (${status})`,
+      );
+    }
+    return json.data as SolanaWalletPortfolio;
+  });
+}
+

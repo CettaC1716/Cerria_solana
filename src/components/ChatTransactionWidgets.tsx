@@ -29,7 +29,6 @@ import {
 } from '../game/cerriaMerchantPricing';
 import { soundEngine } from '../game/audio';
 import { HanaTesterPassCard } from './HanaTesterPassCard';
-import { CoinGeckoAttributionBadge } from './CoinGeckoAttributionBadge';
 import {
   DEFAULT_FALLBACK_SOL_USD,
   DEFAULT_RESPITE_USD_ANCHOR,
@@ -440,7 +439,6 @@ export function InlineSwapNearPanel({
 
           <div className="flex items-center justify-between gap-2 text-[10px] text-slate-500">
             <span>Signs real {networkLabel} tx · Solscan receipt · Fee &lt; $0.001</span>
-            <CoinGeckoAttributionBadge variant="coingecko" theme="light" compact />
           </div>
 
           {exceedsBalance && (

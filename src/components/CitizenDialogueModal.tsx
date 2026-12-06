@@ -181,6 +181,12 @@ export interface CitizenDialogueModalProps {
     thankYouReply: string;
   } | null;
   onDeliverOrderInChat?: () => void;
+  /** CoinGecko x Solana Hackathon District Tour prompt mode when Hana greets after flyover or arrival. */
+  districtTourMode?: 'intro' | 'arrived' | null;
+  onLeadToCoinGeckoSolanaDistrict?: () => void;
+  onOpenTokenCheckFromDialogue?: () => void;
+  onOpenCoinGeckoRwaFromDialogue?: () => void;
+  onOpenSolanaStoreFromDialogue?: () => void;
 }
 
 type CitizenChatTab = 'sesi_chat' | 'gift' | 'directory';
@@ -244,6 +250,11 @@ export const CitizenDialogueModal: React.FC<CitizenDialogueModalProps> = ({
   onVisitDirectoryCitizen,
   activeDeliveryOrder = null,
   onDeliverOrderInChat,
+  districtTourMode = null,
+  onLeadToCoinGeckoSolanaDistrict,
+  onOpenTokenCheckFromDialogue,
+  onOpenCoinGeckoRwaFromDialogue,
+  onOpenSolanaStoreFromDialogue,
 }) => {
   useNpcPortraitVersion();
   const [activeTab, setActiveTab] = useState<CitizenChatTab>('sesi_chat');
@@ -1348,6 +1359,73 @@ export const CitizenDialogueModal: React.FC<CitizenDialogueModalProps> = ({
                         </div>
                       );
                     })()}
+                  {namedNpcId === 'hana' && !isPhoneChat && districtTourMode && (
+                    <div
+                      className="pb-2 border-b border-white/10 space-y-1.5"
+                      data-hana-district-tour-actions="true"
+                    >
+                      <div className="text-[10.5px] font-medium text-emerald-200/90">
+                        {districtTourMode === 'intro'
+                          ? 'Quick tour actions — or chat freely with Hana below'
+                          : 'You arrived at North West Avenue — explore both pavilions'}
+                      </div>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {districtTourMode === 'intro' && onLeadToCoinGeckoSolanaDistrict && (
+                          <button
+                            type="button"
+                            data-hana-lead-district-btn="true"
+                            onClick={() => {
+                              soundEngine.playUiClick();
+                              onLeadToCoinGeckoSolanaDistrict();
+                            }}
+                            className="px-3 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-[11px] font-bold cursor-pointer transition-colors"
+                          >
+                            Lead the way, Hana!
+                          </button>
+                        )}
+                        {districtTourMode === 'intro' && onOpenTokenCheckFromDialogue && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              soundEngine.playUiClick();
+                              onOpenTokenCheckFromDialogue();
+                            }}
+                            className="px-3 py-1.5 rounded-lg bg-white/15 hover:bg-white/25 text-white border border-white/20 text-[11px] font-semibold cursor-pointer transition-colors"
+                          >
+                            Check a token first (3s)
+                          </button>
+                        )}
+                        {onOpenCoinGeckoRwaFromDialogue && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              soundEngine.playUiClick();
+                              onOpenCoinGeckoRwaFromDialogue();
+                            }}
+                            className={`px-3 py-1.5 rounded-lg text-[11px] font-bold cursor-pointer transition-colors ${
+                              districtTourMode === 'arrived'
+                                ? 'bg-emerald-500 hover:bg-emerald-400 text-slate-950'
+                                : 'bg-white/10 hover:bg-white/20 text-white/90 border border-white/15'
+                            }`}
+                          >
+                            CoinGecko RWA Pavilion (N-01)
+                          </button>
+                        )}
+                        {districtTourMode === 'arrived' && onOpenSolanaStoreFromDialogue && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              soundEngine.playUiClick();
+                              onOpenSolanaStoreFromDialogue();
+                            }}
+                            className="px-3 py-1.5 rounded-lg bg-indigo-500 hover:bg-indigo-400 text-white text-[11px] font-bold cursor-pointer transition-colors"
+                          >
+                            Solana Flagship Store (N-02)
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  )}
                   <div className="flex justify-end pt-0.5">
                     <button
                       type="button"

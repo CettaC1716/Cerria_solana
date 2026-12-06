@@ -561,7 +561,7 @@ export function buildNpcChatCapabilities(params: {
               : rideDecision?.reason === 'closeness_too_low'
                 ? 'not_close_enough'
                 : null,
-    canSitNow: inPerson && Boolean(togethernessState.hasFreeSeatNearby) && !isSittingNow,
+    canSitNow: !isMerchantOnDuty && inPerson && Boolean(togethernessState.hasFreeSeatNearby) && !isSittingNow,
     nearestSeatLabel: togethernessState.nearestFreeSeatLabel ?? null,
     isWalkingWithPlayer,
     isRidingWithPlayer,

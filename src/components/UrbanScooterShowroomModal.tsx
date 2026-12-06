@@ -32,7 +32,6 @@ import {
   respiteToUsd,
 } from '../lib/solanaConfig';
 import { fetchSolanaSimplePrices } from '../lib/coingecko';
-import { CoinGeckoAttributionBadge } from './CoinGeckoAttributionBadge';
 import { soundEngine } from '../game/audio';
 import { TabletDeviceMockupShell } from './TabletDeviceMockupShell';
 
@@ -590,7 +589,6 @@ export const UrbanScooterShowroomModal: React.FC<UrbanScooterShowroomModalProps>
                         ≈ ${respiteToUsd(selectedItem.priceRespite).toFixed(2)} USD ·{' '}
                         {respiteToSol(selectedItem.priceRespite, effectiveSolUsd).toFixed(4)} SOL
                       </span>
-                      <CoinGeckoAttributionBadge variant="coingecko" compact />
                     </div>
                   </div>
 

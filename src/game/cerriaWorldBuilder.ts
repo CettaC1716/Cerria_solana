@@ -35,6 +35,8 @@ import {
 import { computeScooterShopWorldColliders } from './cerriaUrbanScooterRules';
 import { computeRealEstateKioskWorldColliders } from './cerriaRealEstateKioskRules';
 import { computeFashionKioskWorldColliders } from './cerriaFashionKioskRules';
+import { computeWestPlazaHeroCubesColliders } from './cerriaWestPlazaHeroCubesBuilder';
+import { computeFlagshipPavilionsColliders } from './cerriaFlagshipPavilionsBuilder';
 
 export const MAP_STORAGE_KEY = 'blitz_arena_map_layout_v57';
 
@@ -702,6 +704,8 @@ export function buildStaticWorldStructuresList(params: {
     ...computeRealEstateKioskWorldColliders(),
     ...computeScooterShopWorldColliders(),
     ...computeFashionKioskWorldColliders(),
+    ...computeWestPlazaHeroCubesColliders(),
+    ...computeFlagshipPavilionsColliders(),
     { id: 'npc_merchant_kai', x: 85.8, z: 60.0, halfX: 0.52, halfZ: 0.52, rotY: 0, heightY: 3.85, mat: 'wood' },
     { id: 'lobby_parasol_table_n', x: -83.95, z: 13.31, halfX: +(1.62 * parasolRatio).toFixed(2), halfZ: +(1.62 * parasolRatio).toFixed(2), rotY: 0, heightY: +(6.2 * parasolRatio).toFixed(2), mat: 'wood' },
     { id: 'lobby_parasol_table_s', x: -83.95, z: 19.09, halfX: +(1.62 * parasolRatio).toFixed(2), halfZ: +(1.62 * parasolRatio).toFixed(2), rotY: 0, heightY: +(6.2 * parasolRatio).toFixed(2), mat: 'wood' },

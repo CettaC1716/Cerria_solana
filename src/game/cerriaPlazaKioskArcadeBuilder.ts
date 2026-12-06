@@ -100,7 +100,6 @@ const DOOR_TOP_Y = 3.74;
 let _cachedArcadeStuccoTex: THREE.Texture | null = null;
 let _cachedArcadeFanCobbleTex: THREE.Texture | null = null;
 let _cachedArcadeBronzeSealTex: THREE.Texture | null = null;
-let _cachedArcadeWarmTimberTex: THREE.Texture | null = null;
 let _cachedArcadeWarmSlateRoofTex: THREE.Texture | null = null;
 let _cachedFashionBoutiqueFasciaTex: THREE.Texture | null = null;
 let _cachedRealEstateFasciaTex: THREE.Texture | null = null;
@@ -173,45 +172,6 @@ function getArcadeStuccoTexture(): THREE.Texture {
   tex.wrapT = THREE.RepeatWrapping;
   tex.needsUpdate = true;
   _cachedArcadeStuccoTex = tex;
-  return tex;
-}
-
-function getArcadeWarmTimberPlankTexture(): THREE.Texture {
-  if (_cachedArcadeWarmTimberTex) return _cachedArcadeWarmTimberTex;
-  const { canvas, ctx } = makeCanvas(512, 512);
-  if (!ctx) {
-    _cachedArcadeWarmTimberTex = makeFallbackDataTex(206, 154, 102);
-    return _cachedArcadeWarmTimberTex;
-  }
-  ctx.fillStyle = '#cc955e';
-  ctx.fillRect(0, 0, 512, 512);
-  const plankTones = ['#d9a872', '#c18a54', '#e1b27c', '#b77f4b', '#cf9c66', '#c6905a'];
-  const rows = 8;
-  const rh = 512 / rows;
-  for (let r = 0; r < rows; r++) {
-    const py = r * rh;
-    ctx.fillStyle = plankTones[r % plankTones.length];
-    ctx.fillRect(0, py + 1, 512, rh - 2);
-    ctx.fillStyle = 'rgba(255, 244, 220, 0.22)';
-    ctx.fillRect(0, py + 1.5, 512, 3);
-    for (let g = 0; g < 10; g++) {
-      const gy = py + 5 + (g / 10) * (rh - 10);
-      ctx.strokeStyle = g % 3 === 0 ? 'rgba(132, 82, 38, 0.16)' : 'rgba(255, 238, 204, 0.17)';
-      ctx.lineWidth = 1.4;
-      ctx.beginPath();
-      ctx.moveTo(0, gy);
-      ctx.bezierCurveTo(170, gy + Math.sin(r + g) * 2.2, 340, gy - Math.cos(r + g) * 2.2, 512, gy);
-      ctx.stroke();
-    }
-    ctx.fillStyle = 'rgba(134, 86, 44, 0.26)';
-    ctx.fillRect(0, py + rh - 2.2, 512, 2.2);
-  }
-  const tex = new THREE.CanvasTexture(canvas as HTMLCanvasElement);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.wrapS = THREE.RepeatWrapping;
-  tex.wrapT = THREE.RepeatWrapping;
-  tex.needsUpdate = true;
-  _cachedArcadeWarmTimberTex = tex;
   return tex;
 }
 
@@ -496,8 +456,8 @@ function buildWoodenAFrameSign(
       signGrp,
       new THREE.PlaneGeometry(0.56, 0.82),
       '#ffffff',
-      [0, 0.55, panelZ + sideZ * 0.026],
-      sideZ > 0 ? [-tiltRad, 0, 0] : [tiltRad, Math.PI, 0],
+      [0, 0.54 + 0.027 * Math.sin(0.19), panelZ + sideZ * 0.027 * Math.cos(0.19)],
+      [-tiltRad, sideZ > 0 ? 0 : Math.PI, 0],
       0,
       faceTex,
       0.2,
@@ -539,7 +499,6 @@ export function buildPlazaCommercialArcade3D(
   const COL_BRONZE_FRAME = '#4a413a';
   const COL_STEEL_DOOR = '#6b675f';
   const COL_OAK_FLOOR = '#d4a672';
-  const COL_BENCH_GREEN = '#3e6649';
   const COL_CAST_IRON = '#3e4542';
   const COL_LED_WARM = '#ffefc2';
 
@@ -556,7 +515,6 @@ export function buildPlazaCommercialArcade3D(
   const stuccoTex = getArcadeStuccoTexture();
   const fanCobbleTex = getArcadeFanCobblestoneTexture();
   const bronzeSealTex = getArcadeBronzeMedallionTexture();
-  const warmTimberTex = opts.textures.timberTex ?? getArcadeWarmTimberPlankTexture();
   const warmSlateRoofTex = opts.textures.steelRoofTex ?? getArcadeWarmSlateRoofTexture();
 
   const partHelper: KioskPartHelper = {
@@ -1548,36 +1506,257 @@ export function buildPlazaCommercialArcade3D(
     arcadeGrp.add(opts.createPlazaFlowerPetalClusterInstanced(flowerSpecs, 'ArcadeHangingBasketFlowers'));
   }
 
-  // 1 Green Slatted Wood & Cast-Iron Civic Bench on Front-Left Cobblestone Walkway (`lx = -7.85, lz = 3.45`)
-  // Continuous S-swept TubeGeometry cast-iron end frames cradling RoundedBoxGeometry wood slats (zero floating slats!)
+  // 1 Vintage Park Bench on Front-Left Cobblestone Walkway (`lx = -7.85, lz = 3.45`)
+  // Identical to the city park Vintage Park Benches (BENCH_GOLDEN_SCALE = 1.58, cast-iron scrolled
+  // armrests & heart filigree `#3d4b42` + contoured honey-teak slats `#df9b52`, facing local +Z / East +X)
+  const BENCH_GOLDEN_SCALE = 1.58;
   const benchGrp = new THREE.Group();
   benchGrp.name = 'ArcadeFrontCivicBench';
   benchGrp.position.set(-7.85, 0.045, 3.45);
+  benchGrp.scale.setScalar(BENCH_GOLDEN_SCALE);
   arcadeGrp.add(benchGrp);
-  for (const bxSide of [-0.74, 0.74]) {
-    const legCradleCurve = new THREE.CatmullRomCurve3([
-      new THREE.Vector3(bxSide, 0.0, 0.22),
-      new THREE.Vector3(bxSide, 0.43, 0.22),
-      new THREE.Vector3(bxSide, 0.43, -0.20),
-      new THREE.Vector3(bxSide, 0.64, -0.23),
-      new THREE.Vector3(bxSide, 0.96, -0.28),
-    ]);
-    partHelper.addPart(benchGrp, new THREE.TubeGeometry(legCradleCurve, 18, 0.032, 8, false), COL_CAST_IRON, [0, 0, 0], [0, 0, 0], 0.005);
 
-    const armLoopCurve = new THREE.CatmullRomCurve3([
-      new THREE.Vector3(bxSide, 0.64, -0.23),
-      new THREE.Vector3(bxSide, 0.65, 0.16),
-      new THREE.Vector3(bxSide, 0.43, 0.22),
-    ]);
-    partHelper.addPart(benchGrp, new THREE.TubeGeometry(armLoopCurve, 12, 0.026, 8, false), COL_CAST_IRON, [0, 0, 0], [0, 0, 0], 0.005);
+  const COL_VINTAGE_IRON = '#3d4b42';
+  const COL_VINTAGE_IRON_DARK = '#2f3b34';
+  const COL_VINTAGE_IRON_HI = '#506357';
+  const COL_VINTAGE_TIMBER = '#df9b52';
+  const COL_VINTAGE_CREST = '#cf8940';
+
+  const addVintageBenchPart = (
+    geo: THREE.BufferGeometry,
+    colorHex: string,
+    pos: [number, number, number],
+    rot: [number, number, number] = [0, 0, 0],
+    toonStrokeWidth = 0.009,
+    castShad = true,
+  ) => {
+    const mesh = opts.addLobbyPart(benchGrp, geo, colorHex, pos, rot, 0);
+    mesh.castShadow = !opts.isSoftwareGl && castShad;
+    mesh.receiveShadow = !opts.isSoftwareGl;
+    if (toonStrokeWidth > 0) {
+      const stroke = opts.createBlitzStrokeMesh(geo, toonStrokeWidth);
+      if (stroke) mesh.add(stroke);
+    }
+    return mesh;
+  };
+
+  const addVintageCurvedIronBar = (
+    pts: [number, number, number][],
+    radius: number,
+    tubularSegments: number,
+    colorHex: string,
+    scaleX = 1.18,
+    toonStrokeWidth = 0.0075,
+  ) => {
+    const curve = new THREE.CatmullRomCurve3(
+      pts.map(([px, py, pz]) => new THREE.Vector3(px, py, pz)),
+      false,
+      'centripetal',
+      0.5,
+    );
+    const lowSegs = Math.max(8, Math.round(tubularSegments * 0.45));
+    const tubeGeo = new THREE.TubeGeometry(curve, lowSegs, radius, 6, false);
+    if (scaleX !== 1) {
+      const avgX = pts.reduce((acc, p) => acc + p[0], 0) / pts.length;
+      tubeGeo.translate(-avgX, 0, 0);
+      tubeGeo.scale(scaleX, 1, 1);
+      tubeGeo.translate(avgX, 0, 0);
+    }
+    addVintageBenchPart(tubeGeo, colorHex, [0, 0, 0], [0, 0, 0], toonStrokeWidth, false);
+  };
+
+  // Cast-Iron Scrolled End Frames (Left x = -1.00m & Right x = +1.00m)
+  for (const sideSign of [-1, 1]) {
+    const fx = sideSign * 1.00;
+    const flareOut = sideSign * 0.042;
+    const frontFootX = fx + flareOut;
+    const rearFootX = fx + flareOut;
+
+    addVintageBenchPart(
+      new THREE.CylinderGeometry(0.046, 0.058, 0.036, 6),
+      COL_VINTAGE_IRON_DARK,
+      [frontFootX, 0.018, 0.295],
+      [0, 0, 0],
+      0.007,
+      false,
+    );
+    addVintageBenchPart(
+      new THREE.CylinderGeometry(0.046, 0.058, 0.036, 6),
+      COL_VINTAGE_IRON_DARK,
+      [rearFootX, 0.018, -0.285],
+      [0, 0, 0],
+      0.007,
+      false,
+    );
+
+    addVintageCurvedIronBar(
+      [
+        [fx, 1.078, -0.352],
+        [fx, 1.148, -0.330],
+        [fx, 1.010, -0.268],
+        [fx, 0.710, -0.198],
+        [fx, 0.520, -0.120],
+        [fx, 0.504, 0.095],
+        [fx, 0.536, 0.278],
+        [fx, 0.468, 0.312],
+        [fx, 0.458, 0.272],
+      ],
+      0.028,
+      24,
+      COL_VINTAGE_IRON,
+      1.25,
+      0.0085,
+    );
+
+    addVintageCurvedIronBar(
+      [
+        [frontFootX, 0.025, 0.295],
+        [fx + flareOut * 0.5, 0.16, 0.252],
+        [fx, 0.36, 0.268],
+        [fx, 0.525, 0.255],
+      ],
+      0.029,
+      14,
+      COL_VINTAGE_IRON,
+      1.22,
+      0.0085,
+    );
+    addVintageCurvedIronBar(
+      [
+        [rearFootX, 0.025, -0.285],
+        [fx + flareOut * 0.5, 0.18, -0.228],
+        [fx, 0.38, -0.185],
+        [fx, 0.680, -0.196],
+      ],
+      0.029,
+      14,
+      COL_VINTAGE_IRON,
+      1.22,
+      0.0085,
+    );
+
+    addVintageCurvedIronBar(
+      [
+        [fx, 0.768, -0.212],
+        [fx, 0.788, 0.015],
+        [fx, 0.770, 0.238],
+        [fx, 0.715, 0.278],
+        [fx, 0.638, 0.188],
+        [fx, 0.728, 0.168],
+        [fx, 0.686, 0.224],
+      ],
+      0.026,
+      24,
+      COL_VINTAGE_IRON_HI,
+      1.25,
+      0.008,
+    );
+
+    addVintageCurvedIronBar(
+      [
+        [fx, 0.528, 0.245],
+        [fx, 0.642, 0.222],
+        [fx, 0.636, 0.115],
+        [fx, 0.748, -0.202],
+      ],
+      0.020,
+      14,
+      COL_VINTAGE_IRON,
+      1.18,
+      0.0065,
+    );
+
+    addVintageCurvedIronBar(
+      [
+        [fx + flareOut * 0.35, 0.155, 0.248],
+        [fx, 0.252, 0.025],
+        [fx + flareOut * 0.35, 0.155, -0.212],
+      ],
+      0.019,
+      12,
+      COL_VINTAGE_IRON_DARK,
+      1.18,
+      0.0065,
+    );
+    addVintageCurvedIronBar(
+      [
+        [fx, 0.252, 0.025],
+        [fx, 0.355, 0.092],
+        [fx, 0.455, 0.058],
+        [fx, 0.415, 0.025],
+      ],
+      0.016,
+      12,
+      COL_VINTAGE_IRON_HI,
+      1.15,
+      0.006,
+    );
+    addVintageCurvedIronBar(
+      [
+        [fx, 0.252, 0.025],
+        [fx, 0.355, -0.042],
+        [fx, 0.455, -0.008],
+        [fx, 0.415, 0.025],
+      ],
+      0.016,
+      12,
+      COL_VINTAGE_IRON_HI,
+      1.15,
+      0.006,
+    );
   }
-  const benchSeatSlatGeo = makeRoundedArcadeBox(1.78, 0.045, 0.11, 0.012);
-  for (const sz of [-0.14, 0.02, 0.18]) {
-    partHelper.addPart(benchGrp, benchSeatSlatGeo, COL_BENCH_GREEN, [0, 0.455, sz], [0, 0, 0], 0.006, warmTimberTex, 1.2);
+
+  // Contoured Honey-Teak Timber Seat & Backrest Slats + Bullnose & Crest Rail
+  const vintageSpanW = 2.04;
+  const vintageBullnoseGeo = new THREE.CylinderGeometry(0.028, 0.028, vintageSpanW, 8);
+  vintageBullnoseGeo.rotateZ(Math.PI / 2);
+  vintageBullnoseGeo.scale(1, 0.85, 1.25);
+  addVintageBenchPart(vintageBullnoseGeo, COL_VINTAGE_TIMBER, [0, 0.542, 0.282], [0.24, 0, 0], 0.0085, true);
+
+  const vintageSeatSlats: [number, number, number, number][] = [
+    [0.546, 0.212, 0.070, 0.12],
+    [0.532, 0.132, 0.076, 0.05],
+    [0.522, 0.048, 0.076, -0.01],
+    [0.524, -0.036, 0.076, -0.06],
+    [0.538, -0.118, 0.076, -0.12],
+  ];
+  for (const [sy, sz, sDepth, sPitch] of vintageSeatSlats) {
+    const slatGeo = new RoundedBoxGeometry(vintageSpanW, 0.034, sDepth, 1, 0.008);
+    addVintageBenchPart(slatGeo, COL_VINTAGE_TIMBER, [0, sy, sz], [sPitch, 0, 0], 0.0085, true);
   }
-  const benchBackSlatGeo = makeRoundedArcadeBox(1.78, 0.10, 0.045, 0.012);
-  for (const by of [0.64, 0.78, 0.92]) {
-    partHelper.addPart(benchGrp, benchBackSlatGeo, COL_BENCH_GREEN, [0, by, -0.23 - (by - 0.64) * 0.16], [-0.15, 0, 0], 0.006, warmTimberTex, 1.2);
+
+  const vintageBackSlats: [number, number, number, number][] = [
+    [0.665, -0.182, 0.094, -0.19],
+    [0.778, -0.208, 0.094, -0.22],
+    [0.892, -0.238, 0.094, -0.24],
+    [1.006, -0.270, 0.096, -0.26],
+  ];
+  for (const [by, bz, bHeight, bPitch] of vintageBackSlats) {
+    const bSlatGeo = new RoundedBoxGeometry(vintageSpanW, bHeight, 0.034, 1, 0.008);
+    addVintageBenchPart(bSlatGeo, COL_VINTAGE_TIMBER, [0, by, bz], [bPitch, 0, 0], 0.0085, true);
+  }
+
+  const vintageCrestGeo = new THREE.CylinderGeometry(0.030, 0.030, vintageSpanW + 0.02, 8);
+  vintageCrestGeo.rotateZ(Math.PI / 2);
+  vintageCrestGeo.scale(1, 0.95, 0.80);
+  addVintageBenchPart(vintageCrestGeo, COL_VINTAGE_CREST, [0, 1.088, -0.298], [-0.28, 0, 0], 0.0085, true);
+
+  // 3 Rear Cast-Iron Support Straps
+  for (const strapX of [-0.64, 0.0, 0.64]) {
+    addVintageCurvedIronBar(
+      [
+        [strapX, 0.518, 0.235],
+        [strapX, 0.502, -0.105],
+        [strapX, 0.565, -0.182],
+        [strapX, 0.895, -0.258],
+        [strapX, 1.095, -0.328],
+      ],
+      0.020,
+      12,
+      COL_VINTAGE_IRON,
+      1.35,
+      0.007,
+    );
   }
 
   // Tubular Steel U-Loop Scooter Charging Dock Rack in front of Bay 3 right window (`lx = +8.80, lz = 3.25`)

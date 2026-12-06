@@ -21,6 +21,7 @@ import {
   type ShopBuildingFormSpec,
 } from './cerriaCityRentalLotsRules';
 import type { QaShopLiveTelemetrySummary, QaShopRenderMode } from './qaDirectorMode';
+import { FLAGSHIP_RESERVED_LOT_IDS } from './cerriaFlagshipPavilionsBuilder';
 
 const LOT_SURFACE_Y = 0.09; // Matches URBAN_SIDEWALK_TOP_Y on the 4-sided commercial block plateau
 const BUILDING_PAVING_TOP_Y = 0.104;
@@ -94,6 +95,16 @@ export interface CityRentalLotsVisualController {
     timeSec?: number;
   }) => void;
   updateNightLighting: (nightFactor01: number, timeSec?: number) => void;
+  /**
+   * Mounts a real optimized Shop Building GLB + distinct architectural lot paving
+   * permanently into an external lot group (e.g. CoinGecko & Solana Flagship Pavilions),
+   * sharing the exact cached GLB templates, cel-shaded BlitzWorldMaterial, and night lighting.
+   */
+  mountPermanentShopGlbOnGroup: (
+    formId: ShopBuildingFormId,
+    targetGroup: THREE.Group,
+    onBillboardMatReady?: (billboardMat: THREE.MeshStandardMaterial) => void,
+  ) => void;
   getQaTelemetrySummary: () => QaShopLiveTelemetrySummary;
   dispose: () => void;
 }
@@ -527,9 +538,15 @@ function buildShopPerimeterAccentRig(
     if (norm) bucket.push(norm);
   };
 
-  const { centerX: cx, centerZ: cz, halfX: hx, halfZ: hz, heightY } = spec.wallColliderLocal;
+  const { centerX: cx, centerZ: cz, halfX: hx, halfZ: hz } = spec.wallColliderLocal;
   const soffitY = 3.58;
-  const corniceY = Math.max(5.2, Math.min(spec.heightM - 0.55, heightY - 0.45));
+  // Calibrated to each GLB's actual architectural roof-slab cornice (never using billboard heightY)
+  const corniceYByForm: Record<ShopBuildingFormId, number> = {
+    glass_corner_3story: 14.82,
+    canopy_storefront_2story: 11.42,
+    brick_rooftop_deck: 10.55,
+  };
+  const corniceY = corniceYByForm[spec.id];
   const frontZ = cz + hz + 0.045; // +0.025m proud of wall face with >=0.04m depth -> zero Z-fighting
   const rearZ = cz - hz - 0.045;
   const leftX = cx - hx - 0.045;
@@ -656,52 +673,6 @@ function buildShopPerimeterAccentRig(
     rig.add(apronMesh);
   }
 
-  // 5. Merged Soft Lower-Canopy, Bench & Flanking-Tree Warm Bounce Wrap (1 draw call, zero PointLights)
-  const lowerBounceGeos: THREE.BufferGeometry[] = [];
-  // Soft under-canopy soffit wash down onto benches & entry doors
-  pushGlowQuad(
-    lowerBounceGeos,
-    Math.min(18.0, hx * 2 + 2.4),
-    3.2,
-    cx,
-    soffitY - 0.14,
-    cz + hz + 1.35,
-    Math.PI * 0.5,
-    0,
-  );
-  // Gentle vertical warm light-wrap across front benches & lower storefront
-  pushGlowQuad(
-    lowerBounceGeos,
-    Math.min(18.4, hx * 2 + 2.2),
-    2.45,
-    cx,
-    1.28,
-    cz + hz + 1.25,
-    0,
-    0,
-  );
-  // Gentle flanking warm bounce glow touching adjacent tree trunks, lower foliage & side benches
-  for (const sideSign of [-1, 1] as const) {
-    pushGlowQuad(
-      lowerBounceGeos,
-      Math.min(15.0, hz * 1.75),
-      3.1,
-      cx + sideSign * (hx + 1.95),
-      1.62,
-      cz + 0.5,
-      0,
-      sideSign * Math.PI * 0.5,
-    );
-  }
-
-  const mergedLowerBounce = mergeBucketOrNull(lowerBounceGeos, disposables);
-  if (mergedLowerBounce) {
-    const bounceMesh = new THREE.Mesh(mergedLowerBounce, sharedMats.lowerBounceMat);
-    bounceMesh.name = `ShopLowerBounceGlow_${spec.id}`;
-    bounceMesh.renderOrder = 2;
-    rig.add(bounceMesh);
-  }
-
   return rig;
 }
 
@@ -718,6 +689,98 @@ interface SharedShopLightingMaterials {
   stonePlinthMat: THREE.MeshLambertMaterial;
   darkFrameMat: THREE.MeshLambertMaterial;
   woodDeckMat: THREE.MeshLambertMaterial;
+}
+
+interface AxisAlignedTrimBox {
+  minX: number;
+  maxX: number;
+  minY: number;
+  maxY: number;
+  minZ: number;
+  maxZ: number;
+}
+
+/**
+ * Exact scaled bounding boxes of the two built-in thin black angular sidewalk streetlamp
+ * poles inside `shop_glass_corner_3story.glb` (shaft/base + upper arm/luminaire head/lens),
+ * cleanly sparing the adjacent sidewalk kiosk (z <= 7.54) and all perimeter bollards.
+ */
+const GLASS_CORNER_EXCLUDED_LAMP_BOXES: readonly AxisAlignedTrimBox[] = [
+  // Front-left corner pole shaft & base pedestal
+  { minX: -8.75, maxX: -8.38, minY: 0.2, maxY: 5.7, minZ: 8.38, maxZ: 8.75 },
+  // Front-left corner pole angled arm, luminaire head & LED lens
+  { minX: -8.75, maxX: -6.8, minY: 5.15, maxY: 5.7, minZ: 7.62, maxZ: 8.75 },
+  // Right-side corner pole shaft & base pedestal
+  { minX: 8.38, maxX: 8.75, minY: 0.2, maxY: 5.7, minZ: 6.08, maxZ: 6.45 },
+  // Right-side corner pole angled arm, luminaire head & LED lens
+  { minX: 7.62, maxX: 8.75, minY: 5.15, maxY: 5.7, minZ: 4.52, maxZ: 6.45 },
+];
+
+function stripTrianglesInBoxes(
+  geo: THREE.BufferGeometry,
+  boxes: readonly AxisAlignedTrimBox[],
+): THREE.BufferGeometry | null {
+  const posAttr = geo.getAttribute('position') as THREE.BufferAttribute | undefined;
+  if (!posAttr || posAttr.count < 3) return geo;
+
+  const vertCount = posAttr.count;
+  const keepVert = new Uint8Array(vertCount);
+  let keptVertCount = 0;
+
+  const isInsideAnyBox = (x: number, y: number, z: number): boolean => {
+    for (let b = 0; b < boxes.length; b++) {
+      const box = boxes[b];
+      if (
+        x >= box.minX &&
+        x <= box.maxX &&
+        y >= box.minY &&
+        y <= box.maxY &&
+        z >= box.minZ &&
+        z <= box.maxZ
+      ) {
+        return true;
+      }
+    }
+    return false;
+  };
+
+  for (let i = 0; i + 2 < vertCount; i += 3) {
+    const inside0 = isInsideAnyBox(posAttr.getX(i), posAttr.getY(i), posAttr.getZ(i));
+    const inside1 = isInsideAnyBox(posAttr.getX(i + 1), posAttr.getY(i + 1), posAttr.getZ(i + 1));
+    const inside2 = isInsideAnyBox(posAttr.getX(i + 2), posAttr.getY(i + 2), posAttr.getZ(i + 2));
+    if (inside0 && inside1 && inside2) continue;
+    keepVert[i] = 1;
+    keepVert[i + 1] = 1;
+    keepVert[i + 2] = 1;
+    keptVertCount += 3;
+  }
+
+  if (keptVertCount === vertCount) return geo;
+  if (keptVertCount === 0) {
+    geo.dispose();
+    return null;
+  }
+
+  const filtered = new THREE.BufferGeometry();
+  const attrNames = Object.keys(geo.attributes);
+  for (let a = 0; a < attrNames.length; a++) {
+    const name = attrNames[a];
+    const attr = geo.getAttribute(name) as THREE.BufferAttribute;
+    const itemSize = attr.itemSize;
+    const src = attr.array as Float32Array;
+    const dst = new Float32Array(keptVertCount * itemSize);
+    let writeIdx = 0;
+    for (let i = 0; i < vertCount; i++) {
+      if (!keepVert[i]) continue;
+      const srcBase = i * itemSize;
+      for (let k = 0; k < itemSize; k++) {
+        dst[writeIdx++] = src[srcBase + k];
+      }
+    }
+    filtered.setAttribute(name, new THREE.BufferAttribute(dst, itemSize));
+  }
+  geo.dispose();
+  return filtered;
 }
 
 /**
@@ -791,7 +854,10 @@ function optimizeShopGlbTemplate(
       ) {
         hasBuiltInBillboardSpotlights = true;
       }
-      const norm = normalizeGeometryForMerge(mesh.geometry, bakedMatrix, { includeUv: false });
+      let norm = normalizeGeometryForMerge(mesh.geometry, bakedMatrix, { includeUv: false });
+      if (norm && formId === 'glass_corner_3story' && /light_lens/i.test(combinedName)) {
+        norm = stripTrianglesInBoxes(norm, GLASS_CORNER_EXCLUDED_LAMP_BOXES);
+      }
       if (norm) fixtureLampGeos.push(norm);
       return;
     }
@@ -819,6 +885,8 @@ function optimizeShopGlbTemplate(
     const stdMat = rawMat as THREE.MeshStandardMaterial;
     const mapTex = stdMat.map ?? null;
     const baseColor = stdMat.color ? stdMat.color.clone() : fallbackColor.clone();
+    const shouldStripCornerLamps =
+      formId === 'glass_corner_3story' && /dark_steel/i.test(combinedName);
 
     if (mapTex) {
       let bucket = texturedOpaqueBuckets.get(mapTex);
@@ -826,13 +894,19 @@ function optimizeShopGlbTemplate(
         bucket = { geos: [], color: baseColor };
         texturedOpaqueBuckets.set(mapTex, bucket);
       }
-      const norm = normalizeGeometryForMerge(mesh.geometry, bakedMatrix, { includeUv: true });
+      let norm = normalizeGeometryForMerge(mesh.geometry, bakedMatrix, { includeUv: true });
+      if (norm && shouldStripCornerLamps) {
+        norm = stripTrianglesInBoxes(norm, GLASS_CORNER_EXCLUDED_LAMP_BOXES);
+      }
       if (norm) bucket.geos.push(norm);
     } else {
-      const norm = normalizeGeometryForMerge(mesh.geometry, bakedMatrix, {
+      let norm = normalizeGeometryForMerge(mesh.geometry, bakedMatrix, {
         includeUv: false,
         vertexColor: baseColor,
       });
+      if (norm && shouldStripCornerLamps) {
+        norm = stripTrianglesInBoxes(norm, GLASS_CORNER_EXCLUDED_LAMP_BOXES);
+      }
       if (norm) untexturedOpaqueGeos.push(norm);
     }
   });
@@ -1470,9 +1544,9 @@ export function buildCityRentalLotsVisuals(options?: {
     showcaseGlassMat: regMat(
       new THREE.MeshStandardMaterial({
         color: new THREE.Color('#c8e4f4'),
-        emissive: new THREE.Color('#ffbe55'),
+        emissive: new THREE.Color('#d97706'),
         emissiveIntensity: 0.0,
-        roughness: 0.14,
+        roughness: 0.16,
         metalness: 0.12,
         transparent: true,
         opacity: 0.44,
@@ -1482,7 +1556,7 @@ export function buildCityRentalLotsVisuals(options?: {
     upperWindowMat: regMat(
       new THREE.MeshStandardMaterial({
         color: new THREE.Color('#3b4c63'),
-        emissive: new THREE.Color('#f7ad3b'),
+        emissive: new THREE.Color('#d97706'),
         emissiveIntensity: 0.0,
         roughness: 0.22,
         metalness: 0.1,
@@ -1500,18 +1574,17 @@ export function buildCityRentalLotsVisuals(options?: {
     fixtureLampMat: regMat(
       new THREE.MeshStandardMaterial({
         color: new THREE.Color('#e2e8f0'),
-        emissive: new THREE.Color('#ffe4a0'),
+        emissive: new THREE.Color('#ffcf70'),
         emissiveIntensity: 0.0,
         roughness: 0.25,
         metalness: 0.0,
-        toneMapped: false,
       }),
     ),
     lampHousingMat: regMat(new THREE.MeshLambertMaterial({ color: '#1e2430' })),
     billboardWashMat: regMat(
       new THREE.MeshBasicMaterial({
         map: billboardWashTex,
-        color: new THREE.Color('#ffe5ad'),
+        color: new THREE.Color('#f7c66a'),
         transparent: true,
         opacity: 0.0,
         blending: THREE.AdditiveBlending,
@@ -1520,25 +1593,23 @@ export function buildCityRentalLotsVisuals(options?: {
         polygonOffset: true,
         polygonOffsetFactor: -1,
         polygonOffsetUnits: -2,
-        toneMapped: false,
       }),
     ),
     billboardHaloMat: regMat(
       new THREE.MeshBasicMaterial({
         map: softWarmGlowTex,
-        color: new THREE.Color('#ffdf96'),
+        color: new THREE.Color('#f5b952'),
         transparent: true,
         opacity: 0.0,
         blending: THREE.AdditiveBlending,
         depthWrite: false,
         side: THREE.DoubleSide,
-        toneMapped: false,
       }),
     ),
     perimeterWashMat: regMat(
       new THREE.MeshBasicMaterial({
         map: softWarmGlowTex,
-        color: new THREE.Color('#ffd37c'),
+        color: new THREE.Color('#e59a34'),
         transparent: true,
         opacity: 0.0,
         blending: THREE.AdditiveBlending,
@@ -1547,19 +1618,17 @@ export function buildCityRentalLotsVisuals(options?: {
         polygonOffset: true,
         polygonOffsetFactor: -1,
         polygonOffsetUnits: -2,
-        toneMapped: false,
       }),
     ),
     lowerBounceMat: regMat(
       new THREE.MeshBasicMaterial({
         map: softWarmGlowTex,
-        color: new THREE.Color('#ffcf78'),
+        color: new THREE.Color('#e59a34'),
         transparent: true,
         opacity: 0.0,
         blending: THREE.AdditiveBlending,
         depthWrite: false,
         side: THREE.DoubleSide,
-        toneMapped: false,
       }),
     ),
     stonePlinthMat: regMat(new THREE.MeshLambertMaterial({ color: '#94a3b8' })),
@@ -1686,17 +1755,18 @@ export function buildCityRentalLotsVisuals(options?: {
   let lastPreviewAllBuildings = false;
   let lastDebugShopBounds3D = false;
   let lastNightFactor01 = 0;
+  const permanentBillboardMats: THREE.MeshStandardMaterial[] = [];
 
   // Scratch colors for zero-allocation night lighting updates
   const tmpShowcaseColor = new THREE.Color();
   const tmpUpperColor = new THREE.Color();
   const tmpLampColor = new THREE.Color();
   const DAY_SHOWCASE_COLOR = new THREE.Color('#c8e4f4');
-  const NIGHT_SHOWCASE_COLOR = new THREE.Color('#ffe9bd');
+  const NIGHT_SHOWCASE_COLOR = new THREE.Color('#c4741d');
   const DAY_UPPER_COLOR = new THREE.Color('#3b4c63');
-  const NIGHT_UPPER_COLOR = new THREE.Color('#ffda96');
+  const NIGHT_UPPER_COLOR = new THREE.Color('#b56618');
   const DAY_LAMP_COLOR = new THREE.Color('#d8e0ea');
-  const NIGHT_LAMP_COLOR = new THREE.Color('#fff5d4');
+  const NIGHT_LAMP_COLOR = new THREE.Color('#ffdf96');
 
   const lotNodes: CityRentalLotNodeController[] = [];
   const hitProxyMeshes: THREE.Mesh[] = [];
@@ -2012,32 +2082,32 @@ export function buildCityRentalLotsVisuals(options?: {
     const n = rawN > 0.05 ? rawN : 0;
     lastNightFactor01 = n;
 
-    // 1. Storefront & Showcase Display Windows (clean daytime glass -> warm inviting golden glow at night)
+    // 1. Storefront & Showcase Display Windows (clean daytime glass -> rich warm amber glow at night without milky ACES washout)
     tmpShowcaseColor.copy(DAY_SHOWCASE_COLOR).lerp(NIGHT_SHOWCASE_COLOR, n);
     sharedShopMats.showcaseGlassMat.color.copy(tmpShowcaseColor);
-    sharedShopMats.showcaseGlassMat.emissiveIntensity = n * 1.32;
-    sharedShopMats.showcaseGlassMat.opacity = 0.44 + n * 0.42;
+    sharedShopMats.showcaseGlassMat.emissiveIntensity = n * 0.54;
+    sharedShopMats.showcaseGlassMat.opacity = 0.44 + n * 0.24;
 
     // 2. Upper Floor Showcase Windows
     tmpUpperColor.copy(DAY_UPPER_COLOR).lerp(NIGHT_UPPER_COLOR, n);
     sharedShopMats.upperWindowMat.color.copy(tmpUpperColor);
-    sharedShopMats.upperWindowMat.emissiveIntensity = n * 1.02;
+    sharedShopMats.upperWindowMat.emissiveIntensity = n * 0.5;
 
     // 3. Overhead Billboard Spotlight Bulbs, Perimeter Soffit LEDs, Cornice Trim & Wall Sconces
     tmpLampColor.copy(DAY_LAMP_COLOR).lerp(NIGHT_LAMP_COLOR, n);
     sharedShopMats.fixtureLampMat.color.copy(tmpLampColor);
-    sharedShopMats.fixtureLampMat.emissiveIntensity = n * 2.15;
+    sharedShopMats.fixtureLampMat.emissiveIntensity = n * 1.35;
 
-    // 4. Downward Overhead Billboard Spotlight Light-Wash, Lamp Halos, Ground Pools & Lower Bounce Wrap (0 daytime overdraw)
+    // 4. Subtle Overhead Billboard Spotlight Wash, Lamp Halos & Ground Spill (no milky white fog veil)
     const fxVisible = n > 0.02;
-    sharedShopMats.billboardWashMat.opacity = n * 0.68;
+    sharedShopMats.billboardWashMat.opacity = n * 0.34;
     sharedShopMats.billboardWashMat.visible = fxVisible;
-    sharedShopMats.billboardHaloMat.opacity = n * 0.78;
+    sharedShopMats.billboardHaloMat.opacity = n * 0.38;
     sharedShopMats.billboardHaloMat.visible = fxVisible;
-    sharedShopMats.perimeterWashMat.opacity = n * 0.62;
+    sharedShopMats.perimeterWashMat.opacity = n * 0.14;
     sharedShopMats.perimeterWashMat.visible = fxVisible;
-    sharedShopMats.lowerBounceMat.opacity = n * 0.24;
-    sharedShopMats.lowerBounceMat.visible = fxVisible;
+    sharedShopMats.lowerBounceMat.opacity = 0;
+    sharedShopMats.lowerBounceMat.visible = false;
 
     // 5. Active Rooftop Billboard Faces (crisp backlit legibility by day + spotlight vibrancy at night)
     const bbEmissive = 0.78 + n * 0.52;
@@ -2046,6 +2116,59 @@ export function buildCityRentalLotsVisuals(options?: {
       for (let m = 0; m < mats.length; m++) {
         mats[m].emissiveIntensity = bbEmissive;
       }
+    }
+    for (let m = 0; m < permanentBillboardMats.length; m++) {
+      permanentBillboardMats[m].emissiveIntensity = bbEmissive;
+    }
+  };
+
+  const mountPermanentShopGlbOnGroup: CityRentalLotsVisualController['mountPermanentShopGlbOnGroup'] = (
+    formId,
+    targetGroup,
+    onBillboardMatReady,
+  ) => {
+    const pavingMesh = new THREE.Mesh(lotPavingGeo, lotPavingMatByForm[formId]);
+    pavingMesh.name = `PermanentFlagshipPaving_${formId}`;
+    pavingMesh.position.set(0, BUILDING_PAVING_TOP_Y - 0.022, 0);
+    pavingMesh.receiveShadow = true;
+    targetGroup.add(pavingMesh);
+
+    const attachClone = (template: THREE.Group) => {
+      if (disposed) return;
+      const clone = template.clone(true);
+      clone.position.set(0, 0, STANDARD_SHOP_FOOTPRINT_SPEC.localDepthOffsetTowardRearM);
+      let clonedBillboardMat: THREE.MeshStandardMaterial | null = null;
+      clone.traverse((obj) => {
+        const mesh = obj as THREE.Mesh;
+        if (
+          mesh.isMesh &&
+          (mesh.name === SHOP_BILLBOARD_MESH_SPEC.meshName ||
+            (mesh.material as THREE.Material | undefined)?.name ===
+              SHOP_BILLBOARD_MESH_SPEC.materialName)
+        ) {
+          const clonedMat = (mesh.material as THREE.MeshStandardMaterial).clone();
+          clonedMat.emissiveIntensity = 0.78 + lastNightFactor01 * 0.52;
+          disposables.push(clonedMat);
+          permanentBillboardMats.push(clonedMat);
+          mesh.material = clonedMat;
+          clonedBillboardMat = clonedMat;
+        }
+      });
+      targetGroup.add(clone);
+      if (clonedBillboardMat && onBillboardMatReady) {
+        onBillboardMatReady(clonedBillboardMat);
+      }
+    };
+
+    const cachedTemplate = resolvedGlbTemplates.get(formId);
+    if (cachedTemplate) {
+      attachClone(cachedTemplate);
+    } else {
+      void loadShopGlbTemplate(formId).then((template) => {
+        if (template && !disposed) {
+          attachClone(template);
+        }
+      });
     }
   };
 
@@ -2071,6 +2194,11 @@ export function buildCityRentalLotsVisuals(options?: {
     for (let i = 0; i < lotNodes.length; i++) {
       const node = lotNodes[i];
       const st = resolvedStates[i];
+      if (FLAGSHIP_RESERVED_LOT_IDS.has(node.spec.slotId) && !lastPreviewAllBuildings) {
+        node.lotRoot.visible = false;
+        node.emptyMarkerGroup.visible = false;
+        continue;
+      }
       node.lotRoot.visible = st.isVisibleInWorld;
       if (!st.isVisibleInWorld) continue;
 
@@ -2288,6 +2416,7 @@ export function buildCityRentalLotsVisuals(options?: {
     hitProxyMeshes,
     sync,
     updateNightLighting,
+    mountPermanentShopGlbOnGroup,
     getQaTelemetrySummary,
     dispose,
   };

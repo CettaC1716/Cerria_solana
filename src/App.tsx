@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback, useRef, useMemo, lazy, Suspense, type ComponentProps, type ComponentType } from 'react';
 import { useSafePrivy, useSafePrivyLogin } from './lib/privyAuthBridge';
 import { CERRIA_CITY_NAME, CERRIA_OFFICIAL_TICKER } from './lib/cerriaBrand';
-import { SOLANA_WORDMARK_DATA_URI } from './assets/solanaBrandAssets';
+import { SOLANA_MARK_PATHS } from './assets/solanaBrandAssets';
 import { isWalletPinSessionUnlocked } from './lib/walletPinLock';
 import {
   ChevronLeft,
@@ -468,6 +468,21 @@ const GlasshouseCafeSlotModal = lazyDeferredModal(
   'GlasshouseCafeSlotModal',
   (p) => Boolean(p.isOpen),
 );
+const CoinGeckoRwaPavilionModal = lazyDeferredModal(
+  () => import('./components/CoinGeckoRwaPavilionModal'),
+  'CoinGeckoRwaPavilionModal',
+  (p) => Boolean(p.isOpen),
+);
+const SolanaFlagshipStoreModal = lazyDeferredModal(
+  () => import('./components/SolanaFlagshipStoreModal'),
+  'SolanaFlagshipStoreModal',
+  (p) => Boolean(p.isOpen),
+);
+const WhatsNewReadMeModal = lazyDeferredModal(
+  () => import('./components/WhatsNewReadMeModal'),
+  'WhatsNewReadMeModal',
+  (p) => Boolean(p.isOpen),
+);
 import type { ArcadeSlotEvaluation } from './game/cerriaArcadeSlots';
 const DailyMissionsModal = lazyDeferredModal(
   () => import('./components/DailyMissionsModal'),
@@ -755,6 +770,12 @@ import {
   resetHanaOnboardingTourCompleted,
   type HanaOnboardingTourPhase,
 } from './components/HanaOnboardingTourOverlay';
+import { HanaDistrictFlyoverOverlay } from './components/HanaDistrictFlyoverOverlay';
+import {
+  DISTRICT_NARRATION_SHOP_CATALOG_PREVIEW_SEC,
+  DISTRICT_NARRATION_STOREFRONT_PREVIEW_SEC,
+  type DistrictFlyoverInteractivePhase,
+} from './game/cerriaDistrictFlyover';
 import { KaiSmartphoneCallOverlay } from './components/KaiSmartphoneCallOverlay';
 import {
   CerriaAnnouncementBanner,
@@ -4164,6 +4185,28 @@ export default function App() {
   const [isTargetMenuExpanded, setIsTargetMenuExpanded] = useState<boolean>(false);
   const [selectedTargetPinId, setSelectedTargetPinId] = useState<string | null>(null);
   const [isPinTargetPopupOpen, setIsPinTargetPopupOpen] = useState<boolean>(false);
+  const [isHeroCubesRadialMenuOpen, setIsHeroCubesRadialMenuOpen] = useState<boolean>(false);
+  const [activeFlagshipPavilionModal, setActiveFlagshipPavilionModal] = useState<
+    'none' | 'coingecko_rwa' | 'solana_store' | 'whats_new_readme'
+  >('none');
+  const [districtFlyoverUi, setDistrictFlyoverUi] = useState<{
+    active: boolean;
+    phase: DistrictFlyoverInteractivePhase;
+    stepIndex: number;
+    caption: string;
+    progress01: number;
+  } | null>(null);
+  const [flyoverPreviewStage, setFlyoverPreviewStage] = useState<
+    'none' | 'shop_catalog' | 'building_storefront'
+  >('none');
+  const wasAutoOpenedCatalogForFlyoverRef = useRef<boolean>(false);
+  const [hanaDistrictTourMode, setHanaDistrictTourMode] = useState<'intro' | 'arrived' | null>(null);
+  const [npcLeadProgressUi, setNpcLeadProgressUi] = useState<{
+    active: boolean;
+    npcName: string;
+    label: string;
+    distanceM: number;
+  } | null>(null);
   const [activeTeleportKioskModal, setActiveTeleportKioskModal] = useState<
     'none' | CityTransitStationId
   >('none');
@@ -4289,6 +4332,15 @@ export default function App() {
         if (solRow && Number.isFinite(solRow.current_price) && solRow.current_price > 0) {
           setLiveSolUsdPrice(solRow.current_price);
         }
+        window.dispatchEvent(
+          new CustomEvent('flagship-billboard-live-prices', {
+            detail: rows.slice(0, 4).map((r) => ({
+              symbol: r.symbol.toUpperCase(),
+              priceUsd: r.current_price,
+              change24h: r.price_change_percentage_24h,
+            })),
+          }),
+        );
       })
       .catch(() => {
         // Keep default mood
@@ -5090,7 +5142,7 @@ export default function App() {
       setActiveCafeModal('none');
       setGuestLockedPrompt('Sign in with Google or a Solana Wallet to work a shift or order at Glasshouse Cafe.');
     }
-    if (activeDistrictPlazaCatalog !== null) {
+    if (activeDistrictPlazaCatalog !== null && !wasAutoOpenedCatalogForFlyoverRef.current) {
       setActiveDistrictPlazaCatalog(null);
       setGuestLockedPrompt('Sign in with Google or a Solana Wallet to shop and own items in the City Catalog.');
     }
@@ -6088,11 +6140,36 @@ export default function App() {
     };
     const onOpenCitizenDialogue = (ev: Event) => {
       const detail = (
-        ev as CustomEvent<{ citizenId?: string; arrivalPlaceLabel?: string }>
+        ev as CustomEvent<{
+          citizenId?: string;
+          arrivalPlaceLabel?: string;
+          districtTourIntro?: boolean;
+          districtArrivalReady?: boolean;
+        }>
       ).detail;
       const rawCid = detail?.citizenId;
       const arrivalLabel = detail?.arrivalPlaceLabel?.trim();
-      if (rawCid && arrivalLabel) {
+      const isDistrictIntro = Boolean(detail?.districtTourIntro);
+      const isDistrictArrival =
+        Boolean(detail?.districtArrivalReady) ||
+        (Boolean(arrivalLabel) && arrivalLabel?.toLowerCase().includes('coingecko'));
+
+      if (rawCid && isDistrictIntro) {
+        const canonical = resolveCanonicalCitizenId(rawCid);
+        if (canonical) {
+          const solSnapshot =
+            liveSolUsdPrice > 0 ? ` (SOL is trading around $${liveSolUsdPrice.toFixed(2)} live on CoinGecko)` : '';
+          appendNpcChatTurns(dailyMissionsAccountRef.current, canonical, [
+            {
+              role: 'npc',
+              text:
+                `Hey! Those two glowing pavilions up on North West Avenue are our new CoinGecko RWA Pavilion and Solana Flagship Store${solSnapshot}. ` +
+                `You can explore tokenized gold & US treasuries with live CoinGecko data, or buy digital collectibles paying with any Solana token! Want me to lead the way there?`,
+            },
+          ]);
+        }
+        setHanaDistrictTourMode('intro');
+      } else if (rawCid && arrivalLabel) {
         const canonical = resolveCanonicalCitizenId(rawCid);
         if (canonical) {
           const prevTranscript = loadNpcChatTranscript(dailyMissionsAccountRef.current, canonical);
@@ -6101,18 +6178,24 @@ export default function App() {
             .slice(-3)
             .map((t) => t.text);
           const useIndo = isLikelyIndonesianChatInput('', recentPlayerTexts);
-          const arrivalLine = useIndo
-            ? `Nah, kita udah sampai di ${arrivalLabel}! Mau lanjut ngapain nih?`
-            : `Here we are at ${arrivalLabel}! What do you feel like doing next?`;
+          const arrivalLine = isDistrictArrival
+            ? `Here we are at the CoinGecko & Solana District! Lot N-01 on the left is the CoinGecko RWA Pavilion, and Lot N-02 right next to it is the Solana Pay-With-Any-Token Store. Tap either one to step inside!`
+            : useIndo
+              ? `Nah, kita udah sampai di ${arrivalLabel}! Mau lanjut ngapain nih?`
+              : `Here we are at ${arrivalLabel}! What do you feel like doing next?`;
           appendNpcChatTurns(dailyMissionsAccountRef.current, canonical, [
             { role: 'npc', text: arrivalLine },
           ]);
         }
+        setHanaDistrictTourMode(isDistrictArrival ? 'arrived' : null);
+      } else {
+        setHanaDistrictTourMode(null);
       }
       openCitizenDialogueForId(rawCid);
     };
     const onCloseCitizenDialogue = () => {
       setIsCitizenDialogueOpen(false);
+      setHanaDistrictTourMode(null);
     };
     const onOpenHouseInterior = (ev: Event) => {
       // The permanent Model Estate showcase plot is registered as claimed by a
@@ -6668,9 +6751,99 @@ export default function App() {
         }
       }
     };
+    const onOpenHeroCubesRadialMenu = () => {
+      setIsPinTargetPopupOpen(false);
+      setIsCafeRotaMenuExpanded(false);
+      setIsHeroCubesRadialMenuOpen(true);
+    };
+    const onOpenFlagshipPavilionModal = (ev: Event) => {
+      const pav = (
+        ev as CustomEvent<{ pavilion?: 'coingecko_rwa' | 'solana_store' }>
+      ).detail?.pavilion;
+      if (pav === 'coingecko_rwa' || pav === 'solana_store') {
+        setIsHeroCubesRadialMenuOpen(false);
+        setIsCitizenDialogueOpen(false);
+        setActiveFlagshipPavilionModal(pav);
+      }
+    };
+    const onDistrictFlyoverState = (ev: Event) => {
+      const d = (
+        ev as CustomEvent<{
+          active?: boolean;
+          phase?: DistrictFlyoverInteractivePhase | 'done';
+          stepIndex?: number;
+          caption?: string;
+          progress01?: number;
+        }>
+      ).detail;
+      if (d?.active) {
+        setIsHeroCubesRadialMenuOpen(false);
+        const phase: DistrictFlyoverInteractivePhase =
+          d.phase === 'narrating' ||
+          d.phase === 'swoop_to_catalog' ||
+          d.phase === 'catalog_preview' ||
+          d.phase === 'return_to_player'
+            ? d.phase
+            : 'lift_and_glide';
+        if (phase === 'return_to_player') {
+          setFlyoverPreviewStage('none');
+          if (wasAutoOpenedCatalogForFlyoverRef.current) {
+            wasAutoOpenedCatalogForFlyoverRef.current = false;
+            setActiveDistrictPlazaCatalog(null);
+          }
+        }
+        setDistrictFlyoverUi({
+          active: true,
+          phase,
+          stepIndex: typeof d.stepIndex === 'number' ? d.stepIndex : 0,
+          caption: d.caption ?? 'Commercial Shop Lots',
+          progress01: typeof d.progress01 === 'number' ? d.progress01 : 0,
+        });
+      } else {
+        setFlyoverPreviewStage('none');
+        if (wasAutoOpenedCatalogForFlyoverRef.current) {
+          wasAutoOpenedCatalogForFlyoverRef.current = false;
+          setActiveDistrictPlazaCatalog(null);
+        }
+        setDistrictFlyoverUi(null);
+      }
+    };
+    const onNpcLeadProgress = (ev: Event) => {
+      const d = (
+        ev as CustomEvent<{
+          active?: boolean;
+          npcName?: string;
+          label?: string;
+          distanceM?: number;
+        }>
+      ).detail;
+      if (d?.active) {
+        setNpcLeadProgressUi({
+          active: true,
+          npcName: d.npcName ?? 'Hana',
+          label: d.label ?? 'CoinGecko & Solana District',
+          distanceM: typeof d.distanceM === 'number' ? d.distanceM : 0,
+        });
+      } else {
+        setNpcLeadProgressUi(null);
+      }
+    };
+    const onWestPlazaKioskDexArrived = () => {
+      setIsDexModalOpen(true);
+    };
+    window.addEventListener('open-hero-cubes-radial-menu', onOpenHeroCubesRadialMenu);
+    window.addEventListener('open-flagship-pavilion-modal', onOpenFlagshipPavilionModal);
+    window.addEventListener('district-flyover-state', onDistrictFlyoverState);
+    window.addEventListener('west-plaza-kiosk-dex-arrived', onWestPlazaKioskDexArrived);
+    window.addEventListener('npc-lead-progress', onNpcLeadProgress);
     window.addEventListener('scooter-dismounted', onScooterDismounted);
     window.addEventListener('scooter-mounted', onScooterMounted);
     return () => {
+      window.removeEventListener('open-hero-cubes-radial-menu', onOpenHeroCubesRadialMenu);
+      window.removeEventListener('open-flagship-pavilion-modal', onOpenFlagshipPavilionModal);
+      window.removeEventListener('district-flyover-state', onDistrictFlyoverState);
+      window.removeEventListener('west-plaza-kiosk-dex-arrived', onWestPlazaKioskDexArrived);
+      window.removeEventListener('npc-lead-progress', onNpcLeadProgress);
       window.removeEventListener('toggle-kiosk-ui', onToggleKiosk);
       window.removeEventListener('close-kiosk-ui', onCloseKiosk);
       window.removeEventListener('open-npc-merchant-ui', onOpenNpcMerchant);
@@ -6723,6 +6896,47 @@ export default function App() {
       window.removeEventListener('scooter-mounted', onScooterMounted);
     };
   }, [openMerchantInChatSession, openCitizenDialogueForId]);
+
+  // Kick off the two-stage auto-preview (Shop Buildings Catalog -> Building's Own Storefront Modal)
+  useEffect(() => {
+    if (!districtFlyoverUi?.active || districtFlyoverUi.phase !== 'catalog_preview') {
+      setFlyoverPreviewStage('none');
+      return;
+    }
+    setFlyoverPreviewStage('shop_catalog');
+  }, [districtFlyoverUi?.active, districtFlyoverUi?.phase]);
+
+  // Drive Stage 1 (West Plaza Shop Buildings Catalog) -> Stage 2 (Lot N-06 Building Storefront Modal) -> Return
+  useEffect(() => {
+    if (flyoverPreviewStage === 'shop_catalog') {
+      wasAutoOpenedCatalogForFlyoverRef.current = true;
+      openWestPlazaCatalog('shop_buildings');
+      const timer = window.setTimeout(() => {
+        if (wasAutoOpenedCatalogForFlyoverRef.current) {
+          wasAutoOpenedCatalogForFlyoverRef.current = false;
+          setActiveDistrictPlazaCatalog(null);
+        }
+        setFlyoverPreviewStage('building_storefront');
+      }, Math.round(DISTRICT_NARRATION_SHOP_CATALOG_PREVIEW_SEC * 1000));
+      return () => {
+        window.clearTimeout(timer);
+      };
+    }
+    if (flyoverPreviewStage === 'building_storefront') {
+      window.dispatchEvent(new CustomEvent('wardrobe-studio-pause', { detail: { paused: true } }));
+      const timer = window.setTimeout(() => {
+        setFlyoverPreviewStage('none');
+        window.dispatchEvent(
+          new CustomEvent('wardrobe-studio-pause', { detail: { paused: false } }),
+        );
+        window.dispatchEvent(new CustomEvent('district-flyover-catalog-closed'));
+      }, Math.round(DISTRICT_NARRATION_STOREFRONT_PREVIEW_SEC * 1000));
+      return () => {
+        window.clearTimeout(timer);
+      };
+    }
+    return undefined;
+  }, [flyoverPreviewStage, openWestPlazaCatalog]);
 
   useEffect(() => {
     if (missionGuideRef.current) return;
@@ -8500,30 +8714,61 @@ export default function App() {
   const handleArcadeSlotDebitStake = useCallback(
     (betCerbuck: number): { ok: boolean; message: string } => {
       const safeBet = Math.max(0, Math.floor(betCerbuck));
-      if (safeBet < 2 || hudRef.current.gold < safeBet) {
-        return { ok: false, message: `Need ${safeBet} CerBucks to spin.` };
+      if (safeBet < 1) {
+        return { ok: false, message: 'Minimum bet is 1 CerBuck.' };
       }
-      const nextCerbuck = Math.max(0, hudRef.current.gold - safeBet);
-      dispatchBuddyAction(`adjustPlayerCerbuck:${-safeBet}`);
-      setHud((prev) => ({ ...prev, gold: nextCerbuck }));
-      const account = hudRef.current.nearWalletId || '';
-      if (account) {
-        void syncPlayerBalancesToSupabase({
-          nearAccountId: account,
-          cerbuckBalance: nextCerbuck,
-          cercoinBalance,
-          respiteBalance,
-        });
+      const realCerbuck = Math.max(0, Math.floor(hudRef.current.gold));
+      const qaBonus =
+        qaDirectorAvailable && qaDirectorState.enabled
+          ? Math.max(0, Math.floor(qaDirectorState.qaBonusCerbuck))
+          : 0;
+      const availableCerbuck = realCerbuck + qaBonus;
+      if (availableCerbuck < safeBet) {
+        return {
+          ok: false,
+          message: `Need ${safeBet} CerBucks (Balance: ${availableCerbuck} CB).`,
+        };
+      }
+      const fromReal = Math.min(realCerbuck, safeBet);
+      const fromQaBonus = safeBet - fromReal;
+      if (fromReal > 0) {
+        const nextCerbuck = Math.max(0, realCerbuck - fromReal);
+        hudRef.current = { ...hudRef.current, gold: nextCerbuck };
+        dispatchBuddyAction(`adjustPlayerCerbuck:${-fromReal}`);
+        setHud((prev) => ({ ...prev, gold: nextCerbuck }));
+        const account = hudRef.current.nearWalletId || '';
+        if (account) {
+          void syncPlayerBalancesToSupabase({
+            nearAccountId: account,
+            cerbuckBalance: nextCerbuck,
+            cercoinBalance,
+            respiteBalance,
+          });
+        }
+      }
+      if (fromQaBonus > 0) {
+        setQaDirectorState((prev) => ({
+          ...prev,
+          qaBonusCerbuck: Math.max(0, prev.qaBonusCerbuck - fromQaBonus),
+        }));
       }
       return { ok: true, message: `Staked ${safeBet} CerBucks` };
     },
-    [dispatchBuddyAction, cercoinBalance, respiteBalance],
+    [
+      dispatchBuddyAction,
+      cercoinBalance,
+      respiteBalance,
+      qaDirectorAvailable,
+      qaDirectorState.enabled,
+      qaDirectorState.qaBonusCerbuck,
+    ],
   );
 
   const handleArcadeSlotSettleSpin = useCallback(
     (evaluation: ArcadeSlotEvaluation) => {
       if (evaluation.payoutCerbuck > 0) {
-        const nextCerbuck = hudRef.current.gold + evaluation.payoutCerbuck;
+        const nextCerbuck = Math.max(0, Math.floor(hudRef.current.gold)) + evaluation.payoutCerbuck;
+        hudRef.current = { ...hudRef.current, gold: nextCerbuck };
         dispatchBuddyAction(`adjustPlayerCerbuck:${evaluation.payoutCerbuck}`);
         setHud((prev) => ({ ...prev, gold: nextCerbuck }));
         const account = hudRef.current.nearWalletId || '';
@@ -8549,26 +8794,43 @@ export default function App() {
   const handleOrderCasinoLoungeDrink = useCallback(
     (drinkName: string, costCerbuck: number, xpReward: number): { ok: boolean; message: string } => {
       const safeCost = Math.max(0, Math.floor(costCerbuck));
-      if (hudRef.current.gold < safeCost) {
+      const realCerbuck = Math.max(0, Math.floor(hudRef.current.gold));
+      const qaBonus =
+        qaDirectorAvailable && qaDirectorState.enabled
+          ? Math.max(0, Math.floor(qaDirectorState.qaBonusCerbuck))
+          : 0;
+      const availableCerbuck = realCerbuck + qaBonus;
+      if (availableCerbuck < safeCost) {
         soundEngine.playHit();
         return {
           ok: false,
           message: `Need ${safeCost} CerBucks to order ${drinkName}.`,
         };
       }
-      const nextCerbuck = Math.max(0, hudRef.current.gold - safeCost);
+      const fromReal = Math.min(realCerbuck, safeCost);
+      const fromQaBonus = safeCost - fromReal;
       soundEngine.playUiConfirm();
       soundEngine.playPickup();
-      dispatchBuddyAction(`adjustPlayerCerbuck:${-safeCost}`);
-      setHud((prev) => ({ ...prev, gold: nextCerbuck }));
-      const account = hudRef.current.nearWalletId || '';
-      if (account) {
-        void syncPlayerBalancesToSupabase({
-          nearAccountId: account,
-          cerbuckBalance: nextCerbuck,
-          cercoinBalance,
-          respiteBalance,
-        });
+      if (fromReal > 0) {
+        const nextCerbuck = Math.max(0, realCerbuck - fromReal);
+        hudRef.current = { ...hudRef.current, gold: nextCerbuck };
+        dispatchBuddyAction(`adjustPlayerCerbuck:${-fromReal}`);
+        setHud((prev) => ({ ...prev, gold: nextCerbuck }));
+        const account = hudRef.current.nearWalletId || '';
+        if (account) {
+          void syncPlayerBalancesToSupabase({
+            nearAccountId: account,
+            cerbuckBalance: nextCerbuck,
+            cercoinBalance,
+            respiteBalance,
+          });
+        }
+      }
+      if (fromQaBonus > 0) {
+        setQaDirectorState((prev) => ({
+          ...prev,
+          qaBonusCerbuck: Math.max(0, prev.qaBonusCerbuck - fromQaBonus),
+        }));
       }
       if (xpReward > 0) {
         grantPlayerXp(xpReward, `LOUNGE BAR: ${drinkName.toUpperCase()}`);
@@ -8576,13 +8838,23 @@ export default function App() {
       showLocalSystemToast(`Ordered ${drinkName} (+${xpReward} XP)!`, 'success');
       return { ok: true, message: `Served ${drinkName}! +${xpReward} XP` };
     },
-    [dispatchBuddyAction, showLocalSystemToast, grantPlayerXp, cercoinBalance, respiteBalance],
+    [
+      dispatchBuddyAction,
+      showLocalSystemToast,
+      grantPlayerXp,
+      cercoinBalance,
+      respiteBalance,
+      qaDirectorAvailable,
+      qaDirectorState.enabled,
+      qaDirectorState.qaBonusCerbuck,
+    ],
   );
 
   const handleCasinoSettleTableGame = useCallback(
     (payoutCerbuck: number, xpGained: number, announceHeadline?: string) => {
       if (payoutCerbuck > 0) {
-        const nextCerbuck = hudRef.current.gold + payoutCerbuck;
+        const nextCerbuck = Math.max(0, Math.floor(hudRef.current.gold)) + payoutCerbuck;
+        hudRef.current = { ...hudRef.current, gold: nextCerbuck };
         dispatchBuddyAction(`adjustPlayerCerbuck:${payoutCerbuck}`);
         setHud((prev) => ({ ...prev, gold: nextCerbuck }));
         const account = hudRef.current.nearWalletId || '';
@@ -14015,7 +14287,7 @@ export default function App() {
                     : 'max-w-[340px] sm:max-w-[460px] lg:max-w-[540px]'
                 }`}
                 role="img"
-                aria-label="CERRIA"
+                aria-label="CERRIA — Solana × CoinGecko"
               >
                 <defs>
                   <linearGradient id="bb-lime-grad" x1="0%" y1="0%" x2="100%" y2="100%">
@@ -14026,6 +14298,32 @@ export default function App() {
                     <stop offset="0%" stopColor="#38bdf8" />
                     <stop offset="100%" stopColor="#22d3ee" />
                   </linearGradient>
+                  <linearGradient id="sol-cg-ambient" x1="0%" y1="0%" x2="100%" y2="0%">
+                    <stop offset="0%" stopColor="#9945ff" stopOpacity="0.24" />
+                    <stop offset="28%" stopColor="#ec4899" stopOpacity="0.14" />
+                    <stop offset="50%" stopColor="#111626" stopOpacity="0" />
+                    <stop offset="72%" stopColor="#84cc16" stopOpacity="0.14" />
+                    <stop offset="100%" stopColor="#fde047" stopOpacity="0.22" />
+                  </linearGradient>
+                  <linearGradient id="sol-cg-border-grad" x1="0%" y1="0%" x2="100%" y2="0%">
+                    <stop offset="0%" stopColor="#22d3ee" />
+                    <stop offset="28%" stopColor="#9945ff" />
+                    <stop offset="48%" stopColor="#ec4899" />
+                    <stop offset="68%" stopColor="#84cc16" />
+                    <stop offset="100%" stopColor="#fde047" />
+                  </linearGradient>
+                  <linearGradient id="sol-mark-cube-grad" x1="0%" y1="0%" x2="100%" y2="100%">
+                    <stop offset="0%" stopColor="#22d3ee" />
+                    <stop offset="52%" stopColor="#9945ff" />
+                    <stop offset="100%" stopColor="#ec4899" />
+                  </linearGradient>
+                  <linearGradient id="cg-gecko-fill" x1="0%" y1="100%" x2="100%" y2="0%">
+                    <stop offset="0%" stopColor="#25a800" />
+                    <stop offset="100%" stopColor="#65e600" />
+                  </linearGradient>
+                  <clipPath id="cg-hero-coin-clip">
+                    <circle cx="0" cy="0" r="16" />
+                  </clipPath>
                 </defs>
 
                 {/* Top Skewed Eyebrow Ribbon */}
@@ -14085,48 +14383,108 @@ export default function App() {
                   </text>
                 </g>
 
-                {/* Lower Plate: Solana + CoinGecko Chain Badge */}
-                <g transform="translate(116, 134) skewX(-10)">
-                  <rect x="10" y="10" width="420" height="82" fill="#000000" />
+                {/* Lower Plate: Sleek Dark SOLANA × COINGECKO Badge (Dual-Cube Color Theme) */}
+                <g transform="translate(99, 134) skewX(-10)">
+                  <rect x="10" y="10" width="442" height="68" fill="#000000" />
                   <rect
                     x="0"
                     y="0"
-                    width="420"
-                    height="82"
+                    width="442"
+                    height="68"
                     fill="#111626"
                     stroke="#000000"
                     strokeWidth="6"
                   />
+                  {/* Subtle Ambient Dual-Cube Glow (Solana Purple/Pink -> CoinGecko Lime/Yellow) */}
+                  <rect x="5" y="5" width="432" height="58" fill="url(#sol-cg-ambient)" />
+                  {/* Sleek Dual-Tone Luminous Inner Border */}
                   <rect
                     x="5"
                     y="5"
-                    width="410"
-                    height="72"
+                    width="432"
+                    height="58"
                     fill="none"
-                    stroke="#14F195"
+                    stroke="url(#sol-cg-border-grad)"
                     strokeWidth="2.5"
-                    strokeOpacity="0.72"
+                    strokeOpacity="0.88"
                   />
-                  <image
-                    href={SOLANA_WORDMARK_DATA_URI}
-                    x="74"
-                    y="6"
-                    width="272"
-                    height="54"
-                    aria-hidden="true"
-                  />
+
+                  {/* Left: Solana 3-Bar Mark (Cyan-Violet-Magenta Gradient) */}
+                  <g transform="translate(28, 20.5) scale(0.088)" aria-hidden="true">
+                    <path d={SOLANA_MARK_PATHS.bottom} fill="url(#sol-mark-cube-grad)" />
+                    <path d={SOLANA_MARK_PATHS.top} fill="url(#sol-mark-cube-grad)" />
+                    <path d={SOLANA_MARK_PATHS.middle} fill="url(#sol-mark-cube-grad)" />
+                  </g>
+
+                  {/* SOLANA Wordmark (Sleek Clean White Sans) */}
                   <text
-                    x="210"
-                    y="70"
-                    textAnchor="middle"
-                    fill="#8dfce0"
-                    fontSize="11"
-                    fontWeight="800"
-                    letterSpacing="2.8"
+                    x="76"
+                    y="41.5"
+                    textAnchor="start"
                     fontFamily="system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif"
+                    fontWeight="800"
+                    fontSize="20.5"
+                    letterSpacing="3.4"
+                    fill="#ffffff"
                   >
-                    POWERED BY COINGECKO
+                    SOLANA
                   </text>
+
+                  {/* Minimal × Separator */}
+                  <text
+                    x="194"
+                    y="41"
+                    textAnchor="middle"
+                    fontFamily="system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif"
+                    fontWeight="700"
+                    fontSize="18"
+                    fill="#cbd5e1"
+                    fillOpacity="0.85"
+                  >
+                    ×
+                  </text>
+
+                  {/* COINGECKO Wordmark (Sleek Clean White Sans) */}
+                  <text
+                    x="212"
+                    y="41.5"
+                    textAnchor="start"
+                    fontFamily="system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif"
+                    fontWeight="800"
+                    fontSize="20.5"
+                    letterSpacing="3"
+                    fill="#ffffff"
+                  >
+                    COINGECKO
+                  </text>
+
+                  {/* Right: CoinGecko Yellow-Disc Green Gecko Logo */}
+                  <g transform="translate(396, 34) skewX(10)" aria-hidden="true">
+                    <circle cx="0" cy="0" r="17" fill="#ffe566" stroke="#a3e635" strokeWidth="1.6" />
+                    <g clipPath="url(#cg-hero-coin-clip)">
+                      <path
+                        d="M -10.5 17 C -13 5 -11.5 -8.5 -2.5 -10 C 2.5 -10.8 10 -5 10.8 0 C 10.8 4 6.5 6.5 4.2 9 C 3.3 12 4.2 15.5 5 17 Z"
+                        fill="url(#cg-gecko-fill)"
+                      />
+                      <ellipse
+                        cx="-0.8"
+                        cy="-2.2"
+                        rx="3.4"
+                        ry="4.3"
+                        transform="rotate(-12 -0.8 -2.2)"
+                        fill="#ffffff"
+                      />
+                      <ellipse
+                        cx="0.5"
+                        cy="-1.8"
+                        rx="1.9"
+                        ry="2.6"
+                        transform="rotate(-12 0.5 -1.8)"
+                        fill="#0b1316"
+                      />
+                      <circle cx="-0.3" cy="-3.2" r="0.75" fill="#ffffff" />
+                    </g>
+                  </g>
                 </g>
               </svg>
 
@@ -15953,6 +16311,7 @@ export default function App() {
              ================================================================= */}
           {playMode !== 'editor' &&
             activeSpecialModal !== 'house_interior' &&
+            !districtFlyoverUi?.active &&
             hanaTourPhase !== 'welcome' &&
             hanaTourPhase !== 'smartphone' &&
             (hanaTourPhase !== 'bottom_dock' ||
@@ -16325,6 +16684,7 @@ export default function App() {
              ================================================================= */}
           {playMode !== 'editor' &&
             activeSpecialModal !== 'house_interior' &&
+            !districtFlyoverUi?.active &&
             hanaTourPhase !== 'welcome' &&
             hanaTourPhase !== 'smartphone' &&
             (hanaTourPhase !== 'bottom_dock' ||
@@ -16757,6 +17117,7 @@ export default function App() {
              ================================================================= */}
           {playMode !== 'editor' &&
             activeSpecialModal !== 'house_interior' &&
+            !districtFlyoverUi?.active &&
             hanaTourPhase !== 'welcome' &&
             hanaTourPhase !== 'smartphone' &&
             (hanaTourPhase !== 'bottom_dock' ||
@@ -17751,9 +18112,9 @@ export default function App() {
           !isCitizenDialogueOpen &&
           !isWardrobeStudioOpen &&
           !cityViewActive &&
-          !isSelfieCameraOpen &&
           activeSpecialModal === 'none'
         }
+        elevatedForCamera={isSelfieCameraOpen}
         onClose={() => setIsQuickPoseModalOpen(false)}
         quickPoseItems={ownedQuickPoseItems}
         activeQuickPoseId={activeQuickPoseId}
@@ -17802,27 +18163,16 @@ export default function App() {
         playerDisplayName={playerDisplayName || 'Buddy'}
         characterGender={characterGender}
         nearAccountId={hud.nearWalletId ?? null}
-        quickPoseItems={ownedQuickPoseItems}
         activeQuickPoseId={activeQuickPoseId}
-        onTriggerQuickPose={(item) => {
-          const glbUrl = item.dancePose?.animGlbUrl ?? null;
-          if (!glbUrl) return;
-          dispatchBuddyAction(
-            `playQuickPose:${JSON.stringify({ id: item.id, name: item.name, glbUrl })}`,
-          );
-        }}
-        onStopQuickPose={() => {
-          dispatchBuddyAction('stopQuickPose');
-        }}
-        onTriggerEmote={(emoteId) => {
-          dispatchBuddyAction(`playEmote:${emoteId}`);
-        }}
-        onStopEmote={() => {
-          dispatchBuddyAction('clearEmote');
-        }}
+        isPoseModalOpen={isQuickPoseModalOpen}
+        onTogglePoseModal={() => setIsQuickPoseModalOpen((prev) => !prev)}
+        onClosePoseModal={() => setIsQuickPoseModalOpen(false)}
         photoJobStatus={activePhotoJobStatus}
         onPhotoJobCaptured={handlePhotoJobCaptured}
-        onClose={() => setIsSelfieCameraOpen(false)}
+        onClose={() => {
+          setIsQuickPoseModalOpen(false);
+          setIsSelfieCameraOpen(false);
+        }}
       />
 
       <MobileResponsiveControls
@@ -18124,8 +18474,10 @@ export default function App() {
           activeSpecialModal !== 'none' ||
           activeTeleportKioskModal !== 'none' ||
           activeCafeModal !== 'none' ||
+          activeFlagshipPavilionModal !== 'none' ||
           Boolean(cafePrepStatus) ||
-          Boolean(tramRideCutsceneUi?.active);
+          Boolean(tramRideCutsceneUi?.active) ||
+          Boolean(districtFlyoverUi?.active);
 
         const activeSelectedTarget =
           selectedTargetUser &&
@@ -18619,6 +18971,64 @@ export default function App() {
               menuDataAttrs={{ 'data-nearby-entity-action-menu': 'true' }}
               items={targetPopupItems}
               onClose={() => setIsPinTargetPopupOpen(false)}
+            />
+            <PinAnchoredInteractionMenu
+              isOpen={!isDockBlockedByModal && isHeroCubesRadialMenuOpen && !districtFlyoverUi?.active}
+              anchorPinId="west_plaza_hero_cubes"
+              menuDataAttrs={{ 'data-hero-cubes-radial-menu': 'true' }}
+              headerStrip={
+                <div className="px-3 py-1 text-[14px] font-extrabold text-white tracking-tight drop-shadow-[0_2px_4px_rgba(0,0,0,0.85)]">
+                  What&apos;s New
+                </div>
+              }
+              items={[
+                {
+                  id: 'tour_coingecko_solana_district',
+                  label: 'Shop Lots',
+                  icon: <Navigation className="w-3.5 h-3.5" />,
+                  iconWrapClassName: 'bg-emerald-400/20 text-emerald-700',
+                  badgeText: 'Tour',
+                  badgeClassName: 'bg-emerald-100 text-emerald-800',
+                  dataAttr: { 'data-hero-cubes-tour-btn': 'true' },
+                  onSelect: () => {
+                    setIsHeroCubesRadialMenuOpen(false);
+                    window.dispatchEvent(new CustomEvent('start-district-flyover-tour'));
+                  },
+                },
+                {
+                  id: 'open_pre_swap_token_check',
+                  label: 'Token Check',
+                  icon: <Sparkles className="w-3.5 h-3.5" />,
+                  iconWrapClassName: 'bg-lime-400/25 text-lime-800',
+                  badgeText: '3s',
+                  badgeClassName: 'bg-lime-100 text-lime-800',
+                  onSelect: () => {
+                    setIsHeroCubesRadialMenuOpen(false);
+                    openSmartphoneApp('token_check');
+                  },
+                },
+                {
+                  id: 'open_live_solana_dex',
+                  label: 'DEX & Charts',
+                  icon: <Zap className="w-3.5 h-3.5" />,
+                  iconWrapClassName: 'bg-sky-400/20 text-sky-700',
+                  onSelect: () => {
+                    setIsHeroCubesRadialMenuOpen(false);
+                    window.dispatchEvent(new CustomEvent('start-west-plaza-kiosk-dex-tour'));
+                  },
+                },
+                {
+                  id: 'open_whats_new_readme',
+                  label: 'Read Me',
+                  icon: <ClipboardList className="w-3.5 h-3.5" />,
+                  iconWrapClassName: 'bg-violet-400/20 text-violet-700',
+                  onSelect: () => {
+                    setIsHeroCubesRadialMenuOpen(false);
+                    setActiveFlagshipPavilionModal('whats_new_readme');
+                  },
+                },
+              ]}
+              onClose={() => setIsHeroCubesRadialMenuOpen(false)}
             />
             <CafeWorkShiftBottomDock
             isVisible={effectiveDockMode !== 'none'}
@@ -19436,7 +19846,13 @@ export default function App() {
                 : undefined
             }
             districtStudioActions={districtStudioActions}
-            onClose={() => setActiveDistrictPlazaCatalog(null)}
+            onClose={() => {
+              setActiveDistrictPlazaCatalog(null);
+              if (wasAutoOpenedCatalogForFlyoverRef.current) {
+                wasAutoOpenedCatalogForFlyoverRef.current = false;
+                setFlyoverPreviewStage('building_storefront');
+              }
+            }}
             onUpdateConfig={persistDistrictConfig}
             onUpdateBillboardLogo={() => {}}
             onExtendLease={() => {}}
@@ -19893,11 +20309,49 @@ export default function App() {
           />
         );
       })()}
+      {flyoverPreviewStage === 'building_storefront' && hud.worldMode !== 'warzone' && (() => {
+        const previewLotId = 'lot-n-06';
+        const previewFormId: ShopBuildingFormId = 'brick_rooftop_deck';
+        const previewConfig = resolveLotStorefrontConfig({}, previewLotId, previewFormId);
+        const ownerAcc = (hud.nearWalletId || playerUid || 'cerria.citizen.sol').trim();
+        return (
+          <ShopStorefrontTabletModal
+            lotId={previewLotId}
+            buildingFormId={previewFormId}
+            config={previewConfig}
+            isOwner={true}
+            ownerAccountId={ownerAcc}
+            visitorAccountId={ownerAcc}
+            respiteBalance={respiteBalance > 0 ? respiteBalance : 1250}
+            cercoinBalance={cercoinBalance}
+            solUsdPrice={liveSolUsdPrice}
+            ownedMerchantItemIds={effectiveOwnedMerchantItemIds}
+            billboardLogoUrl={null}
+            leaseExpiresText="30d Showcase Lease"
+            isGracePeriod={false}
+            termDays={30}
+            onClose={() => {
+              setFlyoverPreviewStage('none');
+              window.dispatchEvent(
+                new CustomEvent('wardrobe-studio-pause', { detail: { paused: false } }),
+              );
+              window.dispatchEvent(new CustomEvent('district-flyover-catalog-closed'));
+            }}
+            onUpdateConfig={() => {}}
+            onUpdateBillboardLogo={() => {}}
+            onExtendLease={() => {}}
+            onEndLease={() => {}}
+            onRemoveBuilding={() => {}}
+            onAtomicPurchase={async () => ({ ok: false })}
+          />
+        );
+      })()}
       <DexMarketplaceModal
         isOpen={isDexModalOpen && hud.worldMode !== 'warzone'}
         onClose={() => {
           setIsDexModalOpen(false);
           setDexInitialToken(null);
+          window.dispatchEvent(new CustomEvent('west-plaza-kiosk-dex-closed'));
         }}
         walletConnected={Boolean(hud.nearWalletConnected)}
         playerNearAccount={hud.nearWalletId || playerUid || ''}
@@ -19910,6 +20364,7 @@ export default function App() {
         fishSalesStats={fishSalesStats}
         onConnectWallet={() => {
           setIsDexModalOpen(false);
+          window.dispatchEvent(new CustomEvent('west-plaza-kiosk-dex-closed'));
           if (!hud.nearWalletConnected) {
             setOnboardingStep('auth_choice');
           } else {
@@ -19930,6 +20385,7 @@ export default function App() {
         initialPoolAddress={dexInitialToken?.pool ?? null}
         solBalance={nearTestnetBalance}
         usdcBalance={usdcBalance}
+        walletSource={activeWalletSource}
         onExecuteSolanaSwap={handleExecuteSolanaJupiterSwap}
         onJupiterPluginSuccess={(_txid, symbol) => {
           awardSwapSuccessBonus(`Jupiter ${symbol} Trader Bonus`);
@@ -20097,6 +20553,31 @@ export default function App() {
         talkedBonusJustAwarded={citizenTalkedBonusJustAwarded}
         playerBubbleBgColor={chatBubbleBgColor}
         playerBubbleTextColor={chatBubbleTextColor}
+        districtTourMode={hanaDistrictTourMode}
+        onLeadToCoinGeckoSolanaDistrict={() => {
+          setIsCitizenDialogueOpen(false);
+          setHanaDistrictTourMode(null);
+          dispatchNpcTogethernessCommand({
+            type: 'lead_to_place',
+            npcId: 'hana',
+            destination: 'coingecko_solana_district',
+          });
+        }}
+        onOpenTokenCheckFromDialogue={() => {
+          setIsCitizenDialogueOpen(false);
+          setHanaDistrictTourMode(null);
+          openSmartphoneApp('token_check');
+        }}
+        onOpenCoinGeckoRwaFromDialogue={() => {
+          setIsCitizenDialogueOpen(false);
+          setHanaDistrictTourMode(null);
+          setActiveFlagshipPavilionModal('coingecko_rwa');
+        }}
+        onOpenSolanaStoreFromDialogue={() => {
+          setIsCitizenDialogueOpen(false);
+          setHanaDistrictTourMode(null);
+          setActiveFlagshipPavilionModal('solana_store');
+        }}
         activeDeliveryOrder={
           activeCitizenJob.kind === 'express_delivery' &&
           doesCitizenMatchActiveDelivery(activeCitizenJob, activeCitizenId)
@@ -20160,6 +20641,100 @@ export default function App() {
           setActiveTeleportKioskModal(profile.stationId);
         }}
       />
+
+      {/* Hana-Narrated Cinematic Flyover Overlay (West Plaza Hero Cubes -> CoinGecko Lot N-01 & Solana Lot N-02 -> Return) */}
+      <HanaDistrictFlyoverOverlay
+        active={Boolean(districtFlyoverUi?.active)}
+        phase={districtFlyoverUi?.phase ?? 'lift_and_glide'}
+        stepIndex={districtFlyoverUi?.stepIndex ?? 0}
+        onSelectStep={(idx) => {
+          window.dispatchEvent(
+            new CustomEvent('district-flyover-select-step', { detail: { stepIndex: idx } }),
+          );
+        }}
+        onNext={() => {
+          window.dispatchEvent(new CustomEvent('district-flyover-next-step'));
+        }}
+        onSkip={() => {
+          window.dispatchEvent(new CustomEvent('skip-district-flyover-tour'));
+        }}
+      />
+
+      {/* Active Lead the Way Guidance Bar (Follow Hana or Arrive Now) */}
+      {npcLeadProgressUi?.active &&
+        !districtFlyoverUi?.active &&
+        !isCitizenDialogueOpen &&
+        activeFlagshipPavilionModal === 'none' && (
+          <div
+            data-npc-lead-progress-bar="true"
+            className="fixed top-16 left-1/2 -translate-x-1/2 z-[140] px-4 py-2.5 rounded-xl bg-slate-950/88 text-white border border-white/15 shadow-2xl backdrop-blur-md flex items-center gap-4 max-w-[92vw]"
+          >
+            <div className="min-w-0">
+              <div className="text-xs font-semibold text-white truncate">
+                Following {npcLeadProgressUi.npcName} to {npcLeadProgressUi.label}
+              </div>
+              <div className="text-[11px] text-slate-300 font-mono tabular-nums">
+                {npcLeadProgressUi.distanceM}m ahead · Walk with {npcLeadProgressUi.npcName} or jump straight there
+              </div>
+            </div>
+            <button
+              type="button"
+              data-npc-lead-arrive-now-btn="true"
+              onClick={() => {
+                soundEngine.playUiClick();
+                window.dispatchEvent(new CustomEvent('npc-lead-arrive-now'));
+              }}
+              className="px-3.5 py-1.5 rounded-lg bg-emerald-400 hover:bg-emerald-300 text-slate-950 text-xs font-bold transition-colors cursor-pointer shrink-0"
+            >
+              Arrive Now
+            </button>
+          </div>
+        )}
+
+      {/* Lot N-01: CoinGecko RWA & Digital Asset Pavilion Modal */}
+      <CoinGeckoRwaPavilionModal
+        isOpen={activeFlagshipPavilionModal === 'coingecko_rwa'}
+        onClose={() => setActiveFlagshipPavilionModal('none')}
+        onOpenTokenCheck={() => {
+          setActiveFlagshipPavilionModal('none');
+          openSmartphoneApp('token_check');
+        }}
+        onOpenDexSwap={() => {
+          setActiveFlagshipPavilionModal('none');
+          setIsDexModalOpen(true);
+        }}
+        onSwitchToSolanaStore={() => setActiveFlagshipPavilionModal('solana_store')}
+      />
+
+      {/* Lot N-02: Solana Flagship "Pay with Any Token" Store Modal */}
+      <SolanaFlagshipStoreModal
+        isOpen={activeFlagshipPavilionModal === 'solana_store'}
+        onClose={() => setActiveFlagshipPavilionModal('none')}
+        onOpenDexSwap={() => {
+          setActiveFlagshipPavilionModal('none');
+          setIsDexModalOpen(true);
+        }}
+        onSwitchToCoinGeckoPavilion={() => setActiveFlagshipPavilionModal('coingecko_rwa')}
+      />
+
+      {/* West Plaza Hero Cubes: What's New Read Me Modal */}
+      <WhatsNewReadMeModal
+        isOpen={activeFlagshipPavilionModal === 'whats_new_readme'}
+        onClose={() => setActiveFlagshipPavilionModal('none')}
+        onStartCommercialTour={() => {
+          setActiveFlagshipPavilionModal('none');
+          window.dispatchEvent(new CustomEvent('start-district-flyover-tour'));
+        }}
+        onOpenTokenCheck={() => {
+          setActiveFlagshipPavilionModal('none');
+          openSmartphoneApp('token_check');
+        }}
+        onOpenDexKiosk={() => {
+          setActiveFlagshipPavilionModal('none');
+          window.dispatchEvent(new CustomEvent('start-west-plaza-kiosk-dex-tour'));
+        }}
+      />
+
       <XpGainCelebrationBanner banner={xpCelebrationBanner} />
 
       {/* =====================================================================

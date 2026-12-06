@@ -16,7 +16,6 @@ import {
 } from '../lib/solanaConfig';
 import { fetchSolanaSimplePrices } from '../lib/coingecko';
 import { buildCerriaBlinkShareUrl } from '../lib/solanaPay';
-import { CoinGeckoAttributionBadge } from './CoinGeckoAttributionBadge';
 import {
   Fish3dPreviewModal,
   Fish3dThumbnail,
@@ -764,8 +763,7 @@ export const HarborFishMarketPanel: React.FC<HarborFishMarketPanelProps> = ({
                           ? `Need ${listing.priceRespite} RESPITE`
                           : `Buy Trophy Catch · ${listing.priceRespite} RESPITE`}
                     </button>
-                    <div className="flex items-center justify-between gap-2 pt-0.5">
-                      <CoinGeckoAttributionBadge variant="coingecko" theme="light" compact />
+                    <div className="flex items-center justify-end gap-2 pt-0.5">
                       <a
                         href={buildCerriaBlinkShareUrl({
                           kind: 'listing',

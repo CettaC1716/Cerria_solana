@@ -38,7 +38,6 @@ import {
   type HarborFishMarketPanelProps,
 } from './HarborFishMarketPanel';
 import { GiftItemArtwork, resolveGiftVisualKindFromStoreItem } from './GiftItemArtwork';
-import { CoinGeckoAttributionBadge } from './CoinGeckoAttributionBadge';
 import {
   DEFAULT_FALLBACK_SOL_USD,
   SOLANA_CONFIG,
@@ -127,7 +126,6 @@ import {
   renderMotionSilhouetteThumbnail,
 } from '../game/shopMotionSilhouetteRenderer';
 import { soundEngine } from '../game/audio';
-import { HanaSvgPortrait } from './HanaSvgPortrait';
 import {
   HANA_WEST_PLAZA_ATELIER_DROP,
   NADIA_CENTRAL_PLAZA_ATELIER_DROP,
@@ -1073,7 +1071,6 @@ export const ShopStorefrontTabletModal: React.FC<ShopStorefrontTabletModalProps>
   initialWestPlazaDepartment,
   initialHarborDepartment,
   harborFishMarketProps,
-  onOpenSwapRespiteGuide,
 }) => {
   const isWestPlazaHub = lotId === 'WEST-PLAZA';
   const isCentralPlazaHub = lotId === 'CENTRAL-PLAZA';
@@ -1104,22 +1101,6 @@ export const ShopStorefrontTabletModal: React.FC<ShopStorefrontTabletModalProps>
     solUsdPriceProp && solUsdPriceProp > 0 ? solUsdPriceProp : liveSolUsd;
   const networkLabel =
     SOLANA_CONFIG.cluster === 'devnet' ? 'Solana Devnet' : 'Solana Mainnet';
-  const [showHanaCatalogGuide, setShowHanaCatalogGuide] = useState<boolean>(() => {
-    if (typeof window === 'undefined') return false;
-    try {
-      return window.localStorage.getItem('cerria_hana_catalog_guide_seen_v1') !== '1';
-    } catch {
-      return true;
-    }
-  });
-  const dismissHanaCatalogGuide = () => {
-    setShowHanaCatalogGuide(false);
-    try {
-      window.localStorage.setItem('cerria_hana_catalog_guide_seen_v1', '1');
-    } catch {
-      // ignore storage errors
-    }
-  };
   const shopDioramaAnchorRef = useRef<HTMLDivElement | null>(null);
   const [wardrobeCatalogRevision, setWardrobeCatalogRevision] = useState(0);
   const [isPurchasing, setIsPurchasing] = useState(false);
@@ -3490,7 +3471,6 @@ export const ShopStorefrontTabletModal: React.FC<ShopStorefrontTabletModalProps>
                           <div className="text-[9.5px] text-emerald-800/80">
                             Real {networkLabel} on-chain tx · Verifiable Solscan receipt
                           </div>
-                          <CoinGeckoAttributionBadge variant="coingecko" theme="light" compact />
                         </div>
                         <a
                           href={buildCerriaBlinkShareUrl({
@@ -4083,54 +4063,6 @@ export const ShopStorefrontTabletModal: React.FC<ShopStorefrontTabletModalProps>
               <div className="lg:col-span-5 flex flex-col justify-between space-y-3 pointer-events-auto">
                 {isDistrictHub ? (
                   <>
-                {/* First-Time Hana West Plaza Catalog Mini-Guide */}
-                {isWestPlazaHub && showHanaCatalogGuide && (
-                  <div
-                    data-hana-catalog-guide-banner="true"
-                    className="rounded-2xl border border-amber-300/70 bg-gradient-to-r from-amber-50 via-rose-50/80 to-sky-50/80 p-3 flex items-start gap-3 shadow-xs"
-                  >
-                    <HanaSvgPortrait className="w-10 h-10 shrink-0 drop-shadow-xs" />
-                    <div className="min-w-0 flex-1 space-y-1.5">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-[11px] font-extrabold text-slate-900">
-                          Hana&apos;s Catalog Guide
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            soundEngine.playUiClick();
-                            dismissHanaCatalogGuide();
-                          }}
-                          className="text-[10.5px] font-semibold text-slate-500 hover:text-slate-900 cursor-pointer"
-                        >
-                          Got it
-                        </button>
-                      </div>
-                      <p className="text-[11px] text-slate-700 leading-relaxed">
-                        Browse <strong>Outfits · Vehicles · Apartments · Furniture</strong>.{' '}
-                        <strong>Glass Modern House (200 CerCoins)</strong> &amp; Outfits use{' '}
-                        <strong>CerCoins</strong>, while <strong>Electric Scooter Bike</strong>,{' '}
-                        <strong>Spring Villa</strong> &amp; <strong>Shop Buildings</strong> use{' '}
-                        <strong>RESPITE</strong>.
-                      </p>
-                      {onOpenSwapRespiteGuide && (
-                        <button
-                          type="button"
-                          data-hana-catalog-swap-guide-btn="true"
-                          onClick={() => {
-                            soundEngine.playUiClick();
-                            dismissHanaCatalogGuide();
-                            onOpenSwapRespiteGuide();
-                          }}
-                          className="px-3 py-1 rounded-full bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-[10.5px] shadow-xs transition-colors cursor-pointer"
-                        >
-                          Pay with SOL / USDC or Swap → RESPITE
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                )}
-
                 {/* 1. Storefront Hero Card (District Flagship) */}
                 <div
                   className="rounded-[22px] border p-4 flex items-center justify-between gap-4 shadow-[0_8px_24px_rgba(35,24,18,0.04)]"

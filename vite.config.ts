@@ -126,6 +126,71 @@ function privyUnusedOptionalPeerStubPlugin(options: { stubInactivePrivyInDev: bo
   };
 }
 
+function crossFetchSafeGlobalDefinePlugin(): Plugin {
+  const patchCrossFetchCode = (code: string): string | null => {
+    if (!code.includes('this.fetch') || !code.includes('DOMException')) {
+      return null;
+    }
+    let next = code.replace(
+      /this\.fetch\s*=\s*(?:false|!1)\s*[,;]\s*this\.DOMException\s*=\s*([A-Za-z0-9_$]+)\.DOMException/g,
+      (_m, globalVar: string) =>
+        `Object.defineProperty(this,'fetch',{value:false,writable:true,configurable:true}),Object.defineProperty(this,'DOMException',{value:${globalVar}.DOMException,writable:true,configurable:true})`,
+    );
+    if (next === code) {
+      next = code.replace(
+        /this\.fetch\s*=\s*(?:false|!1)/g,
+        `Object.defineProperty(this,'fetch',{value:false,writable:true,configurable:true})`,
+      );
+    }
+    return next !== code ? next : null;
+  };
+
+  return {
+    name: 'cross-fetch-safe-global-define',
+    enforce: 'pre',
+    transform(code, id) {
+      if (
+        !id.includes('cross-fetch') &&
+        !id.includes('@walletconnect') &&
+        !id.includes('@trezor')
+      ) {
+        return null;
+      }
+      const patched = patchCrossFetchCode(code);
+      return patched ? { code: patched, map: null } : null;
+    },
+  };
+}
+
+function walletStandardSafeRegistryPlugin(): Plugin {
+  return {
+    name: 'wallet-standard-safe-registry',
+    enforce: 'pre',
+    transform(code, id) {
+      if (id.includes('@solana/wallet-standard-wallet-adapter-react')) {
+        if (!code.includes('DEPRECATED_getWallets')) {
+          return null;
+        }
+        return {
+          code: code.replace(/\bDEPRECATED_getWallets\b/g, 'getWallets'),
+          map: null,
+        };
+      }
+      if (id.includes('@wallet-standard/app')) {
+        if (!code.includes('window.navigator.wallets is not an array')) {
+          return null;
+        }
+        const patched = code.replace(
+          /console\.error\(\s*['"]window\.navigator\.wallets is not an array['"]\s*\)\s*;?/g,
+          '',
+        );
+        return patched !== code ? { code: patched, map: null } : null;
+      }
+      return null;
+    },
+  };
+}
+
 function cerriaApiDevPlugin(): Plugin {
   return {
     name: 'cerria-api-dev',
@@ -402,6 +467,8 @@ export default defineConfig(({ command, mode }) => {
   return {
     plugins: [
       privyUnusedOptionalPeerStubPlugin({ stubInactivePrivyInDev }),
+      crossFetchSafeGlobalDefinePlugin(),
+      walletStandardSafeRegistryPlugin(),
       react(),
       tailwindcss(),
       remoteAssetsSameOriginProxyPlugin(),
@@ -431,7 +498,11 @@ export default defineConfig(({ command, mode }) => {
       noDiscovery: true,
       holdUntilCrawlEnd: false,
       rolldownOptions: {
-        plugins: [privyUnusedOptionalPeerStubPlugin({ stubInactivePrivyInDev })],
+        plugins: [
+          privyUnusedOptionalPeerStubPlugin({ stubInactivePrivyInDev }),
+          crossFetchSafeGlobalDefinePlugin(),
+          walletStandardSafeRegistryPlugin(),
+        ],
       },
       include: [
         'react',

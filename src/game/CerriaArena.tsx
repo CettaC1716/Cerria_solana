@@ -25,6 +25,7 @@ import {
 import { createNpcPortraitStudio } from './npcPortraitStudio';
 import type { CitizenId } from './cerriaCitizenRoles';
 import {
+  isHighTierMerchantNpc,
   loadNpcClosenessStore,
   npcIdToCitizenId,
   resolveNpcId,
@@ -101,6 +102,10 @@ import {
   shouldForceEndTogethernessSession,
   stepNpcApproachVehicleForRide,
 } from './npcTogethernessSession';
+import {
+  resolveRainAdjustedNpcSchedule,
+  shouldNpcHoldUmbrellaNow,
+} from './npcRainBehavior';
 import {
   FRIEND_WORLD_RING_SPEC,
   resolveRemoteAvatarFriendRing,
@@ -369,6 +374,8 @@ import {
   type NpcSeatOverrideState,
   type PlazaTrafficSignalState,
   type UnifiedDockProximityCandidate,
+  type WeatherConditionKey,
+  type RainIntensityTier,
 } from './cerriaRules';
 import {
   evaluateOuterEmbankmentSdf,
@@ -627,6 +634,33 @@ import {
   RadialInteractPinManager,
   type RadialInteractPinDescriptor,
 } from './cerriaRadialInteractPinSystem';
+import {
+  FLAGSHIP_PAVILIONS_LAYOUT,
+  buildFlagshipPavilions3D,
+  type FlagshipLivePriceItem,
+} from './cerriaFlagshipPavilionsBuilder';
+import {
+  createFlagshipEventNpcVisitScheduler,
+  stepFlagshipEventNpcVisit,
+} from './cerriaFlagshipEventNpcVisits';
+import {
+  DISTRICT_CATALOG_SWOOP_TARGET_POSE,
+  DISTRICT_CINEMATIC_NARRATION_STEPS,
+  DISTRICT_NARRATION_CATALOG_PREVIEW_SEC,
+  DISTRICT_NARRATION_CATALOG_SWOOP_SEC,
+  DISTRICT_NARRATION_LIFT_SEC,
+  DISTRICT_NARRATION_RETURN_SEC,
+  DISTRICT_NARRATION_STEP_TRANSITION_SEC,
+  WEST_PLAZA_KIOSK_DEX_POSE,
+  WEST_PLAZA_KIOSK_GLIDE_SEC,
+  WEST_PLAZA_KIOSK_HOLD_SEC,
+  WEST_PLAZA_KIOSK_RETURN_SEC,
+  evaluateDistrictNarrationBeatPose,
+  interpolateDistrictCameraPose,
+  type CameraPose,
+  type DistrictFlyoverInteractivePhase,
+} from './cerriaDistrictFlyover';
+import { WEST_PLAZA_HERO_CUBES_LAYOUT } from './cerriaWestPlazaHeroCubesBuilder';
 import {
   NAMEPLATE_SCREEN_SPEC,
   syncScreenSpaceBillboardQuad,
@@ -1952,6 +1986,9 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
       // Vintage Park Bench & Planter Box next to East-North Vintage Lamppost
       { id: 'lobby_vintage_bench_1', x: -81.23, z: -17.65, yaw: Math.PI, seatLiftY: -0.11, indicatorHeightY: 1.32 },
       { id: 'lobby_vintage_bench_2', x: -81.23, z: -16.05, yaw: Math.PI, seatLiftY: -0.11, indicatorHeightY: 1.32 },
+      // West Plaza Commercial Hub Front Vintage Park Bench (facing East +X, on +0.045m cobblestone apron, 2 seats ±0.72m)
+      { id: 'lobby_kiosk_arcade_bench_l', x: -102.9, z: 2.73, yaw: 0.0, seatLiftY: -0.065, indicatorHeightY: 1.365 },
+      { id: 'lobby_kiosk_arcade_bench_r', x: -102.9, z: 4.17, yaw: 0.0, seatLiftY: -0.065, indicatorHeightY: 1.365 },
       // North Grand Casino Staging Promenade Vintage Park Benches (bench-only, facing East +X toward Valet Loop)
       { id: 'casino_vintage_bench_s', x: -78.59, z: -56.6, yaw: 0.0, seatLiftY: -0.02, indicatorHeightY: 1.42 },
       { id: 'casino_vintage_bench_n', x: -78.59, z: -84.6, yaw: 0.0, seatLiftY: -0.02, indicatorHeightY: 1.42 },
@@ -5345,6 +5382,7 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
       'male',
     );
     beachHouseNpc.npcRig.idleClipOverrideName = 'kai_idle.001';
+    beachHouseNpc.npcRig.umbrellaColorHex = '#0284c7';
     const kaiSchedulePreset: CityAmbientNpcPreset = {
       id: 'npc_kai',
       displayName: 'Kai',
@@ -5433,6 +5471,7 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
       lastYieldForHazard: boolean;
       activeEmotion: NpcEmotionTag;
       emotionRemainingSec: number;
+      stickyRainShelterId: string | null;
     }
 
     const applyAmbientNpcClipOverrides = (
@@ -5560,6 +5599,7 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
         arrivedAtMs: number | null;
       }
     >();
+    const flagshipEventNpcVisitScheduler = createFlagshipEventNpcVisitScheduler();
     let hanaLingerState: NpcPostInteractionLingerState = createIdleNpcLingerState();
     let hanaWasTalking = false;
     let kaiLingerState: NpcPostInteractionLingerState = createIdleNpcLingerState();
@@ -5839,6 +5879,7 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
           preset.gender,
         );
         applyAmbientNpcClipOverrides(rig, preset);
+        rig.umbrellaColorHex = preset.clothingTintHex;
         rig.weaponRigGroup.visible = false;
         rig.pistolGroup.visible = false;
 
@@ -5902,6 +5943,7 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
           lastYieldForHazard: false,
           activeEmotion: 'neutral' as NpcEmotionTag,
           emotionRemainingSec: 0,
+          stickyRainShelterId: null,
         };
       },
     );
@@ -6361,6 +6403,10 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
       }
     };
 
+    let lastNpcRainTierState: 'clear' | RainIntensityTier = 'clear';
+    let kaiLastRainTierState: 'clear' | RainIntensityTier = 'clear';
+    let kaiStickyRainShelterId: string | null = null;
+
     const updateCityAmbientNpcsFrame = (
       dt: number,
       timeSec: number,
@@ -6377,9 +6423,27 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
       portraitOverride?: { citizenId: string; faceCamYaw: number } | null,
       isFlyInLightweightMode = false,
       worldClockHour = 12,
+      weatherCondition: WeatherConditionKey = 'cerah',
+      rainIntensityTier: RainIntensityTier = 'ringan',
     ) => {
       npcAnimLodTick++;
       latestCafeClockHour = qaWorldHourOverride ?? worldClockHour;
+      const effectiveRainTierState: 'clear' | RainIntensityTier =
+        weatherCondition === 'hujan' ? rainIntensityTier : 'clear';
+      if (effectiveRainTierState !== lastNpcRainTierState) {
+        lastNpcRainTierState = effectiveRainTierState;
+        for (let ri = 0; ri < cityAmbientNpcs.length; ri++) {
+          const rNpc = cityAmbientNpcs[ri];
+          rNpc.pauseTimer = 0;
+          rNpc.navPath = [];
+          rNpc.navWaypointIndex = 0;
+          rNpc.navPathGoalKey = '';
+          rNpc.seatOverride = null;
+          if (effectiveRainTierState !== 'deras') {
+            rNpc.stickyRainShelterId = null;
+          }
+        }
+      }
       if (!shouldShowAmbientNpcs) {
         let prewarmedHiddenThisFrame = false;
         let outdoorTariNpc: CityAmbientNpcController | null = null;
@@ -6408,12 +6472,23 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
           !cafeWorkShiftActive &&
           dt > 0
         ) {
-          const scheduledPatrol =
-            resolveNpcScheduledPatrolWaypoints('citizen_tari', worldClockHour) ??
+          const baseScheduledPatrol =
+            resolveNpcScheduledPatrolWaypoints('citizen_tari', latestCafeClockHour) ??
             outdoorTariNpc.preset.waypoints;
+          const rainAdjustedTariBg = resolveRainAdjustedNpcSchedule({
+            npcId: 'citizen_tari',
+            npcX: outdoorTariNpc.x,
+            npcZ: outdoorTariNpc.z,
+            baseWaypoints: baseScheduledPatrol,
+            weatherCondition,
+            rainIntensityTier,
+            worldClockHour: latestCafeClockHour,
+            stickyShelterId: outdoorTariNpc.stickyRainShelterId,
+          });
+          outdoorTariNpc.stickyRainShelterId = rainAdjustedTariBg.activeShelterId;
           const presetForStep =
-            scheduledPatrol.length > 0
-              ? { ...outdoorTariNpc.preset, waypoints: scheduledPatrol }
+            rainAdjustedTariBg.waypoints.length > 0
+              ? { ...outdoorTariNpc.preset, waypoints: rainAdjustedTariBg.waypoints }
               : outdoorTariNpc.preset;
           const wpLen = presetForStep.waypoints.length;
           const activeWp =
@@ -6751,6 +6826,37 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
           npc.navPath = [];
           npc.navWaypointIndex = 0;
           npc.navPathGoalKey = '';
+        }
+        const flagshipEventVisitStep = stepFlagshipEventNpcVisit({
+          scheduler: flagshipEventNpcVisitScheduler,
+          npcId: npc.preset.id,
+          npcX: npc.x,
+          npcZ: npc.z,
+          npcYaw: npc.yaw,
+          currentWaypointIdx: npc.waypointIdx,
+          homeWaypoints:
+            scheduledPatrolForLinger.length > 0 ? scheduledPatrolForLinger : npc.preset.waypoints,
+          dt,
+          timeSec,
+          isPausedByDialogue: isTalkingWithPlayer || lingerStep.isLingering,
+          isBlockedByHigherPriority:
+            npcLeadToGoals.has(npc.preset.id) ||
+            isWalkingWithPlayer ||
+            isRidingWithPlayer ||
+            isPairedWithPlayer ||
+            isSittingInSession ||
+            (weatherCondition === 'hujan' && rainIntensityTier === 'deras') ||
+            worldModeRef.current === 'warzone',
+        });
+        if (flagshipEventVisitStep.resetNavThisFrame) {
+          npc.pauseTimer = 0;
+          npc.navPath = [];
+          npc.navWaypointIndex = 0;
+          npc.navPathGoalKey = '';
+          npc.seatOverride = null;
+        }
+        if (flagshipEventVisitStep.restoredPostWaypointIdx !== null) {
+          npc.waypointIdx = flagshipEventVisitStep.restoredPostWaypointIdx;
         }
         let stepped: ReturnType<typeof stepCityAmbientNpcSchedule>;
         if (isRidingWithPlayer && activeRideTogether && scooterRideState && playerUnit) {
@@ -7135,10 +7241,21 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
           // uses `getNpcPersona(npcId)?.schedule` anchors so NPCs actively patrol their
           // assigned territory instead of freezing on 1 bench or stacking on shared benches.
           const effectiveWorldHour = qaWorldHourOverride ?? worldClockHour;
-          const scheduledPatrolWaypoints = resolveNpcScheduledPatrolWaypoints(
-            npc.preset.id,
-            effectiveWorldHour,
-          );
+          const baseScheduledPatrolWaypoints =
+            resolveNpcScheduledPatrolWaypoints(npc.preset.id, effectiveWorldHour) ??
+            npc.preset.waypoints;
+          const rainAdjustedPatrol = resolveRainAdjustedNpcSchedule({
+            npcId: npc.preset.id,
+            npcX: npc.x,
+            npcZ: npc.z,
+            baseWaypoints: baseScheduledPatrolWaypoints,
+            weatherCondition,
+            rainIntensityTier,
+            worldClockHour: effectiveWorldHour,
+            stickyShelterId: npc.stickyRainShelterId,
+          });
+          npc.stickyRainShelterId = rainAdjustedPatrol.activeShelterId;
+          const scheduledPatrolWaypoints = rainAdjustedPatrol.waypoints;
           const activeLeadGoal = npcLeadToGoals.get(npc.preset.id) ?? null;
           let resolvedLeadGoal = activeLeadGoal;
           let leadPauseWaitingForPlayer = false;
@@ -7270,13 +7387,21 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
                     },
                   ],
                 }
-              : scheduledPatrolWaypoints && scheduledPatrolWaypoints.length > 0
+              : flagshipEventVisitStep.overrideWaypoints
                 ? {
                     ...npc.preset,
-                    waypoints: scheduledPatrolWaypoints,
+                    waypoints: flagshipEventVisitStep.overrideWaypoints,
                   }
-                : npc.preset;
-          if (resolvedLeadGoal && !leadPauseWaitingForPlayer) {
+                : scheduledPatrolWaypoints && scheduledPatrolWaypoints.length > 0
+                  ? {
+                      ...npc.preset,
+                      waypoints: scheduledPatrolWaypoints,
+                    }
+                  : npc.preset;
+          if (
+            (resolvedLeadGoal && !leadPauseWaitingForPlayer) ||
+            flagshipEventVisitStep.overrideWaypoints
+          ) {
             npc.waypointIdx = 1;
             npc.pauseTimer = 0;
           }
@@ -7452,6 +7577,30 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
               avoidTimer: 0,
               seatOverride: null,
             };
+          } else if (flagshipEventVisitStep.visitingHold) {
+            stepped = {
+              x: npc.x,
+              z: npc.z,
+              yaw: flagshipEventVisitStep.visitingHold.yaw,
+              speedMps: 0,
+              isMoving: false,
+              isSitting: false,
+              activeActivity: 'sightseeing',
+              activeStatusLabel: flagshipEventVisitStep.visitingHold.statusLabel,
+              activeSeatLiftY: 0,
+              activeHoldingCafeItemId: null,
+              waypointIdx: npc.waypointIdx,
+              pauseTimer: 0,
+              navPath: [],
+              navWaypointIndex: 0,
+              navPathGoalKey: '',
+              stuckTimer: 0,
+              lastProgressX: npc.x,
+              lastProgressZ: npc.z,
+              avoidSide: 0,
+              avoidTimer: 0,
+              seatOverride: null,
+            };
           } else {
             stepped = stepCityAmbientNpcSchedule({
             preset: effectiveSchedulePreset,
@@ -7523,6 +7672,7 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
           npc.lastYieldForHazard = yieldForTram;
           if (
             npc.preset.id === 'citizen_tari' &&
+            flagshipEventVisitStep.phase === 'at_post' &&
             shouldOutdoorTariEnterCafe({
               tariInsideCafe,
               npcX: stepped.x,
@@ -7548,11 +7698,21 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
         let vx = stepped.isMoving ? (stepped.x - prevX) * invDt : 0;
         let vz = stepped.isMoving ? (stepped.z - prevZ) * invDt : 0;
         const activeExemptPreset = (() => {
-          const wps = resolveNpcScheduledPatrolWaypoints(
-            npc.preset.id,
-            qaWorldHourOverride ?? worldClockHour,
-          );
-          return wps && wps.length > 0 ? { ...npc.preset, waypoints: wps } : npc.preset;
+          const effectiveExemptHour = qaWorldHourOverride ?? worldClockHour;
+          const baseWps =
+            resolveNpcScheduledPatrolWaypoints(npc.preset.id, effectiveExemptHour) ??
+            npc.preset.waypoints;
+          const rainWps = resolveRainAdjustedNpcSchedule({
+            npcId: npc.preset.id,
+            npcX: curX,
+            npcZ: curZ,
+            baseWaypoints: baseWps,
+            weatherCondition,
+            rainIntensityTier,
+            worldClockHour: effectiveExemptHour,
+            stickyShelterId: npc.stickyRainShelterId,
+          }).waypoints;
+          return rainWps.length > 0 ? { ...npc.preset, waypoints: rainWps } : npc.preset;
         })();
         const exemptSeat = resolveAmbientNpcExemptSeatPoint(
           activeExemptPreset,
@@ -7948,6 +8108,21 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
           if (shouldStepDetail || upgradedThisFrame) {
             const stanceWeaponId = isCurrentlyFishing ? 'fishing_rod' : 'unarmed';
             const npcSecondaryLod = resolveRigSecondaryPhysicsLod(npc.root.position, false, 3.0);
+            const effectiveUmbrellaHour = qaWorldHourOverride ?? worldClockHour;
+            const showNpcUmbrella = shouldNpcHoldUmbrellaNow({
+              npcId: npc.preset.id,
+              x: finalX,
+              z: finalZ,
+              isMoving: effectiveIsMoving,
+              isSitting: npc.isSitting,
+              isRidingPassenger: isRidingPassengerNow,
+              isPairedPose: isPairedNpcNow,
+              isCurrentlyFishing,
+              activeHoldingCafeItemId: isTalkingWithPlayer ? null : npc.activeHoldingCafeItemId,
+              isWarzoneMode: false,
+              weatherCondition,
+              worldClockHour: effectiveUmbrellaHour,
+            });
             updateCharacterWeaponStance(
               npc.rig,
               stanceWeaponId,
@@ -7975,6 +8150,7 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
               'chair',
               isTalkingWithPlayer ? null : npc.activeHoldingCafeItemId,
               npcSecondaryLod,
+              showNpcUmbrella,
             );
             if (!isCurrentlyFishing) {
               npc.rig.weaponRigGroup.visible = false;
@@ -8373,6 +8549,16 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
             const groundY = getTerrainElevation(walkRes.x, walkRes.z);
             mNpc.npcGrp.position.set(walkRes.x, groundY, walkRes.z);
             mNpc.npcGrp.rotation.set(0, walkRes.yaw + Math.PI / 2, 0);
+            const merchantRainHour = qaWorldHourOverride ?? worldClockHour;
+            const showMerchantWalkUmbrella = shouldNpcHoldUmbrellaNow({
+              npcId: activeWalkTogether.npcId,
+              x: walkRes.x,
+              z: walkRes.z,
+              isMoving: walkRes.isMoving,
+              isSitting: false,
+              weatherCondition,
+              worldClockHour: merchantRainHour,
+            });
             updateCharacterWeaponStance(
               mNpc.npcRig,
               'unarmed',
@@ -8399,6 +8585,8 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
               'idle',
               'chair',
               null,
+              undefined,
+              showMerchantWalkUmbrella,
             );
           }
         }
@@ -8761,10 +8949,32 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
         ) {
           const prevKaiX = kaiPatrolState.x;
           const prevKaiZ = kaiPatrolState.z;
+          if (effectiveRainTierState !== kaiLastRainTierState) {
+            kaiLastRainTierState = effectiveRainTierState;
+            kaiPatrolState.pauseTimer = 0;
+            kaiPatrolState.navPath = [];
+            kaiPatrolState.navWaypointIndex = 0;
+            kaiPatrolState.navPathGoalKey = '';
+            if (effectiveRainTierState !== 'deras') {
+              kaiStickyRainShelterId = null;
+            }
+          }
           const effectiveKaiWorldHour = qaWorldHourOverride ?? worldClockHour;
-          const kaiScheduledWaypoints =
+          const baseKaiScheduledWaypoints =
             resolveNpcScheduledPatrolWaypoints('npc_kai', effectiveKaiWorldHour) ??
             kaiSchedulePreset.waypoints;
+          const rainAdjustedKai = resolveRainAdjustedNpcSchedule({
+            npcId: 'npc_kai',
+            npcX: prevKaiX,
+            npcZ: prevKaiZ,
+            baseWaypoints: baseKaiScheduledWaypoints,
+            weatherCondition,
+            rainIntensityTier,
+            worldClockHour: effectiveKaiWorldHour,
+            stickyShelterId: kaiStickyRainShelterId,
+          });
+          kaiStickyRainShelterId = rainAdjustedKai.activeShelterId;
+          const kaiScheduledWaypoints = rainAdjustedKai.waypoints;
           const kaiActivePreset: CityAmbientNpcPreset =
             kaiScheduledWaypoints.length > 0
               ? { ...kaiSchedulePreset, waypoints: kaiScheduledWaypoints }
@@ -8805,6 +9015,15 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
             );
             beachHouseNpc.npcGrp.rotation.set(0, kaiPatrolState.yaw + Math.PI / 2, 0);
             if (Math.hypot(prevKaiX - focusX, prevKaiZ - focusZ) <= 56) {
+              const showKaiLingerUmbrella = shouldNpcHoldUmbrellaNow({
+                npcId: 'npc_kai',
+                x: prevKaiX,
+                z: prevKaiZ,
+                isMoving: false,
+                isSitting: false,
+                weatherCondition,
+                worldClockHour: effectiveKaiWorldHour,
+              });
               updateCharacterWeaponStance(
                 beachHouseNpc.npcRig,
                 'unarmed',
@@ -8824,6 +9043,15 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
                 1.0,
                 kaiPatrolState.yaw,
                 0,
+                false,
+                false,
+                false,
+                null,
+                'idle',
+                'chair',
+                null,
+                undefined,
+                showKaiLingerUmbrella,
               );
             } else if (beachHouseNpc.npcRig.customGlbController) {
               beachHouseNpc.npcRig.customGlbController.lastStepTimeMs = nowMs;
@@ -8953,6 +9181,15 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
             );
             beachHouseNpc.npcGrp.rotation.set(0, kaiPatrolState.yaw + Math.PI / 2, 0);
             if (Math.hypot(curKaiX - focusX, curKaiZ - focusZ) <= 56) {
+              const showKaiUmbrella = shouldNpcHoldUmbrellaNow({
+                npcId: 'npc_kai',
+                x: curKaiX,
+                z: curKaiZ,
+                isMoving: kaiEffectiveMoving,
+                isSitting: false,
+                weatherCondition,
+                worldClockHour: effectiveKaiWorldHour,
+              });
               updateCharacterWeaponStance(
                 beachHouseNpc.npcRig,
                 'unarmed',
@@ -8972,6 +9209,15 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
                 1.0,
                 kaiPatrolState.yaw,
                 kaiEffectiveSpeed,
+                false,
+                false,
+                false,
+                null,
+                'idle',
+                'chair',
+                null,
+                undefined,
+                showKaiUmbrella,
               );
             } else if (beachHouseNpc.npcRig.customGlbController) {
               beachHouseNpc.npcRig.customGlbController.lastStepTimeMs = nowMs;
@@ -9020,6 +9266,351 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
       }
     };
     window.addEventListener(SHOP_LOT_PLACEMENT_SYNC_EVENT, onShopLotPlacementSync);
+
+    // Permanent Dedicated CoinGecko RWA Pavilion (N-01, glass_corner_3story GLB) & Solana Flagship Store (N-02, canopy_storefront_2story GLB)
+    const flagshipPavilionsController = buildFlagshipPavilions3D({
+      isSoftwareGl,
+      mountPermanentShopGlbOnGroup: cityRentalLotsController.mountPermanentShopGlbOnGroup,
+      populateStylizedTree: (targetGroup, isPurple, treeScale) => {
+        populateRealBlitzTreeFromGlb(
+          targetGroup,
+          loadedBlitzAssets
+            ? isPurple
+              ? loadedBlitzAssets.tree1bGltf?.scene ?? null
+              : loadedBlitzAssets.tree1aGltf?.scene ?? null
+            : null,
+          isPurple,
+          loadedBlitzAssets ? loadedBlitzAssets.treeFoliageTex : getSharedFallbackFoliageMaskTexture(),
+          windUniforms,
+          isSoftwareGl,
+          treeScale,
+        );
+      },
+    });
+    scene.add(flagshipPavilionsController.rootGroup);
+    const onFlagshipBillboardLivePrices = (ev: Event) => {
+      const items = (ev as CustomEvent<FlagshipLivePriceItem[]>).detail;
+      if (Array.isArray(items) && items.length > 0) {
+        flagshipPavilionsController.updateLivePrices(items);
+      }
+    };
+    window.addEventListener('flagship-billboard-live-prices', onFlagshipBillboardLivePrices);
+
+    // Cinematic District Flyover State (West Plaza What's New -> Lots N-01/N-02 -> Kiosk Swoop & Auto Catalog Preview -> Return)
+    let districtFlyoverState: {
+      active: boolean;
+      phase: DistrictFlyoverInteractivePhase;
+      stepIndex: number;
+      phaseStartedAtMs: number;
+      beatOrbitOriginMs: number;
+      startPose: CameraPose;
+      transitionFromPose: CameraPose;
+      lastPose: CameraPose;
+      lastCaption: string;
+    } | null = null;
+
+    let hanaTourApproachState: {
+      active: boolean;
+      startedAtMs: number;
+      targetX: number;
+      targetZ: number;
+    } | null = null;
+
+    let lastLeadProgressBroadcastMs = 0;
+    let wasLeadProgressActive = false;
+
+    const finishDistrictFlyoverCleanly = () => {
+      if (districtFlyoverState) {
+        districtFlyoverState = null;
+        window.dispatchEvent(
+          new CustomEvent('district-flyover-state', {
+            detail: { active: false, phase: 'done', stepIndex: 0, caption: '', progress01: 1 },
+          }),
+        );
+      }
+      hanaTourApproachState = null;
+    };
+
+    const startDistrictReturnGlide = () => {
+      if (!districtFlyoverState?.active || districtFlyoverState.phase === 'return_to_player') {
+        return;
+      }
+      const nowMs = performance.now();
+      districtFlyoverState.phase = 'return_to_player';
+      districtFlyoverState.phaseStartedAtMs = nowMs;
+      districtFlyoverState.transitionFromPose = { ...districtFlyoverState.lastPose };
+      districtFlyoverState.lastCaption = 'Returning to West Plaza';
+      window.dispatchEvent(
+        new CustomEvent('district-flyover-state', {
+          detail: {
+            active: true,
+            phase: 'return_to_player',
+            stepIndex: districtFlyoverState.stepIndex,
+            caption: districtFlyoverState.lastCaption,
+            progress01: 0.92,
+          },
+        }),
+      );
+    };
+
+    const onStartDistrictFlyoverTour = () => {
+      if (worldModeRef.current === 'warzone') return;
+      if (npcCameraMode !== 'none') {
+        npcCameraMode = 'none';
+        activeCitizenDialogueId = null;
+      }
+      const startCam = hasLastRenderedCamPose
+        ? { ...lastRenderedCamPos }
+        : {
+            x: (playerUnit?.x ?? WEST_PLAZA_HERO_CUBES_LAYOUT.worldX) + 8.5,
+            y: 9.2,
+            z: (playerUnit?.z ?? WEST_PLAZA_HERO_CUBES_LAYOUT.worldZ) + 9.5,
+          };
+      const startLook = hasLastRenderedCamPose
+        ? { ...lastRenderedLookAt }
+        : {
+            x: playerUnit?.x ?? WEST_PLAZA_HERO_CUBES_LAYOUT.worldX,
+            y: 3.6,
+            z: playerUnit?.z ?? WEST_PLAZA_HERO_CUBES_LAYOUT.worldZ,
+          };
+      const startFov = hasLastRenderedCamPose ? lastRenderedFov : 54;
+      const startPose: CameraPose = {
+        camX: startCam.x,
+        camY: startCam.y,
+        camZ: startCam.z,
+        lookX: startLook.x,
+        lookY: startLook.y,
+        lookZ: startLook.z,
+        fov: startFov,
+      };
+      const nowMs = performance.now();
+      const firstStep = DISTRICT_CINEMATIC_NARRATION_STEPS[0];
+      districtFlyoverState = {
+        active: true,
+        phase: 'lift_and_glide',
+        stepIndex: 0,
+        phaseStartedAtMs: nowMs,
+        beatOrbitOriginMs: nowMs + DISTRICT_NARRATION_LIFT_SEC * 1000,
+        startPose,
+        transitionFromPose: { ...startPose },
+        lastPose: { ...startPose },
+        lastCaption: firstStep.title,
+      };
+      hanaTourApproachState = null;
+      soundEngine.playUiClick();
+      window.dispatchEvent(
+        new CustomEvent('district-flyover-state', {
+          detail: {
+            active: true,
+            phase: 'lift_and_glide',
+            stepIndex: 0,
+            caption: firstStep.title,
+            progress01: 0,
+          },
+        }),
+      );
+    };
+
+    const transitionDistrictFlyoverToStep = (requestedIndex: number) => {
+      if (
+        !districtFlyoverState?.active ||
+        districtFlyoverState.phase === 'swoop_to_catalog' ||
+        districtFlyoverState.phase === 'catalog_preview' ||
+        districtFlyoverState.phase === 'return_to_player'
+      ) {
+        return;
+      }
+      const nowMs = performance.now();
+      if (requestedIndex >= DISTRICT_CINEMATIC_NARRATION_STEPS.length) {
+        // Swoop camera down toward the ground-level sidewalk kiosk / radial interaction before auto-opening catalog
+        districtFlyoverState.phase = 'swoop_to_catalog';
+        districtFlyoverState.phaseStartedAtMs = nowMs;
+        districtFlyoverState.transitionFromPose = { ...districtFlyoverState.lastPose };
+        districtFlyoverState.lastCaption = 'Opening Shop Buildings Catalog';
+        window.dispatchEvent(
+          new CustomEvent('district-flyover-state', {
+            detail: {
+              active: true,
+              phase: 'swoop_to_catalog',
+              stepIndex: districtFlyoverState.stepIndex,
+              caption: districtFlyoverState.lastCaption,
+              progress01: 0.72,
+            },
+          }),
+        );
+        return;
+      }
+      const clampedIdx = Math.max(
+        0,
+        Math.min(DISTRICT_CINEMATIC_NARRATION_STEPS.length - 1, Math.floor(requestedIndex)),
+      );
+      const step = DISTRICT_CINEMATIC_NARRATION_STEPS[clampedIdx];
+      districtFlyoverState.phase = 'narrating';
+      districtFlyoverState.stepIndex = clampedIdx;
+      districtFlyoverState.phaseStartedAtMs = nowMs;
+      districtFlyoverState.beatOrbitOriginMs = nowMs;
+      districtFlyoverState.transitionFromPose = { ...districtFlyoverState.lastPose };
+      districtFlyoverState.lastCaption = step.title;
+      window.dispatchEvent(
+        new CustomEvent('district-flyover-state', {
+          detail: {
+            active: true,
+            phase: 'narrating',
+            stepIndex: clampedIdx,
+            caption: step.title,
+            progress01: (clampedIdx + 1) / (DISTRICT_CINEMATIC_NARRATION_STEPS.length + 1),
+          },
+        }),
+      );
+    };
+
+    const onDistrictFlyoverNextStep = () => {
+      if (!districtFlyoverState?.active) return;
+      transitionDistrictFlyoverToStep(districtFlyoverState.stepIndex + 1);
+    };
+
+    const onDistrictFlyoverSelectStep = (ev: Event) => {
+      if (!districtFlyoverState?.active) return;
+      const idx = (ev as CustomEvent<{ stepIndex?: number }>).detail?.stepIndex;
+      if (typeof idx === 'number' && Number.isFinite(idx)) {
+        transitionDistrictFlyoverToStep(idx);
+      }
+    };
+
+    const onDistrictFlyoverCatalogClosed = () => {
+      if (districtFlyoverState?.active && districtFlyoverState.phase === 'catalog_preview') {
+        startDistrictReturnGlide();
+      }
+    };
+
+    const onSkipDistrictFlyoverTour = () => {
+      if (districtFlyoverState?.active) {
+        finishDistrictFlyoverCleanly();
+      }
+    };
+
+    // Nearby West Plaza DEX Kiosk Showcase Glide (What's New -> Live Solana Chart & Swap -> Kiosk -> DEX Modal -> Return)
+    let westPlazaKioskDexState: {
+      active: boolean;
+      phase: 'glide_to_kiosk' | 'hold_open' | 'return_to_player';
+      phaseStartedAtMs: number;
+      dispatchedOpen: boolean;
+      startPose: CameraPose;
+      transitionFromPose: CameraPose;
+      lastPose: CameraPose;
+    } | null = null;
+
+    const onStartWestPlazaKioskDexTour = () => {
+      if (worldModeRef.current === 'warzone') return;
+      if (districtFlyoverState?.active) {
+        finishDistrictFlyoverCleanly();
+      }
+      if (npcCameraMode !== 'none') {
+        npcCameraMode = 'none';
+        activeCitizenDialogueId = null;
+      }
+      const startCam = hasLastRenderedCamPose
+        ? { ...lastRenderedCamPos }
+        : {
+            x: (playerUnit?.x ?? WEST_PLAZA_HERO_CUBES_LAYOUT.worldX) + 8.5,
+            y: 9.2,
+            z: (playerUnit?.z ?? WEST_PLAZA_HERO_CUBES_LAYOUT.worldZ) + 9.5,
+          };
+      const startLook = hasLastRenderedCamPose
+        ? { ...lastRenderedLookAt }
+        : {
+            x: playerUnit?.x ?? WEST_PLAZA_HERO_CUBES_LAYOUT.worldX,
+            y: 3.6,
+            z: playerUnit?.z ?? WEST_PLAZA_HERO_CUBES_LAYOUT.worldZ,
+          };
+      const startPose: CameraPose = {
+        camX: startCam.x,
+        camY: startCam.y,
+        camZ: startCam.z,
+        lookX: startLook.x,
+        lookY: startLook.y,
+        lookZ: startLook.z,
+        fov: hasLastRenderedCamPose ? lastRenderedFov : 54,
+      };
+      westPlazaKioskDexState = {
+        active: true,
+        phase: 'glide_to_kiosk',
+        phaseStartedAtMs: performance.now(),
+        dispatchedOpen: false,
+        startPose,
+        transitionFromPose: { ...startPose },
+        lastPose: { ...startPose },
+      };
+      soundEngine.playUiClick();
+    };
+
+    const onWestPlazaKioskDexClosed = () => {
+      if (!westPlazaKioskDexState?.active || westPlazaKioskDexState.phase === 'return_to_player') {
+        return;
+      }
+      westPlazaKioskDexState.phase = 'return_to_player';
+      westPlazaKioskDexState.phaseStartedAtMs = performance.now();
+      westPlazaKioskDexState.transitionFromPose = { ...westPlazaKioskDexState.lastPose };
+    };
+
+    const onNpcLeadArriveNow = () => {
+      if (!playerUnit || !playerUnit.alive) return;
+      const hanaGoal = npcLeadToGoals.get('city_npc_hana');
+      const destX = hanaGoal ? hanaGoal.finalX : FLAGSHIP_PAVILIONS_LAYOUT.districtSidewalkAnchor.worldX;
+      const destZ = hanaGoal ? hanaGoal.finalZ : FLAGSHIP_PAVILIONS_LAYOUT.districtSidewalkAnchor.worldZ;
+      const destLabel = hanaGoal ? hanaGoal.label : 'CoinGecko & Solana District';
+
+      // Place player on the South Tram Promenade facing North directly at the Gateway Arch + N-01 (left) & N-02 (right)
+      playerUnit.x = destX;
+      playerUnit.z = destZ + 1.1;
+      playerUnit.vx = 0;
+      playerUnit.vz = 0;
+      playerUnit.yaw = Math.PI * 0.5;
+      outdoorWorldCamYaw = 0;
+
+      const hanaNpc = cityAmbientNpcs.find((n) => n.preset.id === 'city_npc_hana');
+      if (hanaNpc) {
+        hanaNpc.x = destX - 1.65;
+        hanaNpc.z = destZ + 0.35;
+        hanaNpc.lastProgressX = hanaNpc.x;
+        hanaNpc.lastProgressZ = hanaNpc.z;
+        hanaNpc.yaw = Math.atan2(-(playerUnit.z - hanaNpc.z), playerUnit.x - hanaNpc.x);
+        hanaNpc.navPath = [];
+        hanaNpc.navWaypointIndex = 0;
+      }
+      if (hanaGoal) {
+        hanaGoal.phase = 'arrived';
+        hanaGoal.arrivedAtMs = performance.now();
+        hanaGoal.waitingForPlayer = false;
+        hanaGoal.arrivalChatOpened = true;
+      }
+      npcLeadToGoals.delete('city_npc_hana');
+      wasLeadProgressActive = false;
+      window.dispatchEvent(
+        new CustomEvent('npc-lead-progress', {
+          detail: { active: false, npcName: 'Hana', label: '', distanceM: 0 },
+        }),
+      );
+      soundEngine.playUiClick();
+      window.dispatchEvent(
+        new CustomEvent('open-citizen-dialogue-ui', {
+          detail: {
+            citizenId: 'city_npc_hana',
+            arrivalPlaceLabel: destLabel,
+            districtArrivalReady: true,
+          },
+        }),
+      );
+    };
+
+    window.addEventListener('start-district-flyover-tour', onStartDistrictFlyoverTour);
+    window.addEventListener('district-flyover-next-step', onDistrictFlyoverNextStep);
+    window.addEventListener('district-flyover-select-step', onDistrictFlyoverSelectStep);
+    window.addEventListener('district-flyover-catalog-closed', onDistrictFlyoverCatalogClosed);
+    window.addEventListener('skip-district-flyover-tour', onSkipDistrictFlyoverTour);
+    window.addEventListener('start-west-plaza-kiosk-dex-tour', onStartWestPlazaKioskDexTour);
+    window.addEventListener('west-plaza-kiosk-dex-closed', onWestPlazaKioskDexClosed);
+    window.addEventListener('npc-lead-arrive-now', onNpcLeadArriveNow);
 
     // Glowing Floor Ring + 3D Triangle for Outdoor Private House / Model Estate Entrance Door
     const houseExteriorDoorPad = buildGlowingDoorFloorArrowPad();
@@ -15258,6 +15849,7 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
 
         // 1. Rebuild all trees (8-10 units tall with lush canopies), courtyard garden trees & real .glb props from currentMapLayout
         rebuildMapFromLayout(currentMapLayout);
+        flagshipPavilionsController.refreshStylizedTrees();
 
         // 2. Populate any active Tanks & Dump Trucks with real buddy-tank.glb or dump-truck.glb (without concrete pipes!)
         const activePlayerCharGltf = resolveAvatarGlbForGender(
@@ -26550,6 +27142,23 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
               });
             }
           }
+          // Exclude grass & wildflowers across permanent CoinGecko (N-01) & Solana (N-02) flagship paving & courtyard
+          if (flagshipPavilionsController.rootGroup.visible) {
+            reusableGrassExclusions.push({
+              x: FLAGSHIP_PAVILIONS_LAYOUT.coingeckoLot.worldX,
+              z: FLAGSHIP_PAVILIONS_LAYOUT.coingeckoLot.worldZ,
+              yaw: 0,
+              halfLen: 10.65,
+              halfWidth: 10.65,
+            });
+            reusableGrassExclusions.push({
+              x: FLAGSHIP_PAVILIONS_LAYOUT.solanaLot.worldX,
+              z: FLAGSHIP_PAVILIONS_LAYOUT.solanaLot.worldZ,
+              yaw: 0,
+              halfLen: 10.65,
+              halfWidth: 10.65,
+            });
+          }
         }
         for (let i = 0; i < activeMapProps.length; i++) {
           const mp = activeMapProps[i];
@@ -34485,6 +35094,189 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
           lastRenderedLookAt = { x: applyLookX, y: applyLookY, z: applyLookZ };
           lastRenderedFov = applyFov;
           hasLastRenderedCamPose = true;
+
+          // Cinematic flyover override: West Plaza What's New -> Commercial Lots -> Kiosk Swoop & Auto Catalog Preview -> Return
+          if (districtFlyoverState?.active) {
+            const nowMs = performance.now();
+            let pose: CameraPose;
+            let doneReturn = false;
+
+            if (districtFlyoverState.phase === 'lift_and_glide') {
+              const liftT =
+                ((nowMs - districtFlyoverState.phaseStartedAtMs) * 0.001) /
+                DISTRICT_NARRATION_LIFT_SEC;
+              const beat0Pose = evaluateDistrictNarrationBeatPose(0, 0);
+              pose = interpolateDistrictCameraPose(
+                districtFlyoverState.startPose,
+                beat0Pose,
+                liftT,
+                5.4,
+              );
+              if (liftT >= 1) {
+                districtFlyoverState.phase = 'narrating';
+                districtFlyoverState.phaseStartedAtMs = nowMs;
+                districtFlyoverState.beatOrbitOriginMs = nowMs;
+                districtFlyoverState.transitionFromPose = { ...beat0Pose };
+                window.dispatchEvent(
+                  new CustomEvent('district-flyover-state', {
+                    detail: {
+                      active: true,
+                      phase: 'narrating',
+                      stepIndex: districtFlyoverState.stepIndex,
+                      caption: districtFlyoverState.lastCaption,
+                      progress01:
+                        (districtFlyoverState.stepIndex + 1) /
+                        (DISTRICT_CINEMATIC_NARRATION_STEPS.length + 1),
+                    },
+                  }),
+                );
+              }
+            } else if (districtFlyoverState.phase === 'narrating') {
+              const beatElapsedSec = Math.max(
+                0,
+                (nowMs - districtFlyoverState.beatOrbitOriginMs) * 0.001,
+              );
+              const liveBeatPose = evaluateDistrictNarrationBeatPose(
+                districtFlyoverState.stepIndex,
+                beatElapsedSec,
+              );
+              const transT =
+                ((nowMs - districtFlyoverState.phaseStartedAtMs) * 0.001) /
+                DISTRICT_NARRATION_STEP_TRANSITION_SEC;
+              pose =
+                transT < 1
+                  ? interpolateDistrictCameraPose(
+                      districtFlyoverState.transitionFromPose,
+                      liveBeatPose,
+                      transT,
+                      1.35,
+                    )
+                  : liveBeatPose;
+            } else if (districtFlyoverState.phase === 'swoop_to_catalog') {
+              const swoopT =
+                ((nowMs - districtFlyoverState.phaseStartedAtMs) * 0.001) /
+                DISTRICT_NARRATION_CATALOG_SWOOP_SEC;
+              pose = interpolateDistrictCameraPose(
+                districtFlyoverState.transitionFromPose,
+                DISTRICT_CATALOG_SWOOP_TARGET_POSE,
+                swoopT,
+                0,
+              );
+              if (swoopT >= 1) {
+                districtFlyoverState.phase = 'catalog_preview';
+                districtFlyoverState.phaseStartedAtMs = nowMs;
+                districtFlyoverState.transitionFromPose = { ...DISTRICT_CATALOG_SWOOP_TARGET_POSE };
+                districtFlyoverState.lastCaption = 'Shop Buildings Catalog';
+                window.dispatchEvent(
+                  new CustomEvent('district-flyover-state', {
+                    detail: {
+                      active: true,
+                      phase: 'catalog_preview',
+                      stepIndex: districtFlyoverState.stepIndex,
+                      caption: districtFlyoverState.lastCaption,
+                      progress01: 0.82,
+                    },
+                  }),
+                );
+              }
+            } else if (districtFlyoverState.phase === 'catalog_preview') {
+              const previewElapsedSec = (nowMs - districtFlyoverState.phaseStartedAtMs) * 0.001;
+              pose = {
+                ...DISTRICT_CATALOG_SWOOP_TARGET_POSE,
+                camX:
+                  DISTRICT_CATALOG_SWOOP_TARGET_POSE.camX +
+                  Math.sin(previewElapsedSec * 0.5) * 0.35,
+              };
+              if (previewElapsedSec >= DISTRICT_NARRATION_CATALOG_PREVIEW_SEC) {
+                startDistrictReturnGlide();
+              }
+            } else {
+              const retT =
+                ((nowMs - districtFlyoverState.phaseStartedAtMs) * 0.001) /
+                DISTRICT_NARRATION_RETURN_SEC;
+              pose = interpolateDistrictCameraPose(
+                districtFlyoverState.transitionFromPose,
+                districtFlyoverState.startPose,
+                retT,
+                6.2,
+              );
+              if (retT >= 1) {
+                doneReturn = true;
+              }
+            }
+
+            districtFlyoverState.lastPose = pose;
+            if (Math.abs(camera.fov - pose.fov) > 0.02) {
+              camera.fov = pose.fov;
+              camera.updateProjectionMatrix();
+            }
+            camera.up.set(0, 1, 0);
+            camera.position.set(pose.camX, pose.camY, pose.camZ);
+            camera.lookAt(pose.lookX, pose.lookY, pose.lookZ);
+            camera.updateMatrixWorld();
+
+            if (doneReturn) {
+              finishDistrictFlyoverCleanly();
+            }
+          } else if (westPlazaKioskDexState?.active) {
+            const nowMs = performance.now();
+            let pose: CameraPose;
+            let doneKioskReturn = false;
+
+            if (westPlazaKioskDexState.phase === 'glide_to_kiosk') {
+              const t =
+                ((nowMs - westPlazaKioskDexState.phaseStartedAtMs) * 0.001) /
+                WEST_PLAZA_KIOSK_GLIDE_SEC;
+              pose = interpolateDistrictCameraPose(
+                westPlazaKioskDexState.startPose,
+                WEST_PLAZA_KIOSK_DEX_POSE,
+                t,
+                1.1,
+              );
+              if (t >= 1) {
+                westPlazaKioskDexState.phase = 'hold_open';
+                westPlazaKioskDexState.phaseStartedAtMs = nowMs;
+                westPlazaKioskDexState.transitionFromPose = { ...WEST_PLAZA_KIOSK_DEX_POSE };
+              }
+            } else if (westPlazaKioskDexState.phase === 'hold_open') {
+              const holdSec = (nowMs - westPlazaKioskDexState.phaseStartedAtMs) * 0.001;
+              pose = {
+                ...WEST_PLAZA_KIOSK_DEX_POSE,
+                camZ: WEST_PLAZA_KIOSK_DEX_POSE.camZ + Math.sin(holdSec * 0.5) * 0.14,
+              };
+              if (!westPlazaKioskDexState.dispatchedOpen && holdSec >= WEST_PLAZA_KIOSK_HOLD_SEC) {
+                westPlazaKioskDexState.dispatchedOpen = true;
+                window.dispatchEvent(new CustomEvent('west-plaza-kiosk-dex-arrived'));
+              }
+            } else {
+              const retT =
+                ((nowMs - westPlazaKioskDexState.phaseStartedAtMs) * 0.001) /
+                WEST_PLAZA_KIOSK_RETURN_SEC;
+              pose = interpolateDistrictCameraPose(
+                westPlazaKioskDexState.transitionFromPose,
+                westPlazaKioskDexState.startPose,
+                retT,
+                0.9,
+              );
+              if (retT >= 1) {
+                doneKioskReturn = true;
+              }
+            }
+
+            westPlazaKioskDexState.lastPose = pose;
+            if (Math.abs(camera.fov - pose.fov) > 0.02) {
+              camera.fov = pose.fov;
+              camera.updateProjectionMatrix();
+            }
+            camera.up.set(0, 1, 0);
+            camera.position.set(pose.camX, pose.camY, pose.camZ);
+            camera.lookAt(pose.lookX, pose.lookY, pose.lookZ);
+            camera.updateMatrixWorld();
+
+            if (doneKioskReturn) {
+              westPlazaKioskDexState = null;
+            }
+          }
           raycaster.setFromCamera(mouseNdc, camera);
           if (worldModeRef.current === 'warzone' && playerUnit) {
             const chestAimY = getTerrainElevation(playerUnit.x, playerUnit.z) + 1.15;
@@ -35714,6 +36506,87 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
             : liveCityIllum.nightFactor01;
         updateCityWindowNightLighting(scene, effectiveWindowNight, timeSec);
         cityRentalLotsController.updateNightLighting(effectiveWindowNight, timeSec);
+        flagshipPavilionsController.rootGroup.visible = worldModeRef.current !== 'warzone';
+        if (flagshipPavilionsController.rootGroup.visible) {
+          flagshipPavilionsController.update(
+            timeSec,
+            effectiveWindowNight,
+            liveCityIllum.duskDawnFactor01,
+          );
+        }
+      } else {
+        flagshipPavilionsController.rootGroup.visible = false;
+      }
+
+      // Smooth Hana post-flyover walk-up approach right before opening her AI chat modal
+      if (hanaTourApproachState?.active && playerUnit && playerUnit.alive) {
+        const hanaNpc = cityAmbientNpcs.find((n) => n.preset.id === 'city_npc_hana');
+        if (!hanaNpc) {
+          hanaTourApproachState = null;
+        } else {
+          const dx = hanaTourApproachState.targetX - hanaNpc.x;
+          const dz = hanaTourApproachState.targetZ - hanaNpc.z;
+          const dist = Math.hypot(dx, dz);
+          const timedOut = performance.now() - hanaTourApproachState.startedAtMs > 2600;
+          if (dist <= 0.55 || timedOut) {
+            hanaNpc.yaw = Math.atan2(-(playerUnit.z - hanaNpc.z), playerUnit.x - hanaNpc.x);
+            hanaNpc.isMoving = false;
+            hanaNpc.speedMps = 0;
+            hanaTourApproachState = null;
+            soundEngine.playUiClick();
+            window.dispatchEvent(
+              new CustomEvent('open-citizen-dialogue-ui', {
+                detail: {
+                  citizenId: 'city_npc_hana',
+                  districtTourIntro: true,
+                },
+              }),
+            );
+          } else {
+            const stepDist = Math.min(dist, 3.25 * dt);
+            const nx = dx / dist;
+            const nz = dz / dist;
+            hanaNpc.x += nx * stepDist;
+            hanaNpc.z += nz * stepDist;
+            hanaNpc.lastProgressX = hanaNpc.x;
+            hanaNpc.lastProgressZ = hanaNpc.z;
+            hanaNpc.isMoving = true;
+            hanaNpc.speedMps = 3.25;
+            hanaNpc.yaw = Math.atan2(-nz, nx);
+          }
+        }
+      }
+
+      // Broadcast active Lead the Way HUD progress (~4Hz) so judges see distance + Arrive Now option
+      {
+        const nowLeadMs = performance.now();
+        const hanaLead = npcLeadToGoals.get('city_npc_hana');
+        if (hanaLead && hanaLead.phase !== 'arrived' && playerUnit && playerUnit.alive) {
+          if (nowLeadMs - lastLeadProgressBroadcastMs >= 260) {
+            lastLeadProgressBroadcastMs = nowLeadMs;
+            wasLeadProgressActive = true;
+            const distM = Math.round(
+              Math.hypot(hanaLead.finalX - playerUnit.x, hanaLead.finalZ - playerUnit.z),
+            );
+            window.dispatchEvent(
+              new CustomEvent('npc-lead-progress', {
+                detail: {
+                  active: true,
+                  npcName: 'Hana',
+                  label: hanaLead.label,
+                  distanceM: distM,
+                },
+              }),
+            );
+          }
+        } else if (wasLeadProgressActive) {
+          wasLeadProgressActive = false;
+          window.dispatchEvent(
+            new CustomEvent('npc-lead-progress', {
+              detail: { active: false, npcName: 'Hana', label: '', distanceM: 0 },
+            }),
+          );
+        }
       }
       if (ridingTramCarIdx !== null && playerUnit.alive) {
         const activeCar = ridingTramCarIdx === 0 ? liveTramState.car1 : liveTramState.car2;
@@ -36849,6 +37722,8 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
           : null,
         npcCameraMode === 'fly_to_plaza',
         currentWeatherEnv.timeOfDayHours,
+        currentWeatherEnv.weatherCondition,
+        currentWeatherEnv.rainIntensityTier,
       );
       // Advance Tari's indoor schedule silently when player is outdoors so she walks back out the Glasshouse door after her interior duties
       if (
@@ -41892,6 +42767,119 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
         }
         }
 
+        // West Plaza CoinGecko x Solana Hero Cubes + Dedicated Twin Flagship Pavilions Radial Pins
+        if (
+          worldModeRef.current !== 'warzone' &&
+          npcCameraMode !== 'cafe_interior' &&
+          npcCameraMode !== 'casino_interior' &&
+          npcCameraMode !== 'house_interior' &&
+          npcCameraMode !== 'house_visit' &&
+          !districtFlyoverState?.active &&
+          ridingTramCarIdx === null
+        ) {
+          const dCubes = Math.hypot(
+            actorX - WEST_PLAZA_HERO_CUBES_LAYOUT.worldX,
+            actorZ - WEST_PLAZA_HERO_CUBES_LAYOUT.worldZ,
+          );
+          if (dCubes <= 30.0) {
+            pushWorldPin(
+              WEST_PLAZA_HERO_CUBES_LAYOUT.worldX,
+              WEST_PLAZA_HERO_CUBES_LAYOUT.worldY + 2.95,
+              WEST_PLAZA_HERO_CUBES_LAYOUT.worldZ,
+              {
+                id: 'west_plaza_hero_cubes',
+                inRange: dCubes <= 11.0,
+                distance: dCubes,
+                priority: 76,
+                icon: 'hero_cubes',
+                label: 'CoinGecko × Solana',
+                accent: 'emerald',
+                allowClickTrigger: true,
+                onTrigger: () => {
+                  soundEngine.playUiClick();
+                  window.dispatchEvent(
+                    new CustomEvent('open-hero-cubes-radial-menu', {
+                      detail: { pinId: 'west_plaza_hero_cubes' },
+                    }),
+                  );
+                },
+              },
+            );
+          }
+
+          // Smart dual-anchor pin for CoinGecko RWA Pavilion (N-01): snaps to whichever entrance is closer (West Ave or South Promenade)
+          const dCgWest = Math.hypot(
+            actorX - FLAGSHIP_PAVILIONS_LAYOUT.coingeckoLot.entrancePinWorldX,
+            actorZ - FLAGSHIP_PAVILIONS_LAYOUT.coingeckoLot.entrancePinWorldZ,
+          );
+          const cgSouthX = -36.2;
+          const cgSouthZ = -61.4;
+          const dCgSouth = Math.hypot(actorX - cgSouthX, actorZ - cgSouthZ);
+          const useCgSouth = dCgSouth < dCgWest;
+          const dCgPav = useCgSouth ? dCgSouth : dCgWest;
+          if (dCgPav <= 38.0) {
+            pushWorldPin(
+              useCgSouth ? cgSouthX : FLAGSHIP_PAVILIONS_LAYOUT.coingeckoLot.entrancePinWorldX,
+              FLAGSHIP_PAVILIONS_LAYOUT.coingeckoLot.entrancePinWorldY,
+              useCgSouth ? cgSouthZ : FLAGSHIP_PAVILIONS_LAYOUT.coingeckoLot.entrancePinWorldZ,
+              {
+                id: 'flagship_coingecko_rwa',
+                inRange: dCgPav <= 13.5,
+                distance: dCgPav,
+                priority: 72,
+                icon: 'flagship_rwa',
+                label: 'CoinGecko RWA Pavilion',
+                accent: 'emerald',
+                allowClickTrigger: true,
+                onTrigger: () => {
+                  soundEngine.playUiClick();
+                  window.dispatchEvent(
+                    new CustomEvent('open-flagship-pavilion-modal', {
+                      detail: { pavilion: 'coingecko_rwa' },
+                    }),
+                  );
+                },
+              },
+            );
+          }
+
+          // Smart dual-anchor pin for Solana Flagship Store (N-02): snaps to whichever entrance is closer (Central Ave or South Promenade)
+          const dSolEast = Math.hypot(
+            actorX - FLAGSHIP_PAVILIONS_LAYOUT.solanaLot.entrancePinWorldX,
+            actorZ - FLAGSHIP_PAVILIONS_LAYOUT.solanaLot.entrancePinWorldZ,
+          );
+          const solSouthX = -23.8;
+          const solSouthZ = -61.4;
+          const dSolSouth = Math.hypot(actorX - solSouthX, actorZ - solSouthZ);
+          const useSolSouth = dSolSouth < dSolEast;
+          const dSolPav = useSolSouth ? dSolSouth : dSolEast;
+          if (dSolPav <= 38.0) {
+            pushWorldPin(
+              useSolSouth ? solSouthX : FLAGSHIP_PAVILIONS_LAYOUT.solanaLot.entrancePinWorldX,
+              FLAGSHIP_PAVILIONS_LAYOUT.solanaLot.entrancePinWorldY,
+              useSolSouth ? solSouthZ : FLAGSHIP_PAVILIONS_LAYOUT.solanaLot.entrancePinWorldZ,
+              {
+                id: 'flagship_solana_store',
+                inRange: dSolPav <= 13.5,
+                distance: dSolPav,
+                priority: 72,
+                icon: 'flagship_solana',
+                label: 'Solana Flagship Store',
+                accent: 'violet',
+                allowClickTrigger: true,
+                onTrigger: () => {
+                  soundEngine.playUiClick();
+                  window.dispatchEvent(
+                    new CustomEvent('open-flagship-pavilion-modal', {
+                      detail: { pavilion: 'solana_store' },
+                    }),
+                  );
+                },
+              },
+            );
+          }
+        }
+
         radialPinManager.syncPins(radialPins, performance.now());
       }
 
@@ -43443,6 +44431,8 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
           activeCitizenDialogueId = null;
         }
         const citizenId = npcIdToCitizenId(cmd.npcId);
+        // Post-locked district merchants (Hana & Nadia) never leave their storefront posts.
+        if (isHighTierMerchantNpc(cmd.npcId)) return;
         // Never overwrite an active Follow Me session with Lead the Way.
         if (activeWalkTogether?.npcId === cmd.npcId) return;
         if (activeRideTogether?.npcId === cmd.npcId) endRideTogetherNow();
@@ -43463,6 +44453,7 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
           9999,
         );
         const useKioskTransit =
+          cmd.destination !== 'coingecko_solana_district' &&
           distToFinal > 75 &&
           Boolean(nearestKiosk.station) &&
           nearestKiosk.id !== destinationStationId;
@@ -43523,7 +44514,12 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
         npcLingerStates.set(citizenId, createIdleNpcLingerState());
         npcWasTalkingMap.set(citizenId, false);
         const targetCitizen = cityAmbientNpcs.find((n) => n.preset.id === citizenId);
-        if (targetCitizen && !isInterior && worldModeRef.current !== 'warzone') {
+        if (
+          targetCitizen &&
+          !isHighTierMerchantNpc(cmd.npcId) &&
+          !isInterior &&
+          worldModeRef.current !== 'warzone'
+        ) {
           const waypoints =
             resolveNpcScheduledPatrolWaypoints(citizenId, latestCafeClockHour) ??
             targetCitizen.preset.waypoints;
@@ -43578,6 +44574,7 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
           npcCameraMode === 'house_interior' ||
           npcCameraMode === 'house_visit';
         if (worldModeRef.current === 'warzone' || isInterior || !playerUnit) return;
+        if (isHighTierMerchantNpc(cmd.npcId)) return;
         const citizenId = npcIdToCitizenId(cmd.npcId);
         const targetCitizen = cityAmbientNpcs.find((n) => n.preset.id === citizenId);
         const npcX = targetCitizen ? targetCitizen.x : playerUnit.x;
@@ -43960,6 +44957,16 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
       window.removeEventListener('npc-chat-gift-sent', onNpcGiftSentForLinger);
       window.removeEventListener('npc-attention-pause', onNpcAttentionPauseEvent);
       window.removeEventListener(SHOP_LOT_PLACEMENT_SYNC_EVENT, onShopLotPlacementSync);
+      window.removeEventListener('flagship-billboard-live-prices', onFlagshipBillboardLivePrices);
+      window.removeEventListener('start-district-flyover-tour', onStartDistrictFlyoverTour);
+      window.removeEventListener('district-flyover-next-step', onDistrictFlyoverNextStep);
+      window.removeEventListener('district-flyover-select-step', onDistrictFlyoverSelectStep);
+      window.removeEventListener('district-flyover-catalog-closed', onDistrictFlyoverCatalogClosed);
+      window.removeEventListener('skip-district-flyover-tour', onSkipDistrictFlyoverTour);
+      window.removeEventListener('start-west-plaza-kiosk-dex-tour', onStartWestPlazaKioskDexTour);
+      window.removeEventListener('west-plaza-kiosk-dex-closed', onWestPlazaKioskDexClosed);
+      window.removeEventListener('npc-lead-arrive-now', onNpcLeadArriveNow);
+      flagshipPavilionsController.dispose();
       cityRentalLotsController.dispose();
       window.removeEventListener(NPC_TOGETHERNESS_COMMAND_EVENT, onNpcTogethernessCommand);
       window.removeEventListener(NPC_EMOTION_REACT_EVENT, onNpcEmotionReact);

@@ -58,6 +58,15 @@ export interface CityLifeAnchor {
  * in their deterministic `schedule` arrays.
  */
 export const CITY_LIFE_ANCHORS: Readonly<Record<string, CityLifeAnchor>> = {
+  coingecko_solana_district: {
+    id: 'coingecko_solana_district',
+    label: 'CoinGecko & Solana District',
+    x: -30.0,
+    z: -58.2,
+    yaw: Math.PI / 2,
+    activity: 'sightseeing',
+    district: 'central_plaza',
+  },
   glasshouse_cafe_door: {
     id: 'glasshouse_cafe_door',
     label: 'Glasshouse Cafe Entrance',
@@ -127,6 +136,15 @@ export const CITY_LIFE_ANCHORS: Readonly<Record<string, CityLifeAnchor>> = {
     x: -101.25,
     z: 5.3,
     yaw: Math.PI,
+    activity: 'sightseeing',
+    district: 'central_plaza',
+  },
+  hana_real_estate_post: {
+    id: 'hana_real_estate_post',
+    label: 'West Plaza Real Estate & Interior Studio',
+    x: -100.90,
+    z: -3.15,
+    yaw: 0.0,
     activity: 'sightseeing',
     district: 'central_plaza',
   },
@@ -766,6 +784,7 @@ export function resolveNpcDailySurpriseDetour(
 ): ResolvedNpcSurpriseDetour | null {
   const npcId = resolveNpcId(rawNpcId);
   if (!npcId) return null;
+  if (isHighTierMerchantNpc(npcId)) return null;
   ensureAllNpcPersonasRegistered();
   const schedule = getNpcPersona(npcId)?.schedule;
   if (schedule && schedule.length > 0) {
@@ -895,7 +914,7 @@ export function resolveNpcScheduledPatrolWaypoints(
     return [wp, { ...wp }];
   };
 
-  if (activeSlot.shiftKind === 'off_duty') {
+  if (activeSlot.shiftKind === 'off_duty' && !isHighTierMerchantNpc(npcId)) {
     const surprise = resolveNpcDailySurpriseDetour(npcId, daySeed, timeOfDayHours);
     if (surprise) {
       return buildAnchoredPair(
@@ -1493,7 +1512,8 @@ export type NpcLeadDestinationId =
   | 'west_plaza'
   | 'central_plaza'
   | 'beach_club'
-  | 'grand_casino';
+  | 'grand_casino'
+  | 'coingecko_solana_district';
 
 export function resolveLeadDestinationStationId(
   destination: NpcLeadDestinationId,
@@ -1506,6 +1526,7 @@ export function resolveLeadDestinationStationId(
     case 'beach_club':
       return 'beach_club';
     case 'central_plaza':
+    case 'coingecko_solana_district':
       return 'central_park';
     case 'west_plaza':
     default:
@@ -1515,6 +1536,8 @@ export function resolveLeadDestinationStationId(
 
 export function resolveLeadDestinationAnchor(destination: NpcLeadDestinationId): CityLifeAnchor {
   switch (destination) {
+    case 'coingecko_solana_district':
+      return CITY_LIFE_ANCHORS.coingecko_solana_district;
     case 'glasshouse_cafe':
       return CITY_LIFE_ANCHORS.glasshouse_cafe_door;
     case 'west_plaza':

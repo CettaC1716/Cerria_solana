@@ -138,7 +138,6 @@ import {
   type ChatTxSharedProps,
   type InlineSwapReceipt,
 } from './ChatTransactionWidgets';
-import { CoinGeckoAttributionBadge } from './CoinGeckoAttributionBadge';
 import type { NpcAgentChatAction } from '../../api/npc-agent';
 import { resolveApiUrl } from '../lib/apiUrl';
 import {
@@ -4233,10 +4232,6 @@ export const NpcMerchantAndHouseModal: React.FC<NpcMerchantAndHouseModalProps> =
                       >
                         {calculatedCryptoOutput.toLocaleString()}
                       </div>
-                    </div>
-
-                    <div className="flex items-center justify-center">
-                      <CoinGeckoAttributionBadge variant="coingecko" theme="light" compact />
                     </div>
 
                     {exceedsKnownSignerBalance && (

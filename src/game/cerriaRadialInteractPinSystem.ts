@@ -18,9 +18,12 @@ export type RadialPinIconKind =
   | 'cafe_coffee'
   | 'work_shift'
   | 'atm'
-  | 'casino_game';
+  | 'casino_game'
+  | 'hero_cubes'
+  | 'flagship_rwa'
+  | 'flagship_solana';
 
-export type RadialPinAccentKind = 'amber' | 'rose' | 'emerald' | 'sky';
+export type RadialPinAccentKind = 'amber' | 'rose' | 'emerald' | 'sky' | 'violet';
 
 export interface RadialInteractPinDescriptor {
   id: string;
@@ -119,6 +122,13 @@ const ACCENT_PALETTES: Record<
     iconInk: '#081a28',
     glowRgba: 'rgba(56, 189, 248, 0.5)',
   },
+  violet: {
+    orbBg: '#9945ff',
+    ringColor: '#43f0ff',
+    stemColor: '#9945ff',
+    iconInk: '#ffffff',
+    glowRgba: 'rgba(153, 69, 255, 0.56)',
+  },
 };
 
 function getCenterIconSvgInner(icon: RadialPinIconKind): string {
@@ -159,6 +169,12 @@ function getCenterIconSvgInner(icon: RadialPinIconKind): string {
       return `<rect x="3.5" y="6" width="17" height="12" rx="2.2" stroke-width="2.1"/><path d="M3.5 10.5h17" stroke-width="2.2"/><path d="M7.5 14.5h3.5" stroke-width="2.2"/>`;
     case 'casino_game':
       return `<rect x="4.5" y="4.5" width="15" height="15" rx="3" stroke-width="2.1"/><circle cx="9" cy="9" r="1.3" fill="currentColor" stroke="none"/><circle cx="15" cy="9" r="1.3" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.3" fill="currentColor" stroke="none"/><circle cx="9" cy="15" r="1.3" fill="currentColor" stroke="none"/><circle cx="15" cy="15" r="1.3" fill="currentColor" stroke="none"/>`;
+    case 'hero_cubes':
+      return `<path d="M8.5 5.5 13 8v5l-4.5 2.5L4 13V8Z" stroke-width="2"/><path d="M15.5 8.5 20 11v5l-4.5 2.5L11 16v-5Z" stroke-width="2"/>`;
+    case 'flagship_rwa':
+      return `<path d="M12 3.8 19 8v8l-7 4.2L5 16V8Z" stroke-width="2.1"/><path d="M12 8.2v7.6M8.5 10.5l3.5-2.3 3.5 2.3" stroke-width="2"/>`;
+    case 'flagship_solana':
+      return `<path d="M6 8.5h10.5l1.8-2H7.8Z" fill="currentColor" stroke="none"/><path d="M18 13H7.5l-1.8-2h10.5Z" fill="currentColor" stroke="none"/><path d="M6 17.5h10.5l1.8-2H7.8Z" fill="currentColor" stroke="none"/>`;
   }
 }
 
