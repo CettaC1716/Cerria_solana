@@ -48,8 +48,48 @@ export const SolanaWalletModal: React.FC<SolanaWalletModalProps> = ({
   const [connectingKind, setConnectingKind] = useState<ExternalSolanaWalletKind | null>(null);
   const [statusBanner, setStatusBanner] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const { wallets: adapterWallets } = useWallet();
+  const {
+    wallets: adapterWallets,
+    select: selectAdapterWallet,
+    publicKey: adapterPublicKey,
+    connected: adapterConnected,
+    wallet: selectedAdapterWallet,
+  } = useWallet();
   const { setVisible: setOfficialWalletModalVisible } = useWalletModal();
+
+  // Bridge successful connections made via the official Solana Wallet Adapter modal ("All Solana Wallets")
+  React.useEffect(() => {
+    if (!isOpen || !adapterConnected || !adapterPublicKey) return;
+    const pubkeyStr = normalizeSolanaAddress(adapterPublicKey.toBase58());
+    if (!isValidSolanaAddress(pubkeyStr)) return;
+    if (pubkeyStr === normalizeSolanaAddress(currentWalletAddress)) return;
+    const adapterName = selectedAdapterWallet?.adapter?.name || 'Solana Wallet';
+    const lowerName = adapterName.toLowerCase();
+    const providerKind: ExternalSolanaWalletKind = lowerName.includes('phantom')
+      ? 'phantom'
+      : lowerName.includes('solflare')
+        ? 'solflare'
+        : lowerName.includes('backpack')
+          ? 'backpack'
+          : 'solana';
+    saveActiveSolanaWalletRecord({
+      walletAddress: pubkeyStr,
+      providerKind,
+      providerName: adapterName,
+    });
+    onConnectWallet(pubkeyStr, 'solana_wallet', 'external_wallet_standard');
+    setStatusBanner(null);
+    setErrorMessage(null);
+    onClose();
+  }, [
+    isOpen,
+    adapterConnected,
+    adapterPublicKey,
+    selectedAdapterWallet,
+    currentWalletAddress,
+    onConnectWallet,
+    onClose,
+  ]);
 
   const getWalletIcon = (name: string): string | null => {
     const match = adapterWallets.find((w) =>
@@ -70,7 +110,105 @@ export const SolanaWalletModal: React.FC<SolanaWalletModalProps> = ({
   const isReadOnly = Boolean(cleanCurrentAddress) && currentWalletSource === 'read_only';
   const isEmbedded = Boolean(cleanCurrentAddress) && currentWalletSource === 'privy_embedded';
 
+  const handleConnectAdapterWallet = async (
+    adapterEntry: (typeof adapterWallets)[number],
+    fallbackKind?: ExternalSolanaWalletKind,
+  ) => {
+    const walletName = adapterEntry.adapter.name;
+    soundEngine.playUiClick();
+    setErrorMessage(null);
+    setStatusBanner(`Connecting to ${walletName}...`);
+    setIsConnecting(true);
+    setConnectingKind(fallbackKind ?? 'solana');
+
+    try {
+      selectAdapterWallet(adapterEntry.adapter.name);
+      if (!adapterEntry.adapter.connected) {
+        await adapterEntry.adapter.connect();
+      }
+      const pk = adapterEntry.adapter.publicKey?.toBase58() || '';
+      const cleanPk = normalizeSolanaAddress(pk);
+      if (isValidSolanaAddress(cleanPk)) {
+        const lower = walletName.toLowerCase();
+        const kind: ExternalSolanaWalletKind =
+          fallbackKind ??
+          (lower.includes('phantom')
+            ? 'phantom'
+            : lower.includes('solflare')
+              ? 'solflare'
+              : lower.includes('backpack')
+                ? 'backpack'
+                : 'solana');
+        saveActiveSolanaWalletRecord({
+          walletAddress: cleanPk,
+          providerKind: kind,
+          providerName: walletName,
+        });
+        onConnectWallet(cleanPk, 'solana_wallet', 'external_wallet_standard');
+        setStatusBanner(null);
+        onClose();
+        return;
+      }
+      if (fallbackKind) {
+        const result = await connectExternalSolanaWallet(fallbackKind);
+        onConnectWallet(result.walletAddress, 'solana_wallet', 'external_wallet_standard');
+        setStatusBanner(null);
+        onClose();
+        return;
+      }
+      throw new Error(`Could not read a valid Solana address from ${walletName}.`);
+    } catch (err) {
+      // Fallback to direct provider connect if Wallet Standard adapter throws Phantom MV3 "Unexpected error"
+      if (fallbackKind) {
+        try {
+          const result = await connectExternalSolanaWallet(fallbackKind);
+          onConnectWallet(result.walletAddress, 'solana_wallet', 'external_wallet_standard');
+          setStatusBanner(null);
+          onClose();
+          return;
+        } catch (fallbackErr) {
+          setStatusBanner(null);
+          const msg =
+            fallbackErr instanceof Error && fallbackErr.message
+              ? fallbackErr.message
+              : err instanceof Error
+                ? err.message
+                : `Could not connect to ${walletName}.`;
+          setErrorMessage(
+            /unexpected error/i.test(msg)
+              ? `${walletName} returned "Unexpected error". Unlock ${walletName} in your browser toolbar, ensure no other wallet popup is pending, and click Connect again.`
+              : msg,
+          );
+          return;
+        }
+      }
+      setStatusBanner(null);
+      const msg =
+        err instanceof Error
+          ? err.message
+          : `Could not connect to ${walletName}. Make sure the extension is unlocked and try again.`;
+      setErrorMessage(
+        /unexpected error/i.test(msg)
+          ? `${walletName} returned "Unexpected error". Unlock ${walletName} in your browser toolbar and try again.`
+          : msg,
+      );
+    } finally {
+      setIsConnecting(false);
+      setConnectingKind(null);
+    }
+  };
+
   const handleConnectExternal = async (kind: ExternalSolanaWalletKind, name: string) => {
+    const matchingAdapter = adapterWallets.find(
+      (w) =>
+        w.adapter.name.toLowerCase().includes(name.toLowerCase()) &&
+        (w.readyState === 'Installed' || w.readyState === 'Loadable'),
+    );
+    if (matchingAdapter) {
+      await handleConnectAdapterWallet(matchingAdapter, kind);
+      return;
+    }
+
     soundEngine.playUiClick();
     setErrorMessage(null);
     setStatusBanner(`Connecting to ${name}...`);
@@ -84,10 +222,14 @@ export const SolanaWalletModal: React.FC<SolanaWalletModalProps> = ({
       onClose();
     } catch (err) {
       setStatusBanner(null);
-      setErrorMessage(
+      const msg =
         err instanceof Error
           ? err.message
-          : `Could not connect to ${name}. Make sure the extension is unlocked and try again.`,
+          : `Could not connect to ${name}. Make sure the extension is unlocked and try again.`;
+      setErrorMessage(
+        /unexpected error/i.test(msg)
+          ? `${name} returned "Unexpected error". Unlock ${name} in your browser toolbar and click Connect again.`
+          : msg,
       );
     } finally {
       setIsConnecting(false);
@@ -327,13 +469,11 @@ export const SolanaWalletModal: React.FC<SolanaWalletModalProps> = ({
                         </div>
                         <button
                           type="button"
-                          onClick={() => {
-                            soundEngine.playUiClick();
-                            setOfficialWalletModalVisible(true);
-                          }}
-                          className="h-8 px-3.5 rounded-full bg-white/14 hover:bg-white/24 border border-white/18 text-white text-[11px] font-semibold transition-colors cursor-pointer shrink-0 active:scale-95"
+                          disabled={isConnecting}
+                          onClick={() => void handleConnectAdapterWallet(w)}
+                          className="h-8 px-3.5 rounded-full bg-white/14 hover:bg-white/24 disabled:opacity-45 border border-white/18 text-white text-[11px] font-semibold transition-colors cursor-pointer shrink-0 active:scale-95"
                         >
-                          Connect
+                          {isConnecting ? 'Connecting...' : 'Connect'}
                         </button>
                       </div>
                     ))}

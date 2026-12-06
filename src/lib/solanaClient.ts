@@ -424,7 +424,19 @@ export async function connectExternalSolanaWallet(
     );
   }
 
-  const resp = await found.provider.connect();
+  let resp: Awaited<ReturnType<InjectedSolanaProvider['connect']>>;
+  try {
+    resp = await found.provider.connect();
+  } catch (firstErr) {
+    const firstMsg = firstErr instanceof Error ? firstErr.message : String(firstErr ?? '');
+    // Phantom MV3 extensions occasionally throw a transient "Unexpected error" on first wake-up on HTTPS origins
+    if (/unexpected error/i.test(firstMsg)) {
+      await new Promise((r) => setTimeout(r, 250));
+      resp = await found.provider.connect({ onlyIfTrusted: false });
+    } else {
+      throw firstErr;
+    }
+  }
   const walletAddress =
     extractProviderPubkey(resp ?? null) || extractProviderPubkey(found.provider.publicKey);
 
