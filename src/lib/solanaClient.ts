@@ -1296,6 +1296,7 @@ export async function fetchJupiterQuote(params: {
     amount: amountStr,
     slippageBps: String(slippageBps),
     swapMode,
+    cluster: SOLANA_CONFIG.cluster,
   });
 
   const res = await fetch(`${resolveApiUrl('/api/solana')}?${qs.toString()}`, { method: 'GET' });
@@ -1353,6 +1354,7 @@ export async function buildJupiterSwap(params: {
       wrapAndUnwrapSol: params.wrapAndUnwrapSol !== false,
       dynamicComputeUnitLimit: params.dynamicComputeUnitLimit !== false,
       prioritizationFeeLamports: params.prioritizationFeeLamports ?? 'auto',
+      cluster: SOLANA_CONFIG.cluster,
     }),
   });
 

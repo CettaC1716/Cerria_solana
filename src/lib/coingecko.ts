@@ -563,19 +563,47 @@ function parseTopHoldersList(payload: unknown): CoinGeckoTopHolderEntry[] {
     .filter((entry) => entry.address.length > 0);
 }
 
+const GECKOTERMINAL_PUBLIC_BASE = 'https://api.geckoterminal.com/api/v2';
+
+function shouldFallbackToGeckoTerminal(status: number, json: Record<string, unknown> | null): boolean {
+  if (status === 0 || status >= 500) return true;
+  const errStr = typeof json?.error === 'string' ? json.error : '';
+  return /fetch failed|ECONN|ETIMEDOUT|certificate|unable to get local issuer/i.test(errStr);
+}
+
+async function fetchDirectGeckoTerminal(path: string): Promise<Record<string, unknown> | null> {
+  try {
+    const res = await fetch(`${GECKOTERMINAL_PUBLIC_BASE}${path}`, {
+      headers: { Accept: 'application/json' },
+    });
+    if (!res.ok) return null;
+    return (await res.json()) as Record<string, unknown>;
+  } catch {
+    return null;
+  }
+}
+
 async function fetchProxyJson(path: string): Promise<{
   ok: boolean;
   status: number;
   json: Record<string, unknown> | null;
 }> {
-  const res = await fetch(path, { headers: { Accept: 'application/json' } });
-  let json: Record<string, unknown> | null = null;
   try {
-    json = (await res.json()) as Record<string, unknown>;
-  } catch {
-    json = null;
+    const res = await fetch(path, { headers: { Accept: 'application/json' } });
+    let json: Record<string, unknown> | null = null;
+    try {
+      json = (await res.json()) as Record<string, unknown>;
+    } catch {
+      json = null;
+    }
+    return { ok: res.ok, status: res.status, json };
+  } catch (err) {
+    return {
+      ok: false,
+      status: 0,
+      json: { error: err instanceof Error ? err.message : 'Network error' },
+    };
   }
-  return { ok: res.ok, status: res.status, json };
 }
 
 /**
@@ -802,9 +830,39 @@ export async function fetchSolanaTokenCheck(address: string): Promise<CoinGeckoF
   }
 
   return cachedRequest(`token_check:${clean}`, 30_000, async () => {
-    const { ok, status, json } = await fetchProxyJson(
+    let { ok, status, json } = await fetchProxyJson(
       `/api/coingecko?action=token_check&address=${encodeURIComponent(clean)}`,
     );
+    if ((!ok || !json?.data) && shouldFallbackToGeckoTerminal(status, json)) {
+      const [tokenGt, infoGt] = await Promise.all([
+        fetchDirectGeckoTerminal(
+          `/networks/solana/tokens/${encodeURIComponent(clean)}?include=top_pools`,
+        ),
+        fetchDirectGeckoTerminal(`/networks/solana/tokens/${encodeURIComponent(clean)}/info`),
+      ]);
+      if (tokenGt) {
+        const includedPools = Array.isArray(tokenGt.included)
+          ? (tokenGt.included as Array<{ id?: string; type?: string; attributes?: { address?: string } }>)
+          : [];
+        const firstPool = includedPools.find((p) => p?.type === 'pool');
+        const topPoolAddr =
+          firstPool?.attributes?.address ||
+          (typeof firstPool?.id === 'string' ? firstPool.id.replace(/^solana_/, '') : null) ||
+          null;
+        ok = true;
+        status = 200;
+        json = {
+          data: {
+            topPoolAddress: topPoolAddr,
+            token: tokenGt,
+            info: infoGt,
+            topHolders: null,
+            topHoldersMeta: { available: false, reason: 'pro_only' },
+          },
+          tier: 'geckoterminal_public',
+        };
+      }
+    }
     if (!ok || !json?.data || typeof json.data !== 'object') {
       throw new Error(
         typeof json?.error === 'string'
@@ -884,7 +942,40 @@ export async function fetchSolanaOhlcv(params: {
 
   const cacheKey = `ohlcv:${qs.toString()}`;
   return cachedRequest(cacheKey, 30_000, async () => {
-    const { ok, status, json } = await fetchProxyJson(`/api/coingecko?${qs.toString()}`);
+    let { ok, status, json } = await fetchProxyJson(`/api/coingecko?${qs.toString()}`);
+    if ((!ok || !json?.data) && shouldFallbackToGeckoTerminal(status, json)) {
+      let resolvedPool = pool;
+      let resolutionMode = pool ? 'pool_direct' : 'unknown';
+      if (!resolvedPool && address) {
+        const tokenGt = await fetchDirectGeckoTerminal(
+          `/networks/solana/tokens/${encodeURIComponent(address)}?include=top_pools`,
+        );
+        const includedPools = Array.isArray(tokenGt?.included)
+          ? (tokenGt.included as Array<{ id?: string; type?: string; attributes?: { address?: string } }>)
+          : [];
+        const firstPool = includedPools.find((p) => p?.type === 'pool');
+        resolvedPool =
+          firstPool?.attributes?.address ||
+          (typeof firstPool?.id === 'string' ? firstPool.id.replace(/^solana_/, '') : '') ||
+          '';
+        if (resolvedPool) resolutionMode = 'pool_from_top_pools';
+      }
+      if (resolvedPool) {
+        const ohlcvGt = await fetchDirectGeckoTerminal(
+          `/networks/solana/pools/${encodeURIComponent(resolvedPool)}/ohlcv/${encodeURIComponent(timeframe)}?aggregate=${aggregate}&limit=${limit}&currency=${currency}&token=${tokenSide}`,
+        );
+        if (ohlcvGt) {
+          ok = true;
+          status = 200;
+          json = {
+            data: ohlcvGt,
+            resolvedPoolAddress: resolvedPool,
+            resolutionMode,
+            tier: 'geckoterminal_public',
+          };
+        }
+      }
+    }
     if (!ok || !json?.data) {
       throw new Error(
         typeof json?.error === 'string' ? json.error : `CoinGecko ohlcv error (${status})`,
@@ -967,7 +1058,37 @@ export async function fetchSolanaPoolTrades(
   }
 
   return cachedRequest(`pool_trades:${qs.toString()}`, 15_000, async () => {
-    const { ok, status, json } = await fetchProxyJson(`/api/coingecko?${qs.toString()}`);
+    let { ok, status, json } = await fetchProxyJson(`/api/coingecko?${qs.toString()}`);
+    if ((!ok || !json?.data) && shouldFallbackToGeckoTerminal(status, json)) {
+      let resolvedPool = options.isTokenAddress ? '' : clean;
+      if (!resolvedPool && options.isTokenAddress) {
+        const tokenGt = await fetchDirectGeckoTerminal(
+          `/networks/solana/tokens/${encodeURIComponent(clean)}?include=top_pools`,
+        );
+        const includedPools = Array.isArray(tokenGt?.included)
+          ? (tokenGt.included as Array<{ id?: string; type?: string; attributes?: { address?: string } }>)
+          : [];
+        const firstPool = includedPools.find((p) => p?.type === 'pool');
+        resolvedPool =
+          firstPool?.attributes?.address ||
+          (typeof firstPool?.id === 'string' ? firstPool.id.replace(/^solana_/, '') : '') ||
+          '';
+      }
+      if (resolvedPool) {
+        const minVol =
+          typeof options.minVolumeUsd === 'number' && options.minVolumeUsd > 0
+            ? `?trade_volume_in_usd_greater_than=${encodeURIComponent(String(options.minVolumeUsd))}`
+            : '';
+        const tradesGt = await fetchDirectGeckoTerminal(
+          `/networks/solana/pools/${encodeURIComponent(resolvedPool)}/trades${minVol}`,
+        );
+        if (tradesGt) {
+          ok = true;
+          status = 200;
+          json = { data: tradesGt, resolvedPoolAddress: resolvedPool };
+        }
+      }
+    }
     if (!ok || !json?.data) {
       throw new Error(
         typeof json?.error === 'string' ? json.error : `CoinGecko pool_trades error (${status})`,
@@ -1054,7 +1175,20 @@ export async function fetchSolanaTrendingPools(
   if (options.duration) qs.set('duration', options.duration);
 
   return cachedRequest(`trending:${qs.toString()}`, 60_000, async () => {
-    const { ok, status, json } = await fetchProxyJson(`/api/coingecko?${qs.toString()}`);
+    let { ok, status, json } = await fetchProxyJson(`/api/coingecko?${qs.toString()}`);
+    if ((!ok || !json?.data) && shouldFallbackToGeckoTerminal(status, json)) {
+      const gtParams = new URLSearchParams({ include: 'base_token,quote_token,dex' });
+      if (options.page && options.page > 1) gtParams.set('page', String(options.page));
+      if (options.duration) gtParams.set('duration', options.duration);
+      const gtData = await fetchDirectGeckoTerminal(
+        `/networks/solana/trending_pools?${gtParams.toString()}`,
+      );
+      if (gtData) {
+        ok = true;
+        status = 200;
+        json = { data: gtData };
+      }
+    }
     if (!ok || !json?.data) {
       throw new Error(
         typeof json?.error === 'string' ? json.error : `CoinGecko trending error (${status})`,
@@ -1074,7 +1208,19 @@ export async function fetchSolanaNewPools(
   if (options.page && options.page > 1) qs.set('page', String(options.page));
 
   return cachedRequest(`new_pools:${qs.toString()}`, 60_000, async () => {
-    const { ok, status, json } = await fetchProxyJson(`/api/coingecko?${qs.toString()}`);
+    let { ok, status, json } = await fetchProxyJson(`/api/coingecko?${qs.toString()}`);
+    if ((!ok || !json?.data) && shouldFallbackToGeckoTerminal(status, json)) {
+      const gtParams = new URLSearchParams({ include: 'base_token,quote_token,dex' });
+      if (options.page && options.page > 1) gtParams.set('page', String(options.page));
+      const gtData = await fetchDirectGeckoTerminal(
+        `/networks/solana/new_pools?${gtParams.toString()}`,
+      );
+      if (gtData) {
+        ok = true;
+        status = 200;
+        json = { data: gtData };
+      }
+    }
     if (!ok || !json?.data) {
       throw new Error(
         typeof json?.error === 'string' ? json.error : `CoinGecko new_pools error (${status})`,
@@ -1100,7 +1246,21 @@ export async function searchSolanaPools(
   if (options.page && options.page > 1) qs.set('page', String(options.page));
 
   return cachedRequest(`search:${qs.toString()}`, 45_000, async () => {
-    const { ok, status, json } = await fetchProxyJson(`/api/coingecko?${qs.toString()}`);
+    let { ok, status, json } = await fetchProxyJson(`/api/coingecko?${qs.toString()}`);
+    if ((!ok || !json?.data) && shouldFallbackToGeckoTerminal(status, json)) {
+      const gtParams = new URLSearchParams({
+        query: clean,
+        network: 'solana',
+        include: 'base_token,quote_token,dex',
+      });
+      if (options.page && options.page > 1) gtParams.set('page', String(options.page));
+      const gtData = await fetchDirectGeckoTerminal(`/search/pools?${gtParams.toString()}`);
+      if (gtData) {
+        ok = true;
+        status = 200;
+        json = { data: gtData };
+      }
+    }
     if (!ok || !json?.data) {
       throw new Error(
         typeof json?.error === 'string' ? json.error : `CoinGecko search error (${status})`,

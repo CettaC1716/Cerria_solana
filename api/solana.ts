@@ -945,18 +945,43 @@ function getJupiterBaseUrl(): { baseUrl: string; headers: Record<string, string>
   return { baseUrl: 'https://api.jup.ag', headers };
 }
 
-async function handleJupiterQuote(params: Record<string, string>): Promise<{
+const JUPITER_REFERRAL_FEE_BPS = 50;
+const JUPITER_REFERRAL_FEE_ACCOUNTS: Record<string, string> = {
+  // Derived PDAs from Jupiter Referral Program (REFER4ZgmyYx9c6He5XfaTMiGfdLwRnkV4RPp9t9iF3)
+  // for Referral Account 7qd1Z5NL8qxm5sgsY8e7nGK76uC8VCd7HKCrhFpfbKvX
+  So11111111111111111111111111111111111111112: 'Bf5JyMpz8kpXbbZpmq9q6dovTTb4r2zq1HHxWCGAy51V',
+  EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v: 'w8Aguh8VDNU1WZmC6ywFhZZYfukwJLBMtVBtD2pxePm',
+};
+
+function resolveJupiterReferralFeeAccount(
+  inputMint: string,
+  outputMint: string,
+  swapMode: string,
+  cluster: 'devnet' | 'mainnet-beta',
+): string | null {
+  if (cluster !== 'mainnet-beta') return null;
+  const feeMint = swapMode === 'ExactOut' ? inputMint : outputMint;
+  return JUPITER_REFERRAL_FEE_ACCOUNTS[feeMint] ?? null;
+}
+
+async function handleJupiterQuote(params: Record<string, unknown>): Promise<{
   status: number;
   payload: Record<string, unknown>;
 }> {
-  const inputMint = (params.inputMint || '').trim();
-  const outputMint = (params.outputMint || '').trim();
-  const amount = (params.amount || '').trim();
+  const inputMint = typeof params.inputMint === 'string' ? params.inputMint.trim() : '';
+  const outputMint = typeof params.outputMint === 'string' ? params.outputMint.trim() : '';
+  const amount =
+    typeof params.amount === 'string' || typeof params.amount === 'number'
+      ? String(params.amount).trim()
+      : '';
   const swapMode = params.swapMode === 'ExactOut' ? 'ExactOut' : 'ExactIn';
   const rawSlippage = Number(params.slippageBps || '50');
   const slippageBps = Math.max(
     1,
     Math.min(MAX_SLIPPAGE_BPS, Number.isFinite(rawSlippage) ? Math.round(rawSlippage) : 50),
+  );
+  const cluster = resolveServerSolanaCluster(
+    typeof params.cluster === 'string' ? params.cluster : undefined,
   );
 
   if (!isValidSolanaAddress(inputMint) || !isValidSolanaAddress(outputMint)) {
@@ -972,6 +997,13 @@ async function handleJupiterQuote(params: Record<string, string>): Promise<{
     };
   }
 
+  const referralFeeAccount = resolveJupiterReferralFeeAccount(
+    inputMint,
+    outputMint,
+    swapMode,
+    cluster,
+  );
+
   const { baseUrl, headers } = getJupiterBaseUrl();
   const qs = new URLSearchParams({
     inputMint,
@@ -980,6 +1012,9 @@ async function handleJupiterQuote(params: Record<string, string>): Promise<{
     slippageBps: String(slippageBps),
     swapMode,
   });
+  if (referralFeeAccount) {
+    qs.set('platformFeeBps', String(JUPITER_REFERRAL_FEE_BPS));
+  }
 
   try {
     const resp = await fetch(`${baseUrl}/swap/v1/quote?${qs.toString()}`, { headers });
@@ -1028,6 +1063,22 @@ async function handleJupiterSwap(body: Record<string, unknown>): Promise<{
     return { status: 400, payload: { ok: false, error: 'Missing quoteResponse object.' } };
   }
 
+  const cluster = resolveServerSolanaCluster(
+    typeof body.cluster === 'string' ? body.cluster : undefined,
+  );
+  const quoteObj = quoteResponse as Record<string, unknown>;
+  const quoteInputMint = typeof quoteObj.inputMint === 'string' ? quoteObj.inputMint : '';
+  const quoteOutputMint = typeof quoteObj.outputMint === 'string' ? quoteObj.outputMint : '';
+  const quoteSwapMode = quoteObj.swapMode === 'ExactOut' ? 'ExactOut' : 'ExactIn';
+  const quotePlatformFee =
+    quoteObj.platformFee && typeof quoteObj.platformFee === 'object'
+      ? (quoteObj.platformFee as { feeBps?: number })
+      : null;
+  const derivedFeeAccount =
+    quotePlatformFee && Number(quotePlatformFee.feeBps) > 0
+      ? resolveJupiterReferralFeeAccount(quoteInputMint, quoteOutputMint, quoteSwapMode, cluster)
+      : null;
+
   const { baseUrl, headers } = getJupiterBaseUrl();
   try {
     const resp = await fetch(`${baseUrl}/swap/v1/swap`, {
@@ -1039,6 +1090,7 @@ async function handleJupiterSwap(body: Record<string, unknown>): Promise<{
         wrapAndUnwrapSol: body.wrapAndUnwrapSol !== false,
         dynamicComputeUnitLimit: body.dynamicComputeUnitLimit !== false,
         prioritizationFeeLamports: body.prioritizationFeeLamports ?? 'auto',
+        ...(derivedFeeAccount ? { feeAccount: derivedFeeAccount } : {}),
         ...(typeof body.destinationTokenAccount === 'string' &&
         isValidSolanaAddress(body.destinationTokenAccount)
           ? { destinationTokenAccount: body.destinationTokenAccount.trim() }

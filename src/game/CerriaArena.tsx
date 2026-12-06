@@ -19199,12 +19199,29 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
         return;
       }
       const targetEl = e.target as HTMLElement | null;
+      const composedPath = typeof e.composedPath === 'function' ? e.composedPath() : [];
+      const isEditableInPath = composedPath.some((node) => {
+        const el = node as HTMLElement | null;
+        return Boolean(
+          el &&
+            typeof el.tagName === 'string' &&
+            (el.tagName === 'INPUT' ||
+              el.tagName === 'TEXTAREA' ||
+              el.tagName === 'SELECT' ||
+              el.isContentEditable),
+        );
+      });
       if (
-        targetEl &&
-        (targetEl.tagName === 'INPUT' ||
-          targetEl.tagName === 'TEXTAREA' ||
-          targetEl.isContentEditable)
+        isEditableInPath ||
+        (targetEl &&
+          (targetEl.tagName === 'INPUT' ||
+            targetEl.tagName === 'TEXTAREA' ||
+            targetEl.isContentEditable))
       ) {
+        resetAllPlayerMovementInputs();
+        return;
+      }
+      if (document.querySelector('[data-dex-marketplace-modal="true"]')) {
         resetAllPlayerMovementInputs();
         return;
       }

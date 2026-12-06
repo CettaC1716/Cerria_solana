@@ -578,7 +578,12 @@ import {
   type QaShopLeaseStatePreset,
 } from './game/qaDirectorMode';
 import { resolveApiUrl } from './lib/apiUrl';
-import { fetchSolanaSimplePrices } from './lib/coingecko';
+import {
+  computeSolanaMarketMood,
+  fetchSolanaEcosystemMarkets,
+  fetchSolanaSimplePrices,
+  type SolanaMarketMood,
+} from './lib/coingecko';
 import {
   DEFAULT_FALLBACK_SOL_USD,
   DEFAULT_RESPITE_USD_ANCHOR,
@@ -1393,6 +1398,14 @@ export default function App() {
   });
   const [usdcBalance, setUsdcBalance] = useState<number>(0);
   const [liveSolUsdPrice, setLiveSolUsdPrice] = useState<number>(FALLBACK_SOL_USD_PRICE);
+  const [solanaMarketMood, setSolanaMarketMood] = useState<SolanaMarketMood>({
+    label: 'Calm',
+    avgChange24h: 0,
+    tone: 'sky',
+  });
+  const solanaMarketMoodRef = useRef<SolanaMarketMood>(solanaMarketMood);
+  solanaMarketMoodRef.current = solanaMarketMood;
+  const lastSwapRewardAtRef = useRef<number>(0);
   const [dexInitialToken, setDexInitialToken] = useState<{
     mint: string;
     pool?: string | null;
@@ -4268,6 +4281,18 @@ export default function App() {
       .catch(() => {
         // Keep fallback spot price
       });
+    void fetchSolanaEcosystemMarkets()
+      .then((rows) => {
+        if (!mounted || rows.length === 0) return;
+        setSolanaMarketMood(computeSolanaMarketMood(rows));
+        const solRow = rows.find((r) => r.id === 'solana');
+        if (solRow && Number.isFinite(solRow.current_price) && solRow.current_price > 0) {
+          setLiveSolUsdPrice(solRow.current_price);
+        }
+      })
+      .catch(() => {
+        // Keep default mood
+      });
     void refreshFishMarketplaceFromChainAndDb();
     void fetchBasePlotsFromSupabase().then((plots) => {
       if (!mounted || plots.length === 0) return;
@@ -7020,7 +7045,13 @@ export default function App() {
 
   const grantPlayerCerbucks = useCallback(
     (requestedCerbucks: number) => {
-      const capEval = recordDailyCerbuckEarned(requestedCerbucks);
+      const moodLabel = solanaMarketMoodRef.current.label;
+      const isMarketBoom = moodLabel === 'Moving Up' || moodLabel === 'Busy Day';
+      const boostedCerbucks =
+        isMarketBoom && requestedCerbucks > 0
+          ? Math.max(requestedCerbucks + 1, Math.round(requestedCerbucks * 1.1))
+          : requestedCerbucks;
+      const capEval = recordDailyCerbuckEarned(boostedCerbucks);
       setDailyEarnCapLedger(capEval.nextLedger);
       if (capEval.grantedCerbucks > 0) {
         dispatchBuddyAction(`adjustPlayerCerbuck:${capEval.grantedCerbucks}`);
@@ -7060,6 +7091,17 @@ export default function App() {
       return res.progress.totalXp;
     });
   }, []);
+
+  const awardSwapSuccessBonus = useCallback(
+    (label: string) => {
+      const now = Date.now();
+      if (now - lastSwapRewardAtRef.current < 5 * 60_000) return;
+      lastSwapRewardAtRef.current = now;
+      grantPlayerCerbucks(30);
+      grantPlayerXp(25, `${label} · +30 CB`);
+    },
+    [grantPlayerCerbucks, grantPlayerXp],
+  );
 
   // ============================================================================
   // CITIZEN JOBS ENGINE (City Eco Cleanup & Cerria Express Delivery)
@@ -12391,6 +12433,7 @@ export default function App() {
     setNearTestnetBalance(nextSol);
     setUsdcBalance(nextUsdc);
     setRespiteBalance(nextRespite);
+    awardSwapSuccessBonus('Solana Swap Bonus');
 
     void syncPlayerBalancesToSupabase({
       nearAccountId: resolvedActor,
@@ -12503,6 +12546,7 @@ export default function App() {
         }
 
         void refreshOnChainBalances(walletAddress);
+        awardSwapSuccessBonus(`Jupiter ${params.symbol} Trader Bonus`);
         void logMarketTransactionToSupabase({
           merchant_id: 'lobby_cafe',
           actor_near_account: walletAddress,
@@ -19887,6 +19931,13 @@ export default function App() {
         solBalance={nearTestnetBalance}
         usdcBalance={usdcBalance}
         onExecuteSolanaSwap={handleExecuteSolanaJupiterSwap}
+        onJupiterPluginSuccess={(_txid, symbol) => {
+          awardSwapSuccessBonus(`Jupiter ${symbol} Trader Bonus`);
+          const w = normalizeSolanaAddress(hudRef.current.nearWalletId || playerUid || '');
+          if (w && isValidSolanaAddress(w) && refreshOnChainBalancesRef.current) {
+            void refreshOnChainBalancesRef.current(w);
+          }
+        }}
       />
       {dockGiftPickerTarget && hud.worldMode !== 'warzone' && (
         <NpcDockGiftModal

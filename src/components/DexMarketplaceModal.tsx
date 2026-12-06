@@ -34,6 +34,7 @@ import {
   fetchSolanaOhlcv,
   fetchSolanaPoolTrades,
   fetchSolanaTokenDetail,
+  fetchSolanaTrendingPools,
   isValidSolanaMintAddress,
   searchSolanaPools,
   type CoinGeckoOhlcvTimeframe,
@@ -60,8 +61,9 @@ import {
   fetchMarketTransactionsFromSupabase,
   subscribeToMarketTransactions,
 } from '../lib/supabaseClient';
-import { formatCompactUsd } from '../lib/tokenSafetyScore';
+import { evaluateTokenSafety, formatCompactUsd } from '../lib/tokenSafetyScore';
 import { CoinGeckoAttributionBadge } from './CoinGeckoAttributionBadge';
+import { JupiterIntegratedWidget } from './JupiterIntegratedWidget';
 import {
   Fish3dPreviewModal,
   Fish3dThumbnail,
@@ -224,6 +226,7 @@ export interface DexMarketplaceModalProps {
     symbol: string;
     quote: JupiterQuoteSummary;
   }) => Promise<{ ok: boolean; txSignature?: string; error?: string }>;
+  onJupiterPluginSuccess?: (txid: string, symbol: string) => void;
 }
 
 const TIMEFRAME_TO_COINGECKO: Record<
@@ -422,11 +425,10 @@ export const DexMarketplaceModal: React.FC<DexMarketplaceModalProps> = ({
   onListFishNftOnMarket,
   onBuyFishNftFromMarket,
   onRefreshMarket,
+  onJupiterPluginSuccess,
   initialTokenMint,
   initialPoolAddress,
   solBalance,
-  usdcBalance = 0,
-  onExecuteSolanaSwap,
 }) => {
   const effectiveSolBalance = solBalance ?? nearTestnetBalance;
   const networkLabel =
@@ -436,7 +438,7 @@ export const DexMarketplaceModal: React.FC<DexMarketplaceModalProps> = ({
   const [bottomTab, setBottomTab] = useState<DexBottomTab>('trades');
   const [activePair, setActivePair] = useState<DexPresetPairId>('sol_usdc');
   const [timeframe, setTimeframe] = useState<DexTimeframeId>('1H');
-  const [tradeSide, setTradeSide] = useState<'buy' | 'sell'>('buy');
+  const [tradeSide] = useState<'buy' | 'sell'>('buy');
   const [swapMode, setSwapMode] = useState<'jupiter' | 'respite_topup'>('jupiter');
 
   const [customToken, setCustomToken] = useState<CustomSolanaTokenSpec | null>(null);
@@ -462,10 +464,9 @@ export const DexMarketplaceModal: React.FC<DexMarketplaceModalProps> = ({
   const [refreshNonce, setRefreshNonce] = useState<number>(0);
 
   // Jupiter Swap state
-  const [jupiterInputStr, setJupiterInputStr] = useState<string>('10');
-  const [jupiterQuote, setJupiterQuote] = useState<JupiterQuoteSummary | null>(null);
-  const [jupiterQuoteLoading, setJupiterQuoteLoading] = useState<boolean>(false);
-  const [jupiterSwapBusy, setJupiterSwapBusy] = useState<boolean>(false);
+  const [jupiterInputStr] = useState<string>('10');
+  const [, setJupiterQuote] = useState<JupiterQuoteSummary | null>(null);
+  const [, setJupiterQuoteLoading] = useState<boolean>(false);
   const [jupiterFeedback, setJupiterFeedback] = useState<{ ok: boolean; text: string; txSig?: string } | null>(null);
 
   // City RESPITE Top-Up Swap state (0.01 SOL ≈ 150 RESPITE / $1.50 at $150/SOL)
@@ -521,6 +522,23 @@ export const DexMarketplaceModal: React.FC<DexMarketplaceModalProps> = ({
   );
 
   // Sync external initialTokenMint prop or TokenCheck "Open in DEX" event
+  const [trendingPools, setTrendingPools] = useState<CoinGeckoPoolSummary[]>([]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    let cancelled = false;
+    fetchSolanaTrendingPools({ duration: '24h' })
+      .then((pools) => {
+        if (!cancelled) setTrendingPools(pools.slice(0, 6));
+      })
+      .catch(() => {
+        // Keep silent fallback if rate-limited
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen, refreshNonce]);
+
   useEffect(() => {
     if (isOpen && initialTokenMint && isValidSolanaMintAddress(initialTokenMint)) {
       selectSolanaMint(initialTokenMint, initialPoolAddress);
@@ -2011,21 +2029,22 @@ export const DexMarketplaceModal: React.FC<DexMarketplaceModalProps> = ({
       >
         <div
           onClick={(e) => e.stopPropagation()}
-          className="w-full max-w-[1160px] h-[min(760px,92vh)] rounded-[24px] bg-gradient-to-b from-[#171d2c]/90 via-[#111622]/88 to-[#0c101a]/92 border border-white/22 shadow-[inset_0_1px_0_rgba(255,255,255,0.16),0_24px_70px_rgba(0,0,0,0.62)] text-white flex flex-col overflow-hidden"
+          className="w-full max-w-[1240px] h-[min(830px,95vh)] rounded-[24px] bg-[#080a0f] border border-white/18 shadow-[0_24px_70px_rgba(0,0,0,0.85)] text-white flex flex-col overflow-hidden"
         >
           {/* 1. TOP HEADER BAR */}
-          <header className="shrink-0 h-13 px-4 border-b border-white/12 flex items-center justify-between gap-3">
-            <div className="flex items-center gap-5 min-w-0">
+          <header className="shrink-0 min-h-[52px] px-4 py-1.5 border-b border-white/12 flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5">
+            <div className="flex items-center gap-3 min-w-0">
               <div className="flex items-center gap-2 shrink-0">
                 <div className="w-7 h-7 rounded-lg bg-emerald-500/20 border border-emerald-400/40 flex items-center justify-center">
                   <TrendingUp className="w-4 h-4 text-emerald-400" aria-hidden="true" />
                 </div>
                 <span className="text-sm font-bold tracking-tight text-white whitespace-nowrap">
-                  DEX &amp; MARKETPLACE
+                  DEX &amp; GECKOTERMINAL
                 </span>
+                <CoinGeckoAttributionBadge variant="onchain" compact className="hidden xl:inline-flex" />
               </div>
 
-              <nav aria-label="DEX navigation" className="flex items-center gap-1">
+              <nav aria-label="DEX navigation" className="flex items-center gap-1 overflow-x-auto no-scrollbar">
                 {(
                   [
                     { id: 'chart', label: 'Chart' },
@@ -2115,7 +2134,7 @@ export const DexMarketplaceModal: React.FC<DexMarketplaceModalProps> = ({
           </header>
 
           {/* 2. PAIR SELECTOR + LONG-TAIL SEARCH + LIVE TELEMETRY STRIP */}
-          <div className="shrink-0 px-4 py-2 border-b border-white/10 bg-black/20 space-y-2">
+          <div className="shrink-0 px-4 py-1.5 border-b border-white/10 bg-[#0b0e15] space-y-1.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               {/* Pair Selector Pills */}
               <div className="flex items-center gap-1 p-1 rounded-xl bg-white/[0.05] border border-white/12 overflow-x-auto max-w-full">
@@ -2222,6 +2241,50 @@ export const DexMarketplaceModal: React.FC<DexMarketplaceModalProps> = ({
               </form>
             </div>
 
+            {/* Trending Solana Long-Tail Pools Strip (GeckoTerminal API) */}
+            {trendingPools.length > 0 && (
+              <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 no-scrollbar">
+                <span className="text-[10px] font-semibold text-emerald-300/90 uppercase tracking-wider shrink-0 mr-1">
+                  🔥 Trending Solana:
+                </span>
+                {trendingPools.map((pool) => {
+                  const chg = pool.priceChange24h;
+                  const up = typeof chg === 'number' && chg >= 0;
+                  const isActivePool =
+                    activeSolanaSpec?.mint === pool.baseTokenAddress;
+                  return (
+                    <button
+                      key={pool.address}
+                      type="button"
+                      onClick={() => {
+                        if (!pool.baseTokenAddress) return;
+                        soundEngine.playUiClick();
+                        selectSolanaMint(
+                          pool.baseTokenAddress,
+                          pool.address,
+                          pool.baseTokenSymbol || pool.name,
+                        );
+                      }}
+                      className={`px-2 py-1 rounded-full border text-[10.5px] font-medium inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                        isActivePool
+                          ? 'bg-emerald-500/22 border-emerald-400/50 text-emerald-200'
+                          : 'bg-white/[0.04] hover:bg-white/[0.09] border-white/10 text-white/80'
+                      }`}
+                      title={`Pool ${pool.name} · Liquidity ${formatCompactUsd(pool.reserveUsd)}`}
+                    >
+                      <span className="font-semibold text-white">{pool.name}</span>
+                      {typeof chg === 'number' && Number.isFinite(chg) && (
+                        <span className={up ? 'text-emerald-400' : 'text-rose-400'}>
+                          {up ? '+' : ''}
+                          {chg.toFixed(1)}%
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
             {/* Search Dropdown Results */}
             {(pairSearchResults.length > 0 || pairSearchError) && (
               <div className="rounded-xl bg-slate-900/95 border border-white/15 p-2 space-y-1">
@@ -2307,6 +2370,30 @@ export const DexMarketplaceModal: React.FC<DexMarketplaceModalProps> = ({
                         {formatCompactUsd(activeTokenDetail?.reserveUsd)}
                       </div>
                     </div>
+                    {activeTokenDetail && (() => {
+                      const safety = evaluateTokenSafety({
+                        reserveUsd: activeTokenDetail.reserveUsd,
+                        volume24hUsd: activeTokenDetail.volume24hUsd,
+                        fdvUsd: activeTokenDetail.fdvUsd,
+                      });
+                      const pillCls =
+                        safety.verdict === 'Looks Healthy'
+                          ? 'bg-emerald-500/18 text-emerald-300 border-emerald-400/35'
+                          : safety.verdict === 'Check Carefully'
+                            ? 'bg-amber-500/18 text-amber-300 border-amber-400/35'
+                            : 'bg-rose-500/18 text-rose-300 border-rose-400/35';
+                      return (
+                        <div>
+                          <div className="text-[10px] text-white/45">Pool Health</div>
+                          <span
+                            title={safety.summary}
+                            className={`inline-flex items-center px-2 py-0.5 rounded-full border text-[10.5px] font-semibold ${pillCls}`}
+                          >
+                            {safety.verdict}
+                          </span>
+                        </div>
+                      );
+                    })()}
                   </>
                 ) : (
                   <>
@@ -2364,7 +2451,7 @@ export const DexMarketplaceModal: React.FC<DexMarketplaceModalProps> = ({
           </div>
 
           {/* 3. MAIN TERMINAL SPLIT */}
-          <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_330px]">
+          <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_365px]">
             {/* LEFT WORKSPACE */}
             <div className="min-h-0 flex flex-col border-b lg:border-b-0 lg:border-r border-white/10 overflow-y-auto">
               {topTab === 'chart' && (
@@ -2835,82 +2922,43 @@ export const DexMarketplaceModal: React.FC<DexMarketplaceModalProps> = ({
             </div>
 
             {/* RIGHT EXECUTION & METRICS PANEL */}
-            <aside className="min-h-0 overflow-y-auto p-3.5 space-y-3.5 bg-black/15">
-              {/* 5m / 1h / 24h Change Row */}
-              <div className="grid grid-cols-3 divide-x divide-white/10 rounded-xl bg-white/[0.04] border border-white/12 py-2 text-center tabular-nums">
-                <div>
-                  <div className="text-[10px] text-white/45">5m</div>
-                  <div
-                    className={`text-xs font-bold mt-0.5 ${
-                      chartStats.pct5m >= 0 ? 'text-emerald-400' : 'text-rose-400'
-                    }`}
-                  >
-                    {chartStats.pct5m >= 0 ? '+' : ''}
-                    {chartStats.pct5m.toFixed(2)}%
-                  </div>
-                </div>
-                <div>
-                  <div className="text-[10px] text-white/45">1h</div>
-                  <div
-                    className={`text-xs font-bold mt-0.5 ${
-                      chartStats.pct1h >= 0 ? 'text-emerald-400' : 'text-rose-400'
-                    }`}
-                  >
-                    {chartStats.pct1h >= 0 ? '+' : ''}
-                    {chartStats.pct1h.toFixed(2)}%
-                  </div>
-                </div>
-                <div>
-                  <div className="text-[10px] text-white/45">24h</div>
-                  <div
-                    className={`text-xs font-bold mt-0.5 ${
-                      chartStats.pct24h >= 0 ? 'text-emerald-400' : 'text-rose-400'
-                    }`}
-                  >
-                    {chartStats.pct24h >= 0 ? '+' : ''}
-                    {chartStats.pct24h.toFixed(2)}%
-                  </div>
-                </div>
-              </div>
-
-              {/* Volume Ratio + Live Buy Pressure + Sparkline */}
-              <div className="p-3 rounded-xl bg-white/[0.04] border border-white/12 space-y-2.5 tabular-nums">
-                <div className="flex items-center justify-between text-[11px]">
-                  <div>
-                    <div className="text-white/45">24h Volume</div>
-                    <div className="font-bold text-white mt-0.5">
-                      {isSolanaTokenPair
-                        ? formatCompactUsd(activeTokenDetail?.volume24hUsd)
-                        : `${(
-                            marketMetrics.totalRespiteSwapVol + marketMetrics.totalNftTradeVol
-                          ).toLocaleString()} RESPITE`}
-                    </div>
-                  </div>
-                  <div className="text-right">
-                    <div className="text-white/45">Buy Pressure</div>
-                    <div className="font-bold text-emerald-400 mt-0.5">{buyPct}% Buy</div>
-                  </div>
-                </div>
-
-                <div className="h-1.5 w-full rounded-full bg-rose-500/35 overflow-hidden">
-                  <div
-                    className="h-full bg-emerald-400 transition-all duration-300"
-                    style={{ width: `${buyPct}%` }}
-                  />
-                </div>
-
-                <div>
-                  <div className="flex items-center justify-between text-[10px] text-white/45 mb-1">
-                    <span>Recent Price Trend</span>
-                    <span className="font-mono">
-                      {activeSolanaSpec
-                        ? `${activeSolanaSpec.symbol}/USDC`
-                        : activePair === 'respite_sol'
-                          ? 'RESPITE/SOL'
-                          : 'CITY IDX'}
+            <aside className="min-h-0 overflow-y-auto p-2.5 space-y-2 bg-[#0b0e15] flex flex-col">
+              {/* Compact Single-Card Momentum + Buy Pressure Bar */}
+              <div className="shrink-0 px-2.5 py-2 rounded-xl bg-[#111520] border border-white/10 space-y-1.5 tabular-nums">
+                <div className="flex items-center justify-between gap-2 text-[10.5px]">
+                  <div className="flex items-center gap-2.5">
+                    <span>
+                      <span className="text-white/45 mr-1">5m</span>
+                      <span className={`font-bold ${chartStats.pct5m >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
+                        {chartStats.pct5m >= 0 ? '+' : ''}
+                        {chartStats.pct5m.toFixed(1)}%
+                      </span>
+                    </span>
+                    <span>
+                      <span className="text-white/45 mr-1">1h</span>
+                      <span className={`font-bold ${chartStats.pct1h >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
+                        {chartStats.pct1h >= 0 ? '+' : ''}
+                        {chartStats.pct1h.toFixed(1)}%
+                      </span>
+                    </span>
+                    <span>
+                      <span className="text-white/45 mr-1">24h</span>
+                      <span className={`font-bold ${chartStats.pct24h >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
+                        {chartStats.pct24h >= 0 ? '+' : ''}
+                        {chartStats.pct24h.toFixed(1)}%
+                      </span>
                     </span>
                   </div>
-                  <svg viewBox={`0 0 ${sparkW} ${sparkH}`} className="w-full h-14 overflow-visible">
+                  <span className="font-bold text-emerald-400 shrink-0">{buyPct}% Buy</span>
+                </div>
+                <div className="flex items-center gap-2">
+                  <div className="h-1.5 flex-1 rounded-full bg-rose-500/35 overflow-hidden">
+                    <div
+                      className="h-full bg-emerald-400 transition-all duration-300"
+                      style={{ width: `${buyPct}%` }}
+                    />
+                  </div>
+                  <svg viewBox={`0 0 ${sparkW} ${sparkH}`} className="w-16 h-4 shrink-0 overflow-visible">
                     <defs>
                       <linearGradient id="dexSparkFill" x1="0" y1="0" x2="0" y2="1">
                         <stop
@@ -2931,7 +2979,7 @@ export const DexMarketplaceModal: React.FC<DexMarketplaceModalProps> = ({
                         d={sparkLinePath}
                         fill="none"
                         stroke={isOverallPositive ? '#10b981' : '#f43f5e'}
-                        strokeWidth="1.75"
+                        strokeWidth="2.5"
                       />
                     )}
                   </svg>
@@ -2939,8 +2987,8 @@ export const DexMarketplaceModal: React.FC<DexMarketplaceModalProps> = ({
               </div>
 
               {/* Execution Terminal Switcher: Jupiter Two-Way Swap | City RESPITE Top-Up */}
-              <div className="p-3 rounded-xl bg-white/[0.04] border border-white/14 space-y-3">
-                <div className="flex items-center justify-between gap-1 text-[10.5px]">
+              <div className="flex-1 min-h-0 p-2.5 rounded-xl bg-[#111520] border border-white/12 space-y-2 flex flex-col">
+                <div className="shrink-0 flex items-center justify-between gap-1 text-[10.5px]">
                   <button
                     type="button"
                     onClick={() => {
@@ -2973,154 +3021,42 @@ export const DexMarketplaceModal: React.FC<DexMarketplaceModalProps> = ({
                 </div>
 
                 {swapMode === 'jupiter' && activeSolanaSpec ? (
-                  <div className="space-y-2.5" data-dex-jupiter-swap="true">
+                  <div className="flex-1 min-h-0 flex flex-col gap-2" data-dex-jupiter-swap="true">
                     {isDevnetCluster && (
                       <div
                         data-dex-devnet-jupiter-notice="true"
-                        className="p-2.5 rounded-xl bg-amber-500/15 border border-amber-400/35 text-[10.5px] text-amber-100 space-y-1.5 leading-snug"
+                        className="shrink-0 px-2.5 py-1.5 rounded-lg bg-amber-500/15 border border-amber-400/35 text-[10px] text-amber-100 flex items-center justify-between gap-2"
                       >
-                        <div>
-                          <strong className="text-amber-200">Devnet Active:</strong> Jupiter SPL
-                          token swaps execute on <strong>Solana Mainnet</strong>. Use{' '}
-                          <strong>City RESPITE</strong> for real on-chain{' '}
-                          <strong>Solana Devnet</strong> transactions (SOL → RESPITE + Solscan
-                          receipt).
-                        </div>
+                        <span className="truncate">
+                          <strong className="text-amber-200">Devnet:</strong> Jupiter is Mainnet
+                        </span>
                         <button
                           type="button"
                           onClick={() => {
                             soundEngine.playUiClick();
                             setSwapMode('respite_topup');
                           }}
-                          className="px-2.5 py-1 rounded-lg bg-emerald-500/25 hover:bg-emerald-500/35 border border-emerald-400/40 text-emerald-200 font-semibold text-[10px] cursor-pointer transition-colors"
+                          className="px-2 py-0.5 rounded-md bg-emerald-500/25 hover:bg-emerald-500/35 border border-emerald-400/40 text-emerald-200 font-semibold text-[9.5px] cursor-pointer whitespace-nowrap shrink-0 transition-colors"
                         >
-                          Switch to City RESPITE (Devnet On-Chain)
+                          City RESPITE →
                         </button>
                       </div>
                     )}
-                    {/* Buy / Sell Two-Way Toggle */}
-                    <div className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-black/30 border border-white/10">
-                      <button
-                        type="button"
-                        data-dex-trade-side="buy"
-                        onClick={() => {
-                          soundEngine.playUiClick();
-                          setTradeSide('buy');
-                          setJupiterFeedback(null);
-                        }}
-                        className={`py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
-                          tradeSide === 'buy'
-                            ? 'bg-emerald-500 text-slate-950 shadow-sm'
-                            : 'text-white/60 hover:text-white'
-                        }`}
-                      >
-                        Buy {activeSolanaSpec.symbol}
-                      </button>
-                      <button
-                        type="button"
-                        data-dex-trade-side="sell"
-                        onClick={() => {
-                          soundEngine.playUiClick();
-                          setTradeSide('sell');
-                          setJupiterFeedback(null);
-                        }}
-                        className={`py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
-                          tradeSide === 'sell'
-                            ? 'bg-rose-500 text-white shadow-sm'
-                            : 'text-white/60 hover:text-white'
-                        }`}
-                      >
-                        Sell {activeSolanaSpec.symbol}
-                      </button>
-                    </div>
 
-                    <div className="flex items-center justify-between text-[11px] text-white/55 tabular-nums">
-                      <span>Pay ({tradeSide === 'buy' ? 'USDC' : activeSolanaSpec.symbol})</span>
-                      <span>
-                        {tradeSide === 'buy'
-                          ? `Bal: ${usdcBalance.toFixed(2)} USDC`
-                          : activeSolanaSpec.symbol === 'SOL'
-                            ? `Bal: ${effectiveSolBalance.toFixed(4)} SOL`
-                            : 'Solana SPL'}
-                      </span>
-                    </div>
-
-                    <div className="relative flex items-center">
-                      <input
-                        type="number"
-                        min={0}
-                        step="any"
-                        data-dex-jupiter-input="true"
-                        value={jupiterInputStr}
-                        onChange={(e) => {
-                          setJupiterInputStr(e.target.value);
-                          setJupiterFeedback(null);
-                        }}
-                        aria-label="Swap input amount"
-                        className="w-full h-10 pl-3 pr-16 rounded-xl bg-black/35 border border-white/15 focus:border-emerald-400/70 text-sm font-bold text-white tabular-nums focus:outline-none"
-                      />
-                      <span className="absolute right-3 text-xs font-bold text-emerald-300 pointer-events-none">
-                        {tradeSide === 'buy' ? 'USDC' : activeSolanaSpec.symbol}
-                      </span>
-                    </div>
-
-                    <div className="grid grid-cols-4 gap-1">
-                      {(tradeSide === 'buy' ? ['5', '10', '25', '50'] : ['0.1', '0.5', '1', '5']).map(
-                        (preset) => (
-                          <button
-                            key={preset}
-                            type="button"
-                            onClick={() => {
-                              soundEngine.playUiClick();
-                              setJupiterInputStr(preset);
-                              setJupiterFeedback(null);
-                            }}
-                            className="py-1 rounded-lg bg-white/[0.06] hover:bg-white/[0.14] border border-white/10 text-[10.5px] font-semibold text-white/80 tabular-nums cursor-pointer"
-                          >
-                            {tradeSide === 'buy' ? `$${preset}` : preset}
-                          </button>
-                        ),
-                      )}
-                    </div>
-
-                    {/* Jupiter Live Quote Output */}
-                    <div className="px-3 py-2.5 rounded-xl bg-black/25 border border-white/10 space-y-1 text-xs tabular-nums">
-                      <div className="flex items-center justify-between">
-                        <span className="text-white/55">Receive</span>
-                        <span className="font-bold text-emerald-300">
-                          {jupiterQuoteLoading
-                            ? 'Quoting...'
-                            : jupiterQuote
-                              ? `${jupiterQuote.outAmountUi < 0.01 ? jupiterQuote.outAmountUi.toFixed(6) : jupiterQuote.outAmountUi.toFixed(4)} ${tradeSide === 'buy' ? activeSolanaSpec.symbol : 'USDC'}`
-                              : '—'}
-                        </span>
-                      </div>
-                      {jupiterQuote && (
-                        <div className="flex items-center justify-between text-[10px] text-white/50">
-                          <span>
-                            {jupiterQuote.source === 'jupiter' ? 'Jupiter Quote' : 'CoinGecko Est.'} ·{' '}
-                            {jupiterQuote.routeLabel}
-                          </span>
-                          <span>Fee &lt; $0.001</span>
-                        </div>
-                      )}
-                    </div>
-
-                    {!walletConnected && (
-                      <div className="p-2.5 rounded-xl bg-amber-500/15 border border-amber-400/30 text-[11px] text-amber-200 flex items-center justify-between gap-2">
-                        <span>Connect Solana wallet to swap.</span>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            soundEngine.playUiClick();
-                            onConnectWallet();
-                          }}
-                          className="px-2.5 py-1 rounded-md bg-emerald-500 text-slate-950 font-semibold cursor-pointer shrink-0"
-                        >
-                          Connect
-                        </button>
-                      </div>
-                    )}
+                    {/* Official Jupiter Integrated Plugin Widget */}
+                    <JupiterIntegratedWidget
+                      outputMint={activeSolanaSpec.mint}
+                      symbol={activeSolanaSpec.symbol}
+                      onRequestConnectWallet={onConnectWallet}
+                      onSwapSuccess={(txid, sym) => {
+                        setJupiterFeedback({
+                          ok: true,
+                          text: `Swapped ${sym} via Jupiter Official Plugin!`,
+                          txSig: txid,
+                        });
+                        onJupiterPluginSuccess?.(txid, sym);
+                      }}
+                    />
 
                     {jupiterFeedback && (
                       <div
@@ -3144,76 +3080,6 @@ export const DexMarketplaceModal: React.FC<DexMarketplaceModalProps> = ({
                         )}
                       </div>
                     )}
-
-                    <button
-                      type="button"
-                      data-dex-jupiter-submit-btn="true"
-                      disabled={
-                        !walletConnected ||
-                        jupiterSwapBusy ||
-                        jupiterQuoteLoading ||
-                        !jupiterQuote
-                      }
-                      onClick={async () => {
-                        if (!walletConnected) {
-                          onConnectWallet();
-                          return;
-                        }
-                        if (!jupiterQuote || !activeSolanaSpec) return;
-                        soundEngine.playUiClick();
-                        if (isDevnetCluster) {
-                          setJupiterFeedback({
-                            ok: false,
-                            text: 'Jupiter SPL swaps require Solana Mainnet. Switch to the City RESPITE tab above to execute real on-chain Solana Devnet SOL → RESPITE swaps.',
-                          });
-                          return;
-                        }
-                        setJupiterFeedback(null);
-                        setJupiterSwapBusy(true);
-                        try {
-                          if (onExecuteSolanaSwap) {
-                            const outcome = await onExecuteSolanaSwap({
-                              inputMint: jupiterQuote.inputMint,
-                              outputMint: jupiterQuote.outputMint,
-                              inputAmount: Number(jupiterInputStr) || 0,
-                              side: tradeSide,
-                              symbol: activeSolanaSpec.symbol,
-                              quote: jupiterQuote,
-                            });
-                            setJupiterFeedback({
-                              ok: outcome.ok,
-                              text: outcome.ok
-                                ? `Swapped ${jupiterInputStr} ${tradeSide === 'buy' ? 'USDC' : activeSolanaSpec.symbol} via Jupiter.`
-                                : outcome.error || 'Swap could not be completed.',
-                              txSig: outcome.txSignature,
-                            });
-                          } else {
-                            setJupiterFeedback({
-                              ok: true,
-                              text: `Live quote locked (${jupiterQuote.outAmountUi.toFixed(4)} ${tradeSide === 'buy' ? activeSolanaSpec.symbol : 'USDC'}). Connect an active Solana signer to broadcast.`,
-                            });
-                          }
-                        } finally {
-                          setJupiterSwapBusy(false);
-                        }
-                      }}
-                      className={`w-full h-10 rounded-xl font-bold text-xs inline-flex items-center justify-center gap-1.5 transition-all ${
-                        walletConnected && jupiterQuote && !jupiterSwapBusy
-                          ? tradeSide === 'buy'
-                            ? 'bg-emerald-500 hover:bg-emerald-400 text-slate-950 cursor-pointer'
-                            : 'bg-rose-500 hover:bg-rose-400 text-white cursor-pointer'
-                          : 'bg-white/10 text-white/35 cursor-not-allowed'
-                      }`}
-                    >
-                      <ArrowLeftRight className="w-3.5 h-3.5" aria-hidden="true" />
-                      <span>
-                        {jupiterSwapBusy
-                          ? 'Routing via Jupiter...'
-                          : isDevnetCluster
-                            ? `Jupiter Mainnet Only (${activeSolanaSpec.symbol})`
-                            : `${tradeSide === 'buy' ? 'Buy' : 'Sell'} ${activeSolanaSpec.symbol}`}
-                      </span>
-                    </button>
                   </div>
                 ) : (
                   <div className="space-y-2.5">

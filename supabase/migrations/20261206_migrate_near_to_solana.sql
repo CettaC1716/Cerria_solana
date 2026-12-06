@@ -23,6 +23,9 @@ BEGIN
 END $$;
 
 -- Migrate legacy auth_mode values before tightening CHECK constraint
+ALTER TABLE public.cerria_profiles DROP CONSTRAINT IF EXISTS bb_profiles_auth_mode_check;
+ALTER TABLE public.cerria_profiles DROP CONSTRAINT IF EXISTS cerria_profiles_auth_mode_check;
+
 UPDATE public.cerria_profiles
 SET auth_mode = CASE
   WHEN auth_mode = 'social_invisible' THEN 'privy_google_solana'
@@ -35,6 +38,7 @@ WHERE auth_mode NOT IN ('privy_google_solana', 'solana_wallet', 'guest');
 ALTER TABLE public.cerria_profiles
   ALTER COLUMN auth_mode SET DEFAULT 'solana_wallet';
 
+ALTER TABLE public.cerria_profiles DROP CONSTRAINT IF EXISTS bb_profiles_auth_mode_check;
 ALTER TABLE public.cerria_profiles DROP CONSTRAINT IF EXISTS cerria_profiles_auth_mode_check;
 ALTER TABLE public.cerria_profiles ADD CONSTRAINT cerria_profiles_auth_mode_check
   CHECK (auth_mode IN ('privy_google_solana', 'solana_wallet', 'guest'));
@@ -267,18 +271,20 @@ BEGIN
   END IF;
 END $$;
 
+ALTER TABLE public.cerria_market_transactions DROP CONSTRAINT IF EXISTS bb_market_transactions_currency_check;
+ALTER TABLE public.cerria_market_transactions DROP CONSTRAINT IF EXISTS cerria_market_transactions_currency_check;
+
 UPDATE public.cerria_market_transactions
 SET currency = 'SOL'
 WHERE currency = 'NEAR';
 
-ALTER TABLE public.cerria_market_transactions DROP CONSTRAINT IF EXISTS cerria_market_transactions_currency_check;
 ALTER TABLE public.cerria_market_transactions ADD CONSTRAINT cerria_market_transactions_currency_check
   CHECK (currency IN ('CERBUCK', 'CERCOIN', 'RESPITE', 'SOL', 'USDC'));
 
 -- Partial unique index for on-chain Solana tx_signature replay protection
 CREATE UNIQUE INDEX IF NOT EXISTS idx_cerria_market_tx_unique_signature
   ON public.cerria_market_transactions (tx_signature)
-  WHERE tx_signature IS NOT NULL;
+  WHERE tx_signature IS NOT NULL AND char_length(tx_signature) >= 64;
 
 CREATE INDEX IF NOT EXISTS idx_cerria_market_tx_actor_created
   ON public.cerria_market_transactions (actor_wallet_address, created_at DESC);
