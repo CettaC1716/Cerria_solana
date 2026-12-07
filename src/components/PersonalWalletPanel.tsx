@@ -14,6 +14,7 @@ import {
   Lock,
   QrCode,
   Send,
+  ShieldCheck,
   X,
 } from 'lucide-react';
 import { HanaSvgPortrait } from './HanaSvgPortrait';
@@ -224,6 +225,8 @@ export const PersonalWalletPanel: React.FC<PersonalWalletPanelProps> = ({
   const [activeReviewTxId, setActiveReviewTxId] = useState<string | null>(null);
   const [isSendDrawerOpen, setIsSendDrawerOpen] = useState<boolean>(false);
   const [isDepositDrawerOpen, setIsDepositDrawerOpen] = useState<boolean>(false);
+  const [isSecuritySheetOpen, setIsSecuritySheetOpen] = useState<boolean>(false);
+  const [securityNotice, setSecurityNotice] = useState<string | null>(null);
   const [fundingBusy, setFundingBusy] = useState<boolean>(false);
   const [fundingNotice, setFundingNotice] = useState<string | null>(null);
   const privyBridge = useSafePrivy();
@@ -1058,34 +1061,26 @@ export const PersonalWalletPanel: React.FC<PersonalWalletPanelProps> = ({
         <button
           type="button"
           data-wallet-passkey-mfa-btn="true"
-          onClick={async () => {
+          onClick={() => {
             soundEngine.playUiClick();
-            if (privyBridge.authenticated && privyBridge.ready) {
-              try {
-                privyBridge.openPrivyMfaEnrollment();
-              } catch {
-                await privyBridge.linkPrivyPasskey().catch(() => {});
-              }
-              return;
-            }
-            if (walletId) {
-              const res = await registerWalletPasskey(walletId);
-              if (res.ok) setPasskeyConfigured(true);
-            }
+            setSecurityNotice(null);
+            setIsSecuritySheetOpen((prev) => !prev);
           }}
-          aria-label="Passkey MFA Security"
+          aria-label="Wallet Security (Passkey & 2FA)"
           title={
             privyBridge.hasPrivyPasskeyLinked || passkeyConfigured
-              ? 'Passkey MFA Active — Manage'
-              : 'Enable Passkey MFA (Face ID / Touch ID)'
+              ? 'Wallet Security Active'
+              : 'Wallet Security (Face ID / Touch ID / 2FA)'
           }
           className={`w-8 h-8 rounded-full border flex items-center justify-center transition-colors cursor-pointer shrink-0 ${
-            privyBridge.hasPrivyPasskeyLinked || passkeyConfigured
-              ? 'bg-emerald-500/20 border-emerald-400/50 text-emerald-300 hover:bg-emerald-500/30'
-              : 'bg-[#1c2231] hover:bg-[#273046] border-white/14 text-white/85 hover:text-white'
+            isSecuritySheetOpen
+              ? 'bg-white text-slate-950 border-white'
+              : privyBridge.hasPrivyPasskeyLinked || passkeyConfigured
+                ? 'bg-emerald-500/20 border-emerald-400/50 text-emerald-300 hover:bg-emerald-500/30'
+                : 'bg-[#1c2231] hover:bg-[#273046] border-white/14 text-white/85 hover:text-white'
           }`}
         >
-          <Lock className="w-3.5 h-3.5" aria-hidden="true" />
+          <ShieldCheck className="w-4 h-4" aria-hidden="true" />
         </button>
 
         {!embeddedInPhone && onClose && (
@@ -1102,6 +1097,113 @@ export const PersonalWalletPanel: React.FC<PersonalWalletPanelProps> = ({
           </button>
         )}
       </div>
+
+      {/* FRIENDLY WALLET SECURITY MINI-CARD (Shield button popover) */}
+      {isSecuritySheetOpen && (
+        <div
+          data-wallet-security-sheet="true"
+          className={`${embeddedInPhone ? 'mx-3 mb-1.5' : 'mx-4 mb-2'} rounded-2xl bg-[#161c2c] border border-white/15 p-3 space-y-2 shadow-lg shrink-0`}
+        >
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5">
+              <ShieldCheck
+                className={`w-4 h-4 ${
+                  privyBridge.hasPrivyPasskeyLinked || passkeyConfigured
+                    ? 'text-emerald-300'
+                    : 'text-sky-300'
+                }`}
+                aria-hidden="true"
+              />
+              <span className="text-xs font-extrabold text-white">Wallet Security</span>
+              <span
+                className={`text-[9.5px] font-bold px-1.5 py-0.5 rounded-full ${
+                  privyBridge.hasPrivyPasskeyLinked || passkeyConfigured
+                    ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-400/35'
+                    : 'bg-white/10 text-white/70 border border-white/15'
+                }`}
+              >
+                {privyBridge.hasPrivyPasskeyLinked || passkeyConfigured ? 'Active ✓' : 'Optional'}
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setIsSecuritySheetOpen(false)}
+              className="text-white/50 hover:text-white text-xs cursor-pointer"
+              aria-label="Close security panel"
+            >
+              ✕
+            </button>
+          </div>
+          <p className="text-[11px] text-white/70 leading-snug">
+            Protect your transactions with Face ID, Touch ID, or an Authenticator App so only you
+            can approve transfers.
+          </p>
+          {securityNotice && (
+            <div className="text-[10.5px] text-amber-200 bg-amber-500/12 border border-amber-400/30 rounded-lg px-2.5 py-1.5">
+              {securityNotice}
+            </div>
+          )}
+          <div className="flex items-center gap-2">
+            {!walletConnected || !walletId ? (
+              <button
+                type="button"
+                onClick={() => {
+                  soundEngine.playUiClick();
+                  setIsSecuritySheetOpen(false);
+                  onOpenWalletSelector();
+                }}
+                className="flex-1 py-1.5 px-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-extrabold text-[11px] cursor-pointer transition-colors"
+              >
+                Connect Wallet First
+              </button>
+            ) : (
+              <button
+                type="button"
+                disabled={passkeyBusy}
+                onClick={async () => {
+                  soundEngine.playUiClick();
+                  setSecurityNotice(null);
+                  setPasskeyBusy(true);
+                  try {
+                    if (privyBridge.authenticated && privyBridge.ready) {
+                      try {
+                        privyBridge.openPrivyMfaEnrollment();
+                        setIsSecuritySheetOpen(false);
+                        return;
+                      } catch {
+                        await privyBridge.linkPrivyPasskey();
+                        setIsSecuritySheetOpen(false);
+                        return;
+                      }
+                    }
+                    const res = await registerWalletPasskey(walletId);
+                    if (res.ok) {
+                      setPasskeyConfigured(true);
+                      setSecurityNotice(null);
+                      setIsSecuritySheetOpen(false);
+                    } else {
+                      setSecurityNotice(
+                        res.error || 'Cancelled — you can enable Passkey anytime.',
+                      );
+                    }
+                  } catch {
+                    setSecurityNotice('Cancelled — you can set up security anytime.');
+                  } finally {
+                    setPasskeyBusy(false);
+                  }
+                }}
+                className="flex-1 py-1.5 px-3 rounded-xl bg-gradient-to-r from-[#9945FF] via-[#3B82F6] to-[#14F195] hover:brightness-110 disabled:opacity-60 text-slate-950 font-extrabold text-[11px] cursor-pointer transition-all"
+              >
+                {passkeyBusy
+                  ? 'Opening...'
+                  : privyBridge.hasPrivyPasskeyLinked || passkeyConfigured
+                    ? 'Manage Passkey / 2FA'
+                    : 'Set Up Passkey / 2FA'}
+              </button>
+            )}
+          </div>
+        </div>
+      )}
 
       {/* FIXED-HEIGHT MIDDLE VIEWPORT (never shifts header or bottom dock!) */}
       <div
