@@ -52,17 +52,23 @@ export const TokenLogo: React.FC<TokenLogoProps> = ({
 }) => {
   const xStockMeta = getVerifiedXStockMeta(mint);
   const rawCandidate = imageUrl?.trim() || getKnownSolanaTokenLogo(mint) || null;
-  const candidateSrc = resolveProxiedLogoUrl(rawCandidate);
+  const proxiedSrc = resolveProxiedLogoUrl(rawCandidate);
 
-  const [imgFailed, setImgFailed] = useState(false);
+  // 0 = try proxiedSrc, 1 = fallback directly to rawCandidate (handles local Node TLS or proxy 502), 2 = initials
+  const [fallbackStep, setFallbackStep] = useState<0 | 1 | 2>(0);
   const [imgLoaded, setImgLoaded] = useState(false);
 
   useEffect(() => {
-    setImgFailed(false);
+    setFallbackStep(0);
     setImgLoaded(false);
-  }, [candidateSrc]);
+  }, [proxiedSrc, rawCandidate]);
 
-  const resolvedSrc = !imgFailed ? candidateSrc : null;
+  const resolvedSrc =
+    fallbackStep === 0
+      ? proxiedSrc
+      : fallbackStep === 1 && rawCandidate && rawCandidate !== proxiedSrc
+        ? rawCandidate
+        : null;
   const isVenn = showSolanaVenn ?? Boolean(xStockMeta);
   const hue = hashHue(mint || symbol || 'SOL');
   const initials = (symbol || '?').replace(/[^A-Za-z0-9]/g, '').slice(0, 2).toUpperCase() || '?';
@@ -100,8 +106,13 @@ export const TokenLogo: React.FC<TokenLogoProps> = ({
           referrerPolicy="no-referrer"
           onLoad={() => setImgLoaded(true)}
           onError={() => {
-            setImgFailed(true);
             setImgLoaded(false);
+            setFallbackStep((prev) => {
+              if (prev === 0 && rawCandidate && rawCandidate !== proxiedSrc) {
+                return 1;
+              }
+              return 2;
+            });
           }}
           className="absolute inset-0 w-full h-full object-cover transition-opacity duration-150"
           style={{

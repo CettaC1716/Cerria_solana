@@ -1436,7 +1436,7 @@ export default function App() {
   const [walletConnectError, setWalletConnectError] = useState<string | null>(null);
   const [, setWalletUsernameDraft] = useState<string>('Cerria Citizen');
   const [respiteTransferRecipient, setRespiteTransferRecipient] = useState<string>('');
-  const [respiteTransferAmount, setRespiteTransferAmount] = useState<string>('10');
+  const [respiteTransferAmount, setRespiteTransferAmount] = useState<string>('0.01');
   const [respiteTransferNote, setRespiteTransferNote] = useState<string>('');
   const [respiteTransferStatus, setRespiteTransferStatus] = useState<{
     type: 'success' | 'error';
@@ -2794,6 +2794,7 @@ export default function App() {
       tokenSymbol?: string;
       amountUsd?: number;
       lamports?: number | string | bigint;
+      recipientWallet?: string;
     }): Promise<{
       ok: boolean;
       txHash: string;
@@ -2816,10 +2817,15 @@ export default function App() {
       }
 
       const configuredTreasury = normalizeSolanaAddress(SOLANA_CONFIG.treasuryWallet);
+      const explicitRecipient = params.recipientWallet
+        ? normalizeSolanaAddress(params.recipientWallet)
+        : '';
       const recipientAddress =
-        configuredTreasury && isValidSolanaAddress(configuredTreasury)
-          ? configuredTreasury
-          : signer;
+        explicitRecipient && isValidSolanaAddress(explicitRecipient)
+          ? explicitRecipient
+          : configuredTreasury && isValidSolanaAddress(configuredTreasury)
+            ? configuredTreasury
+            : signer;
 
       let resolvedLamports = 0n;
       if (params.lamports !== undefined && params.lamports !== null && params.lamports !== '') {
@@ -13117,79 +13123,74 @@ export default function App() {
           });
           return;
         }
-        const amt = Math.floor(Number(respiteTransferAmount));
+        const amt = Number(respiteTransferAmount);
         if (!Number.isFinite(amt) || amt <= 0) {
           setRespiteTransferStatus({
             type: "error",
-            text: "Enter a positive RESPITE amount.",
+            text: "Enter a positive SOL amount (e.g. 0.01).",
           });
           return;
         }
-        if (respiteBalance < amt) {
+        const liveSolBal = Number(nearTestnetBalance) || 0;
+        if (liveSolBal > 0 && liveSolBal < amt) {
           setRespiteTransferStatus({
             type: "error",
-            text: "Not enough RESPITE available.",
+            text: "Not enough SOL available in your wallet.",
           });
           return;
         }
         const cleanNote = respiteTransferNote.trim().slice(0, 140);
         const res = await executeSolanaMarketAction({
           signerAccountId: senderId,
-          methodName: "transfer_respite",
+          recipientWallet: targetWallet,
+          methodName: "transfer_sol",
           args: {
             receiver_id: targetWallet,
             amount: String(amt),
-            memo: cleanNote || "Cerria P2P RESPITE Transfer",
+            memo: cleanNote || "Cerria P2P SOL Transfer",
           },
+          lamports: solToLamports(amt),
           tokenAmountUi: amt,
-          tokenSymbol: "RESPITE",
-          amountUsd: respiteToUsd(amt),
+          tokenSymbol: "SOL",
+          amountUsd: amt * liveSolUsdPrice,
         });
         if (!res.ok || !res.txHash) {
           setRespiteTransferStatus({
             type: "error",
-            text: res.error || "Connect your wallet to send RESPITE.",
+            text: res.error || "Connect your wallet to send SOL.",
           });
           return;
         }
-        const nextRespite = Math.max(0, respiteBalance - amt);
-        setRespiteBalance(nextRespite);
-        void syncPlayerBalancesToSupabase({
-          nearAccountId: senderId,
-          cerbuckBalance: hud.gold,
-          cercoinBalance,
-          respiteBalance: nextRespite,
-        });
         const senderDisplay = simplifyDisplayName(playerDisplayName || formatShortSolanaAddress(senderId) || "Citizen") || "Citizen";
         void logMarketTransactionToSupabase({
           actorNearAccount: senderId,
-          actionType: "SEND_RESPITE",
+          actionType: "SEND_SOL",
           itemId: targetWallet,
-          currency: "RESPITE",
+          currency: "SOL",
           amount: amt,
-          unitPrice: 1,
+          unitPrice: liveSolUsdPrice,
           reasoningSummary: cleanNote
-            ? `Sent ${amt} RESPITE to ${formatShortSolanaAddress(targetWallet)} · "${cleanNote}"`
-            : `Sent ${amt} RESPITE to ${formatShortSolanaAddress(targetWallet)}`,
+            ? `Sent ${amt} SOL to ${formatShortSolanaAddress(targetWallet)} · "${cleanNote}"`
+            : `Sent ${amt} SOL to ${formatShortSolanaAddress(targetWallet)}`,
           nearTxHash: res.txHash,
         });
         if (!sameSolanaAddress(targetWallet, senderId)) {
           void logMarketTransactionToSupabase({
             actorNearAccount: targetWallet,
-            actionType: "RECEIVE_RESPITE",
+            actionType: "RECEIVE_SOL",
             itemId: senderId,
-            currency: "RESPITE",
+            currency: "SOL",
             amount: amt,
-            unitPrice: 1,
+            unitPrice: liveSolUsdPrice,
             reasoningSummary: cleanNote
-              ? `Received +${amt} RESPITE from ${senderDisplay} (${formatShortSolanaAddress(senderId)}) · "${cleanNote}"`
-              : `Received +${amt} RESPITE from ${senderDisplay} (${formatShortSolanaAddress(senderId)})`,
+              ? `Received +${amt} SOL from ${senderDisplay} (${formatShortSolanaAddress(senderId)}) · "${cleanNote}"`
+              : `Received +${amt} SOL from ${senderDisplay} (${formatShortSolanaAddress(senderId)})`,
             nearTxHash: res.txHash,
           });
           void createLetterForAccount({
             recipientAccount: targetWallet,
             kind: "certificate",
-            title: `Received +${amt.toLocaleString()} RESPITE`,
+            title: `Received +${amt} SOL`,
             txHash: res.txHash,
             payload: {
               documentType: "respite_transfer_invoice",

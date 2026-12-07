@@ -25,7 +25,6 @@ import {
   WalletCurrencyCardStack,
 } from './WalletCurrencyCardStack';
 import { soundEngine } from '../game/audio';
-import { CoinGeckoAttributionBadge } from './CoinGeckoAttributionBadge';
 import { fetchSolanaSimplePrices } from '../lib/coingecko';
 import { useSafePrivy } from '../lib/privyAuthBridge';
 import { buildSolanaPayQrDataUri, buildSolanaPayTransferUrl } from '../lib/solanaPay';
@@ -1239,11 +1238,6 @@ export const PersonalWalletPanel: React.FC<PersonalWalletPanelProps> = ({
                   <span>Top-Up RESPITE</span>
                 </button>
               </div>
-              {isBalanceVisible && (
-                <div className="flex justify-center">
-                  <CoinGeckoAttributionBadge variant="market" compact />
-                </div>
-              )}
             </div>
           </div>
         ) : activeBottomTab === 'deposit' ? (
@@ -1438,47 +1432,47 @@ export const PersonalWalletPanel: React.FC<PersonalWalletPanelProps> = ({
               </div>
             </div>
 
-            <div className="flex items-center justify-between gap-1 px-1 pt-1.5 border-t border-white/10">
+            <div className="flex items-center justify-center px-1 pt-1.5 border-t border-white/10">
               <span className="text-[9.5px] text-white/55 truncate">
                 Only send SOL / SPL on Solana
               </span>
-              <CoinGeckoAttributionBadge variant="market" compact />
             </div>
           </div>
         ) : activeBottomTab === 'send' ? (
           <div
-            data-wallet-send-respite-card="true"
+            data-wallet-send-sol-card="true"
             className="flex-1 min-h-0 flex flex-col justify-between py-0.5"
           >
             <div
               style={{
-                background: WALLET_CARD_THEMES.RESPITE.background,
+                background: WALLET_CARD_THEMES.SOL.background,
                 boxShadow: WALLET_CARD_BEVEL_SHADOW,
               }}
-              className="rounded-[20px] p-4 space-y-3"
+              className="rounded-[20px] p-4 space-y-3 border border-white/12"
             >
               <div className="flex items-center justify-between text-[10.5px]">
-                <span className="font-extrabold uppercase tracking-[0.12em] text-white/85">
-                  Send · RESPITE
+                <span className="font-extrabold uppercase tracking-[0.12em] text-emerald-300">
+                  Send · SOL (On-Chain)
                 </span>
                 <span className="font-mono text-white/85">
-                  Bal: {respiteBalance.toLocaleString()} RESPITE
+                  Bal: {solBalance.toFixed(4)} SOL
                 </span>
               </div>
 
               <div className="flex items-center justify-between gap-2">
                 <input
                   type="number"
-                  min={1}
+                  step="0.005"
+                  min={0.0001}
                   value={respiteTransferAmount}
                   onChange={(e) => onChangeRespiteTransferAmount(e.target.value)}
-                  placeholder="0"
+                  placeholder="0.01"
                   className="w-full bg-transparent text-[30px] font-black font-mono tabular-nums text-white placeholder:text-white/40 leading-none focus:outline-none"
                 />
-                <CurrencyEmbossedEmblem currency="RESPITE" className="w-12 h-12" />
+                <CurrencyEmbossedEmblem currency="SOL" className="w-12 h-12" />
               </div>
 
-              <div className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-black/25 border border-white/15">
+              <div className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-black/30 border border-white/15">
                 <span className="text-[10px] font-bold text-white/65 shrink-0 w-7">To</span>
                 <input
                   type="text"
@@ -1490,26 +1484,25 @@ export const PersonalWalletPanel: React.FC<PersonalWalletPanelProps> = ({
               </div>
 
               {onChangeRespiteTransferNote && (
-                <div className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-black/25 border border-white/15">
+                <div className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-black/30 border border-white/15">
                   <span className="text-[10px] font-bold text-white/65 shrink-0 w-7">Note</span>
                   <input
                     type="text"
                     maxLength={140}
                     value={respiteTransferNote}
                     onChange={(e) => onChangeRespiteTransferNote(e.target.value)}
-                    placeholder="Optional note for recipient..."
+                    placeholder="Optional memo for recipient..."
                     className="w-full bg-transparent text-[11.5px] text-white placeholder:text-white/45 focus:outline-none"
                   />
                 </div>
               )}
 
               <div className="flex items-center gap-1.5">
-                {[10, 25, 50].map((preset) => {
-                  const presetStr = String(preset);
+                {['0.01', '0.05', '0.1'].map((presetStr) => {
                   const active = respiteTransferAmount === presetStr;
                   return (
                     <button
-                      key={preset}
+                      key={presetStr}
                       type="button"
                       onClick={() => {
                         soundEngine.playUiClick();
@@ -1517,11 +1510,11 @@ export const PersonalWalletPanel: React.FC<PersonalWalletPanelProps> = ({
                       }}
                       className={`flex-1 py-1.5 rounded-full text-[10.5px] font-mono font-bold transition-colors cursor-pointer ${
                         active
-                          ? 'bg-white text-violet-950'
-                          : 'bg-black/25 hover:bg-black/35 text-white/90 border border-white/15'
+                          ? 'bg-white text-slate-950'
+                          : 'bg-black/30 hover:bg-black/45 text-white/90 border border-white/15'
                       }`}
                     >
-                      {preset}
+                      {presetStr}
                     </button>
                   );
                 })}
@@ -1529,14 +1522,10 @@ export const PersonalWalletPanel: React.FC<PersonalWalletPanelProps> = ({
                   type="button"
                   onClick={() => {
                     soundEngine.playUiClick();
-                    onChangeRespiteTransferAmount(String(Math.max(1, Math.floor(respiteBalance))));
+                    const safeMax = Math.max(0.001, Math.floor((solBalance - 0.005) * 10000) / 10000);
+                    onChangeRespiteTransferAmount(safeMax.toFixed(4));
                   }}
-                  className={`flex-1 py-1.5 rounded-full text-[10.5px] font-bold transition-colors cursor-pointer ${
-                    respiteTransferAmount === String(Math.max(1, Math.floor(respiteBalance))) &&
-                    respiteBalance > 0
-                      ? 'bg-white text-violet-950'
-                      : 'bg-black/25 hover:bg-black/35 text-white/90 border border-white/15'
-                  }`}
+                  className="flex-1 py-1.5 rounded-full text-[10.5px] font-bold transition-colors cursor-pointer bg-black/30 hover:bg-black/45 text-emerald-300 border border-emerald-400/30"
                 >
                   Max
                 </button>
@@ -1567,8 +1556,8 @@ export const PersonalWalletPanel: React.FC<PersonalWalletPanelProps> = ({
 
             <div className="space-y-1.5">
               <div className="flex items-center justify-between px-1 text-[10px] text-white/60">
-                <span>Solana transfer</span>
-                <span>Network fee: &lt; $0.001</span>
+                <span>Native {networkLabel} transfer</span>
+                <span>Fee: &lt; $0.001</span>
               </div>
               <button
                 type="button"
@@ -1576,10 +1565,13 @@ export const PersonalWalletPanel: React.FC<PersonalWalletPanelProps> = ({
                   soundEngine.playUiClick();
                   void onSendRespite();
                 }}
-                className="w-full py-2.5 px-4 rounded-2xl bg-white hover:bg-purple-50 text-violet-950 font-black text-xs shadow-sm transition-colors cursor-pointer"
+                className="w-full py-2.5 px-4 rounded-2xl bg-gradient-to-r from-[#9945FF] via-[#3B82F6] to-[#14F195] hover:brightness-110 text-slate-950 font-black text-xs shadow-sm transition-all cursor-pointer"
               >
-                Send {Number(respiteTransferAmount) > 0 ? respiteTransferAmount : ''} RESPITE ↗
+                Send {Number(respiteTransferAmount) > 0 ? respiteTransferAmount : ''} SOL ↗
               </button>
+              <p className="text-[9.5px] text-center text-white/45">
+                Only native SOL is sent on-chain. RESPITE is an in-game credit.
+              </p>
             </div>
           </div>
         ) : activeBottomTab === 'exchange' ? (
@@ -1791,7 +1783,6 @@ export const PersonalWalletPanel: React.FC<PersonalWalletPanelProps> = ({
                         ? `≈ $${swapUsdEstimate.toFixed(2)} USD · Real ${networkLabel} tx`
                         : `Real ${networkLabel} tx · Fee < $0.001`}
                     </span>
-                    <CoinGeckoAttributionBadge variant="market" compact />
                   </div>
                 </div>
               ) : (

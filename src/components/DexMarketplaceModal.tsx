@@ -294,6 +294,7 @@ function formatPriceUsd(val: number | null | undefined, pair?: DexPresetPairId):
   if (typeof val !== 'number' || !Number.isFinite(val)) return '—';
   if (pair === 'respite_sol') return `${val.toFixed(5)} SOL`;
   if (val >= 1000) return `$${val.toLocaleString('en-US', { maximumFractionDigits: 2 })}`;
+  if (!Number.isFinite(val) || val <= 0) return '—';
   if (val >= 10) return `$${val.toFixed(2)}`;
   if (val >= 1) return `$${val.toFixed(3)}`;
   if (val >= 0.01) return `$${val.toFixed(4)}`;

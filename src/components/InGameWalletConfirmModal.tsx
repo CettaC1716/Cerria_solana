@@ -1,7 +1,6 @@
 import React, { useState } from 'react';
 import { AlertTriangle, CheckCircle2, Clock, ExternalLink, Fingerprint, ShieldCheck, X } from 'lucide-react';
 import { soundEngine } from '../game/audio';
-import { CoinGeckoAttributionBadge } from './CoinGeckoAttributionBadge';
 import { formatShortSolanaAddress, isValidSolanaAddress } from '../lib/solanaConfig';
 import { hasWalletPasskey, verifyWalletPasskey } from '../lib/walletPinLock';
 import {
@@ -212,12 +211,6 @@ export const InGameWalletConfirmModal: React.FC<InGameWalletConfirmModalProps> =
               <span className="text-white/75 text-right">{summary.feeNote}</span>
             </div>
           </div>
-
-          {summary.usdEstimateLabel && (
-            <div className="flex justify-center">
-              <CoinGeckoAttributionBadge variant="market" compact />
-            </div>
-          )}
 
           {/* Actions */}
           {passkeyError && (
