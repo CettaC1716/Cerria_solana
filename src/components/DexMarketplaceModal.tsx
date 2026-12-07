@@ -1730,6 +1730,34 @@ export const DexMarketplaceModal: React.FC<DexMarketplaceModalProps> = ({
               />
             </button>
 
+            {/* Live Network Indicator Pill (Always visible even before wallet connect!) */}
+            {(() => {
+              const isCityDevnet =
+                topTab === 'trade' && swapMode !== 'jupiter' && SOLANA_CONFIG.cluster === 'devnet';
+              return (
+                <span
+                  data-dex-network-pill="true"
+                  title={
+                    isCityDevnet
+                      ? 'City RESPITE top-ups run on Solana Devnet while CoinGecko & Jupiter run on Mainnet'
+                      : 'Live Solana Mainnet — CoinGecko Onchain data & Jupiter Ultra swaps'
+                  }
+                  className={`hidden sm:inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg text-[11px] font-bold border whitespace-nowrap shrink-0 ${
+                    isCityDevnet
+                      ? 'bg-amber-500/15 border-amber-400/40 text-amber-300'
+                      : 'bg-emerald-500/15 border-emerald-400/40 text-emerald-300'
+                  }`}
+                >
+                  <span
+                    className={`w-1.5 h-1.5 rounded-full ${
+                      isCityDevnet ? 'bg-amber-400' : 'bg-emerald-400 animate-pulse'
+                    }`}
+                  />
+                  <span>{isCityDevnet ? 'Devnet (Game)' : 'Mainnet'}</span>
+                </span>
+              );
+            })()}
+
             <button
               type="button"
               data-dex-wallet-btn="true"
@@ -2110,7 +2138,7 @@ export const DexMarketplaceModal: React.FC<DexMarketplaceModalProps> = ({
 
             <div className="hidden xl:flex items-center gap-1.5 text-[11px] text-[#8796a6] whitespace-nowrap">
               <ShieldCheck className="w-3.5 h-3.5 text-[#5cce14]" aria-hidden="true" />
-              <span>{networkLabel} · CoinGecko Onchain</span>
+              <span>Solana Mainnet · CoinGecko Onchain</span>
             </div>
           </div>
         </div>
