@@ -57,7 +57,6 @@ import {
   hasWalletPasskey,
   hasWalletPinConfigured,
   isValidWalletPinFormat,
-  isWalletPinSessionUnlocked,
   isWebAuthnPasskeySupported,
   registerWalletPasskey,
   saveWalletPin,
@@ -161,7 +160,7 @@ export const PersonalWalletPanel: React.FC<PersonalWalletPanelProps> = ({
   onClose,
   isUnlocked,
   onUnlock,
-  onLock,
+  onLock: _onLock,
   activeTab,
   onSelectTab,
   connectedGoogleEmail,
@@ -228,6 +227,20 @@ export const PersonalWalletPanel: React.FC<PersonalWalletPanelProps> = ({
   const [fundingBusy, setFundingBusy] = useState<boolean>(false);
   const [fundingNotice, setFundingNotice] = useState<string | null>(null);
   const privyBridge = useSafePrivy();
+
+  const isDevnetCluster = SOLANA_CONFIG.cluster === 'devnet';
+  const depositQrDataUri = useMemo(() => {
+    if (!walletConnected || !walletId || !isValidSolanaAddress(walletId)) return '';
+    try {
+      const uri = buildSolanaPayTransferUrl({
+        recipient: walletId,
+        label: 'Cerria Solana Wallet',
+      });
+      return buildSolanaPayQrDataUri(uri, { sizePx: 148, quietZone: 2 });
+    } catch {
+      return '';
+    }
+  }, [walletConnected, walletId]);
 
   // Live CoinGecko SOL/USD spot rate for transparent USD conversions & SOL <-> RESPITE quoting
   const [liveSolUsdPrice, setLiveSolUsdPrice] = useState<number>(
@@ -301,24 +314,16 @@ export const PersonalWalletPanel: React.FC<PersonalWalletPanelProps> = ({
     }
   }, [hideBalancesDefault]);
 
-  // The PIN belongs to a wallet, not to this device: whenever the active
-  // wallet changes, re-derive PIN status so a new wallet never inherits the
-  // previous wallet's PIN lock and always starts at the create step.
+  // Wallet opens directly without a mandatory Create PIN screen; transaction security is
+  // handled by Privy Passkey MFA (and external wallet confirmation), while balance privacy
+  // is controlled by the Eye toggle.
   useEffect(() => {
-    const configured = hasWalletPinConfigured(walletId);
-    setHasPin(configured);
+    setHasPin(hasWalletPinConfigured(walletId));
     setPasskeyConfigured(hasWalletPasskey(walletId));
     if (!isUnlocked) {
-      if (configured && isWalletPinSessionUnlocked(walletId)) {
-        onUnlock();
-        return;
-      }
-      setPinStep(configured ? 'enter' : 'create');
-      setPinDraft('');
-      setFirstPinDraft('');
-      setPinError(null);
+      onUnlock();
     }
-  }, [walletId]);
+  }, [walletId, isUnlocked, onUnlock]);
 
   // Re-sync PIN status whenever Wallet locks
   useEffect(() => {
@@ -840,20 +845,6 @@ export const PersonalWalletPanel: React.FC<PersonalWalletPanelProps> = ({
         ? 'send'
         : activeTab;
 
-  const isDevnetCluster = SOLANA_CONFIG.cluster === 'devnet';
-  const depositQrDataUri = useMemo(() => {
-    if (!walletConnected || !walletId || !isValidSolanaAddress(walletId)) return '';
-    try {
-      const uri = buildSolanaPayTransferUrl({
-        recipient: walletId,
-        label: 'Cerria Solana Wallet',
-      });
-      return buildSolanaPayQrDataUri(uri, { sizePx: 148, quietZone: 2 });
-    } catch {
-      return '';
-    }
-  }, [walletConnected, walletId]);
-
   const handleRequestDevnetAirdrop = async () => {
     soundEngine.playUiClick();
     setFundingNotice(null);
@@ -1066,14 +1057,33 @@ export const PersonalWalletPanel: React.FC<PersonalWalletPanelProps> = ({
 
         <button
           type="button"
-          onClick={() => {
+          data-wallet-passkey-mfa-btn="true"
+          onClick={async () => {
             soundEngine.playUiClick();
-            clearWalletPinUnlockSession(walletId);
-            onLock();
+            if (privyBridge.authenticated && privyBridge.ready) {
+              try {
+                privyBridge.openPrivyMfaEnrollment();
+              } catch {
+                await privyBridge.linkPrivyPasskey().catch(() => {});
+              }
+              return;
+            }
+            if (walletId) {
+              const res = await registerWalletPasskey(walletId);
+              if (res.ok) setPasskeyConfigured(true);
+            }
           }}
-          aria-label="Lock Wallet"
-          title="Lock Wallet"
-          className="w-8 h-8 rounded-full bg-[#1c2231] hover:bg-[#273046] border border-white/14 text-white/85 hover:text-white flex items-center justify-center transition-colors cursor-pointer shrink-0"
+          aria-label="Passkey MFA Security"
+          title={
+            privyBridge.hasPrivyPasskeyLinked || passkeyConfigured
+              ? 'Passkey MFA Active — Manage'
+              : 'Enable Passkey MFA (Face ID / Touch ID)'
+          }
+          className={`w-8 h-8 rounded-full border flex items-center justify-center transition-colors cursor-pointer shrink-0 ${
+            privyBridge.hasPrivyPasskeyLinked || passkeyConfigured
+              ? 'bg-emerald-500/20 border-emerald-400/50 text-emerald-300 hover:bg-emerald-500/30'
+              : 'bg-[#1c2231] hover:bg-[#273046] border-white/14 text-white/85 hover:text-white'
+          }`}
         >
           <Lock className="w-3.5 h-3.5" aria-hidden="true" />
         </button>
