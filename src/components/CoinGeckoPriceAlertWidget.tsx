@@ -235,7 +235,15 @@ export const RotatingCoinGeckoPriceAlertCard: React.FC<RotatingCoinGeckoPriceAle
         <div className="mt-0.5 space-y-0.5">
           <CompactAlertSparkline prices={current.sparkline_in_7d?.price} up={up} />
           <div className="flex items-center justify-between text-[8.5px] text-slate-500">
-            <span className="truncate font-medium">CoinGecko · {current.name}</span>
+            <a
+              href="https://www.coingecko.com/en/api?utm_source=cerria&utm_medium=referral"
+              target="_blank"
+              rel="noopener noreferrer"
+              onClick={(e) => e.stopPropagation()}
+              className="truncate font-medium hover:text-emerald-700 hover:underline"
+            >
+              CoinGecko · {current.name}
+            </a>
             <span className="font-semibold text-emerald-600 shrink-0">Next ↻</span>
           </div>
         </div>

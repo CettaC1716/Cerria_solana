@@ -90,7 +90,7 @@ function formatClientConfig(row: LiveOpsRow) {
     announcementText: row.announcement_text || '',
     announcementTone: VALID_TONES.has(row.announcement_tone) ? row.announcement_tone : 'info',
     catalogVisibility: sanitizeVisibilityMap(row.catalog_visibility),
-    updatedBy: row.updated_by || 'system',
+    updatedBy: row.updated_by && row.updated_by !== 'system' ? 'cerria-admin' : 'system',
     updatedAt: row.updated_at || '',
   };
 }

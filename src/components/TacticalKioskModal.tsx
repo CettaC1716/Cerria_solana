@@ -1062,7 +1062,7 @@ export const TacticalKioskModal: React.FC<TacticalKioskModalProps> = ({
                     data-safezone-friend-input="true"
                     value={friendWalletInput}
                     onChange={(e) => setFriendWalletInput(e.target.value)}
-                    placeholder="buddy-friend.near"
+                    placeholder="Solana address (e.g. 7xKp...9mQz)"
                     className="flex-1 px-3.5 py-2 rounded-full bg-white/[0.07] border border-white/15 focus:border-emerald-400/60 text-xs font-medium text-white placeholder:text-slate-400 focus:outline-none"
                   />
                   <button

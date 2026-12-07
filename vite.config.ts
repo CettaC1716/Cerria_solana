@@ -559,7 +559,7 @@ export default defineConfig(({ command, mode }) => {
               ) {
                 return 'vendor-react';
               }
-              if (id.includes('/lucide-react/') || id.includes('/motion/')) {
+              if (id.includes('/lucide-react/')) {
                 return 'vendor-ui';
               }
               return undefined;
@@ -568,7 +568,6 @@ export default defineConfig(({ command, mode }) => {
               return 'game-shaders-assets';
             }
             if (
-              id.includes('cerriaAmusementParkBuilder') ||
               id.includes('cerriaBeachClubBuilder') ||
               id.includes('cerriaCentralParkBuilder') ||
               id.includes('cerriaUrbanScooterBuilder') ||

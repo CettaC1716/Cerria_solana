@@ -79,7 +79,10 @@ function sanitizePhotoUrl(raw: unknown): string | undefined {
   if (trimmed.startsWith('https://') && trimmed.length <= 512) {
     return trimmed;
   }
-  if (trimmed.startsWith('data:image/') && trimmed.length <= 650_000) {
+  if (
+    /^data:image\/(png|jpeg|jpg|webp|gif);base64,/i.test(trimmed) &&
+    trimmed.length <= 650_000
+  ) {
     return trimmed;
   }
   return undefined;

@@ -124,9 +124,9 @@ const COMMUNITY_LINKS: ReadonlyArray<{
   },
   {
     name: 'CoinGecko',
-    handle: 'coingecko.com',
+    handle: 'coingecko.com/en/api',
     description: 'Live SOL/USDC market pulse and Token Check insights in Cerria.',
-    href: 'https://www.coingecko.com',
+    href: 'https://www.coingecko.com/en/api?utm_source=cerria&utm_medium=referral',
   },
 ];
 
@@ -137,8 +137,9 @@ const PANEL_TITLES: Record<EntryInfoPanelId, string> = {
   community: 'Community',
 };
 
-const DEFAULT_TRAILER_VIDEO_PATH = '/assets/cerria-announcement-trailer.mp4';
-const TRAILER_POSTER_PATH = '/assets/kiosk/glass_modern_exterior.jpg';
+const DEFAULT_TRAILER_VIDEO_PATH = '/assets/marketing/cerria-twitter-promo-1080p.mp4';
+const TRAILER_POSTER_PATH = '/assets/marketing/cerria-key-art-16x9.png';
+const TRAILER_X_POST_URL = 'https://x.com/CerriaLife/status/2128475650487132213';
 
 function resolveTrailerVideoSrc(): string {
   const configured = (import.meta.env.VITE_TRAILER_VIDEO_URL ?? '').trim();
@@ -415,7 +416,7 @@ export const EntryScreenInfoModal: React.FC<EntryScreenInfoModalProps> = ({
                       over on our X page.
                     </p>
                     <a
-                      href="https://x.com/CerriaLife"
+                      href={TRAILER_X_POST_URL}
                       target="_blank"
                       rel="noopener noreferrer"
                       className="inline-flex items-center gap-1.5 rounded-full bg-[#b8ff3c] hover:bg-[#ccff66] text-[#0D101A] px-4 py-2 text-[13px] font-semibold transition-colors"
@@ -427,9 +428,20 @@ export const EntryScreenInfoModal: React.FC<EntryScreenInfoModalProps> = ({
                 )}
               </div>
 
-              <p className="mt-3.5 text-center text-[14px] font-medium text-white/75">
-                Cerria — Official Announcement Trailer
-              </p>
+              <div className="mt-3.5 flex flex-wrap items-center justify-center gap-x-3 gap-y-1.5 text-center">
+                <p className="text-[14px] font-medium text-white/75">
+                  Cerria — Official Announcement Trailer
+                </p>
+                <a
+                  href={TRAILER_X_POST_URL}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 text-[12.5px] font-semibold text-[#b8ff3c] hover:text-[#d7ff82] transition-colors"
+                >
+                  <span>Watch on X (@CerriaLife)</span>
+                  <ArrowUpRight className="w-3.5 h-3.5" aria-hidden="true" />
+                </a>
+              </div>
             </div>
           )}
 

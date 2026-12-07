@@ -45,12 +45,16 @@ function isValidSolanaAddress(value: unknown): value is string {
 }
 
 function getBlockchainId(): string {
-  const cluster = (process.env.VITE_SOLANA_CLUSTER || 'mainnet-beta').trim().toLowerCase();
+  const cluster = (process.env.SOLANA_CLUSTER || process.env.VITE_SOLANA_CLUSTER || 'mainnet-beta')
+    .trim()
+    .toLowerCase();
   return cluster === 'devnet' ? SOLANA_DEVNET_CAIP2 : SOLANA_MAINNET_CAIP2;
 }
 
 function getSolanaRpcUrl(): string {
-  const cluster = (process.env.VITE_SOLANA_CLUSTER || 'mainnet-beta').trim().toLowerCase();
+  const cluster = (process.env.SOLANA_CLUSTER || process.env.VITE_SOLANA_CLUSTER || 'mainnet-beta')
+    .trim()
+    .toLowerCase();
   if (cluster === 'devnet') {
     return process.env.SOLANA_DEVNET_RPC_URL?.trim() || 'https://api.devnet.solana.com';
   }
@@ -277,8 +281,19 @@ export async function handleSolanaActionRequest(
     const qs = parsedUrl.searchParams;
 
     if (kind === 'pay') {
-      const itemTitle = sanitizeLabel(qs.get('item') || qs.get('title'), 'Cerria City Top-Up');
-      const defaultSol = clampSolAmount(qs.get('amount') || qs.get('amountSol'), 0.05);
+      const itemTitle = sanitizeLabel(
+        qs.get('item') || qs.get('title') || qs.get('label'),
+        'Cerria City Top-Up',
+      );
+      const amountUsdcRaw = Number(qs.get('amountUsdc'));
+      const derivedSolFromUsdc =
+        Number.isFinite(amountUsdcRaw) && amountUsdcRaw > 0 && solUsd && solUsd > 0
+          ? (amountUsdcRaw / solUsd).toFixed(4)
+          : null;
+      const defaultSol = clampSolAmount(
+        qs.get('amount') || qs.get('amountSol') || derivedSolFromUsdc,
+        0.05,
+      );
       const recipientParam = (qs.get('recipient') || '').trim();
       const recipientQs = isValidSolanaAddress(recipientParam)
         ? `&recipient=${encodeURIComponent(recipientParam)}`
@@ -328,12 +343,24 @@ export async function handleSolanaActionRequest(
     }
 
     // kind === 'listing'
-    const listingId = sanitizeLabel(qs.get('id'), 'cerria-featured-drop', 64);
-    const title = sanitizeLabel(qs.get('title'), 'Cerria Collectible Listing', 72);
+    const listingId = sanitizeLabel(qs.get('id') || qs.get('itemId'), 'cerria-featured-drop', 64);
+    const title = sanitizeLabel(
+      qs.get('title') || qs.get('item') || qs.get('label'),
+      'Cerria Collectible Listing',
+      72,
+    );
     const category = sanitizeLabel(qs.get('category'), 'marketplace', 24);
     const rarity = sanitizeLabel(qs.get('rarity'), '', 24);
     const seller = (qs.get('seller') || '').trim();
-    const priceSol = clampSolAmount(qs.get('priceSol') || qs.get('amount'), 0.1);
+    const listingUsdcRaw = Number(qs.get('amountUsdc'));
+    const listingDerivedSol =
+      Number.isFinite(listingUsdcRaw) && listingUsdcRaw > 0 && solUsd && solUsd > 0
+        ? (listingUsdcRaw / solUsd).toFixed(4)
+        : null;
+    const priceSol = clampSolAmount(
+      qs.get('priceSol') || qs.get('amount') || listingDerivedSol,
+      0.1,
+    );
     const usdNote = solUsd ? ` (~$${(priceSol * solUsd).toFixed(2)} USD via CoinGecko)` : '';
     const rarityPrefix = rarity ? `[${rarity}] ` : '';
 

@@ -1693,6 +1693,22 @@ const logoProxyCache = new Map<
   { contentType: string; bytes: Buffer; expiresAt: number }
 >();
 
+const ALLOWED_RASTER_LOGO_MIMES = new Set([
+  'image/png',
+  'image/jpeg',
+  'image/webp',
+  'image/gif',
+  'image/avif',
+]);
+const MAX_LOGO_BYTES = 512 * 1024;
+
+function applyLogoSecurityHeaders(res: ServerResponse, contentType: string): void {
+  res.setHeader('Content-Type', contentType);
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
+  res.setHeader('Cache-Control', 'public, max-age=86400, s-maxage=86400');
+}
+
 async function handleTokenLogoProxy(
   rawUrl: string,
   res: ServerResponse,
@@ -1717,8 +1733,7 @@ async function handleTokenLogoProxy(
   const cacheKey = parsed.toString();
   const cached = logoProxyCache.get(cacheKey);
   if (cached && cached.expiresAt > Date.now()) {
-    res.setHeader('Content-Type', cached.contentType);
-    res.setHeader('Cache-Control', 'public, max-age=86400, s-maxage=86400');
+    applyLogoSecurityHeaders(res, cached.contentType);
     res.statusCode = 200;
     res.end(cached.bytes);
     return;
@@ -1726,8 +1741,9 @@ async function handleTokenLogoProxy(
 
   try {
     const upstream = await fetch(cacheKey, {
+      redirect: 'error',
       headers: {
-        Accept: 'image/webp,image/png,image/jpeg,image/svg+xml,image/*;q=0.8',
+        Accept: 'image/webp,image/png,image/jpeg,image/avif;q=0.9',
         'User-Agent': 'CerriaSolanaApp/1.0',
       },
       signal: AbortSignal.timeout(8_000),
@@ -1740,27 +1756,41 @@ async function handleTokenLogoProxy(
       return;
     }
 
-    const contentType = upstream.headers.get('content-type') || 'image/png';
-    if (!contentType.startsWith('image/')) {
+    const rawContentType = (upstream.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
+    if (!ALLOWED_RASTER_LOGO_MIMES.has(rawContentType)) {
       res.setHeader('Cache-Control', 'no-store');
       res.statusCode = 415;
       res.end();
       return;
     }
 
+    const declaredLen = Number(upstream.headers.get('content-length') || '0');
+    if (Number.isFinite(declaredLen) && declaredLen > MAX_LOGO_BYTES) {
+      res.setHeader('Cache-Control', 'no-store');
+      res.statusCode = 413;
+      res.end();
+      return;
+    }
+
     const bytes = Buffer.from(await upstream.arrayBuffer());
+    if (bytes.byteLength === 0 || bytes.byteLength > MAX_LOGO_BYTES) {
+      res.setHeader('Cache-Control', 'no-store');
+      res.statusCode = 413;
+      res.end();
+      return;
+    }
+
     if (logoProxyCache.size >= 150) {
       const oldestKey = logoProxyCache.keys().next().value;
       if (oldestKey) logoProxyCache.delete(oldestKey);
     }
     logoProxyCache.set(cacheKey, {
-      contentType,
+      contentType: rawContentType,
       bytes,
       expiresAt: Date.now() + 12 * 60 * 60 * 1000,
     });
 
-    res.setHeader('Content-Type', contentType);
-    res.setHeader('Cache-Control', 'public, max-age=86400, s-maxage=86400');
+    applyLogoSecurityHeaders(res, rawContentType);
     res.statusCode = 200;
     res.end(bytes);
   } catch {

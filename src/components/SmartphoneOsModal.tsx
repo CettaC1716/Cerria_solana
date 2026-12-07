@@ -76,6 +76,7 @@ export interface SmartphoneOsModalProps {
   onGuestSignIn?: () => void;
   highlightedTourAppId?: 'my_things' | 'wallet' | 'missions' | 'contacts' | null;
   onOpenDexForToken?: (mintAddress: string, poolAddress?: string | null) => void;
+  initialTokenCheckMint?: string | null;
 }
 
 const WEATHER_DISPLAY: Record<WeatherConditionKey, { icon: string; label: string }> = {
@@ -168,6 +169,7 @@ export const SmartphoneOsModal: React.FC<SmartphoneOsModalProps> = ({
   onGuestSignIn,
   highlightedTourAppId = null,
   onOpenDexForToken,
+  initialTokenCheckMint = null,
 }) => {
   const [isExpanded, setIsExpanded] = useState(false);
   const [hasEntered, setHasEntered] = useState(false);
@@ -644,6 +646,7 @@ export const SmartphoneOsModal: React.FC<SmartphoneOsModalProps> = ({
               <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
                 {activeApp === 'token_check' ? (
                   <TokenCheckPhoneApp
+                    initialMint={initialTokenCheckMint || undefined}
                     onOpenInDex={
                       onOpenDexForToken
                         ? (mint, pool) => {

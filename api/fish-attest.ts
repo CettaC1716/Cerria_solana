@@ -231,7 +231,7 @@ export async function handleFishAttestRequest(
   if (!RARITY_TIERS.has(rarity)) {
     return { status: 400, payload: { ok: false, error: 'Unknown rarity tier.' } };
   }
-  if (!waterZone || waterZone.length > 48) {
+  if (!waterZone || waterZone.length > 48 || !/^[a-zA-Z0-9_\- ]+$/.test(waterZone)) {
     return { status: 400, payload: { ok: false, error: 'Invalid water zone.' } };
   }
   const maxWeightX100 = Math.ceil(speciesMaxKg * 100 * 1.05);

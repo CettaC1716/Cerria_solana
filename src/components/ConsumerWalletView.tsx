@@ -24,11 +24,11 @@ import {
   formatShortSolanaAddress,
   getSolscanAccountUrl,
   getVerifiedXStockMeta,
-  SOLANA_DEMO_WALLET_PRESETS,
 } from '../lib/solanaConfig';
 import { evaluateFullTokenCheckSafety } from '../lib/tokenSafetyScore';
 import { soundEngine } from '../game/audio';
 import { TokenLogo } from './TokenLogo';
+import { CoinGeckoAttributionBadge } from './CoinGeckoAttributionBadge';
 
 export interface ConsumerWalletViewProps {
   connectedWalletAddress?: string | null;
@@ -171,9 +171,12 @@ export const ConsumerWalletView: React.FC<ConsumerWalletViewProps> = ({
   onConnectWallet,
   onSelectTokenForTrade,
 }) => {
-  const defaultWallet = SOLANA_DEMO_WALLET_PRESETS[0].address;
-  const [addressInput, setAddressInput] = useState(defaultWallet);
-  const [activeWallet, setActiveWallet] = useState(defaultWallet);
+  const normalizedConnected =
+    connectedWalletAddress && isValidSolanaMintAddress(connectedWalletAddress.trim())
+      ? connectedWalletAddress.trim()
+      : '';
+  const [addressInput, setAddressInput] = useState('');
+  const [activeWallet, setActiveWallet] = useState(normalizedConnected);
   const [portfolio, setPortfolio] = useState<SolanaWalletPortfolio | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -200,14 +203,16 @@ export const ConsumerWalletView: React.FC<ConsumerWalletViewProps> = ({
   }, []);
 
   const loadWallet = useCallback(
-    async (targetAddress: string) => {
+    async (targetAddress: string, options?: { syncInput?: boolean }) => {
       const clean = targetAddress.trim();
       if (!isValidSolanaMintAddress(clean)) {
         setError('Please enter a valid Solana wallet address (Base58).');
         return;
       }
       setActiveWallet(clean);
-      setAddressInput(clean);
+      if (options?.syncInput) {
+        setAddressInput(clean);
+      }
       setLoading(true);
       setError(null);
       setExpandedMint(null);
@@ -234,13 +239,26 @@ export const ConsumerWalletView: React.FC<ConsumerWalletViewProps> = ({
   );
 
   useEffect(() => {
-    void loadWallet(defaultWallet);
-  }, [defaultWallet, loadWallet]);
+    if (normalizedConnected) {
+      setAddressInput('');
+      void loadWallet(normalizedConnected);
+    } else {
+      setActiveWallet('');
+      setPortfolio(null);
+      setError(null);
+    }
+  }, [normalizedConnected, loadWallet]);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     soundEngine.playUiClick();
-    void loadWallet(addressInput);
+    if (!addressInput.trim()) {
+      if (normalizedConnected) {
+        void loadWallet(normalizedConnected);
+      }
+      return;
+    }
+    void loadWallet(addressInput, { syncInput: true });
   };
 
   const handleToggleRow = async (h: SolanaWalletHolding) => {
@@ -692,11 +710,16 @@ export const ConsumerWalletView: React.FC<ConsumerWalletViewProps> = ({
                 type="button"
                 onClick={() => {
                   soundEngine.playUiClick();
+                  setAddressInput('');
                   void loadWallet(connectedWalletAddress);
                 }}
-                className="h-10 px-3.5 rounded-xl bg-[#19212a] hover:bg-white/[0.09] border border-white/[0.14] text-[#dfe5ec] font-semibold text-[13px] inline-flex items-center gap-2 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                className={`h-10 px-3.5 rounded-xl border font-semibold text-[13px] inline-flex items-center gap-2 transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                  activeWallet === normalizedConnected
+                    ? 'bg-[#4bcc00]/15 border-[#5cce14]/50 text-[#dfe5ec]'
+                    : 'bg-[#19212a] hover:bg-white/[0.09] border-white/[0.14] text-[#dfe5ec]'
+                }`}
               >
-                <Wallet className="w-4 h-4 text-[#a855f7]" />
+                <Wallet className="w-4 h-4 text-[#5cce14]" />
                 <span>My Wallet ({formatShortSolanaAddress(connectedWalletAddress, 4, 4)})</span>
               </button>
             ) : onConnectWallet ? (
@@ -712,47 +735,21 @@ export const ConsumerWalletView: React.FC<ConsumerWalletViewProps> = ({
                 <span>Connect Wallet</span>
               </button>
             ) : null}
+            {activeWallet && (
+              <button
+                type="button"
+                onClick={() => {
+                  soundEngine.playUiClick();
+                  void loadWallet(activeWallet);
+                }}
+                aria-label="Refresh portfolio"
+                title="Refresh holdings"
+                className="h-10 w-10 rounded-xl bg-[#0a0e12] border border-white/[0.1] text-[#8796a6] hover:text-[#dfe5ec] hover:bg-[#19212a] inline-flex items-center justify-center transition-colors cursor-pointer shrink-0"
+              >
+                <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin text-[#5cce14]' : ''}`} />
+              </button>
+            )}
           </form>
-
-          {/* Preset Real Solana Wallets */}
-          <div className="flex items-center flex-wrap gap-2">
-            <span className="text-xs text-[#8796a6] mr-1">Try a real wallet:</span>
-            {SOLANA_DEMO_WALLET_PRESETS.map((preset) => {
-              const isSelected = activeWallet === preset.address;
-              return (
-                <button
-                  key={preset.address}
-                  type="button"
-                  title={preset.blurb}
-                  onClick={() => {
-                    soundEngine.playUiClick();
-                    void loadWallet(preset.address);
-                  }}
-                  className={`px-3 py-1.5 rounded-lg border text-xs transition-colors cursor-pointer inline-flex items-center gap-2 whitespace-nowrap ${
-                    isSelected
-                      ? 'bg-[#4bcc00]/12 border-[#5cce14]/45 text-[#dfe5ec]'
-                      : 'bg-[#0a0e12] border-white/[0.09] text-[#becbda] hover:bg-[#19212a]'
-                  }`}
-                >
-                  <strong className="font-semibold">{preset.label}</strong>
-                  <span className="font-mono text-[11px] text-[#8796a6]">
-                    {formatShortSolanaAddress(preset.address, 4, 4)}
-                  </span>
-                </button>
-              );
-            })}
-            <button
-              type="button"
-              onClick={() => {
-                soundEngine.playUiClick();
-                void loadWallet(activeWallet);
-              }}
-              aria-label="Refresh portfolio"
-              className="ml-auto p-1.5 rounded-lg text-[#8796a6] hover:text-[#dfe5ec] hover:bg-[#19212a] transition-colors cursor-pointer"
-            >
-              <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin text-[#5cce14]' : ''}`} />
-            </button>
-          </div>
         </div>
 
         {error && (
@@ -761,6 +758,33 @@ export const ConsumerWalletView: React.FC<ConsumerWalletViewProps> = ({
           </div>
         )}
 
+        {!activeWallet ? (
+          <div className="bg-[#13191f] border border-white/[0.09] rounded-2xl p-8 text-center space-y-3">
+            <div className="w-12 h-12 rounded-2xl bg-[#4bcc00]/12 border border-[#4bcc00]/30 mx-auto flex items-center justify-center">
+              <Wallet className="w-6 h-6 text-[#5cce14]" />
+            </div>
+            <div className="text-base font-bold text-[#dfe5ec]">
+              Connect your Solana wallet to view your holdings
+            </div>
+            <p className="text-xs text-[#8796a6] max-w-md mx-auto leading-relaxed">
+              Your live SOL, SPL, Token-2022, and xStocks balances will appear here automatically. You can also paste any Solana address in the bar above to inspect it.
+            </p>
+            {onConnectWallet && (
+              <button
+                type="button"
+                onClick={() => {
+                  soundEngine.playUiClick();
+                  onConnectWallet();
+                }}
+                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#4bcc00] hover:bg-[#5cce14] text-[#0b2a00] font-bold text-xs transition-colors cursor-pointer"
+              >
+                <Wallet className="w-4 h-4" />
+                <span>Connect Solana Wallet</span>
+              </button>
+            )}
+          </div>
+        ) : (
+        <>
         {/* 2-Column Summary Strip (Total Value + Allocation Bar | 3 KPI Blocks) */}
         <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1.45fr)_minmax(0,1fr)] gap-4">
           {/* Left: Total Portfolio Value & Allocation */}
@@ -770,6 +794,11 @@ export const ConsumerWalletView: React.FC<ConsumerWalletViewProps> = ({
                 <span className="font-mono font-semibold text-[#dfe5ec] bg-[#19212a] border border-white/10 px-2 py-0.5 rounded">
                   Solana
                 </span>
+                {activeWallet === normalizedConnected && (
+                  <span className="text-[10.5px] font-bold px-2 py-0.5 rounded bg-[#4bcc00]/15 border border-[#5cce14]/35 text-[#8df257]">
+                    My Wallet
+                  </span>
+                )}
                 <code className="font-mono text-[#becbda]" title={activeWallet}>
                   {formatShortSolanaAddress(activeWallet, 6, 6)}
                 </code>
@@ -946,11 +975,16 @@ export const ConsumerWalletView: React.FC<ConsumerWalletViewProps> = ({
             </>
           )}
         </div>
+        </>
+        )}
 
         {/* Clean Data Attribution Footer */}
-        <p className="text-xs text-[#8796a6] leading-relaxed pb-2">
-          Live Solana SPL &amp; Token-2022 balances enriched with CoinGecko Onchain logos (`tokens/multi`), real-time USD prices, 7-day OHLCV sparklines, GT Score safety checks, and verified Backed Finance xStocks mint detection. Holdings under $1 or under $10K pool liquidity are excluded from the total.
-        </p>
+        <div className="flex flex-wrap items-center justify-between gap-2 pb-2 pt-1">
+          <p className="text-xs text-[#8796a6] leading-relaxed flex-1 min-w-[220px]">
+            Live Solana SPL &amp; Token-2022 balances enriched with CoinGecko Onchain logos, real-time USD prices, 7-day OHLCV sparklines, GT Score safety checks, and verified Backed Finance xStocks mint detection. Holdings under $1 or under $10K pool liquidity are excluded from the total.
+          </p>
+          <CoinGeckoAttributionBadge variant="onchain" compact />
+        </div>
       </div>
     </div>
   );

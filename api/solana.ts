@@ -1,6 +1,20 @@
 import crypto from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import bs58 from 'bs58';
+import {
+  address,
+  appendTransactionMessageInstructions,
+  blockhash,
+  compileTransaction,
+  createNoopSigner,
+  createTransactionMessage,
+  getBase64EncodedWireTransaction,
+  pipe,
+  setTransactionMessageFeePayerSigner,
+  setTransactionMessageLifetimeUsingBlockhash,
+} from '@solana/kit';
+import { getTransferSolInstruction } from '@solana-program/system';
+import { loadEd25519SignerKey } from './_attester.js';
 
 /**
  * Vercel Serverless Function: `/api/solana`
@@ -26,6 +40,8 @@ const MAX_SLIPPAGE_BPS = 300;
 const LAMPORTS_PER_SOL = 1_000_000_000;
 
 const ALLOWED_ORIGINS = new Set([
+  'https://cerrialife.app',
+  'https://www.cerrialife.app',
   'https://cerria-social-games.vercel.app',
   'https://cettac1716.github.io',
   'http://localhost:3000',
@@ -42,6 +58,9 @@ interface NonceRecord {
 const activeNonceStore = new Map<string, NonceRecord>();
 const consumedChallengeNonces = new Set<string>();
 const verifiedTxReplayGuard = new Set<string>();
+const devnetAirdropCooldownMap = new Map<string, number>();
+const DEVNET_AIRDROP_COOLDOWN_MS = 12 * 60 * 60 * 1000;
+const DEVNET_AIRDROP_LAMPORTS = 250_000_000n; // 0.25 SOL Devnet per claim
 
 let ephemeralDevSecret: string | null = null;
 
@@ -617,8 +636,11 @@ export async function handleVerifyTx(
       : typeof body.expectedMemo === 'string'
         ? body.expectedMemo.trim()
         : '';
+  // Pin cluster to explicit server env in production (preventing client devnet-on-mainnet bypass);
+  // fall back to requested cluster only when no server cluster env is configured (local unit tests).
+  const envCluster = (process.env.SOLANA_CLUSTER || process.env.VITE_SOLANA_CLUSTER || '').trim();
   const requestedCluster = typeof body.cluster === 'string' ? body.cluster.trim() : undefined;
-  const resolvedCluster = resolveServerSolanaCluster(requestedCluster);
+  const resolvedCluster = resolveServerSolanaCluster(envCluster ? envCluster : requestedCluster);
   const expectedWallet =
     typeof body.walletAddress === 'string' && body.walletAddress.trim()
       ? body.walletAddress.trim()
@@ -875,10 +897,16 @@ export async function handleVerifyTx(
           const lamports = Number(ix.parsed.info.lamports || 0);
           if (!expectedRecipient || dest === expectedRecipient) {
             if (lamports > 0) {
+              const isSelf = Boolean(source && dest && source === dest);
+              // Self-transfers are permitted only on Devnet (treasury owner self-testing);
+              // reject them on Mainnet to prevent free-item self-transfer bypasses.
+              if (isSelf && resolvedCluster === 'mainnet-beta') {
+                continue;
+              }
               detectedAmountUi += lamports / LAMPORTS_PER_SOL;
               detectedRecipient = dest;
               detectedCurrency = 'SOL';
-              if (source && dest && source === dest) {
+              if (isSelf) {
                 isSelfTransfer = true;
               }
             }
@@ -1495,6 +1523,196 @@ async function readJsonBody(req: IncomingMessage): Promise<Record<string, unknow
   });
 }
 
+async function handleDevnetAirdrop(
+  body: Record<string, unknown>,
+): Promise<{ status: number; payload: Record<string, unknown> }> {
+  // Hard safety guard: strictly disabled on Mainnet.
+  const cluster = resolveServerSolanaCluster();
+  if (cluster !== 'devnet') {
+    return {
+      status: 403,
+      payload: { ok: false, error: 'Devnet faucet is disabled on Mainnet.' },
+    };
+  }
+
+  const walletAddress = String(body.walletAddress || body.wallet || '').trim();
+  if (!isValidSolanaAddress(walletAddress)) {
+    return {
+      status: 400,
+      payload: { ok: false, error: 'Valid Solana Base58 walletAddress required.' },
+    };
+  }
+
+  const now = Date.now();
+  const lastClaimMs = devnetAirdropCooldownMap.get(walletAddress) ?? 0;
+  if (now - lastClaimMs < DEVNET_AIRDROP_COOLDOWN_MS) {
+    return {
+      status: 429,
+      payload: {
+        ok: false,
+        error: 'You already claimed free Devnet SOL recently. Try again later or use faucet.solana.com.',
+      },
+    };
+  }
+
+  const rpcUrl = getSolanaRpcUrl('devnet');
+  const faucetKeyRaw = (process.env.DEVNET_FAUCET_PRIVATE_KEY || '').trim();
+
+  // Path A: Dedicated Devnet Faucet Hot Wallet (instant, 0 rate-limits from public RPC)
+  if (faucetKeyRaw) {
+    try {
+      const signer = loadEd25519SignerKey(faucetKeyRaw, 'DEVNET_FAUCET_PRIVATE_KEY');
+      const bhResp = await fetch(rpcUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          jsonrpc: '2.0',
+          id: 1,
+          method: 'getLatestBlockhash',
+          params: [{ commitment: 'finalized' }],
+        }),
+        signal: AbortSignal.timeout(10_000),
+      });
+      const bhJson = (await bhResp.json()) as {
+        result?: { value?: { blockhash?: string; lastValidBlockHeight?: number } };
+      };
+      const latestBlockhash = bhJson?.result?.value?.blockhash;
+      if (!latestBlockhash) {
+        throw new Error('Could not fetch Devnet blockhash.');
+      }
+
+      const faucetAddress = address(signer.pubKeyBase58);
+      const faucetNoopSigner = createNoopSigner(faucetAddress);
+      const txMessage = pipe(
+        createTransactionMessage({ version: 0 }),
+        (m) => setTransactionMessageFeePayerSigner(faucetNoopSigner, m),
+        (m) =>
+          setTransactionMessageLifetimeUsingBlockhash(
+            {
+              blockhash: blockhash(latestBlockhash),
+              lastValidBlockHeight: BigInt(bhJson?.result?.value?.lastValidBlockHeight ?? 0),
+            },
+            m,
+          ),
+        (m) =>
+          appendTransactionMessageInstructions(
+            [
+              getTransferSolInstruction({
+                source: faucetNoopSigner,
+                destination: address(walletAddress),
+                amount: DEVNET_AIRDROP_LAMPORTS,
+              }),
+            ],
+            m,
+          ),
+      );
+
+      const compiled = compileTransaction(txMessage);
+      const signatureBytes = new Uint8Array(
+        crypto.sign(null, Buffer.from(compiled.messageBytes), signer.keyObject),
+      );
+      const signedTx = {
+        ...compiled,
+        signatures: {
+          ...compiled.signatures,
+          [faucetAddress]:
+            signatureBytes as unknown as (typeof compiled.signatures)[typeof faucetAddress],
+        },
+      };
+      const wireBase64 = getBase64EncodedWireTransaction(
+        signedTx as Parameters<typeof getBase64EncodedWireTransaction>[0],
+      );
+      const sendResp = await fetch(rpcUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          jsonrpc: '2.0',
+          id: 2,
+          method: 'sendTransaction',
+          params: [wireBase64, { encoding: 'base64', preflightCommitment: 'confirmed', maxRetries: 3 }],
+        }),
+        signal: AbortSignal.timeout(12_000),
+      });
+      const sendJson = (await sendResp.json()) as { result?: string; error?: { message?: string } };
+      if (!sendResp.ok || !sendJson.result) {
+        throw new Error(sendJson?.error?.message || 'Devnet faucet transfer failed.');
+      }
+
+      devnetAirdropCooldownMap.set(walletAddress, now);
+      return {
+        status: 200,
+        payload: {
+          ok: true,
+          source: 'dedicated_devnet_faucet',
+          amountSol: Number(DEVNET_AIRDROP_LAMPORTS) / LAMPORTS_PER_SOL,
+          txSignature: sendJson.result,
+          explorerUrl: `https://solscan.io/tx/${sendJson.result}?cluster=devnet`,
+        },
+      };
+    } catch (err) {
+      return {
+        status: 502,
+        payload: {
+          ok: false,
+          error:
+            err instanceof Error
+              ? `Devnet faucet error: ${err.message}`
+              : 'Devnet faucet transfer failed. Use faucet.solana.com below.',
+        },
+      };
+    }
+  }
+
+  // Path B: Fallback to public Devnet RPC requestAirdrop when DEVNET_FAUCET_PRIVATE_KEY is unset
+  try {
+    const resp = await fetch(rpcUrl, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'requestAirdrop',
+        params: [walletAddress, 500_000_000],
+      }),
+      signal: AbortSignal.timeout(10_000),
+    });
+    const json = (await resp.json().catch(() => null)) as {
+      result?: string;
+      error?: { message?: string };
+    } | null;
+    if (resp.ok && json?.result) {
+      devnetAirdropCooldownMap.set(walletAddress, now);
+      return {
+        status: 200,
+        payload: {
+          ok: true,
+          source: 'solana_devnet_rpc',
+          amountSol: 0.5,
+          txSignature: json.result,
+          explorerUrl: `https://solscan.io/tx/${json.result}?cluster=devnet`,
+        },
+      };
+    }
+    return {
+      status: 429,
+      payload: {
+        ok: false,
+        error:
+          'Devnet RPC faucet is busy right now — tap Solana Official Devnet Faucet below to claim free test SOL.',
+      },
+    };
+  } catch {
+    return {
+      status: 502,
+      payload: {
+        ok: false,
+        error:
+          'Could not reach Devnet RPC — tap Solana Official Devnet Faucet below to claim free test SOL.',
+      },
+    };
+  }
+}
+
 function sendJson(res: ServerResponse, status: number, payload: unknown): void {
   if (res.writableEnded) return;
   res.statusCode = status;
@@ -1638,6 +1856,12 @@ export async function handleSolanaRequest(
 
   if (action === 'house_interior_sync') {
     const out = await handleHouseInteriorSync(req, body);
+    sendJson(res, out.status, out.payload);
+    return;
+  }
+
+  if (action === 'devnet_airdrop') {
+    const out = await handleDevnetAirdrop(body);
     sendJson(res, out.status, out.payload);
     return;
   }

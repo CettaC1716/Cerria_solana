@@ -26,7 +26,6 @@ import {
 import { CITY_RENTAL_LOTS } from './cerriaCityRentalLotsRules';
 import { LOT_CLAIM_KIOSK_LOCAL_Z } from './cerriaCityRentalLotsBuilder';
 import { isPointInsideCentralIslandEnvelope } from './cerriaCentralParkRules';
-import { COASTAL_AMUSEMENT_PARK_MASTERPLAN } from './cerriaAmusementParkRules';
 
 test('all city fire hydrants sit safely on sidewalks/walkways clear of asphalt, crosswalks, signs, lamps, kiosks, and obstacles', () => {
   const hydrants = DEFAULT_ARENA_MAP_LAYOUT.props.filter((p) => p.kind === 'hydrant');
@@ -40,7 +39,6 @@ test('all city fire hydrants sit safely on sidewalks/walkways clear of asphalt, 
     isSafezoneMode: true,
   });
   const otherProps = DEFAULT_ARENA_MAP_LAYOUT.props.filter((p) => p.kind !== 'hydrant');
-  const { bounds: tamanRia } = COASTAL_AMUSEMENT_PARK_MASTERPLAN;
   const seenIds = new Set<number>();
 
   for (let i = 0; i < hydrants.length; i++) {
@@ -71,10 +69,6 @@ test('all city fire hydrants sit safely on sidewalks/walkways clear of asphalt, 
       false,
       `Hydrant #${h.id} at (${h.x}, ${h.z}) overlaps building/halte footprint`,
     );
-
-    const inTamanRia =
-      h.x >= tamanRia.minX && h.x <= tamanRia.maxX && h.z >= tamanRia.minZ && h.z <= tamanRia.maxZ;
-    assert.equal(inTamanRia, false, `Hydrant #${h.id} overlaps Taman Ria`);
 
     assert.ok(evaluateNwLakeSdf(h.x, h.z) > 1.0, `Hydrant #${h.id} too close to NW lake`);
     assert.ok(evaluateSeHarborSdf(h.x, h.z).waterSdf > 1.0, `Hydrant #${h.id} in East ocean`);

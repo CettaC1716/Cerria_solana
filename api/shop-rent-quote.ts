@@ -136,10 +136,12 @@ export async function handleShopRentQuoteRequest(
     const adminSecret = (process.env.SUPER_ADMIN_API_KEY ?? '').trim();
     const providedSecret =
       typeof body.adminSecret === 'string' ? body.adminSecret.trim() : '';
+    const providedBuf = Buffer.from(providedSecret, 'utf8');
+    const adminBuf = Buffer.from(adminSecret, 'utf8');
     const secretValid =
-      Boolean(adminSecret) &&
-      providedSecret.length === adminSecret.length &&
-      crypto.timingSafeEqual(Buffer.from(providedSecret), Buffer.from(adminSecret));
+      adminBuf.byteLength > 0 &&
+      providedBuf.byteLength === adminBuf.byteLength &&
+      crypto.timingSafeEqual(providedBuf, adminBuf);
     if (
       !isValidSolanaAddress(adminWallet) ||
       !isValidSolanaAddress(actorWallet) ||

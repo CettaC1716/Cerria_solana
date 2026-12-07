@@ -33,6 +33,7 @@ import {
   type ScreenerDecision,
   type TokenSafetyBullet,
 } from '../lib/tokenSafetyScore';
+import { CoinGeckoAttributionBadge } from './CoinGeckoAttributionBadge';
 import {
   SOLANA_KNOWN_MINTS,
   SOLANA_XSTOCKS_TOKENS,
@@ -733,7 +734,7 @@ export const TokenCheckPhoneApp: React.FC<TokenCheckPhoneAppProps> = ({
       </div>
 
       {/* Pinned Thumb-Zone Primary Action */}
-      <div className="shrink-0 p-3 border-t border-white/[0.09] bg-[#0a0e12]">
+      <div className="shrink-0 p-3 border-t border-white/[0.09] bg-[#0a0e12] space-y-2">
         <button
           type="button"
           data-token-check-open-dex="true"
@@ -749,6 +750,9 @@ export const TokenCheckPhoneApp: React.FC<TokenCheckPhoneAppProps> = ({
           <span>Chart &amp; Swap {activeSymbol} on Jupiter</span>
           <ArrowUpRight className="w-3.5 h-3.5" aria-hidden="true" />
         </button>
+        <div className="flex justify-center">
+          <CoinGeckoAttributionBadge variant="onchain" compact />
+        </div>
       </div>
     </div>
   );

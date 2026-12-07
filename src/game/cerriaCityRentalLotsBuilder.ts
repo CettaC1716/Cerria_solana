@@ -1762,9 +1762,9 @@ export function buildCityRentalLotsVisuals(options?: {
   const tmpUpperColor = new THREE.Color();
   const tmpLampColor = new THREE.Color();
   const DAY_SHOWCASE_COLOR = new THREE.Color('#c8e4f4');
-  const NIGHT_SHOWCASE_COLOR = new THREE.Color('#c4741d');
+  const NIGHT_SHOWCASE_COLOR = new THREE.Color('#fbbf24');
   const DAY_UPPER_COLOR = new THREE.Color('#3b4c63');
-  const NIGHT_UPPER_COLOR = new THREE.Color('#b56618');
+  const NIGHT_UPPER_COLOR = new THREE.Color('#f59e0b');
   const DAY_LAMP_COLOR = new THREE.Color('#d8e0ea');
   const NIGHT_LAMP_COLOR = new THREE.Color('#ffdf96');
 
@@ -2082,23 +2082,23 @@ export function buildCityRentalLotsVisuals(options?: {
     const n = rawN > 0.05 ? rawN : 0;
     lastNightFactor01 = n;
 
-    // 1. Storefront & Showcase Display Windows (clean daytime glass -> rich warm amber glow at night without milky ACES washout)
+    // 1. Storefront & Showcase Display Windows (clean daytime glass -> bright warm interior glow at night)
     tmpShowcaseColor.copy(DAY_SHOWCASE_COLOR).lerp(NIGHT_SHOWCASE_COLOR, n);
     sharedShopMats.showcaseGlassMat.color.copy(tmpShowcaseColor);
-    sharedShopMats.showcaseGlassMat.emissiveIntensity = n * 0.54;
-    sharedShopMats.showcaseGlassMat.opacity = 0.44 + n * 0.24;
+    sharedShopMats.showcaseGlassMat.emissiveIntensity = n * 1.18;
+    sharedShopMats.showcaseGlassMat.opacity = 0.44 + n * 0.36;
 
     // 2. Upper Floor Showcase Windows
     tmpUpperColor.copy(DAY_UPPER_COLOR).lerp(NIGHT_UPPER_COLOR, n);
     sharedShopMats.upperWindowMat.color.copy(tmpUpperColor);
-    sharedShopMats.upperWindowMat.emissiveIntensity = n * 0.5;
+    sharedShopMats.upperWindowMat.emissiveIntensity = n * 1.08;
 
     // 3. Overhead Billboard Spotlight Bulbs, Perimeter Soffit LEDs, Cornice Trim & Wall Sconces
     tmpLampColor.copy(DAY_LAMP_COLOR).lerp(NIGHT_LAMP_COLOR, n);
     sharedShopMats.fixtureLampMat.color.copy(tmpLampColor);
     sharedShopMats.fixtureLampMat.emissiveIntensity = n * 1.35;
 
-    // 4. Subtle Overhead Billboard Spotlight Wash, Lamp Halos & Ground Spill (no milky white fog veil)
+    // 4. Subtle Overhead Billboard Spotlight Wash, Lamp Halos & Ground Spill
     const fxVisible = n > 0.02;
     sharedShopMats.billboardWashMat.opacity = n * 0.34;
     sharedShopMats.billboardWashMat.visible = fxVisible;
@@ -2109,7 +2109,7 @@ export function buildCityRentalLotsVisuals(options?: {
     sharedShopMats.lowerBounceMat.opacity = 0;
     sharedShopMats.lowerBounceMat.visible = false;
 
-    // 5. Active Rooftop Billboard Faces (crisp backlit legibility by day + spotlight vibrancy at night)
+    // 5. Active Rooftop Billboard Faces
     const bbEmissive = 0.78 + n * 0.52;
     for (let i = 0; i < lotNodes.length; i++) {
       const mats = lotNodes[i].activeBillboardMats;

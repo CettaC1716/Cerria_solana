@@ -2658,7 +2658,7 @@ export const DexMarketplaceModal: React.FC<DexMarketplaceModalProps> = ({
                       <div>{jupiterFeedback.text}</div>
                       {jupiterFeedback.txSig && (
                         <a
-                          href={getSolscanTxUrl(jupiterFeedback.txSig)}
+                          href={getSolscanTxUrl(jupiterFeedback.txSig, 'mainnet-beta')}
                           target="_blank"
                           rel="noopener noreferrer"
                           className="inline-flex items-center gap-1 text-sky-300 hover:text-sky-200 underline font-mono"

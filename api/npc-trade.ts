@@ -793,6 +793,27 @@ async function executeSession(body: Record<string, unknown>): Promise<{
     return { status: 200, payload: { ok: false, reason: 'pool', error: 'Kai’s treasury cannot cover this without breaking its reserve.' } };
   }
 
+  // Atomic claim BEFORE broadcasting real SOL to prevent concurrent TOCTOU double-payouts.
+  const claimRes = await sbFetch(
+    `cerria_trade_sessions?id=eq.${encodeURIComponent(sessionId)}&status=eq.open`,
+    {
+      method: 'PATCH',
+      headers: { Prefer: 'return=representation' },
+      body: JSON.stringify({ status: 'settling', listing_id: listingId }),
+    },
+  );
+  const claimedRows = claimRes.ok ? ((await claimRes.json().catch(() => [])) as unknown[]) : [];
+  if (!Array.isArray(claimedRows) || claimedRows.length === 0) {
+    return {
+      status: 409,
+      payload: {
+        ok: false,
+        reason: 'already_settled',
+        error: 'This trade session is already being settled or has already completed.',
+      },
+    };
+  }
+
   let txSignature: string;
   try {
     txSignature = await broadcastKaiSolanaSettlement({

@@ -1,15 +1,18 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ArrowDownToLine,
   ArrowLeftRight,
   Clock,
   Copy,
   Check,
   CreditCard,
   Delete,
+  ExternalLink,
   Eye,
   EyeOff,
   History,
   Lock,
+  QrCode,
   Send,
   X,
 } from 'lucide-react';
@@ -23,6 +26,8 @@ import {
 import { soundEngine } from '../game/audio';
 import { CoinGeckoAttributionBadge } from './CoinGeckoAttributionBadge';
 import { fetchSolanaSimplePrices } from '../lib/coingecko';
+import { useSafePrivy } from '../lib/privyAuthBridge';
+import { buildSolanaPayQrDataUri, buildSolanaPayTransferUrl } from '../lib/solanaPay';
 import {
   DEFAULT_FALLBACK_SOL_USD,
   DEFAULT_RESPITE_USD_ANCHOR,
@@ -219,6 +224,10 @@ export const PersonalWalletPanel: React.FC<PersonalWalletPanelProps> = ({
   const [copiedAddress, setCopiedAddress] = useState<boolean>(false);
   const [activeReviewTxId, setActiveReviewTxId] = useState<string | null>(null);
   const [isSendDrawerOpen, setIsSendDrawerOpen] = useState<boolean>(false);
+  const [isDepositDrawerOpen, setIsDepositDrawerOpen] = useState<boolean>(false);
+  const [fundingBusy, setFundingBusy] = useState<boolean>(false);
+  const [fundingNotice, setFundingNotice] = useState<string | null>(null);
+  const privyBridge = useSafePrivy();
 
   // Live CoinGecko SOL/USD spot rate for transparent USD conversions & SOL <-> RESPITE quoting
   const [liveSolUsdPrice, setLiveSolUsdPrice] = useState<number>(
@@ -778,6 +787,15 @@ export const PersonalWalletPanel: React.FC<PersonalWalletPanelProps> = ({
                       setPinError(null);
                       setPasskeyBusy(true);
                       try {
+                        // 1. If signed in via Privy, enroll server-side Passkey Transaction MFA on Privy profile (cross-device!).
+                        if (privyBridge.authenticated && privyBridge.ready) {
+                          try {
+                            privyBridge.openPrivyMfaEnrollment();
+                          } catch {
+                            await privyBridge.linkPrivyPasskey().catch(() => {});
+                          }
+                        }
+                        // 2. Also register local WebAuthn Passkey for instant Cerria OS unlock.
                         const res = await registerWalletPasskey(walletId);
                         if (!res.ok) {
                           setPinError(res.error || 'Could not enable Passkey.');
@@ -815,8 +833,98 @@ export const PersonalWalletPanel: React.FC<PersonalWalletPanelProps> = ({
     );
   }
 
-  const activeBottomTab: 'wallet' | 'exchange' | 'send' | 'history' =
-    activeTab === 'wallet' && isSendDrawerOpen ? 'send' : activeTab;
+  const activeBottomTab: 'wallet' | 'deposit' | 'exchange' | 'send' | 'history' =
+    activeTab === 'wallet' && isDepositDrawerOpen
+      ? 'deposit'
+      : activeTab === 'wallet' && isSendDrawerOpen
+        ? 'send'
+        : activeTab;
+
+  const isDevnetCluster = SOLANA_CONFIG.cluster === 'devnet';
+  const depositQrDataUri = useMemo(() => {
+    if (!walletConnected || !walletId || !isValidSolanaAddress(walletId)) return '';
+    try {
+      const uri = buildSolanaPayTransferUrl({
+        recipient: walletId,
+        label: 'Cerria Solana Wallet',
+      });
+      return buildSolanaPayQrDataUri(uri, { sizePx: 148, quietZone: 2 });
+    } catch {
+      return '';
+    }
+  }, [walletConnected, walletId]);
+
+  const handleRequestDevnetAirdrop = async () => {
+    soundEngine.playUiClick();
+    setFundingNotice(null);
+    if (!walletId || !isValidSolanaAddress(walletId)) {
+      onOpenWalletSelector();
+      return;
+    }
+    setFundingBusy(true);
+    try {
+      const apiResp = await fetch('/api/solana', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'devnet_airdrop',
+          walletAddress: walletId,
+        }),
+      });
+      const apiJson = (await apiResp.json().catch(() => null)) as {
+        ok?: boolean;
+        amountSol?: number;
+        txSignature?: string;
+        error?: string;
+      } | null;
+      if (apiResp.ok && apiJson?.ok) {
+        const amt = apiJson.amountSol ?? 0.25;
+        const sigShort = apiJson.txSignature ? ` (tx: ${apiJson.txSignature.slice(0, 8)}…)` : '';
+        setFundingNotice(`✓ ${amt} Devnet SOL sent! Balance updates in ~5s${sigShort}.`);
+        return;
+      }
+      if (apiJson?.error && apiResp.status === 429) {
+        setFundingNotice(apiJson.error);
+        return;
+      }
+      setFundingNotice(
+        apiJson?.error ||
+          'Devnet RPC faucet is busy right now — tap Solana Official Devnet Faucet below to claim free test SOL.',
+      );
+    } catch {
+      setFundingNotice(
+        'Devnet RPC faucet is busy right now — tap Solana Official Devnet Faucet below to claim free test SOL.',
+      );
+    } finally {
+      setFundingBusy(false);
+    }
+  };
+
+  const handleOpenPrivyFunding = async () => {
+    soundEngine.playUiClick();
+    setFundingNotice(null);
+    if (!walletId || !isValidSolanaAddress(walletId)) {
+      onOpenWalletSelector();
+      return;
+    }
+    if (privyBridge.authenticated && privyBridge.ready) {
+      setFundingBusy(true);
+      try {
+        await privyBridge.fundSolanaWallet(walletId);
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : '';
+        setFundingNotice(
+          msg && !msg.toLowerCase().includes('closed')
+            ? 'Privy Funding is not enabled yet — use Jupiter On-Ramp or MoonPay below.'
+            : null,
+        );
+      } finally {
+        setFundingBusy(false);
+      }
+      return;
+    }
+    window.open('https://jup.ag/onboard/onramp', '_blank', 'noopener,noreferrer');
+  };
 
   const isSolToRespite = swapDirection === 'sol_to_respite';
   const isUsdcToRespite = swapDirection === 'usdc_to_respite';
@@ -1087,11 +1195,241 @@ export const PersonalWalletPanel: React.FC<PersonalWalletPanelProps> = ({
                 isBalanceVisible={isBalanceVisible}
                 roleSubtitles={CURRENCY_ROLE_SUBTITLE}
               />
+              <div className="grid grid-cols-2 gap-2 px-1 pt-1">
+                <button
+                  type="button"
+                  data-wallet-quick-deposit="true"
+                  onClick={() => {
+                    soundEngine.playUiClick();
+                    setIsSendDrawerOpen(false);
+                    setIsDepositDrawerOpen(true);
+                    if (activeTab !== 'wallet') onSelectTab('wallet');
+                  }}
+                  className="py-2 px-3 rounded-xl bg-gradient-to-r from-[#9945FF] via-[#3B82F6] to-[#14F195] hover:brightness-110 text-slate-950 font-extrabold text-[11px] shadow-sm transition-all cursor-pointer inline-flex items-center justify-center gap-1"
+                >
+                  <ArrowDownToLine className="w-3.5 h-3.5 stroke-[2.4]" aria-hidden="true" />
+                  <span>Deposit / Buy SOL</span>
+                </button>
+                <button
+                  type="button"
+                  data-wallet-quick-topup="true"
+                  onClick={() => {
+                    soundEngine.playUiTabSwitch(1);
+                    setIsSendDrawerOpen(false);
+                    setIsDepositDrawerOpen(false);
+                    setSwapDirection('sol_to_respite');
+                    onSelectTab('exchange');
+                  }}
+                  className="py-2 px-3 rounded-xl bg-white/[0.08] hover:bg-white/[0.14] border border-white/15 text-white font-bold text-[11px] transition-colors cursor-pointer inline-flex items-center justify-center gap-1"
+                >
+                  <ArrowLeftRight className="w-3.5 h-3.5 stroke-[2.2]" aria-hidden="true" />
+                  <span>Top-Up RESPITE</span>
+                </button>
+              </div>
               {isBalanceVisible && (
                 <div className="flex justify-center">
                   <CoinGeckoAttributionBadge variant="market" compact />
                 </div>
               )}
+            </div>
+          </div>
+        ) : activeBottomTab === 'deposit' ? (
+          <div
+            data-wallet-deposit-panel="true"
+            className="flex-1 min-h-0 flex flex-col justify-between gap-2.5 py-0.5 overflow-y-auto"
+          >
+            <div className="space-y-2.5">
+              {/* RECEIVE SOL VIA QR CODE */}
+              <div className="rounded-[18px] bg-black/35 border border-white/12 p-3 flex items-center gap-3">
+                <div className="w-[88px] h-[88px] rounded-xl bg-white p-1.5 flex items-center justify-center shrink-0 shadow-md">
+                  {depositQrDataUri ? (
+                    <img
+                      src={depositQrDataUri}
+                      alt="Solana wallet receive QR"
+                      className="w-full h-full object-contain"
+                    />
+                  ) : (
+                    <QrCode className="w-8 h-8 text-slate-400" aria-hidden="true" />
+                  )}
+                </div>
+                <div className="min-w-0 flex-1 space-y-1.5">
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    <span className="text-xs font-extrabold text-white">Receive SOL</span>
+                    <span
+                      className={`text-[9.5px] font-bold px-1.5 py-0.5 rounded ${
+                        isDevnetCluster
+                          ? 'bg-amber-500/20 text-amber-300 border border-amber-400/30'
+                          : 'bg-emerald-500/20 text-emerald-300 border border-emerald-400/30'
+                      }`}
+                    >
+                      {isDevnetCluster ? 'Devnet' : 'Mainnet'}
+                    </span>
+                  </div>
+                  <p className="text-[10.5px] text-white/65 leading-snug">
+                    Scan QR or copy your address to receive SOL from any Solana wallet or exchange.
+                  </p>
+                  {walletConnected && walletId ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        soundEngine.playUiClick();
+                        if (typeof navigator !== 'undefined' && navigator.clipboard) {
+                          void navigator.clipboard.writeText(walletId);
+                        }
+                        setCopiedAddress(true);
+                        window.setTimeout(() => setCopiedAddress(false), 1800);
+                      }}
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-[11px] font-mono font-semibold text-white cursor-pointer transition-colors"
+                    >
+                      <span>{displayWalletLabel}</span>
+                      {copiedAddress ? (
+                        <Check className="w-3 h-3 text-emerald-300" aria-hidden="true" />
+                      ) : (
+                        <Copy className="w-3 h-3 text-white/75" aria-hidden="true" />
+                      )}
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        soundEngine.playUiClick();
+                        onOpenWalletSelector();
+                      }}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-[11px] font-bold cursor-pointer"
+                    >
+                      Connect Wallet
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {/* OFFICIAL BUY SOL / FAUCET PROVIDERS */}
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between px-1 text-[10.5px]">
+                  <span className="font-bold text-white/80">
+                    {isDevnetCluster ? 'Get Free Test SOL' : 'Buy SOL via Official Providers'}
+                  </span>
+                  <span className="font-mono text-emerald-300">
+                    1 SOL ≈ ${effectiveSolUsdPrice.toFixed(2)}
+                  </span>
+                </div>
+
+                {isDevnetCluster ? (
+                  <div className="space-y-1.5">
+                    <button
+                      type="button"
+                      disabled={fundingBusy}
+                      data-wallet-devnet-airdrop-btn="true"
+                      onClick={() => void handleRequestDevnetAirdrop()}
+                      className="w-full p-2.5 rounded-xl bg-gradient-to-r from-[#9945FF] via-[#3B82F6] to-[#14F195] hover:brightness-110 disabled:opacity-60 text-slate-950 flex items-center justify-between gap-2 text-left cursor-pointer shadow-md transition-all"
+                    >
+                      <div className="min-w-0">
+                        <div className="text-xs font-extrabold">
+                          {fundingBusy ? 'Sending Devnet SOL...' : 'Get Free Devnet SOL'}
+                        </div>
+                        <div className="text-[10px] font-semibold opacity-85 truncate">
+                          1-click Solana Devnet airdrop directly to your wallet
+                        </div>
+                      </div>
+                      <span className="text-[10px] font-extrabold bg-black/15 px-2 py-0.5 rounded-lg shrink-0">
+                        Free
+                      </span>
+                    </button>
+                    {fundingNotice && (
+                      <div
+                        className={`px-2.5 py-1.5 rounded-lg border text-[10px] ${
+                          fundingNotice.startsWith('✓')
+                            ? 'bg-emerald-500/15 border-emerald-400/35 text-emerald-200'
+                            : 'bg-amber-500/15 border-amber-400/30 text-amber-200'
+                        }`}
+                      >
+                        {fundingNotice}
+                      </div>
+                    )}
+                    <a
+                      href="https://faucet.solana.com"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="w-full p-2 rounded-xl bg-amber-500/12 hover:bg-amber-500/20 border border-amber-400/35 flex items-center justify-between gap-2 transition-colors"
+                    >
+                      <div className="min-w-0">
+                        <div className="text-[11px] font-bold text-amber-200">
+                          Solana Official Devnet Faucet
+                        </div>
+                        <div className="text-[9.5px] text-amber-200/70 truncate">
+                          Backup faucet if RPC is rate-limited · faucet.solana.com
+                        </div>
+                      </div>
+                      <ExternalLink className="w-3.5 h-3.5 text-amber-300 shrink-0" aria-hidden="true" />
+                    </a>
+                  </div>
+                ) : (
+                  <>
+                    <button
+                      type="button"
+                      disabled={fundingBusy}
+                      onClick={() => void handleOpenPrivyFunding()}
+                      className="w-full p-2.5 rounded-xl bg-gradient-to-r from-[#9945FF] via-[#3B82F6] to-[#14F195] hover:brightness-110 disabled:opacity-60 text-slate-950 flex items-center justify-between gap-2 text-left cursor-pointer shadow-md transition-all"
+                    >
+                      <div className="min-w-0">
+                        <div className="text-xs font-extrabold">
+                          {fundingBusy ? 'Opening Funding...' : 'Buy SOL with Card / Apple Pay'}
+                        </div>
+                        <div className="text-[10px] font-semibold opacity-85 truncate">
+                          Privy Official Funding · MoonPay &amp; Coinbase Pay
+                        </div>
+                      </div>
+                      <span className="text-[10px] font-extrabold bg-black/15 px-2 py-0.5 rounded-lg shrink-0">
+                        Instant
+                      </span>
+                    </button>
+
+                    <div className="grid grid-cols-2 gap-1.5">
+                      <a
+                        href="https://jup.ag/onboard/onramp"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="p-2 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/12 transition-colors"
+                      >
+                        <div className="text-[11px] font-bold text-white flex items-center justify-between">
+                          <span>Jupiter On-Ramp</span>
+                          <ExternalLink className="w-3 h-3 text-emerald-300" aria-hidden="true" />
+                        </div>
+                        <div className="text-[9.5px] text-white/55 mt-0.5">Official Solana DEX</div>
+                      </a>
+                      <a
+                        href={
+                          walletId && isValidSolanaAddress(walletId)
+                            ? `https://buy.moonpay.com/?currencyCode=sol&walletAddress=${encodeURIComponent(walletId)}`
+                            : 'https://buy.moonpay.com/?currencyCode=sol'
+                        }
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="p-2 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/12 transition-colors"
+                      >
+                        <div className="text-[11px] font-bold text-white flex items-center justify-between">
+                          <span>MoonPay Direct</span>
+                          <ExternalLink className="w-3 h-3 text-purple-300" aria-hidden="true" />
+                        </div>
+                        <div className="text-[9.5px] text-white/55 mt-0.5">Address pre-filled</div>
+                      </a>
+                    </div>
+                  </>
+                )}
+
+                {!isDevnetCluster && fundingNotice && (
+                  <div className="px-2.5 py-1.5 rounded-lg bg-amber-500/15 border border-amber-400/30 text-[10px] text-amber-200">
+                    {fundingNotice}
+                  </div>
+                )}
+              </div>
+            </div>
+
+            <div className="flex items-center justify-between gap-1 px-1 pt-1.5 border-t border-white/10">
+              <span className="text-[9.5px] text-white/55 truncate">
+                Only send SOL / SPL on Solana
+              </span>
+              <CoinGeckoAttributionBadge variant="market" compact />
             </div>
           </div>
         ) : activeBottomTab === 'send' ? (
@@ -1356,43 +1694,20 @@ export const PersonalWalletPanel: React.FC<PersonalWalletPanelProps> = ({
                     </div>
                   </div>
 
-                  {/* MIDDLE CONTROL ROW: ASSET/FLIP + PRESETS */}
+                  {/* MIDDLE CONTROL ROW: 1-WAY TOP-UP LABEL + PRESETS */}
                   <div className="flex items-center justify-between gap-1.5">
-                    <div className="flex items-center gap-1 shrink-0">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          soundEngine.playUiClick();
-                          if (isSolToRespite) {
-                            setSwapDirection('usdc_to_respite');
-                            setSwapAmountStr('1');
-                          } else if (isUsdcToRespite) {
-                            setSwapDirection('respite_to_sol');
-                            setSwapAmountStr('100');
-                          } else {
-                            setSwapDirection('sol_to_respite');
-                            setSwapAmountStr('0.01');
-                          }
-                        }}
-                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#1c2231] hover:bg-[#273046] border border-white/20 text-[10px] font-extrabold text-white cursor-pointer transition-colors shrink-0"
-                      >
-                        <span className="text-[#14F195]">⇅</span>
-                        <span>{isSolToRespite ? 'USDC' : isUsdcToRespite ? 'Flip' : 'SOL'}</span>
-                      </button>
-                    </div>
+                    <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#1c2231] border border-emerald-400/30 text-[9.5px] font-extrabold text-emerald-300 shrink-0">
+                      SOL → RESPITE
+                    </span>
 
                     <div className="flex items-center gap-1 justify-end flex-1">
-                      {(isUsdcToRespite
-                        ? ['1', '5', '10']
-                        : isSolToRespite
-                          ? ['0.005', '0.01', '0.05', '0.1']
-                          : ['100', '250', '500']
-                      ).map((preset) => (
+                      {['0.005', '0.01', '0.05', '0.1'].map((preset) => (
                         <button
                           key={preset}
                           type="button"
                           onClick={() => {
                             soundEngine.playUiClick();
+                            setSwapDirection('sol_to_respite');
                             setSwapAmountStr(preset);
                           }}
                           className={`px-2 py-1 rounded-full text-[9.5px] font-mono font-bold transition-colors cursor-pointer ${
@@ -1404,22 +1719,21 @@ export const PersonalWalletPanel: React.FC<PersonalWalletPanelProps> = ({
                           {preset}
                         </button>
                       ))}
-                      {isSolToRespite && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            soundEngine.playUiClick();
-                            const safeMax = Math.max(
-                              0.005,
-                              Math.floor((solBalance - 0.01) * 1000) / 1000,
-                            );
-                            setSwapAmountStr(safeMax.toFixed(3));
-                          }}
-                          className="px-2 py-1 rounded-full text-[9.5px] font-extrabold bg-[#19352c] hover:bg-[#214539] border border-emerald-400/40 text-emerald-200 cursor-pointer transition-colors"
-                        >
-                          Max
-                        </button>
-                      )}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          soundEngine.playUiClick();
+                          setSwapDirection('sol_to_respite');
+                          const safeMax = Math.max(
+                            0.005,
+                            Math.floor((solBalance - 0.01) * 1000) / 1000,
+                          );
+                          setSwapAmountStr(safeMax.toFixed(3));
+                        }}
+                        className="px-2 py-1 rounded-full text-[9.5px] font-extrabold bg-[#19352c] hover:bg-[#214539] border border-emerald-400/40 text-emerald-200 cursor-pointer transition-colors"
+                      >
+                        Max
+                      </button>
                     </div>
                   </div>
 
@@ -1781,7 +2095,7 @@ export const PersonalWalletPanel: React.FC<PersonalWalletPanelProps> = ({
         <div
           role="tablist"
           aria-label="Wallet Sections"
-          className="grid grid-cols-4 gap-1 p-1 rounded-2xl bg-[#1c2231] border border-white/14"
+          className="grid grid-cols-5 gap-1 p-1 rounded-2xl bg-[#1c2231] border border-white/14"
         >
           <button
             type="button"
@@ -1791,6 +2105,7 @@ export const PersonalWalletPanel: React.FC<PersonalWalletPanelProps> = ({
             onClick={() => {
               soundEngine.playUiClick();
               setIsSendDrawerOpen(false);
+              setIsDepositDrawerOpen(false);
               onSelectTab('wallet');
             }}
             className={`relative py-1.5 rounded-xl flex flex-col items-center justify-center gap-1 transition-all cursor-pointer ${
@@ -1800,12 +2115,33 @@ export const PersonalWalletPanel: React.FC<PersonalWalletPanelProps> = ({
             }`}
           >
             <CreditCard className="w-4 h-4 stroke-[2]" aria-hidden="true" />
-            <span className="text-[10px] font-bold leading-none">Cards</span>
+            <span className="text-[9.5px] font-bold leading-none">Cards</span>
             {activePendingCount > 0 && (
-              <span className="absolute top-1 right-2 min-w-[14px] h-3.5 px-1 rounded-full bg-rose-500 text-white text-[8.5px] font-bold flex items-center justify-center">
+              <span className="absolute top-1 right-1 min-w-[14px] h-3.5 px-1 rounded-full bg-rose-500 text-white text-[8.5px] font-bold flex items-center justify-center">
                 {activePendingCount}
               </span>
             )}
+          </button>
+
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeBottomTab === 'deposit'}
+            data-wallet-tab="deposit"
+            onClick={() => {
+              soundEngine.playUiClick();
+              setIsSendDrawerOpen(false);
+              setIsDepositDrawerOpen(true);
+              if (activeTab !== 'wallet') onSelectTab('wallet');
+            }}
+            className={`py-1.5 rounded-xl flex flex-col items-center justify-center gap-1 transition-all cursor-pointer ${
+              activeBottomTab === 'deposit'
+                ? 'bg-[#313b54] text-white border border-white/18 shadow-sm'
+                : 'text-white/55 hover:text-white/90 border border-transparent'
+            }`}
+          >
+            <ArrowDownToLine className="w-4 h-4 stroke-[2]" aria-hidden="true" />
+            <span className="text-[9.5px] font-bold leading-none">Deposit</span>
           </button>
 
           <button
@@ -1816,6 +2152,8 @@ export const PersonalWalletPanel: React.FC<PersonalWalletPanelProps> = ({
             onClick={() => {
               soundEngine.playUiTabSwitch(1);
               setIsSendDrawerOpen(false);
+              setIsDepositDrawerOpen(false);
+              setSwapDirection('sol_to_respite');
               setExchangeFeedback(null);
               onSelectTab('exchange');
             }}
@@ -1826,7 +2164,7 @@ export const PersonalWalletPanel: React.FC<PersonalWalletPanelProps> = ({
             }`}
           >
             <ArrowLeftRight className="w-4 h-4 stroke-[2]" aria-hidden="true" />
-            <span className="text-[10px] font-bold leading-none">Swap</span>
+            <span className="text-[9.5px] font-bold leading-none">Top-Up</span>
           </button>
 
           <button
@@ -1836,6 +2174,7 @@ export const PersonalWalletPanel: React.FC<PersonalWalletPanelProps> = ({
             data-wallet-tab="send"
             onClick={() => {
               soundEngine.playUiClick();
+              setIsDepositDrawerOpen(false);
               setIsSendDrawerOpen(true);
               if (activeTab !== 'wallet') onSelectTab('wallet');
             }}
@@ -1846,7 +2185,7 @@ export const PersonalWalletPanel: React.FC<PersonalWalletPanelProps> = ({
             }`}
           >
             <Send className="w-4 h-4 stroke-[2]" aria-hidden="true" />
-            <span className="text-[10px] font-bold leading-none">Send</span>
+            <span className="text-[9.5px] font-bold leading-none">Send</span>
           </button>
 
           <button
@@ -1857,6 +2196,7 @@ export const PersonalWalletPanel: React.FC<PersonalWalletPanelProps> = ({
             onClick={() => {
               soundEngine.playUiTabSwitch(1);
               setIsSendDrawerOpen(false);
+              setIsDepositDrawerOpen(false);
               onSelectTab('history');
             }}
             className={`py-1.5 rounded-xl flex flex-col items-center justify-center gap-1 transition-all cursor-pointer ${
@@ -1866,7 +2206,7 @@ export const PersonalWalletPanel: React.FC<PersonalWalletPanelProps> = ({
             }`}
           >
             <History className="w-4 h-4 stroke-[2]" aria-hidden="true" />
-            <span className="text-[10px] font-bold leading-none">History</span>
+            <span className="text-[9.5px] font-bold leading-none">History</span>
           </button>
         </div>
       </div>

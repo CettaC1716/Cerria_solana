@@ -96,6 +96,13 @@ interface PrivyBridgeContextValue {
     transaction: Uint8Array,
     options?: { address?: string; chain?: SolanaPrivyChainId; sponsor?: boolean },
   ) => Promise<SafePrivySignAndSendTransactionResult>;
+  fundSolanaWallet: (
+    address?: string,
+    options?: { amount?: string },
+  ) => Promise<void>;
+  linkPrivyPasskey: () => Promise<void>;
+  openPrivyMfaEnrollment: () => void;
+  hasPrivyPasskeyLinked: boolean;
 }
 
 const FALLBACK_PRIVY_CONTEXT: PrivyBridgeContextValue = {
@@ -124,6 +131,14 @@ const FALLBACK_PRIVY_CONTEXT: PrivyBridgeContextValue = {
   signAndSendSolanaTransaction: async () => {
     throw new Error('Privy Solana transaction sender is not initialized.');
   },
+  fundSolanaWallet: async () => {
+    throw new Error('Privy Solana funding is not initialized.');
+  },
+  linkPrivyPasskey: async () => {
+    throw new Error('Privy passkey linking is not initialized.');
+  },
+  openPrivyMfaEnrollment: () => {},
+  hasPrivyPasskeyLinked: false,
 };
 
 const PrivyBridgeContext = createContext<PrivyBridgeContextValue>(FALLBACK_PRIVY_CONTEXT);
@@ -179,7 +194,7 @@ function createHeadlessPrivyController(
   PrivySolanaMod: PrivySolanaModuleType,
   SolanaKitMod: SolanaKitModuleType | null,
 ) {
-  const { PrivyProvider, usePrivy, useLoginWithOAuth } = PrivyMod;
+  const { PrivyProvider, usePrivy, useLoginWithOAuth, useMfaEnrollment } = PrivyMod;
   const {
     toSolanaWalletConnectors,
     useWallets,
@@ -187,13 +202,15 @@ function createHeadlessPrivyController(
     useSignMessage,
     useSignTransaction,
     useSignAndSendTransaction,
+    useFundWallet,
   } = PrivySolanaMod;
 
   function ActivePrivySync({
     callbacksRef,
     onSyncBridgeValue,
   }: Omit<HeadlessPrivyControllerProps, 'appId'>) {
-    const { ready, authenticated, user, logout } = usePrivy();
+    const { ready, authenticated, user, logout, linkPasskey } = usePrivy();
+    const { showMfaEnrollmentModal } = useMfaEnrollment();
     const { initOAuth, loading, state } = useLoginWithOAuth({
       onComplete: (params) => {
         callbacksRef.current.forEach((cb) => {
@@ -216,6 +233,7 @@ function createHeadlessPrivyController(
     const { signMessage } = useSignMessage();
     const { signTransaction } = useSignTransaction();
     const { signAndSendTransaction } = useSignAndSendTransaction();
+    const { fundWallet } = useFundWallet();
 
     const safeUser = (user as SafePrivyUser | null) ?? null;
 
@@ -330,6 +348,28 @@ function createHeadlessPrivyController(
           address: wallet.address.trim(),
         };
       },
+      fundSolanaWallet: async (
+        address?: string,
+        options?: { amount?: string },
+      ): Promise<void> => {
+        const targetAddress = (address || primarySolanaAddress || '').trim();
+        if (!isValidSolanaAddress(targetAddress)) {
+          throw new Error('No valid Solana wallet address available for funding.');
+        }
+        await fundWallet({
+          address: targetAddress,
+          options: {
+            chain: SOLANA_CONFIG.privyChainId,
+            ...(options?.amount ? { amount: options.amount } : {}),
+          },
+        });
+      },
+      linkPrivyPasskey: async (): Promise<void> => {
+        await linkPasskey();
+      },
+      openPrivyMfaEnrollment: (): void => {
+        showMfaEnrollmentModal();
+      },
     });
 
     actionsRef.current = {
@@ -407,6 +447,28 @@ function createHeadlessPrivyController(
           address: wallet.address.trim(),
         };
       },
+      fundSolanaWallet: async (
+        address?: string,
+        options?: { amount?: string },
+      ): Promise<void> => {
+        const targetAddress = (address || primarySolanaAddress || '').trim();
+        if (!isValidSolanaAddress(targetAddress)) {
+          throw new Error('No valid Solana wallet address available for funding.');
+        }
+        await fundWallet({
+          address: targetAddress,
+          options: {
+            chain: SOLANA_CONFIG.privyChainId,
+            ...(options?.amount ? { amount: options.amount } : {}),
+          },
+        });
+      },
+      linkPrivyPasskey: async (): Promise<void> => {
+        await linkPasskey();
+      },
+      openPrivyMfaEnrollment: (): void => {
+        showMfaEnrollmentModal();
+      },
     };
 
     const statusStr = state?.status ?? 'initial';
@@ -414,6 +476,10 @@ function createHeadlessPrivyController(
     const walletsSignature = walletSummaries
       .map((w) => `${w.address}:${w.isPrivyEmbedded ? '1' : '0'}`)
       .join(',');
+
+    const hasPrivyPasskeyLinked = Boolean(
+      safeUser?.linkedAccounts?.some((acc) => acc?.type === 'passkey'),
+    );
 
     useEffect(() => {
       onSyncBridgeValue({
@@ -433,6 +499,10 @@ function createHeadlessPrivyController(
         signSolanaTransaction: (tx, opts) => actionsRef.current.signSolanaTransaction(tx, opts),
         signAndSendSolanaTransaction: (tx, opts) =>
           actionsRef.current.signAndSendSolanaTransaction(tx, opts),
+        fundSolanaWallet: (address, opts) => actionsRef.current.fundSolanaWallet(address, opts),
+        linkPrivyPasskey: () => actionsRef.current.linkPrivyPasskey(),
+        openPrivyMfaEnrollment: () => actionsRef.current.openPrivyMfaEnrollment(),
+        hasPrivyPasskeyLinked,
       });
       // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [
@@ -444,6 +514,7 @@ function createHeadlessPrivyController(
       solanaWalletsReady,
       primarySolanaAddress,
       walletsSignature,
+      hasPrivyPasskeyLinked,
       onSyncBridgeValue,
     ]);
 
@@ -599,6 +670,10 @@ export function SafePrivyProvider({
     signSolanaMessage: FALLBACK_PRIVY_CONTEXT.signSolanaMessage,
     signSolanaTransaction: FALLBACK_PRIVY_CONTEXT.signSolanaTransaction,
     signAndSendSolanaTransaction: FALLBACK_PRIVY_CONTEXT.signAndSendSolanaTransaction,
+    fundSolanaWallet: FALLBACK_PRIVY_CONTEXT.fundSolanaWallet,
+    linkPrivyPasskey: FALLBACK_PRIVY_CONTEXT.linkPrivyPasskey,
+    openPrivyMfaEnrollment: FALLBACK_PRIVY_CONTEXT.openPrivyMfaEnrollment,
+    hasPrivyPasskeyLinked: false,
   }));
 
   const [HeadlessController, setHeadlessController] =
@@ -671,6 +746,10 @@ export function useSafePrivy() {
     signSolanaMessage: ctx.signSolanaMessage,
     signSolanaTransaction: ctx.signSolanaTransaction,
     signAndSendSolanaTransaction: ctx.signAndSendSolanaTransaction,
+    fundSolanaWallet: ctx.fundSolanaWallet,
+    linkPrivyPasskey: ctx.linkPrivyPasskey,
+    openPrivyMfaEnrollment: ctx.openPrivyMfaEnrollment,
+    hasPrivyPasskeyLinked: ctx.hasPrivyPasskeyLinked,
   };
 }
 

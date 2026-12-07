@@ -4189,6 +4189,7 @@ export default function App() {
   const [activeFlagshipPavilionModal, setActiveFlagshipPavilionModal] = useState<
     'none' | 'coingecko_rwa' | 'solana_store' | 'whats_new_readme'
   >('none');
+  const [initialTokenCheckMint, setInitialTokenCheckMint] = useState<string | null>(null);
   const [districtFlyoverUi, setDistrictFlyoverUi] = useState<{
     active: boolean;
     phase: DistrictFlyoverInteractivePhase;
@@ -10870,31 +10871,26 @@ export default function App() {
       };
     }
 
-    const actionRes = await executeSolanaMarketAction({
-      signerAccountId: actorAccount,
-      methodName: 'buy_starter_pack',
-      args: { item_id: CERRIA_TESTER_WELCOME_PASS_ITEM_ID },
-      lamports: solToLamports(0.05),
-      tokenAmountUi: 0.05,
-      tokenSymbol: 'SOL',
-      amountUsd: 0.05 * liveSolUsdPrice,
-    });
-    if (!actionRes.ok) {
-      return {
-        ok: false,
-        txHash: '',
-        explorerUrl: '',
-        amountNear: 0,
-        error: actionRes.error || 'Starter pack claim was cancelled.',
-      };
-    }
-
-    setHanaWelcomeNearClaimed(true);
+    // Free In-Game Welcome Gift (0 SOL required, 0 SOL subsidized — prevents Mainnet Google-login failures & botfarm SOL drain).
+    const claimMarkerKey = `bb_hana_tester_pass_claimed_v2:${actorAccount}`;
     try {
-      window.localStorage.setItem(`bb_hana_tester_pass_claimed_v2:${actorAccount}`, '1');
+      if (window.localStorage.getItem(claimMarkerKey) === '1') {
+        setHanaWelcomeNearClaimed(true);
+        return {
+          ok: true,
+          txHash: '',
+          explorerUrl: '',
+          amountNear: 0,
+          amountCerbuck: 0,
+          amountCercoin: 0,
+        };
+      }
+      window.localStorage.setItem(claimMarkerKey, '1');
     } catch {
       // ignore storage failures
     }
+    setHanaWelcomeNearClaimed(true);
+
     const nextOwnedTokensWithPass = ownedMerchantItemIdsRef.current.includes(
       CERRIA_TESTER_WELCOME_PASS_ITEM_ID,
     )
@@ -10903,10 +10899,9 @@ export default function App() {
     ownedMerchantItemIdsRef.current = nextOwnedTokensWithPass;
     setOwnedMerchantItemIds(nextOwnedTokensWithPass);
 
-    // Cerria Solana Citizen Starter Pass: +1,000 CerBucks + 350 CerCoins + 100 RESPITE (1x per wallet).
-    const starterCerbuck = 1000;
-    const starterCercoin = 350;
-    const starterRespite = 100;
+    // Free Cerria Citizen Welcome Gift: +500 CerBucks + 150 CerCoins (in-game only, 1x per wallet).
+    const starterCerbuck = 500;
+    const starterCercoin = 150;
     const prevCerbuck = Math.max(0, Math.floor(hudRef.current.gold || 0));
     const nextCerbuck = prevCerbuck + starterCerbuck;
     restoreCerbuckFromProfile(nextCerbuck);
@@ -10915,27 +10910,23 @@ export default function App() {
     cercoinBalanceRef.current = nextCercoin;
     setCercoinBalance(nextCercoin);
 
-    const nextRespite = respiteBalanceRef.current + starterRespite;
-    respiteBalanceRef.current = nextRespite;
-    setRespiteBalance(nextRespite);
-
     void syncPlayerBalancesToSupabase({
       nearAccountId: actorAccount,
       cerbuckBalance: nextCerbuck,
       cercoinBalance: nextCercoin,
-      respiteBalance: nextRespite,
+      respiteBalance: respiteBalanceRef.current,
       ownedTokenIds: nextOwnedTokensWithPass,
     });
 
     return {
       ok: true,
-      txHash: actionRes.txHash,
-      explorerUrl: actionRes.explorerUrl,
-      amountNear: 0.05,
+      txHash: '',
+      explorerUrl: '',
+      amountNear: 0,
       amountCerbuck: starterCerbuck,
       amountCercoin: starterCercoin,
     };
-  }, [executeSolanaMarketAction, liveSolUsdPrice, playerUid, restoreCerbuckFromProfile]);
+  }, [playerUid, restoreCerbuckFromProfile]);
 
   // Starter-seed repair (30 Nov 2026): the on-chain Hana claim is
   // permanent, but its off-chain seed (+100 CerBucks, +20 CerCoins) is
@@ -12642,6 +12633,11 @@ export default function App() {
     const safeIn = Math.max(0, Number(inputAmount) || 0);
     if (!actorAccount || safeIn <= 0) return null;
 
+    const dir: string = direction;
+    if (dir !== 'sol_to_respite') {
+      return null;
+    }
+
     const solToRespiteRate = computeRespitePerSol(liveSolUsdPrice);
     const isUsdc = direction === 'usdc_to_respite';
     const isSolToRespite = direction === 'sol_to_respite';
@@ -14238,7 +14234,7 @@ export default function App() {
               </div>
               <div className="hidden sm:flex items-center gap-1.5 px-3 py-1 bg-[#14161d]/90 text-white border-2 border-black shadow-[3px_3px_0_#000] text-[10px] font-black uppercase tracking-widest">
                 <span className="w-2 h-2 rounded-full bg-[#b8ff3c] animate-pulse" />
-                <span>LIVE WORLD</span>
+                <span>{SOLANA_CONFIG.cluster === 'devnet' ? 'LIVE DEVNET' : 'LIVE MAINNET'}</span>
               </div>
             </div>
 
@@ -17891,6 +17887,7 @@ export default function App() {
         onNavigateApp={(app) => openSmartphoneApp(app)}
         onGoBack={handleSmartphoneBack}
         onGoHome={handleSmartphoneHome}
+        initialTokenCheckMint={initialTokenCheckMint}
         renderAppContent={(app) => {
           if (app === 'wallet') return renderPersonalWalletApp(true);
           if (app === 'my_things') return renderMyThingsApp(true);
@@ -19734,9 +19731,8 @@ export default function App() {
           purchasedInventoryItemIds,
         }) => {
           setRespiteBalance((prev) => {
-            const base = prev > 0 ? prev : 1250;
             const delta = isSelfOwnerPurchase ? cityFeeRespite : grossRespite;
-            return Math.max(0, base - delta);
+            return Math.max(0, prev - delta);
           });
           if (purchasedInventoryItemIds.length > 0) {
             setOwnedMerchantItemIds((prev) =>
@@ -20695,7 +20691,8 @@ export default function App() {
       <CoinGeckoRwaPavilionModal
         isOpen={activeFlagshipPavilionModal === 'coingecko_rwa'}
         onClose={() => setActiveFlagshipPavilionModal('none')}
-        onOpenTokenCheck={() => {
+        onOpenTokenCheck={(mint) => {
+          setInitialTokenCheckMint(mint || null);
           setActiveFlagshipPavilionModal('none');
           openSmartphoneApp('token_check');
         }}
