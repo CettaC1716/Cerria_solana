@@ -15,7 +15,9 @@ export const LIGHTING_HYGIENE_LIMITS = {
   maxCafeInteriorPointLights: 2,
   defaultShadowMapRes: 1024,
   shadowUpdateMaxIntervalFrames: 12,
+  portraitShadowUpdateMaxIntervalFrames: 24,
   defaultDistrictChunkCullRadiusM: 152,
+  portraitDistrictChunkCullRadiusM: 86,
 } as const;
 
 /**
@@ -1176,6 +1178,8 @@ export interface ChunkCullRadiusInput {
   isCasinoView: boolean;
   isLandingTour: boolean;
   isOrbit: boolean;
+  isSeatedOrPortrait?: boolean;
+  fogFarM?: number;
 }
 
 /**
@@ -1193,6 +1197,13 @@ export function computeDistrictChunkCullRadius(opts: ChunkCullRadiusInput): numb
     opts.isOrbit
   ) {
     return 0;
+  }
+  if (opts.isSeatedOrPortrait) {
+    const fogBoundRadius = Math.ceil((opts.fogFarM ?? 82) + 12);
+    return Math.min(
+      LIGHTING_HYGIENE_LIMITS.portraitDistrictChunkCullRadiusM,
+      Math.max(66, fogBoundRadius),
+    );
   }
   return LIGHTING_HYGIENE_LIMITS.defaultDistrictChunkCullRadiusM;
 }

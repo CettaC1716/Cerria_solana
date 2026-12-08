@@ -1784,6 +1784,7 @@ export function getPropCollisionSpec(kind: string, scale = 1.0): PropCollisionSp
       };
     case 'tree_purple':
     case 'tree_gold':
+    case 'tree_birch':
       return {
         category: 'solid',
         materialTag: 'tree',
@@ -6488,7 +6489,7 @@ export const PLAZA_TRAFFIC_SIGNAL_SPEC = {
   autoCycleGreenSec: 16.0,
   amberDurationSec: 1.6,
   redDurationSec: 6.2,
-  maxRedHoldSec: 10.5,
+  maxRedHoldSec: 12.5,
 } as const;
 
 export interface CityTrafficSignalPoleSpec {
@@ -6546,8 +6547,9 @@ export interface CityTrafficSignSpec {
 }
 
 /**
- * Curated city road signage aligned strictly along curb furnishing strips (0.35m–0.65m off asphalt)
- * or Halte deck corners, keeping pedestrian sidewalks, Plaza stair landings, and crosswalks wide open.
+ * Curated city road signage aligned strictly along curb furnishing strips (0.35m–0.65m off asphalt),
+ * inner sidewalk borders for twin-blade directional wayfinding posts, or Halte deck corners,
+ * keeping pedestrian walkways, Plaza stair landings, and crosswalks wide open.
  */
 export const CITY_TRAFFIC_SIGN_SPECS: readonly CityTrafficSignSpec[] = [
   // Dedicated Inner Tram Corridor ("TRAM ONLY") - anchored cleanly at Halte deck corners clear of ramps, benches & walkways
@@ -6561,8 +6563,7 @@ export const CITY_TRAFFIC_SIGN_SPECS: readonly CityTrafficSignSpec[] = [
   { id: 'sign_halte_south_res', kind: 'halte_stop', x: -46.30, y: 0.085, z: 43.72, rotY: 0 },
   { id: 'sign_halte_harbor', kind: 'halte_stop', x: 61.80, y: 0.26, z: 21.02, rotY: Math.PI / 2 },
 
-  // Symmetric Pedestrian & Crosswalk Warnings on Outer Curb Strips (facing oncoming one-way clockwise ring traffic)
-  { id: 'sign_pedwarn_plaza_n', kind: 'pedestrian_warning', x: -74.32, y: 0.085, z: -17.8, rotY: 0 },
+  // Pedestrian & Crosswalk Warnings on Outer Curb Strips (facing oncoming one-way clockwise ring traffic)
   { id: 'sign_pedwarn_plaza_s', kind: 'pedestrian_warning', x: -74.32, y: 0.085, z: 17.8, rotY: 0 },
   { id: 'sign_ped_north_blvd', kind: 'pedestrian_crosswalk', x: 21.85, y: 0.085, z: -56.42, rotY: -Math.PI / 2 },
   { id: 'sign_ped_south_blvd', kind: 'pedestrian_crosswalk', x: -6.25, y: 0.085, z: 56.42, rotY: Math.PI / 2 },
@@ -6570,11 +6571,11 @@ export const CITY_TRAFFIC_SIGN_SPECS: readonly CityTrafficSignSpec[] = [
   // Essential Harbor Tram Crossing Alert (facing oncoming one-way clockwise ring traffic)
   { id: 'sign_warn_harbor_n_in', kind: 'tram_crossing', x: 74.38, y: 0.085, z: -25.0, rotY: Math.PI },
 
-  // Twin-Blade Emerald Wayfinding Signposts (blades oriented parallel to sidewalk curb!)
+  // Twin-Blade Emerald Wayfinding Signposts on Inner Sidewalk Edge (blades oriented parallel to sidewalk edge!)
   {
     id: 'sign_wayfind_plaza_nw',
     kind: 'street_wayfinding',
-    x: -74.32,
+    x: -77.95,
     y: 0.085,
     z: -25.8,
     rotY: Math.PI / 2,
@@ -6584,7 +6585,7 @@ export const CITY_TRAFFIC_SIGN_SPECS: readonly CityTrafficSignSpec[] = [
   {
     id: 'sign_wayfind_plaza_sw',
     kind: 'street_wayfinding',
-    x: -74.32,
+    x: -77.95,
     y: 0.085,
     z: 25.8,
     rotY: Math.PI / 2,
@@ -6594,9 +6595,9 @@ export const CITY_TRAFFIC_SIGN_SPECS: readonly CityTrafficSignSpec[] = [
   {
     id: 'sign_wayfind_harbor_e',
     kind: 'street_wayfinding',
-    x: 74.38,
+    x: 77.85,
     y: 0.085,
-    z: -6.0,
+    z: -8.5,
     rotY: -Math.PI / 2,
     label: 'KAI BEACH ->',
     subLabel: '<- BEACH CLUB',
@@ -6604,9 +6605,9 @@ export const CITY_TRAFFIC_SIGN_SPECS: readonly CityTrafficSignSpec[] = [
   {
     id: 'sign_wayfind_north_blvd',
     kind: 'street_wayfinding',
-    x: -10.5,
+    x: -12.5,
     y: 0.085,
-    z: -56.42,
+    z: -59.82,
     rotY: Math.PI,
     label: 'GRAND CASINO ->',
     subLabel: '<- CENTRAL PARK',
@@ -6616,7 +6617,7 @@ export const CITY_TRAFFIC_SIGN_SPECS: readonly CityTrafficSignSpec[] = [
     kind: 'street_wayfinding',
     x: 21.85,
     y: 0.085,
-    z: 56.42,
+    z: 59.82,
     rotY: 0,
     label: 'BEACHFRONT ->',
     subLabel: '<- CENTRAL PLAZA',
@@ -6625,20 +6626,14 @@ export const CITY_TRAFFIC_SIGN_SPECS: readonly CityTrafficSignSpec[] = [
   // ---------------------------------------------------------------------------
   // Traffic-Law Signage Expansion (29 Nov 2026, City Planner): visualizes the
   // owner's traffic law — left-lane driving, the tram ring is ONE-WAY in the
-  // tram's direction of travel (eastbound north edge, southbound east edge,
-  // westbound south edge, northbound west edge), all other roads two-way.
+  // tram's direction of travel (rendered on asphalt one-way markings; redundant
+  // upright one_way signs removed), all other roads two-way.
   // Every placement machine-validated against the same rules the signage test
-  // enforces: >= 0.35m off asphalt (<= 0.65m on tram sidewalk strips), never on
+  // enforces: >= 0.35m off asphalt (<= 0.65m on outer curb strips for
+  // regulatory signs, inner sidewalk edge for wayfinding signs), never on
   // a zebra zone, >= 6.0m from every other sign, >= 3.5m from signal poles,
   // >= 3.0m from every streetlamp, clear of building/prop footprints.
   // ---------------------------------------------------------------------------
-
-  // ONE WAY — 1 curated corner/entry sign per clockwise ring leg (plate parallel
-  // to the road, face toward carriageway, zero redundant mid-straight clutter).
-  { id: 'sign_oneway_north_entry', kind: 'one_way', x: -52.0, y: 0.085, z: -56.42, rotY: 0 },
-  { id: 'sign_oneway_east_n', kind: 'one_way', x: 74.38, y: 0.085, z: -32.0, rotY: -Math.PI / 2 },
-  { id: 'sign_oneway_south_e', kind: 'one_way', x: 38.0, y: 0.085, z: 56.42, rotY: Math.PI },
-  { id: 'sign_oneway_west_s', kind: 'one_way', x: -74.32, y: 0.085, z: 44.0, rotY: Math.PI / 2 },
 
   // DO NOT ENTER — counter-tram approaches to the ring at the 6 commercial
   // avenue mouths and 2 East Harbor spur mouths.
@@ -6952,8 +6947,129 @@ export function stepCityTramTrafficSpeedAndDistance(params: {
 }
 
 /**
- * Evaluates whether a pedestrian about to step onto a road or cross the inner tram track
- * should wait on the curb / lane divider for an approaching tram or red pedestrian signal.
+ * Samples a forward probe point along the NPC's planned A* polyline (up to `maxLookaheadM`,
+ * default 2.6m) so crosswalk curb yielding sees an upcoming turn off the sidewalk before
+ * the pedestrian steps onto asphalt. Prioritizes the lowest-`roadSdf` point encountered along
+ * the lookahead span when it enters the curb/road buffer.
+ */
+export function sampleNavPathCrosswalkProbe(params: {
+  x: number;
+  z: number;
+  yaw: number;
+  navPath: ReadonlyArray<{ x: number; z: number }>;
+  navWaypointIndex: number;
+  maxLookaheadM?: number;
+}): { probeX: number; probeZ: number } {
+  const { x, z, yaw, navPath, navWaypointIndex } = params;
+  const maxLookahead = Math.max(1.4, params.maxLookaheadM ?? 2.6);
+  if (navPath.length === 0 || navWaypointIndex >= navPath.length) {
+    const fwdX = Math.cos(yaw);
+    const fwdZ = -Math.sin(yaw);
+    return {
+      probeX: x + fwdX * maxLookahead,
+      probeZ: z + fwdZ * maxLookahead,
+    };
+  }
+
+  let cursorX = x;
+  let cursorZ = z;
+  let remaining = maxLookahead;
+  let lastX = x;
+  let lastZ = z;
+  let bestRoadEntryX = x;
+  let bestRoadEntryZ = z;
+  let lowestRoadSdf = Infinity;
+
+  for (let idx = Math.max(0, navWaypointIndex); idx < navPath.length && remaining > 1e-4; idx++) {
+    const wp = navPath[idx];
+    const segDx = wp.x - cursorX;
+    const segDz = wp.z - cursorZ;
+    const segLen = Math.hypot(segDx, segDz);
+    if (segLen <= 1e-4) continue;
+
+    const advance = Math.min(segLen, remaining);
+    const inv = 1.0 / segLen;
+    const endX = cursorX + segDx * inv * advance;
+    const endZ = cursorZ + segDz * inv * advance;
+
+    const steps = Math.max(1, Math.ceil(advance / 0.55));
+    for (let s = 1; s <= steps; s++) {
+      const t = s / steps;
+      const sx = cursorX + (endX - cursorX) * t;
+      const sz = cursorZ + (endZ - cursorZ) * t;
+      const sdf = evaluateRoadNetworkSdf(sx, sz);
+      if (sdf < lowestRoadSdf) {
+        lowestRoadSdf = sdf;
+        bestRoadEntryX = sx;
+        bestRoadEntryZ = sz;
+      }
+    }
+
+    lastX = endX;
+    lastZ = endZ;
+    cursorX = wp.x;
+    cursorZ = wp.z;
+    remaining -= advance;
+  }
+
+  if (lowestRoadSdf <= 0.75) {
+    return { probeX: bestRoadEntryX, probeZ: bestRoadEntryZ };
+  }
+  const outDx = lastX - x;
+  const outDz = lastZ - z;
+  const outDist = Math.hypot(outDx, outDz);
+  if (outDist > 0.05 && outDist < 1.4) {
+    const scale = 1.4 / outDist;
+    return { probeX: x + outDx * scale, probeZ: z + outDz * scale };
+  }
+  return { probeX: lastX, probeZ: lastZ };
+}
+
+/**
+ * When a yielding pedestrian stands on the curb lip or asphalt gutter (`-0.95 < roadSdf < 0.55`),
+ * steps them back onto the sidewalk (`roadSdf >= 0.62`) along the road SDF gradient so they
+ * wait behind the curb rather than on the asphalt road edge.
+ */
+export function stepNpcOutOfCurbGutterToSidewalk(params: {
+  x: number;
+  z: number;
+  yaw: number;
+  dt: number;
+  speedMps?: number;
+  targetRoadSdf?: number;
+}): { x: number; z: number; yaw: number; steppedBack: boolean } {
+  const { x, z, yaw, dt } = params;
+  const targetSdf = params.targetRoadSdf ?? 0.62;
+  const roadSdf = evaluateRoadNetworkSdf(x, z);
+  if (roadSdf >= targetSdf - 0.05 || roadSdf <= -1.05) {
+    return { x, z, yaw, steppedBack: false };
+  }
+  const eps = 0.25;
+  const gx = evaluateRoadNetworkSdf(x + eps, z) - evaluateRoadNetworkSdf(x - eps, z);
+  const gz = evaluateRoadNetworkSdf(x, z + eps) - evaluateRoadNetworkSdf(x, z - eps);
+  const gLen = Math.hypot(gx, gz);
+  if (gLen <= 1e-4) {
+    return { x, z, yaw, steppedBack: false };
+  }
+  const dirX = gx / gLen;
+  const dirZ = gz / gLen;
+  const stepDt = Math.max(0, Math.min(0.2, dt));
+  const moveDist = Math.min(Math.max(0.05, targetSdf - roadSdf), (params.speedMps ?? 1.35) * stepDt);
+  const nx = x + dirX * moveDist;
+  const nz = z + dirZ * moveDist;
+  if (evaluateRoadNetworkSdf(nx, nz) <= roadSdf + 1e-4) {
+    return { x, z, yaw, steppedBack: false };
+  }
+  const targetYaw = Math.atan2(-dirZ, dirX);
+  const dYaw = normalizeRadiansSigned(targetYaw - yaw);
+  const nextYaw = yaw + dYaw * (1 - Math.exp(-6.8 * stepDt));
+  return { x: nx, z: nz, yaw: nextYaw, steppedBack: true };
+}
+
+/**
+ * Evaluates whether a pedestrian about to step onto a road should wait cleanly on the sidewalk
+ * behind the curb for a red pedestrian signal or approaching tram, or yield before stepping
+ * directly into an approaching tram on the inner rail corridor.
  */
 export function shouldPedestrianYieldForTramOrSignal(params: {
   x: number;
@@ -6968,7 +7084,13 @@ export function shouldPedestrianYieldForTramOrSignal(params: {
   const { x, z, probeX, probeZ, tramState, signalState, northSignalState, eastSignalState } = params;
   const npcRoadSdf = evaluateRoadNetworkSdf(x, z);
   const probeRoadSdf = evaluateRoadNetworkSdf(probeX, probeZ);
-  const steppingOntoRoad = npcRoadSdf > 0.15 && npcRoadSdf <= 3.8 && probeRoadSdf <= 0.25;
+  const headingIntoRoad = probeRoadSdf < npcRoadSdf - 0.08;
+  // Wait cleanly behind the curb on the sidewalk (0.45m..2.35m from asphalt) rather than at the curb lip,
+  // while still catching any pedestrian who barely stepped off the curb lip (-0.95m..0.45m).
+  const curbWaitBand =
+    npcRoadSdf >= 0.45 && npcRoadSdf <= 2.35 && probeRoadSdf <= 0.75 && headingIntoRoad;
+  const edgeRecoveryBand = npcRoadSdf > -0.95 && npcRoadSdf < 0.45 && headingIntoRoad;
+  const steppingOntoRoad = curbWaitBand || edgeRecoveryBand;
 
   const npcTrackDist = evalInnerHalteTramTrackDist(x, z);
   const probeTrackDist = evalInnerHalteTramTrackDist(probeX, probeZ);
@@ -6992,10 +7114,26 @@ export function shouldPedestrianYieldForTramOrSignal(params: {
     return best;
   };
 
+  const isAheadOfTramNose = (tx: number, tz: number): boolean => {
+    const c1 = tramState.car1;
+    const noseX = c1.x + c1.forwardX * (CITY_TRAM_SPEC.carLength * 0.5);
+    const noseZ = c1.z + c1.forwardZ * (CITY_TRAM_SPEC.carLength * 0.5);
+    const dxAhead = tx - noseX;
+    const dzAhead = tz - noseZ;
+    const longAhead = dxAhead * c1.forwardX + dzAhead * c1.forwardZ;
+    const latAhead = Math.abs(-dxAhead * c1.forwardZ + dzAhead * c1.forwardX);
+    return longAhead >= -1.0 && longAhead <= 20.0 && latAhead <= 3.4;
+  };
+
   // Never freeze if already standing inside the tram track box; finish crossing fast
   if (npcTrackDist <= 1.85) {
     return false;
   }
+
+  const tramImmediateHazard =
+    minDistToTramConsist(probeX, probeZ) < 6.2 ||
+    minDistToTramConsist(x, z) < 6.5 ||
+    isAheadOfTramNose(probeX, probeZ);
 
   // 1A. Plaza North Signalized Crosswalk (z = -8.60)
   const inPlazaCrossBand =
@@ -7006,8 +7144,13 @@ export function shouldPedestrianYieldForTramOrSignal(params: {
     const walkStates = evaluatePlazaCrosswalkWalkStates(signalState, tramState);
     const crossingClosing =
       signalState.phase === 'tram_red' &&
-      signalState.phaseElapsedSec >= PLAZA_TRAFFIC_SIGNAL_SPEC.redDurationSec - 1.2;
-    if (!walkStates.northWalkAllowed || (steppingOntoRoad && crossingClosing)) {
+      signalState.phaseElapsedSec >= PLAZA_TRAFFIC_SIGNAL_SPEC.redDurationSec - 2.4;
+    if (steppingOntoRoad) {
+      if (!walkStates.northWalkAllowed || crossingClosing || tramImmediateHazard) {
+        return true;
+      }
+    } else if (steppingOntoTramTrack && (walkStates.tramInNorthCrosswalk || tramImmediateHazard)) {
+      // Already past the curb inside the car lane: only hold before rails if a tram is genuinely approaching
       return true;
     }
   }
@@ -7022,8 +7165,12 @@ export function shouldPedestrianYieldForTramOrSignal(params: {
     const northWalk = evaluateNorthResidenceCrosswalkWalkState(northSignalState, tramState);
     const northClosing =
       northSignalState.phase === 'tram_red' &&
-      northSignalState.phaseElapsedSec >= PLAZA_TRAFFIC_SIGNAL_SPEC.redDurationSec - 1.2;
-    if (!northWalk.walkAllowed || (steppingOntoRoad && northClosing)) {
+      northSignalState.phaseElapsedSec >= PLAZA_TRAFFIC_SIGNAL_SPEC.redDurationSec - 2.4;
+    if (steppingOntoRoad) {
+      if (!northWalk.walkAllowed || northClosing || tramImmediateHazard) {
+        return true;
+      }
+    } else if (steppingOntoTramTrack && (northWalk.tramInCrosswalk || tramImmediateHazard)) {
       return true;
     }
   }
@@ -7038,8 +7185,12 @@ export function shouldPedestrianYieldForTramOrSignal(params: {
     const eastWalk = evaluateEastHarborCrosswalkWalkState(eastSignalState, tramState);
     const eastClosing =
       eastSignalState.phase === 'tram_red' &&
-      eastSignalState.phaseElapsedSec >= PLAZA_TRAFFIC_SIGNAL_SPEC.redDurationSec - 1.2;
-    if (!eastWalk.walkAllowed || (steppingOntoRoad && eastClosing)) {
+      eastSignalState.phaseElapsedSec >= PLAZA_TRAFFIC_SIGNAL_SPEC.redDurationSec - 2.4;
+    if (steppingOntoRoad) {
+      if (!eastWalk.walkAllowed || eastClosing || tramImmediateHazard) {
+        return true;
+      }
+    } else if (steppingOntoTramTrack && (eastWalk.tramInCrosswalk || tramImmediateHazard)) {
       return true;
     }
   }
@@ -7048,17 +7199,7 @@ export function shouldPedestrianYieldForTramOrSignal(params: {
   if (!steppingOntoRoad && !steppingOntoTramTrack) {
     return false;
   }
-  if (minDistToTramConsist(probeX, probeZ) < 6.2 || minDistToTramConsist(x, z) < 6.5) {
-    return true;
-  }
-  const c1 = tramState.car1;
-  const noseX = c1.x + c1.forwardX * (CITY_TRAM_SPEC.carLength * 0.5);
-  const noseZ = c1.z + c1.forwardZ * (CITY_TRAM_SPEC.carLength * 0.5);
-  const dxAhead = probeX - noseX;
-  const dzAhead = probeZ - noseZ;
-  const longAhead = dxAhead * c1.forwardX + dzAhead * c1.forwardZ;
-  const latAhead = Math.abs(-dxAhead * c1.forwardZ + dzAhead * c1.forwardX);
-  return longAhead >= -1.0 && longAhead <= 20.0 && latAhead <= 3.4;
+  return tramImmediateHazard;
 }
 
 export function setSafezonePlotAccessMode(
@@ -16628,12 +16769,12 @@ export const CITY_VIEW_OVERVIEW_DEFAULTS = {
   lookAtPos: { x: -6.0, y: 0.0, z: 0.0 } as Vec3,
   yaw: -0.45,
   pitch: 0.78, // ~44.7 deg elevated aerial overview matching Cerria Town's Kota angle
-  minPitch: 0.32,
+  minPitch: 0.56,
   maxPitch: 1.44, // allows steep near-vertical bird's-eye top-down inspection
-  dist: 158.0,
+  dist: 145.0,
   minDist: 28.0,
-  maxDist: 265.0,
-  panLimit: 138.0,
+  maxDist: 148.0,
+  panLimit: 26.0,
   fov: 42,
 } as const;
 
@@ -16651,7 +16792,7 @@ export const CITY_VIEW_DISTRICTS: readonly CityViewDistrictSpec[] = [
     defaultPitch: 0.44,
     defaultDist: 50.0,
     minDist: 24.0,
-    maxDist: 92.0,
+    maxDist: 76.0,
     pickRadiusM: 25.0,
     neighborIds: ['central_plaza', 'casino'],
   },
@@ -16668,7 +16809,7 @@ export const CITY_VIEW_DISTRICTS: readonly CityViewDistrictSpec[] = [
     defaultPitch: 0.50,
     defaultDist: 52.0,
     minDist: 24.0,
-    maxDist: 96.0,
+    maxDist: 82.0,
     pickRadiusM: 22.0,
     neighborIds: ['plaza', 'beach_club'],
   },
@@ -16685,7 +16826,7 @@ export const CITY_VIEW_DISTRICTS: readonly CityViewDistrictSpec[] = [
     defaultPitch: 0.44,
     defaultDist: 56.0,
     minDist: 26.0,
-    maxDist: 96.0,
+    maxDist: 76.0,
     pickRadiusM: 22.0,
     neighborIds: ['plaza', 'north_residence'],
   },
@@ -16702,7 +16843,7 @@ export const CITY_VIEW_DISTRICTS: readonly CityViewDistrictSpec[] = [
     defaultPitch: 0.50,
     defaultDist: 36.0,
     minDist: 20.0,
-    maxDist: 72.0,
+    maxDist: 64.0,
     pickRadiusM: 16.0,
     neighborIds: ['plaza', 'south_residence'],
   },
@@ -16719,7 +16860,7 @@ export const CITY_VIEW_DISTRICTS: readonly CityViewDistrictSpec[] = [
     defaultPitch: 0.44,
     defaultDist: 48.0,
     minDist: 24.0,
-    maxDist: 88.0,
+    maxDist: 74.0,
     pickRadiusM: 22.0,
     neighborIds: ['beach_club', 'south_residence'],
   },
@@ -16736,7 +16877,7 @@ export const CITY_VIEW_DISTRICTS: readonly CityViewDistrictSpec[] = [
     defaultPitch: 0.44,
     defaultDist: 58.0,
     minDist: 26.0,
-    maxDist: 102.0,
+    maxDist: 80.0,
     pickRadiusM: 28.0,
     neighborIds: ['north_residence', 'kai_pantai'],
   },
@@ -16753,7 +16894,7 @@ export const CITY_VIEW_DISTRICTS: readonly CityViewDistrictSpec[] = [
     defaultPitch: 0.46,
     defaultDist: 58.0,
     minDist: 28.0,
-    maxDist: 105.0,
+    maxDist: 82.0,
     pickRadiusM: 26.0,
     neighborIds: ['beach_club', 'casino'],
   },
@@ -16770,7 +16911,7 @@ export const CITY_VIEW_DISTRICTS: readonly CityViewDistrictSpec[] = [
     defaultPitch: 0.46,
     defaultDist: 58.0,
     minDist: 28.0,
-    maxDist: 105.0,
+    maxDist: 82.0,
     pickRadiusM: 26.0,
     neighborIds: ['tennis', 'kai_pantai'],
   },

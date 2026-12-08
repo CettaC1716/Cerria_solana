@@ -9,6 +9,8 @@ import {
   Building2,
   CalendarDays,
   Check,
+  ChevronLeft,
+  ChevronRight,
   Coffee,
   Disc3,
   Eye,
@@ -39,6 +41,13 @@ import {
 } from './HarborFishMarketPanel';
 import { GiftItemArtwork, resolveGiftVisualKindFromStoreItem } from './GiftItemArtwork';
 import {
+  getCachedCafeFoodThumbnail,
+  getCachedSpecialGiftThumbnail,
+  renderCafeFoodThumbnailAsync,
+  renderSpecialGiftThumbnailAsync,
+} from './giftAndFood3dThumbnail';
+import { renderFishingGearThumbnailSync } from './fishingGear3dThumbnail';
+import {
   DEFAULT_FALLBACK_SOL_USD,
   SOLANA_CONFIG,
   formatShortSolanaAddress,
@@ -61,12 +70,19 @@ import {
   type WalletPinSessionDurationId,
 } from '../lib/walletPinLock';
 import {
+  readStoreSalesCounts,
+  recordStoreItemSales,
+  selectDynamicHomeShowcase,
+  type StoreItemSalesMap,
+} from '../lib/storefrontHomeCuration';
+import {
   SHOP_BUILDING_FORMS,
   type ShopBuildingFormId,
   type ShopBuildingFormSpec,
 } from '../game/cerriaCityRentalLotsRules';
 import {
   BEACHFRONT_HARBOR_THEME,
+  CENTRAL_PLAZA_THEME,
   buildBeachfrontHarborDepartments,
   buildCentralPlazaDepartments,
   buildWestPlazaDepartments,
@@ -874,12 +890,16 @@ const CatalogItemThumbnail: React.FC<{
   fallbackSecondaryHex: string;
   fallbackAccentHex: string;
   sizeClass?: string;
+  variant?: 'thumb' | 'card';
+  stageBgHex?: string;
 }> = React.memo(({
   item,
   fallbackPrimaryHex,
   fallbackSecondaryHex,
   fallbackAccentHex,
   sizeClass = 'w-12 h-12',
+  variant = 'thumb',
+  stageBgHex,
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const outfitGlbPath =
@@ -899,17 +919,59 @@ const CatalogItemThumbnail: React.FC<{
     !item.previewImageUrl && !outfitGlbPath && !motionItemId && !furnitureId
       ? (item.previewScooterKind ?? null)
       : null;
+  const giftKind =
+    !item.previewImageUrl && !outfitGlbPath && !motionItemId && !furnitureId && !scooterKind
+      ? (item.previewGiftKind ?? null)
+      : null;
+  const cafeFoodId =
+    !item.previewImageUrl &&
+    !outfitGlbPath &&
+    !motionItemId &&
+    !furnitureId &&
+    !scooterKind &&
+    !giftKind
+      ? (item.previewCafeFoodId ?? null)
+      : null;
+  const isFishingGearArchetype =
+    item.archetype3d === 'fishing_rod' ||
+    item.archetype3d === 'fishing_reel' ||
+    item.archetype3d === 'fishing_lure' ||
+    item.archetype3d === 'fishing_cooler' ||
+    item.archetype3d === 'fishing_sonar';
+  const fishingGearId =
+    !item.previewImageUrl &&
+    !outfitGlbPath &&
+    !motionItemId &&
+    !furnitureId &&
+    !scooterKind &&
+    !giftKind &&
+    !cafeFoodId &&
+    isFishingGearArchetype
+      ? (item.linkedInventoryItemId || item.id)
+      : null;
+  const isFishingRod = item.archetype3d === 'fishing_rod';
 
   const [glbThumbUrl, setGlbThumbUrl] = useState<string | null>(() => {
     if (outfitGlbPath) return getCachedWardrobeItemThumbnail(outfitGlbPath);
     if (motionItemId) return getCachedMotionSilhouetteThumbnail(motionItemId);
     if (furnitureId) return getCachedFurniturePortraitUrl(furnitureId) || null;
     if (scooterKind) return getCachedScooterPortraitUrl(scooterKind);
+    if (giftKind) return getCachedSpecialGiftThumbnail(giftKind);
+    if (cafeFoodId) return getCachedCafeFoodThumbnail(cafeFoodId);
+    if (fishingGearId) return renderFishingGearThumbnailSync(fishingGearId, isFishingRod);
     return null;
   });
 
   useEffect(() => {
-    if (!outfitGlbPath && !motionItemId && !furnitureId && !scooterKind) {
+    if (
+      !outfitGlbPath &&
+      !motionItemId &&
+      !furnitureId &&
+      !scooterKind &&
+      !giftKind &&
+      !cafeFoodId &&
+      !fishingGearId
+    ) {
       setGlbThumbUrl(null);
       return;
     }
@@ -921,7 +983,13 @@ const CatalogItemThumbnail: React.FC<{
           ? getCachedFurniturePortraitUrl(furnitureId) || null
           : scooterKind
             ? getCachedScooterPortraitUrl(scooterKind)
-            : null;
+            : giftKind
+              ? getCachedSpecialGiftThumbnail(giftKind)
+              : cafeFoodId
+                ? getCachedCafeFoodThumbnail(cafeFoodId)
+                : fishingGearId
+                  ? renderFishingGearThumbnailSync(fishingGearId, isFishingRod)
+                  : null;
     if (cached) {
       setGlbThumbUrl(cached);
       return;
@@ -943,7 +1011,11 @@ const CatalogItemThumbnail: React.FC<{
               ? renderFurniturePortraitUrlAsync(furnitureId).then((u) => u || null)
               : scooterKind
                 ? renderScooterPortraitUrlAsync(scooterKind)
-                : Promise.resolve(null);
+                : giftKind
+                  ? renderSpecialGiftThumbnailAsync(giftKind)
+                  : cafeFoodId
+                    ? renderCafeFoodThumbnailAsync(cafeFoodId)
+                    : Promise.resolve(null);
         void renderPromise.then((url) => {
           if (!cancelled && url) {
             setGlbThumbUrl(url);
@@ -975,13 +1047,24 @@ const CatalogItemThumbnail: React.FC<{
       cancelled = true;
       if (deferTimer) window.clearTimeout(deferTimer);
     };
-  }, [outfitGlbPath, motionItemId, furnitureId, scooterKind]);
+  }, [
+    outfitGlbPath,
+    motionItemId,
+    furnitureId,
+    scooterKind,
+    giftKind,
+    cafeFoodId,
+    fishingGearId,
+    isFishingRod,
+  ]);
 
   const portraitSrc = useMemo(() => {
     if (item.previewImageUrl) return item.previewImageUrl;
     if (glbThumbUrl) return glbThumbUrl;
     return '';
   }, [item.previewImageUrl, glbThumbUrl]);
+
+  const isCardVariant = variant === 'card';
 
   if (portraitSrc) {
     const isBeautyThumb =
@@ -991,9 +1074,17 @@ const CatalogItemThumbnail: React.FC<{
     return (
       <div
         ref={containerRef}
-        className={`${sizeClass} rounded-xl overflow-hidden ${
-          isBeautyThumb || isMotionThumb ? 'bg-[#FAF6F0]' : 'bg-[#F3ECE1]'
-        } border border-black/10 flex items-center justify-center shrink-0`}
+        className={`${sizeClass} ${
+          isCardVariant
+            ? ''
+            : 'rounded-xl border border-black/10'
+        } overflow-hidden flex items-center justify-center shrink-0`}
+        style={{
+          backgroundColor:
+            isBeautyThumb || isMotionThumb
+              ? '#FFFDFC'
+              : (stageBgHex ?? (isCardVariant ? '#F5EDE2' : '#F3ECE1')),
+        }}
       >
         <img
           src={portraitSrc}
@@ -1002,8 +1093,12 @@ const CatalogItemThumbnail: React.FC<{
             item.previewImageUrl && !isBeautyThumb && !isOutfitThumb && !isMotionThumb
               ? 'object-cover'
               : isMotionThumb
-                ? 'object-contain p-0.5'
-                : 'object-contain p-1'
+                ? isCardVariant
+                  ? 'object-contain p-1.5'
+                  : 'object-contain p-0.5'
+                : isCardVariant
+                  ? 'object-contain p-2 transition-transform duration-200 group-hover:scale-[1.04]'
+                  : 'object-contain p-1'
           } ${item.previewThumbFlipY ? 'scale-y-[-1]' : ''}`}
         />
       </div>
@@ -1015,12 +1110,17 @@ const CatalogItemThumbnail: React.FC<{
     return (
       <div
         ref={containerRef}
-        className={`${sizeClass} rounded-xl bg-[#F7F1E7] border border-black/10 flex items-center justify-center shrink-0 overflow-hidden`}
+        className={`${sizeClass} ${
+          isCardVariant ? '' : 'rounded-xl border border-black/10'
+        } flex items-center justify-center shrink-0 overflow-hidden`}
+        style={{ backgroundColor: stageBgHex ?? '#F7F1E7' }}
       >
         <GiftItemArtwork
           kind={giftVisualKind}
           uid={`store_${item.id}`}
-          className="w-[82%] h-[82%] drop-shadow-[0_2px_4px_rgba(35,24,18,0.18)]"
+          className={`${
+            isCardVariant ? 'w-[72%] h-[72%] transition-transform duration-200 group-hover:scale-[1.05]' : 'w-[82%] h-[82%]'
+          } drop-shadow-[0_2px_4px_rgba(35,24,18,0.18)]`}
         />
       </div>
     );
@@ -1028,13 +1128,17 @@ const CatalogItemThumbnail: React.FC<{
 
   const col = item.colorVariants[0];
   return (
-    <div ref={containerRef} className="shrink-0 flex items-center justify-center">
+    <div
+      ref={containerRef}
+      className={`${isCardVariant ? sizeClass : ''} shrink-0 flex items-center justify-center`}
+      style={isCardVariant ? { backgroundColor: stageBgHex ?? '#F5EDE2' } : undefined}
+    >
       <ProductArchetypeArtwork
         archetype={item.archetype3d}
         primaryHex={col?.primaryHex ?? fallbackPrimaryHex}
         secondaryHex={col?.secondaryHex ?? fallbackSecondaryHex}
         accentHex={col?.accentHex ?? fallbackAccentHex}
-        sizeClass={sizeClass}
+        sizeClass={isCardVariant ? 'w-24 h-24' : sizeClass}
       />
     </div>
   );
@@ -1150,6 +1254,7 @@ export const ShopStorefrontTabletModal: React.FC<ShopStorefrontTabletModalProps>
   const searchInputRef = useRef<HTMLInputElement | null>(null);
   const [filterOpen, setFilterOpen] = useState<boolean>(false);
   const filterPopoverRef = useRef<HTMLDivElement | null>(null);
+  const quickChoiceStripRef = useRef<HTMLDivElement | null>(null);
   const [genderFilter, setGenderFilter] = useState<'all' | 'male' | 'female'>('all');
   const [ownershipFilter, setOwnershipFilter] = useState<'all' | 'owned' | 'unowned'>('all');
   const [priceSort, setPriceSort] = useState<'default' | 'low_to_high' | 'high_to_low'>('default');
@@ -1195,6 +1300,13 @@ export const ShopStorefrontTabletModal: React.FC<ShopStorefrontTabletModalProps>
     (isBeachfrontHarborHub && initialHarborDepartment)
       ? 'shop'
       : 'home',
+  );
+  const [shopBrowseView, setShopBrowseView] = useState<'grid' | 'detail'>('grid');
+  const [storeSalesCounts, setStoreSalesCounts] = useState<StoreItemSalesMap>(() =>
+    readStoreSalesCounts(),
+  );
+  const [homeRotationSeed, setHomeRotationSeed] = useState<number>(
+    () => ((Date.now() ^ Math.floor(Math.random() * 0x7fffffff)) >>> 0) || 1,
   );
   const [atelierDropNowMs, setAtelierDropNowMs] = useState<number>(() => Date.now());
   // Pause the background 3D city world while the fullscreen storefront tablet is open so
@@ -1422,6 +1534,7 @@ export const ShopStorefrontTabletModal: React.FC<ShopStorefrontTabletModalProps>
       const firstItem = westPlazaDepts[initialWestPlazaDepartment]?.items[0];
       if (firstItem) setSelectedItemId(firstItem.id);
       setActiveSubGroupFilter('All');
+      setShopBrowseView('grid');
       setActiveTab('shop');
     }
   }, [isWestPlazaHub, initialWestPlazaDepartment, westPlazaDepts]);
@@ -1431,6 +1544,7 @@ export const ShopStorefrontTabletModal: React.FC<ShopStorefrontTabletModalProps>
       const firstItem = beachfrontHarborDepts[initialHarborDepartment]?.items[0];
       if (firstItem) setSelectedItemId(firstItem.id);
       setActiveSubGroupFilter('All');
+      setShopBrowseView('grid');
       setActiveTab('shop');
     }
   }, [isBeachfrontHarborHub, initialHarborDepartment, beachfrontHarborDepts]);
@@ -1645,7 +1759,9 @@ export const ShopStorefrontTabletModal: React.FC<ShopStorefrontTabletModalProps>
 
   const theme = isBeachfrontHarborHub
     ? BEACHFRONT_HARBOR_THEME
-    : SHOP_BUILDING_THEMES[buildingFormId] ?? SHOP_BUILDING_THEMES.brick_rooftop_deck;
+    : isCentralPlazaHub
+      ? CENTRAL_PLAZA_THEME
+      : SHOP_BUILDING_THEMES[buildingFormId] ?? SHOP_BUILDING_THEMES.brick_rooftop_deck;
   const formSpec = SHOP_BUILDING_FORMS[buildingFormId];
 
   // Allow owner to toggle between Owner Studio and Visitor View-Only preview;
@@ -1666,6 +1782,13 @@ export const ShopStorefrontTabletModal: React.FC<ShopStorefrontTabletModalProps>
   const [selectedItemId, setSelectedItemId] = useState<string>(
     () => displayItems[0]?.id ?? config.items[0]?.id ?? '',
   );
+  useEffect(() => {
+    if (shopBrowseView !== 'detail') return;
+    const strip = quickChoiceStripRef.current;
+    if (!strip) return;
+    const activeBtn = strip.querySelector<HTMLElement>('[data-quick-choice-active="true"]');
+    activeBtn?.scrollIntoView({ behavior: 'smooth', inline: 'nearest', block: 'nearest' });
+  }, [shopBrowseView, selectedItemId]);
   const [selectedColorByItemId, setSelectedColorByItemId] = useState<Record<string, string>>({});
   const [selectedTierByItemId, setSelectedTierByItemId] = useState<Record<string, string>>({});
   const [quantity, setQuantity] = useState<number>(1);
@@ -2427,6 +2550,7 @@ export const ShopStorefrontTabletModal: React.FC<ShopStorefrontTabletModalProps>
     setActiveSubGroupFilter('All');
     setSelectedItemId(itemId);
     setQuantity(1);
+    setShopBrowseView('detail');
     setActiveTab('shop');
   };
 
@@ -2615,6 +2739,9 @@ export const ShopStorefrontTabletModal: React.FC<ShopStorefrontTabletModalProps>
         ],
         grossCercoin: totalLinePriceCercoin,
       });
+      setStoreSalesCounts((prev) =>
+        recordStoreItemSales([{ itemId: activeItem.id, quantity }], prev),
+      );
       return {
         ok: true,
         message: `${activeItem.title} is now in your Wardrobe & My Things.`,
@@ -2651,6 +2778,9 @@ export const ShopStorefrontTabletModal: React.FC<ShopStorefrontTabletModalProps>
         };
       }
       soundEngine.playUiSuccess();
+      setStoreSalesCounts((prev) =>
+        recordStoreItemSales([{ itemId: activeItem.id, quantity }], prev),
+      );
       return {
         ok: true,
         message: `${activeItem.title} is now in your Wardrobe & My Things.`,
@@ -2742,6 +2872,11 @@ export const ShopStorefrontTabletModal: React.FC<ShopStorefrontTabletModalProps>
       });
     }
     const purchasedQty = totalBagCount;
+    const purchasedEntries = detailedBagLines.map((l) => ({
+      itemId: l.item.id,
+      quantity: l.quantity,
+    }));
+    setStoreSalesCounts((prev) => recordStoreItemSales(purchasedEntries, prev));
     setBagItems([]);
     return {
       ok: true,
@@ -2751,35 +2886,38 @@ export const ShopStorefrontTabletModal: React.FC<ShopStorefrontTabletModalProps>
     };
   };
 
-  const bestsellerItems = useMemo(() => {
-    if (isWestPlazaHub) {
-      return [
-        westPlazaDepts.outfits.items[0],
-        westPlazaDepts.vehicles.items[0],
-        westPlazaDepts.apartments.items[0],
-        westPlazaDepts.furniture.items[0],
-      ].filter((it): it is StoreCatalogItem => Boolean(it));
-    }
-    if (isCentralPlazaHub) {
-      return [
-        centralPlazaDepts.glow.items[0],
-        centralPlazaDepts.bites_sips.items[0],
-        centralPlazaDepts.red_studio.items[0],
-        centralPlazaDepts.bites_sips.items[6] ?? centralPlazaDepts.bites_sips.items[1],
-      ].filter((it): it is StoreCatalogItem => Boolean(it));
-    }
-    if (isBeachfrontHarborHub) {
-      const paidBeachwear = beachfrontHarborDepts.beachwear.items.filter(
-        (it) => storeItemUnitPrice(it) > 0,
-      );
-      return [
-        beachfrontHarborDepts.fishing_gear.items[0],
-        beachfrontHarborDepts.beach_bar.items[0],
-        paidBeachwear[0] ?? beachfrontHarborDepts.beach_bar.items[3],
-        beachfrontHarborDepts.fishing_gear.items[4] ?? beachfrontHarborDepts.fishing_gear.items[1],
-      ].filter((it): it is StoreCatalogItem => Boolean(it));
-    }
-    return displayItems.slice(0, 4);
+  const dynamicHomeShowcase = useMemo(() => {
+    const departmentBuckets: StoreCatalogItem[][] = isWestPlazaHub
+      ? [
+          westPlazaDepts.outfits.items,
+          westPlazaDepts.vehicles.items,
+          westPlazaDepts.apartments.items,
+          westPlazaDepts.furniture.items,
+          westPlazaDepts.shop_buildings.items,
+        ]
+      : isCentralPlazaHub
+        ? [
+            centralPlazaDepts.glow.items,
+            centralPlazaDepts.bites_sips.items,
+            centralPlazaDepts.red_studio.items,
+          ]
+        : isBeachfrontHarborHub
+          ? [
+              beachfrontHarborDepts.fishing_gear.items,
+              beachfrontHarborDepts.beachwear.items,
+              beachfrontHarborDepts.beach_bar.items,
+            ]
+          : [displayItems];
+
+    return selectDynamicHomeShowcase({
+      departmentBuckets,
+      getUnitPrice: storeItemUnitPrice,
+      isOwned: isStoreItemOwned,
+      salesCounts: storeSalesCounts,
+      rotationSeed: homeRotationSeed,
+      bestsellerCount: 4,
+      featuredCount: 4,
+    });
   }, [
     isWestPlazaHub,
     isCentralPlazaHub,
@@ -2788,46 +2926,14 @@ export const ShopStorefrontTabletModal: React.FC<ShopStorefrontTabletModalProps>
     centralPlazaDepts,
     beachfrontHarborDepts,
     displayItems,
+    isStoreItemOwned,
+    storeSalesCounts,
+    homeRotationSeed,
   ]);
 
-  const featuredItems = useMemo(() => {
-    if (isWestPlazaHub) {
-      return [
-        westPlazaDepts.shop_buildings.items[0],
-        westPlazaDepts.outfits.items[1],
-        westPlazaDepts.vehicles.items[1],
-        westPlazaDepts.furniture.items[3] ?? westPlazaDepts.furniture.items[1],
-      ].filter((it): it is StoreCatalogItem => Boolean(it));
-    }
-    if (isCentralPlazaHub) {
-      return [
-        centralPlazaDepts.glow.items[1] ?? centralPlazaDepts.glow.items[0],
-        centralPlazaDepts.bites_sips.items[3] ?? centralPlazaDepts.bites_sips.items[1],
-        centralPlazaDepts.red_studio.items[1] ?? centralPlazaDepts.red_studio.items[0],
-        centralPlazaDepts.bites_sips.items[10] ?? centralPlazaDepts.bites_sips.items[4],
-      ].filter((it): it is StoreCatalogItem => Boolean(it));
-    }
-    if (isBeachfrontHarborHub) {
-      const paidBeachwear = beachfrontHarborDepts.beachwear.items.filter(
-        (it) => storeItemUnitPrice(it) > 0,
-      );
-      return [
-        beachfrontHarborDepts.beach_bar.items[1] ?? beachfrontHarborDepts.beach_bar.items[0],
-        paidBeachwear[1] ?? paidBeachwear[0] ?? beachfrontHarborDepts.fishing_gear.items[1],
-        beachfrontHarborDepts.fishing_gear.items[2] ?? beachfrontHarborDepts.fishing_gear.items[0],
-        beachfrontHarborDepts.beach_bar.items[2] ?? beachfrontHarborDepts.beach_bar.items[0],
-      ].filter((it): it is StoreCatalogItem => Boolean(it));
-    }
-    return displayItems.length > 4 ? displayItems.slice(2, 6) : displayItems.slice(0, 4);
-  }, [
-    isWestPlazaHub,
-    isCentralPlazaHub,
-    isBeachfrontHarborHub,
-    westPlazaDepts,
-    centralPlazaDepts,
-    beachfrontHarborDepts,
-    displayItems,
-  ]);
+  const homeHeroItem = dynamicHomeShowcase.heroItem;
+  const bestsellerItems = dynamicHomeShowcase.bestsellers;
+  const featuredItems = dynamicHomeShowcase.featured;
 
   const activeShopBuildingFormSpec = formSpec;
 
@@ -2935,6 +3041,13 @@ export const ShopStorefrontTabletModal: React.FC<ShopStorefrontTabletModalProps>
               onClick={() => {
                 soundEngine.playUiClick();
                 if (
+                  activeTab === 'shop' &&
+                  isDistrictHub &&
+                  !isHarborFishMarketView &&
+                  shopBrowseView === 'detail'
+                ) {
+                  setShopBrowseView('grid');
+                } else if (
                   activeTab === 'shop' ||
                   (isDistrictHub && (activeTab === 'bag' || activeTab === 'atelier_drop'))
                 ) {
@@ -3026,9 +3139,11 @@ export const ShopStorefrontTabletModal: React.FC<ShopStorefrontTabletModalProps>
                       onClick={() => {
                         soundEngine.playUiTabSwitch(1);
                         setActiveWestPlazaDept(dept.id);
+                        setActiveSubGroupFilter('All');
                         const firstItem = westPlazaDepts[dept.id].items[0];
                         if (firstItem) setSelectedItemId(firstItem.id);
                         setQuantity(1);
+                        setShopBrowseView('grid');
                         setActiveTab('shop');
                       }}
                       className={`px-3.5 py-2 rounded-full text-xs font-bold flex items-center gap-1.5 transition-[transform,opacity,background-color,color] duration-150 active:scale-[0.97] cursor-pointer whitespace-nowrap shrink-0 ${
@@ -3066,6 +3181,7 @@ export const ShopStorefrontTabletModal: React.FC<ShopStorefrontTabletModalProps>
                           const firstItem = centralPlazaDepts[dept.id].items[0];
                           if (firstItem) setSelectedItemId(firstItem.id);
                           setQuantity(1);
+                          setShopBrowseView('grid');
                           setActiveTab('shop');
                         }}
                         className={`px-4 py-2 rounded-full text-xs font-bold flex items-center gap-1.5 transition-[transform,opacity,background-color,color] duration-150 active:scale-[0.97] cursor-pointer whitespace-nowrap shrink-0 ${
@@ -3105,6 +3221,7 @@ export const ShopStorefrontTabletModal: React.FC<ShopStorefrontTabletModalProps>
                             const firstItem = beachfrontHarborDepts[dept.id].items[0];
                             if (firstItem) setSelectedItemId(firstItem.id);
                             setQuantity(1);
+                            setShopBrowseView('grid');
                             setActiveTab('shop');
                           }}
                           className={`px-3.5 py-2 rounded-full text-xs font-bold flex items-center gap-1.5 transition-[transform,opacity,background-color,color] duration-150 active:scale-[0.97] cursor-pointer whitespace-nowrap shrink-0 ${
@@ -3217,8 +3334,11 @@ export const ShopStorefrontTabletModal: React.FC<ShopStorefrontTabletModalProps>
                   onChange={(e) => {
                     const val = e.target.value;
                     setSearchQuery(val);
-                    if (activeTab === 'home' && val.trim().length > 0) {
-                      setActiveTab('shop');
+                    if (val.trim().length > 0) {
+                      setShopBrowseView('grid');
+                      if (activeTab === 'home') {
+                        setActiveTab('shop');
+                      }
                     }
                   }}
                   placeholder="Search items..."
@@ -4112,10 +4232,10 @@ export const ShopStorefrontTabletModal: React.FC<ShopStorefrontTabletModalProps>
                       <button
                         type="button"
                         onClick={() => {
-                          const target = bestsellerItems[0] ?? displayItems[0];
-                          if (target) {
-                            handleOpenProductInShop(target.id);
-                          }
+                          soundEngine.playUiClick();
+                          setActiveSubGroupFilter('All');
+                          setShopBrowseView('grid');
+                          setActiveTab('shop');
                         }}
                         className="px-4 py-2 rounded-full text-xs font-bold text-white inline-flex items-center gap-1.5 shadow-sm hover:opacity-95 transition-opacity cursor-pointer"
                         style={{ backgroundColor: theme.accentHex }}
@@ -4126,15 +4246,27 @@ export const ShopStorefrontTabletModal: React.FC<ShopStorefrontTabletModalProps>
                     </div>
                   </div>
 
-                  {(bestsellerItems[0] ?? displayItems[0]) && (
-                    <CatalogItemThumbnail
-                      item={bestsellerItems[0] ?? displayItems[0]}
-                      fallbackPrimaryHex={theme.accentHex}
-                      fallbackSecondaryHex={theme.darkButtonHex}
-                      fallbackAccentHex={theme.accentHex}
-                      sizeClass="w-18 h-18"
-                    />
-                  )}
+                  {(homeHeroItem ?? bestsellerItems[0] ?? displayItems[0]) && (() => {
+                    const spotlightItem = homeHeroItem ?? bestsellerItems[0] ?? displayItems[0];
+                    if (!spotlightItem) return null;
+                    return (
+                      <button
+                        type="button"
+                        onClick={() => handleOpenProductInShop(spotlightItem.id)}
+                        title={`Inspect ${spotlightItem.title}`}
+                        className="shrink-0 rounded-2xl hover:scale-[1.03] active:scale-[0.98] transition-transform cursor-pointer focus-visible:outline-none focus-visible:ring-2"
+                      >
+                        <CatalogItemThumbnail
+                          item={spotlightItem}
+                          fallbackPrimaryHex={theme.accentHex}
+                          fallbackSecondaryHex={theme.darkButtonHex}
+                          fallbackAccentHex={theme.accentHex}
+                          sizeClass="w-18 h-18"
+                          stageBgHex={theme.stageBgHex}
+                        />
+                      </button>
+                    );
+                  })()}
                 </div>
 
                 {/* 2. Our Bestsellers (4-column Grid) */}
@@ -4155,7 +4287,10 @@ export const ShopStorefrontTabletModal: React.FC<ShopStorefrontTabletModalProps>
                     <button
                       type="button"
                       onClick={() => {
-                        if (bestsellerItems[0]) handleOpenProductInShop(bestsellerItems[0].id);
+                        soundEngine.playUiClick();
+                        setActiveSubGroupFilter('All');
+                        setShopBrowseView('grid');
+                        setActiveTab('shop');
                       }}
                       className="text-[11px] font-bold tracking-wider uppercase hover:underline cursor-pointer"
                       style={{ color: theme.accentHex }}
@@ -4183,6 +4318,7 @@ export const ShopStorefrontTabletModal: React.FC<ShopStorefrontTabletModalProps>
                             fallbackSecondaryHex={theme.darkButtonHex}
                             fallbackAccentHex={theme.accentHex}
                             sizeClass="w-12 h-12"
+                            stageBgHex={theme.stageBgHex}
                           />
                           <p className="mt-2 text-xs font-bold truncate w-full">{item.title}</p>
                           <p
@@ -4205,25 +4341,41 @@ export const ShopStorefrontTabletModal: React.FC<ShopStorefrontTabletModalProps>
                     borderColor: theme.borderHex,
                   }}
                 >
-                  <div className="flex items-center justify-between">
+                  <div className="flex items-center justify-between gap-2">
                     <span
                       className="text-[11px] font-extrabold tracking-[0.16em] uppercase"
                       style={{ color: theme.mutedTextHex }}
                     >
                       FEATURED GOODS
                     </span>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        if (featuredItems[0]) {
-                          handleOpenProductInShop(featuredItems[0].id);
-                        }
-                      }}
-                      className="text-[11px] font-bold tracking-wider uppercase hover:underline cursor-pointer"
-                      style={{ color: theme.accentHex }}
-                    >
-                      SHOP NOW →
-                    </button>
+                    <div className="flex items-center gap-3">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          soundEngine.playUiClick();
+                          setHomeRotationSeed((prev) => ((prev + 1013904223) >>> 0) || 1);
+                        }}
+                        className="inline-flex items-center gap-1 text-[11px] font-bold hover:opacity-80 transition-opacity cursor-pointer"
+                        style={{ color: theme.mutedTextHex }}
+                        title="Refresh curated picks"
+                      >
+                        <RotateCcw className="w-3 h-3" aria-hidden="true" />
+                        <span>Refresh</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          soundEngine.playUiClick();
+                          setActiveSubGroupFilter('All');
+                          setShopBrowseView('grid');
+                          setActiveTab('shop');
+                        }}
+                        className="text-[11px] font-bold tracking-wider uppercase hover:underline cursor-pointer"
+                        style={{ color: theme.accentHex }}
+                      >
+                        SHOP NOW →
+                      </button>
+                    </div>
                   </div>
 
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
@@ -4245,6 +4397,7 @@ export const ShopStorefrontTabletModal: React.FC<ShopStorefrontTabletModalProps>
                             fallbackSecondaryHex={theme.darkButtonHex}
                             fallbackAccentHex={theme.accentHex}
                             sizeClass="w-12 h-12"
+                            stageBgHex={theme.stageBgHex}
                           />
                           <p className="mt-2 text-xs font-bold truncate w-full">{item.title}</p>
                           <p
@@ -4559,6 +4712,8 @@ export const ShopStorefrontTabletModal: React.FC<ShopStorefrontTabletModalProps>
                       onSelectStoreItem={(storeItemId) => {
                         soundEngine.playUiClick();
                         setSelectedItemId(storeItemId);
+                        setQuantity(1);
+                        setShopBrowseView('detail');
                       }}
                     />
                   </div>
@@ -4706,247 +4861,305 @@ export const ShopStorefrontTabletModal: React.FC<ShopStorefrontTabletModalProps>
                   </div>
                 ) : (
                 <>
-                {/* Breadcrumb & Vault Stock Count */}
-                <div className="flex items-center justify-between gap-2 pb-2 min-h-[36px] shrink-0">
-                  {isDistrictHub ? (
-                    <div className="flex items-center gap-2 min-w-0 overflow-x-auto no-scrollbar">
-                      <span
-                        className="text-[11px] font-bold tracking-[0.16em] uppercase whitespace-nowrap shrink-0"
-                        style={{ color: theme.mutedTextHex }}
-                      >
-                        {activeDistrictDept.storeTitle.toUpperCase()} ({displayItems.length})
-                      </span>
-                      {availableSubGroups.length > 0 && (
-                        <div className="flex items-center gap-1 shrink-0">
-                          {availableSubGroups.map((group) => {
-                            const selected = activeSubGroupFilter === group;
-                            return (
-                              <button
-                                key={group}
-                                type="button"
-                                onClick={() => {
-                                  soundEngine.playUiClick();
-                                  setActiveSubGroupFilter(group);
-                                  const nextList =
-                                    group === 'All'
-                                      ? rawDeptItems
-                                      : rawDeptItems.filter((it) => it.subGroupLabel === group);
-                                  if (nextList[0]) {
-                                    setSelectedItemId(nextList[0].id);
-                                    setQuantity(1);
-                                  }
-                                }}
-                                className="px-2.5 py-0.5 rounded-full text-[10px] font-bold border transition-colors cursor-pointer whitespace-nowrap shrink-0"
-                                style={{
-                                  backgroundColor: selected ? theme.activeNavPillHex : '#FFFFFF',
-                                  borderColor: selected ? theme.activeNavPillHex : theme.borderHex,
-                                  color: selected ? '#FFFFFF' : theme.primaryTextHex,
-                                }}
-                              >
-                                {group}
-                              </button>
-                            );
-                          })}
-                        </div>
-                      )}
-                    </div>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        soundEngine.playUiClick();
-                        setActiveTab('catalog');
-                      }}
-                      className="text-[11px] font-bold tracking-[0.16em] uppercase hover:underline cursor-pointer"
-                      style={{ color: theme.mutedTextHex }}
-                    >
-                      ← ALL COLLECTION ({displayItems.length})
-                    </button>
-                  )}
-
-                  {/* Filter Icon & Popover (Men/Women, Owned with green check, Price Range) */}
-                  <div ref={filterPopoverRef} className="relative flex items-center gap-2 text-xs">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        soundEngine.playUiClick();
-                        setFilterOpen((v) => !v);
-                      }}
-                      className="px-3 py-1.5 rounded-full border text-[11px] font-bold flex items-center gap-1.5 transition-all cursor-pointer hover:opacity-90"
-                      style={{
-                        backgroundColor:
-                          filterOpen || activeFilterCount > 0 ? theme.activeNavPillHex : '#FFFFFF',
-                        borderColor:
-                          filterOpen || activeFilterCount > 0
-                            ? theme.activeNavPillHex
-                            : theme.borderHex,
-                        color:
-                          filterOpen || activeFilterCount > 0 ? '#FFFFFF' : theme.primaryTextHex,
-                      }}
-                      title="Filter items by Men/Women, Owned, and Price"
-                    >
-                      <SlidersHorizontal className="w-3.5 h-3.5" aria-hidden="true" />
-                      <span>Filter</span>
-                      {activeFilterCount > 0 && (
-                        <span className="ml-0.5 px-1.5 py-0.2 rounded-full bg-white/25 text-[10px] font-extrabold tabular-nums">
-                          {activeFilterCount}
-                        </span>
-                      )}
-                    </button>
-
-                    {filterOpen && (
-                      <div
-                        className="absolute right-0 top-full mt-2 w-[285px] sm:w-[310px] rounded-2xl border p-3.5 shadow-[0_18px_42px_rgba(35,24,18,0.16)] z-30 space-y-3"
+                {/* Header Row: Grid Breadcrumb + Filters OR Detail Back-to-Catalog + Stepper */}
+                <div className="flex items-center justify-between gap-2 pb-2.5 border-b min-h-[42px] shrink-0" style={{ borderColor: theme.borderHex }}>
+                  {shopBrowseView === 'detail' && activeItem ? (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          soundEngine.playUiClick();
+                          setShopBrowseView('grid');
+                        }}
+                        className="px-3.5 py-1.5 rounded-full border text-[11px] font-bold flex items-center gap-1.5 bg-white hover:bg-[#FAF6F0] transition-colors cursor-pointer whitespace-nowrap shrink-0"
                         style={{
-                          backgroundColor: '#FFFDF9',
                           borderColor: theme.borderHex,
                           color: theme.primaryTextHex,
                         }}
                       >
-                        <div className="flex items-center justify-between pb-1.5 border-b" style={{ borderColor: theme.borderHex }}>
-                          <span className="text-[11px] font-extrabold tracking-[0.14em] uppercase">
-                            Filter Products
-                          </span>
-                        </div>
+                        <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span>
+                          Back to {activeDistrictDept.storeTitle} ({displayItems.length})
+                        </span>
+                      </button>
 
-                        {/* Gender Filter: Men / Women */}
-                        <div className="space-y-1.5">
-                          <p
-                            className="text-[10px] font-extrabold tracking-[0.14em] uppercase"
-                            style={{ color: theme.mutedTextHex }}
-                          >
-                            Men / Women
-                          </p>
-                          <div className="grid grid-cols-3 gap-1.5">
-                            {(
-                              [
-                                { id: 'all', label: 'All' },
-                                { id: 'male', label: 'Men' },
-                                { id: 'female', label: 'Women' },
-                              ] as const
-                            ).map((opt) => {
-                              const selected = genderFilter === opt.id;
-                              return (
-                                <button
-                                  key={opt.id}
-                                  type="button"
-                                  onClick={() => {
-                                    soundEngine.playUiClick();
-                                    setGenderFilter(opt.id);
-                                  }}
-                                  className="py-1.5 px-2 rounded-xl border text-[11px] font-bold transition-all cursor-pointer"
-                                  style={{
-                                    backgroundColor: selected ? theme.darkButtonHex : '#FFFFFF',
-                                    borderColor: selected ? theme.darkButtonHex : theme.borderHex,
-                                    color: selected ? '#FFFFFF' : theme.primaryTextHex,
-                                  }}
-                                >
-                                  {opt.label}
-                                </button>
-                              );
-                            })}
+                      {displayItems.length > 1 && (() => {
+                        const currentIndex = Math.max(
+                          0,
+                          displayItems.findIndex((it) => it.id === activeItem.id),
+                        );
+                        const goToOffset = (delta: number) => {
+                          soundEngine.playUiClick();
+                          const nextIdx =
+                            (currentIndex + delta + displayItems.length) % displayItems.length;
+                          const nextItem = displayItems[nextIdx];
+                          if (nextItem) {
+                            setSelectedItemId(nextItem.id);
+                            setQuantity(1);
+                          }
+                        };
+                        return (
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => goToOffset(-1)}
+                              className="w-7 h-7 rounded-full border bg-white hover:bg-[#FAF6F0] flex items-center justify-center transition-colors cursor-pointer"
+                              style={{ borderColor: theme.borderHex, color: theme.primaryTextHex }}
+                              aria-label="Previous product"
+                              title="Previous product"
+                            >
+                              <ChevronLeft className="w-3.5 h-3.5" aria-hidden="true" />
+                            </button>
+                            <span
+                              className="text-[11px] font-bold tabular-nums px-1.5"
+                              style={{ color: theme.mutedTextHex }}
+                            >
+                              {currentIndex + 1} / {displayItems.length}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => goToOffset(1)}
+                              className="w-7 h-7 rounded-full border bg-white hover:bg-[#FAF6F0] flex items-center justify-center transition-colors cursor-pointer"
+                              style={{ borderColor: theme.borderHex, color: theme.primaryTextHex }}
+                              aria-label="Next product"
+                              title="Next product"
+                            >
+                              <ChevronRight className="w-3.5 h-3.5" aria-hidden="true" />
+                            </button>
                           </div>
-                        </div>
-
-                        {/* Ownership Filter */}
-                        <div className="space-y-1.5">
-                          <p
-                            className="text-[10px] font-extrabold tracking-[0.14em] uppercase"
-                            style={{ color: theme.mutedTextHex }}
-                          >
-                            Ownership Status
-                          </p>
-                          <div className="grid grid-cols-3 gap-1.5">
-                            {(
-                              [
-                                { id: 'all', label: 'All' },
-                                { id: 'owned', label: 'Owned' },
-                                { id: 'unowned', label: 'Shop Only' },
-                              ] as const
-                            ).map((opt) => {
-                              const selected = ownershipFilter === opt.id;
-                              const isOwnedBtn = opt.id === 'owned';
+                        );
+                      })()}
+                    </>
+                  ) : (
+                    <>
+                      <div className="flex items-center gap-2 min-w-0 overflow-x-auto no-scrollbar">
+                        <span
+                          className="text-[11px] font-bold tracking-[0.16em] uppercase whitespace-nowrap shrink-0"
+                          style={{ color: theme.mutedTextHex }}
+                        >
+                          {activeDistrictDept.storeTitle.toUpperCase()} ({displayItems.length})
+                        </span>
+                        {availableSubGroups.length > 0 && (
+                          <div className="flex items-center gap-1 shrink-0">
+                            {availableSubGroups.map((group) => {
+                              const selected = activeSubGroupFilter === group;
                               return (
                                 <button
-                                  key={opt.id}
+                                  key={group}
                                   type="button"
                                   onClick={() => {
                                     soundEngine.playUiClick();
-                                    setOwnershipFilter(opt.id);
+                                    setActiveSubGroupFilter(group);
+                                    const nextList =
+                                      group === 'All'
+                                        ? rawDeptItems
+                                        : rawDeptItems.filter((it) => it.subGroupLabel === group);
+                                    if (nextList[0]) {
+                                      setSelectedItemId(nextList[0].id);
+                                      setQuantity(1);
+                                    }
+                                    setShopBrowseView('grid');
                                   }}
-                                  className="py-1.5 px-2 rounded-xl border text-[11px] font-bold flex items-center justify-center gap-1 transition-all cursor-pointer"
-                                  style={{
-                                    backgroundColor: selected
-                                      ? isOwnedBtn
-                                        ? '#16A34A'
-                                        : theme.darkButtonHex
-                                      : '#FFFFFF',
-                                    borderColor: selected
-                                      ? isOwnedBtn
-                                        ? '#16A34A'
-                                        : theme.darkButtonHex
-                                      : theme.borderHex,
-                                    color: selected ? '#FFFFFF' : theme.primaryTextHex,
-                                  }}
-                                >
-                                  {isOwnedBtn && (
-                                    <Check
-                                      className="w-3 h-3 stroke-[3]"
-                                      style={{ color: selected ? '#FFFFFF' : '#16A34A' }}
-                                    />
-                                  )}
-                                  <span>{opt.label}</span>
-                                </button>
-                              );
-                            })}
-                          </div>
-                        </div>
-
-                        {/* Price Sort */}
-                        <div className="space-y-1.5">
-                          <p
-                            className="text-[10px] font-extrabold tracking-[0.14em] uppercase"
-                            style={{ color: theme.mutedTextHex }}
-                          >
-                            Price
-                          </p>
-                          <div className="grid grid-cols-2 gap-1.5">
-                            {(
-                              [
-                                { id: 'low_to_high', label: 'Low to High' },
-                                { id: 'high_to_low', label: 'High to Low' },
-                              ] as const
-                            ).map((opt) => {
-                              const selected = priceSort === opt.id;
-                              return (
-                                <button
-                                  key={opt.id}
-                                  type="button"
-                                  onClick={() => {
-                                    soundEngine.playUiClick();
-                                    setPriceSort((prev) => (prev === opt.id ? 'default' : opt.id));
-                                  }}
-                                  className="py-1.5 px-2 rounded-xl border text-[11px] font-bold transition-all cursor-pointer"
+                                  className="px-2.5 py-0.5 rounded-full text-[10px] font-bold border transition-colors cursor-pointer whitespace-nowrap shrink-0"
                                   style={{
                                     backgroundColor: selected ? theme.activeNavPillHex : '#FFFFFF',
-                                    borderColor: selected
-                                      ? theme.activeNavPillHex
-                                      : theme.borderHex,
+                                    borderColor: selected ? theme.activeNavPillHex : theme.borderHex,
                                     color: selected ? '#FFFFFF' : theme.primaryTextHex,
                                   }}
                                 >
-                                  {opt.label}
+                                  {group}
                                 </button>
                               );
                             })}
                           </div>
-                        </div>
+                        )}
                       </div>
-                    )}
-                  </div>
+
+                      {/* Filter Icon & Popover (Men/Women, Owned with green check, Price Range) */}
+                      <div ref={filterPopoverRef} className="relative flex items-center gap-2 text-xs shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            soundEngine.playUiClick();
+                            setFilterOpen((v) => !v);
+                          }}
+                          className="px-3 py-1.5 rounded-full border text-[11px] font-bold flex items-center gap-1.5 transition-all cursor-pointer hover:opacity-90"
+                          style={{
+                            backgroundColor:
+                              filterOpen || activeFilterCount > 0 ? theme.activeNavPillHex : '#FFFFFF',
+                            borderColor:
+                              filterOpen || activeFilterCount > 0
+                                ? theme.activeNavPillHex
+                                : theme.borderHex,
+                            color:
+                              filterOpen || activeFilterCount > 0 ? '#FFFFFF' : theme.primaryTextHex,
+                          }}
+                          title="Filter items by Men/Women, Owned, and Price"
+                        >
+                          <SlidersHorizontal className="w-3.5 h-3.5" aria-hidden="true" />
+                          <span>Filter</span>
+                          {activeFilterCount > 0 && (
+                            <span className="ml-0.5 px-1.5 py-0.2 rounded-full bg-white/25 text-[10px] font-extrabold tabular-nums">
+                              {activeFilterCount}
+                            </span>
+                          )}
+                        </button>
+
+                        {filterOpen && (
+                          <div
+                            className="absolute right-0 top-full mt-2 w-[285px] sm:w-[310px] rounded-2xl border p-3.5 shadow-[0_18px_42px_rgba(35,24,18,0.16)] z-30 space-y-3"
+                            style={{
+                              backgroundColor: '#FFFDF9',
+                              borderColor: theme.borderHex,
+                              color: theme.primaryTextHex,
+                            }}
+                          >
+                            <div className="flex items-center justify-between pb-1.5 border-b" style={{ borderColor: theme.borderHex }}>
+                              <span className="text-[11px] font-extrabold tracking-[0.14em] uppercase">
+                                Filter Products
+                              </span>
+                            </div>
+
+                            {/* Gender Filter: Men / Women */}
+                            <div className="space-y-1.5">
+                              <p
+                                className="text-[10px] font-extrabold tracking-[0.14em] uppercase"
+                                style={{ color: theme.mutedTextHex }}
+                              >
+                                Men / Women
+                              </p>
+                              <div className="grid grid-cols-3 gap-1.5">
+                                {(
+                                  [
+                                    { id: 'all', label: 'All' },
+                                    { id: 'male', label: 'Men' },
+                                    { id: 'female', label: 'Women' },
+                                  ] as const
+                                ).map((opt) => {
+                                  const selected = genderFilter === opt.id;
+                                  return (
+                                    <button
+                                      key={opt.id}
+                                      type="button"
+                                      onClick={() => {
+                                        soundEngine.playUiClick();
+                                        setGenderFilter(opt.id);
+                                      }}
+                                      className="py-1.5 px-2 rounded-xl border text-[11px] font-bold transition-all cursor-pointer"
+                                      style={{
+                                        backgroundColor: selected ? theme.darkButtonHex : '#FFFFFF',
+                                        borderColor: selected ? theme.darkButtonHex : theme.borderHex,
+                                        color: selected ? '#FFFFFF' : theme.primaryTextHex,
+                                      }}
+                                    >
+                                      {opt.label}
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                            </div>
+
+                            {/* Ownership Filter */}
+                            <div className="space-y-1.5">
+                              <p
+                                className="text-[10px] font-extrabold tracking-[0.14em] uppercase"
+                                style={{ color: theme.mutedTextHex }}
+                              >
+                                Ownership Status
+                              </p>
+                              <div className="grid grid-cols-3 gap-1.5">
+                                {(
+                                  [
+                                    { id: 'all', label: 'All' },
+                                    { id: 'owned', label: 'Owned' },
+                                    { id: 'unowned', label: 'Shop Only' },
+                                  ] as const
+                                ).map((opt) => {
+                                  const selected = ownershipFilter === opt.id;
+                                  const isOwnedBtn = opt.id === 'owned';
+                                  return (
+                                    <button
+                                      key={opt.id}
+                                      type="button"
+                                      onClick={() => {
+                                        soundEngine.playUiClick();
+                                        setOwnershipFilter(opt.id);
+                                      }}
+                                      className="py-1.5 px-2 rounded-xl border text-[11px] font-bold flex items-center justify-center gap-1 transition-all cursor-pointer"
+                                      style={{
+                                        backgroundColor: selected
+                                          ? isOwnedBtn
+                                            ? '#16A34A'
+                                            : theme.darkButtonHex
+                                          : '#FFFFFF',
+                                        borderColor: selected
+                                          ? isOwnedBtn
+                                            ? '#16A34A'
+                                            : theme.darkButtonHex
+                                          : theme.borderHex,
+                                        color: selected ? '#FFFFFF' : theme.primaryTextHex,
+                                      }}
+                                    >
+                                      {isOwnedBtn && (
+                                        <Check
+                                          className="w-3 h-3 stroke-[3]"
+                                          style={{ color: selected ? '#FFFFFF' : '#16A34A' }}
+                                        />
+                                      )}
+                                      <span>{opt.label}</span>
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                            </div>
+
+                            {/* Price Sort */}
+                            <div className="space-y-1.5">
+                              <p
+                                className="text-[10px] font-extrabold tracking-[0.14em] uppercase"
+                                style={{ color: theme.mutedTextHex }}
+                              >
+                                Price
+                              </p>
+                              <div className="grid grid-cols-2 gap-1.5">
+                                {(
+                                  [
+                                    { id: 'low_to_high', label: 'Low to High' },
+                                    { id: 'high_to_low', label: 'High to Low' },
+                                  ] as const
+                                ).map((opt) => {
+                                  const selected = priceSort === opt.id;
+                                  return (
+                                    <button
+                                      key={opt.id}
+                                      type="button"
+                                      onClick={() => {
+                                        soundEngine.playUiClick();
+                                        setPriceSort((prev) => (prev === opt.id ? 'default' : opt.id));
+                                      }}
+                                      className="py-1.5 px-2 rounded-xl border text-[11px] font-bold transition-all cursor-pointer"
+                                      style={{
+                                        backgroundColor: selected ? theme.activeNavPillHex : '#FFFFFF',
+                                        borderColor: selected
+                                          ? theme.activeNavPillHex
+                                          : theme.borderHex,
+                                        color: selected ? '#FFFFFF' : theme.primaryTextHex,
+                                      }}
+                                    >
+                                      {opt.label}
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    </>
+                  )}
                 </div>
 
-                {!activeItem ? (
+                {displayItems.length === 0 ? (
                   <div className="flex-1 flex flex-col items-center justify-center py-12 text-center space-y-3">
                     <p
                       className="text-xl font-bold"
@@ -4970,385 +5183,573 @@ export const ShopStorefrontTabletModal: React.FC<ShopStorefrontTabletModalProps>
                       Reset Filters
                     </button>
                   </div>
-                ) : (
-                  <>
-                {/* Center Product Split: Left 3D Turntable Stage | Right Purchase Configurator */}
-                <div className="grid grid-cols-1 md:grid-cols-12 gap-6 items-stretch my-auto md:h-[315px] shrink-0">
-                  {/* Left: Interactive 3D Product Turntable Stage */}
-                  <div className="md:col-span-5 flex flex-col relative">
-                    {is3dStageMounted ? (
-                      <ShopProduct3DTurntable
-                        archetype={activeItem.archetype3d}
-                        primaryHex={activeColor?.primaryHex ?? theme.accentHex}
-                        secondaryHex={activeColor?.secondaryHex ?? theme.darkButtonHex}
-                        accentHex={activeColor?.accentHex ?? theme.accentHex}
-                        stageBgHex={theme.stageBgHex}
-                        previewGlbPath={activeItem.previewGlbPath}
-                        previewFurnitureId={activeItem.previewFurnitureId}
-                        previewScooterKind={activeItem.previewScooterKind}
-                        previewCafeFoodId={activeItem.previewCafeFoodId}
-                        previewGiftKind={activeItem.previewGiftKind}
-                        previewMotionItemId={
-                          activeItem.archetype3d === 'motion_pose'
-                            ? (activeItem.linkedInventoryItemId ?? undefined)
-                            : undefined
-                        }
-                        previewImageUrl={effectivePreviewImageUrl}
-                        previewThumbFlipY={activeItem.previewThumbFlipY}
-                        previewImageAlt={activeItem.title}
-                        previewBeautyWardrobeItem={activeBeautyWardrobeItem}
-                        canTryOnAvatar={Boolean(activeWardrobeItem && isTryOnSupportedDepartment)}
-                        isTryingOnAvatar={isActiveItemTryingOn}
-                        onToggleTryOnAvatar={handleToggleTryOnActiveItem}
-                      />
-                    ) : (
-                      <div
-                        className="w-full h-full min-h-[260px] rounded-[24px] border flex items-center justify-center"
-                        style={{
-                          backgroundColor: theme.stageBgHex,
-                          borderColor: theme.borderHex,
-                        }}
-                      >
-                        <CatalogItemThumbnail
-                          item={activeItem}
-                          fallbackPrimaryHex={activeColor?.primaryHex ?? theme.accentHex}
-                          fallbackSecondaryHex={activeColor?.secondaryHex ?? theme.darkButtonHex}
-                          fallbackAccentHex={activeColor?.accentHex ?? theme.accentHex}
-                          sizeClass="w-36 h-36"
-                        />
-                      </div>
-                    )}
-                    {isStoreItemOwned(activeItem) && (
-                      <div
-                        className="absolute top-3 right-3 px-2.5 py-1 rounded-full bg-[#16A34A] text-white text-[10px] font-extrabold tracking-wide uppercase flex items-center gap-1 shadow-sm pointer-events-none"
-                        title="Item already owned in your Wardrobe / Bag"
-                      >
-                        <Check className="w-3 h-3 stroke-[3]" aria-hidden="true" />
-                        <span>Owned</span>
+                ) : shopBrowseView === 'grid' || !activeItem ? (
+                  /* --------------------------------------------------------- */
+                  /* MODE 1: VISUAL CATALOG GRID (BROWSE AT A GLANCE)          */
+                  /* --------------------------------------------------------- */
+                  <div className="flex-1 min-h-0 overflow-y-auto pt-3 pr-1 pb-1">
+                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-3.5 content-start">
+                      {displayItems.slice(0, visibleStripCount).map((item) => {
+                        const itemOwned = isStoreItemOwned(item);
+                        const itemCurrency = storeItemCurrency(item);
+                        const itemUnitPrice =
+                          itemCurrency === 'CERCOIN'
+                            ? Math.max(0, item.basePriceCercoin ?? 0)
+                            : Math.max(0, item.basePriceRespite ?? 0);
+                        const priceText =
+                          itemUnitPrice === 0
+                            ? 'FREE WEAR'
+                            : `${itemUnitPrice.toLocaleString()} ${itemCurrency === 'CERCOIN' ? 'CerCoins' : 'RESPITE'}`;
+
+                        return (
+                          <button
+                            key={item.id}
+                            type="button"
+                            onClick={() => {
+                              soundEngine.playUiClick();
+                              setSelectedItemId(item.id);
+                              setQuantity(1);
+                              setShopBrowseView('detail');
+                            }}
+                            className="group relative rounded-2xl border bg-white overflow-hidden flex flex-col text-left transition-[transform,box-shadow,border-color] duration-150 hover:-translate-y-0.5 hover:shadow-[0_10px_24px_rgba(35,24,18,0.09)] cursor-pointer focus-visible:outline-none focus-visible:ring-2"
+                            style={{
+                              borderColor: theme.borderHex,
+                            }}
+                          >
+                            {/* Large Visual Product Stage */}
+                            <div
+                              className="relative w-full aspect-[4/3] overflow-hidden shrink-0"
+                              style={{ backgroundColor: theme.stageBgHex }}
+                            >
+                              <CatalogItemThumbnail
+                                item={item}
+                                fallbackPrimaryHex={theme.accentHex}
+                                fallbackSecondaryHex={theme.darkButtonHex}
+                                fallbackAccentHex={theme.accentHex}
+                                sizeClass="w-full h-full"
+                                variant="card"
+                                stageBgHex={theme.stageBgHex}
+                              />
+                              {itemOwned && (
+                                <span
+                                  className="absolute top-2 right-2 px-2 py-0.5 rounded-full bg-[#16A34A] text-white text-[9.5px] font-extrabold tracking-wide uppercase flex items-center gap-1 shadow-sm pointer-events-none"
+                                  title="Owned"
+                                >
+                                  <Check className="w-2.5 h-2.5 stroke-[3.2]" aria-hidden="true" />
+                                  <span>Owned</span>
+                                </span>
+                              )}
+                            </div>
+
+                            {/* Readable Title & Price Footer */}
+                            <div className="p-3 flex flex-col flex-1 justify-between gap-2 min-w-0">
+                              <div className="min-w-0">
+                                <p
+                                  className="text-[10px] font-semibold tracking-wide truncate"
+                                  style={{ color: theme.mutedTextHex }}
+                                >
+                                  {item.subGroupLabel || item.categoryLabel}
+                                </p>
+                                <h3
+                                  className="mt-0.5 text-[13.5px] font-bold leading-snug line-clamp-2 min-h-[36px]"
+                                  style={{ color: theme.primaryTextHex }}
+                                >
+                                  {item.title}
+                                </h3>
+                              </div>
+
+                              <div
+                                className="flex items-center justify-between gap-1.5 pt-2 border-t"
+                                style={{ borderColor: theme.borderHex }}
+                              >
+                                <span
+                                  className="text-[12.5px] font-extrabold tabular-nums truncate"
+                                  style={{
+                                    color: itemUnitPrice === 0 ? '#16A34A' : theme.accentHex,
+                                  }}
+                                >
+                                  {priceText}
+                                </span>
+                                <span
+                                  className="text-[10.5px] font-bold opacity-60 group-hover:opacity-100 transition-opacity whitespace-nowrap shrink-0"
+                                  style={{ color: theme.mutedTextHex }}
+                                >
+                                  3D →
+                                </span>
+                              </div>
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    {displayItems.length > visibleStripCount && (
+                      <div className="mt-4 flex justify-center">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            soundEngine.playUiClick();
+                            setVisibleStripCount((c) => c + 48);
+                          }}
+                          className="px-5 py-2.5 rounded-full border bg-white hover:bg-[#FAF6F0] text-xs font-bold transition-colors cursor-pointer"
+                          style={{
+                            borderColor: theme.borderHex,
+                            color: theme.accentHex,
+                          }}
+                        >
+                          Load more ({displayItems.length - visibleStripCount} remaining)
+                        </button>
                       </div>
                     )}
                   </div>
-
-                  {/* Right: Product Details, Specs / Variants & Checkout */}
-                  <div className="md:col-span-7 md:h-[315px] flex flex-col justify-between space-y-2 min-w-0 overflow-hidden">
-                    <div className="min-w-0">
-                      <p
-                        className="text-[11px] font-extrabold tracking-[0.18em] uppercase truncate"
-                        style={{ color: theme.accentHex }}
-                      >
-                        {isDistrictHub
-                          ? activeItem.categoryLabel
-                          : `${activeItem.categoryLabel} · ${(activeColor?.label ?? 'STANDARD').toUpperCase()}`}
-                      </p>
-
-                      <div className="mt-1 flex items-center gap-2 min-w-0">
-                        <h2
-                          className="text-2xl sm:text-[32px] font-bold leading-tight truncate"
-                          style={{ fontFamily: "'Playfair Display', Georgia, serif" }}
-                        >
-                          {activeItem.title}
-                        </h2>
-                        {/* Duplicate checkmark removed for clean UI */}
+                ) : (
+                  /* --------------------------------------------------------- */
+                  /* MODE 2: SPACIOUS 3D PRODUCT DETAIL VIEW + QUICK CHOICE    */
+                  /* --------------------------------------------------------- */
+                  <div className="flex-1 min-h-0 flex flex-col justify-between gap-3 pt-2.5">
+                    <div className="grid grid-cols-1 md:grid-cols-12 gap-5 items-stretch flex-1 min-h-0">
+                      {/* Left: Interactive 3D Product Turntable Stage */}
+                      <div className="md:col-span-5 flex flex-col relative min-h-[245px] h-full">
+                        {is3dStageMounted ? (
+                          <ShopProduct3DTurntable
+                            archetype={activeItem.archetype3d}
+                            primaryHex={activeColor?.primaryHex ?? theme.accentHex}
+                            secondaryHex={activeColor?.secondaryHex ?? theme.darkButtonHex}
+                            accentHex={activeColor?.accentHex ?? theme.accentHex}
+                            stageBgHex={theme.stageBgHex}
+                            previewGlbPath={activeItem.previewGlbPath}
+                            previewFurnitureId={activeItem.previewFurnitureId}
+                            previewScooterKind={activeItem.previewScooterKind}
+                            previewCafeFoodId={activeItem.previewCafeFoodId}
+                            previewGiftKind={activeItem.previewGiftKind}
+                            previewMotionItemId={
+                              activeItem.archetype3d === 'motion_pose'
+                                ? (activeItem.linkedInventoryItemId ?? undefined)
+                                : undefined
+                            }
+                            previewImageUrl={effectivePreviewImageUrl}
+                            previewThumbFlipY={activeItem.previewThumbFlipY}
+                            previewImageAlt={activeItem.title}
+                            previewBeautyWardrobeItem={activeBeautyWardrobeItem}
+                            canTryOnAvatar={Boolean(activeWardrobeItem && isTryOnSupportedDepartment)}
+                            isTryingOnAvatar={isActiveItemTryingOn}
+                            onToggleTryOnAvatar={handleToggleTryOnActiveItem}
+                          />
+                        ) : (
+                          <div
+                            className="w-full h-full min-h-[245px] rounded-[24px] border flex items-center justify-center"
+                            style={{
+                              backgroundColor: theme.stageBgHex,
+                              borderColor: theme.borderHex,
+                            }}
+                          >
+                            <CatalogItemThumbnail
+                              item={activeItem}
+                              fallbackPrimaryHex={activeColor?.primaryHex ?? theme.accentHex}
+                              fallbackSecondaryHex={activeColor?.secondaryHex ?? theme.darkButtonHex}
+                              fallbackAccentHex={activeColor?.accentHex ?? theme.accentHex}
+                              sizeClass="w-36 h-36"
+                            />
+                          </div>
+                        )}
+                        {isStoreItemOwned(activeItem) && (
+                          <div
+                            className="absolute top-3 right-3 px-2.5 py-1 rounded-full bg-[#16A34A] text-white text-[10px] font-extrabold tracking-wide uppercase flex items-center gap-1 shadow-sm pointer-events-none"
+                            title="Item already owned in your Wardrobe / Bag"
+                          >
+                            <Check className="w-3 h-3 stroke-[3]" aria-hidden="true" />
+                            <span>Owned</span>
+                          </div>
+                        )}
                       </div>
 
-                      <p
-                        className="mt-1 text-xl sm:text-2xl font-extrabold tabular-nums"
-                        style={{
-                          color: activeUnitPrice === 0 ? '#16A34A' : theme.accentHex,
-                        }}
-                      >
-                        {activeUnitPrice === 0
-                          ? 'FREE WEAR'
-                          : `${activeTotalLinePrice.toLocaleString()} ${activeItemCurrency === 'CERCOIN' ? 'CerCoins' : 'RESPITE'}`}
-                      </p>
-                      {activeUnitPrice > 0 && activeItemCurrency === 'RESPITE' && (
-                        <p
-                          className="text-[11px] font-semibold tabular-nums"
-                          style={{ color: theme.mutedTextHex }}
-                        >
-                          ≈ ${respiteToUsd(activeTotalLinePrice).toFixed(2)} USD ·{' '}
-                          {respiteToSol(activeTotalLinePrice, effectiveSolUsd).toFixed(4)} SOL
-                          {' '}· {networkLabel}
-                        </p>
-                      )}
+                      {/* Right: Spacious Product Details, Specs & Purchase Controls */}
+                      <div className="md:col-span-7 flex flex-col justify-between gap-2.5 min-w-0 overflow-y-auto no-scrollbar py-0.5">
+                        <div className="min-w-0 space-y-1.5">
+                          <p
+                            className="text-[11px] font-extrabold tracking-[0.16em] uppercase truncate"
+                            style={{ color: theme.accentHex }}
+                          >
+                            {isDistrictHub
+                              ? activeItem.categoryLabel
+                              : `${activeItem.categoryLabel} · ${(activeColor?.label ?? 'STANDARD').toUpperCase()}`}
+                          </p>
 
-                      <p
-                        className="mt-1.5 text-xs sm:text-[13px] leading-relaxed line-clamp-2 h-[38px] overflow-hidden"
-                        style={{ color: theme.mutedTextHex }}
-                      >
-                        {activeItem.description}
-                      </p>
-                    </div>
+                          <h2
+                            className="text-2xl sm:text-[28px] font-bold leading-[1.16] line-clamp-2"
+                            style={{
+                              fontFamily: "'Playfair Display', Georgia, serif",
+                              textWrap: 'balance',
+                            }}
+                          >
+                            {activeItem.title}
+                          </h2>
 
-                    {/* District Plaza Hubs: Clean real product specs (no irrelevant color/size selectors) */}
-                    {isDistrictHub &&
-                      activeItem.previewSpecs &&
-                      activeItem.previewSpecs.length > 0 && (
-                        <div className="grid grid-cols-2 gap-2 pt-0.5">
-                          {activeItem.previewSpecs.slice(0, 4).map((spec) => (
-                            <div
-                              key={spec.label}
-                              className="rounded-xl border px-3 py-1.5"
+                          <div>
+                            <p
+                              className="text-xl sm:text-2xl font-extrabold tabular-nums"
                               style={{
-                                backgroundColor: '#FFFFFF',
-                                borderColor: theme.borderHex,
+                                color: activeUnitPrice === 0 ? '#16A34A' : theme.accentHex,
                               }}
                             >
+                              {activeUnitPrice === 0
+                                ? 'FREE WEAR'
+                                : `${activeTotalLinePrice.toLocaleString()} ${activeItemCurrency === 'CERCOIN' ? 'CerCoins' : 'RESPITE'}`}
+                            </p>
+                            {activeUnitPrice > 0 && activeItemCurrency === 'RESPITE' && (
                               <p
-                                className="text-[10px] font-bold tracking-[0.12em] uppercase"
+                                className="text-[11px] font-semibold tabular-nums mt-0.5"
                                 style={{ color: theme.mutedTextHex }}
                               >
-                                {spec.label}
+                                ≈ ${respiteToUsd(activeTotalLinePrice).toFixed(2)} USD ·{' '}
+                                {respiteToSol(activeTotalLinePrice, effectiveSolUsd).toFixed(4)} SOL
+                                {' '}· {networkLabel}
                               </p>
-                              <p className="mt-0.5 text-xs font-bold truncate">{spec.value}</p>
+                            )}
+                          </div>
+
+                          <p
+                            className="pt-0.5 text-[13px] leading-relaxed line-clamp-2"
+                            style={{ color: theme.mutedTextHex }}
+                          >
+                            {activeItem.description}
+                          </p>
+                        </div>
+
+                        {/* District Plaza Hubs: Clean 2x2 Real Product Specs */}
+                        {isDistrictHub &&
+                          activeItem.previewSpecs &&
+                          activeItem.previewSpecs.length > 0 && (
+                            <div className="grid grid-cols-2 gap-2">
+                              {activeItem.previewSpecs.slice(0, 4).map((spec) => (
+                                <div
+                                  key={spec.label}
+                                  className="rounded-xl border px-3 py-2"
+                                  style={{
+                                    backgroundColor: '#FFFFFF',
+                                    borderColor: theme.borderHex,
+                                  }}
+                                >
+                                  <p
+                                    className="text-[10px] font-bold tracking-[0.12em] uppercase"
+                                    style={{ color: theme.mutedTextHex }}
+                                  >
+                                    {spec.label}
+                                  </p>
+                                  <p className="mt-0.5 text-xs font-bold truncate">{spec.value}</p>
+                                </div>
+                              ))}
                             </div>
-                          ))}
-                        </div>
-                      )}
+                          )}
 
-                    {/* Real-Time Color Variants (player-owned custom storefronts only) */}
-                    {!isDistrictHub && activeItem.colorVariants.length > 1 && (
-                      <div className="space-y-1.5 pt-1">
-                        <p className="text-[11px] font-bold tracking-wider uppercase">
-                          <span style={{ color: theme.mutedTextHex }}>COLOR VARIANT: </span>
-                          <span>{activeColor?.label}</span>
-                        </p>
-                        <div className="flex flex-wrap gap-1.5">
-                          {activeItem.colorVariants.map((variant) => {
-                            const isSelected = activeColor?.id === variant.id;
-                            return (
-                              <button
-                                key={variant.id}
-                                type="button"
-                                onClick={() => {
-                                  soundEngine.playUiClick();
-                                  setSelectedColorByItemId((prev) => ({
-                                    ...prev,
-                                    [activeItem.id]: variant.id,
-                                  }));
-                                }}
-                                className="px-3 py-1.5 rounded-full text-xs font-semibold flex items-center gap-2 border transition-all cursor-pointer"
-                                style={{
-                                  backgroundColor: '#FFFFFF',
-                                  borderColor: isSelected
-                                    ? theme.primaryTextHex
-                                    : theme.borderHex,
-                                  boxShadow: isSelected
-                                    ? `0 0 0 1.5px ${theme.primaryTextHex}`
-                                    : 'none',
-                                }}
-                              >
-                                <span
-                                  className="w-3 h-3 rounded-full border border-black/15 shrink-0"
-                                  style={{ backgroundColor: variant.primaryHex }}
-                                />
-                                <span>{variant.label}</span>
-                              </button>
-                            );
-                          })}
-                        </div>
-                      </div>
-                    )}
+                        {/* Real-Time Color Variants (player-owned custom storefronts only) */}
+                        {!isDistrictHub && activeItem.colorVariants.length > 1 && (
+                          <div className="space-y-1.5">
+                            <p className="text-[11px] font-bold tracking-wider uppercase">
+                              <span style={{ color: theme.mutedTextHex }}>COLOR VARIANT: </span>
+                              <span>{activeColor?.label}</span>
+                            </p>
+                            <div className="flex flex-wrap gap-1.5">
+                              {activeItem.colorVariants.map((variant) => {
+                                const isSelected = activeColor?.id === variant.id;
+                                return (
+                                  <button
+                                    key={variant.id}
+                                    type="button"
+                                    onClick={() => {
+                                      soundEngine.playUiClick();
+                                      setSelectedColorByItemId((prev) => ({
+                                        ...prev,
+                                        [activeItem.id]: variant.id,
+                                      }));
+                                    }}
+                                    className="px-3 py-1.5 rounded-full text-xs font-semibold flex items-center gap-2 border transition-all cursor-pointer"
+                                    style={{
+                                      backgroundColor: '#FFFFFF',
+                                      borderColor: isSelected
+                                        ? theme.primaryTextHex
+                                        : theme.borderHex,
+                                      boxShadow: isSelected
+                                        ? `0 0 0 1.5px ${theme.primaryTextHex}`
+                                        : 'none',
+                                    }}
+                                  >
+                                    <span
+                                      className="w-3 h-3 rounded-full border border-black/15 shrink-0"
+                                      style={{ backgroundColor: variant.primaryHex }}
+                                    />
+                                    <span>{variant.label}</span>
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        )}
 
-                    {/* Size / Package Spec Tiers (player-owned custom storefronts only) */}
-                    {!isDistrictHub && activeItem.optionTiers.length > 1 && (
-                      <div className="grid grid-cols-3 sm:grid-cols-4 gap-2 pt-1">
-                        {activeItem.optionTiers.map((tier) => {
-                          const isSelected = activeTier?.id === tier.id;
-                          return (
+                        {/* Size / Package Spec Tiers (player-owned custom storefronts only) */}
+                        {!isDistrictHub && activeItem.optionTiers.length > 1 && (
+                          <div className="grid grid-cols-3 sm:grid-cols-4 gap-2">
+                            {activeItem.optionTiers.map((tier) => {
+                              const isSelected = activeTier?.id === tier.id;
+                              return (
+                                <button
+                                  key={tier.id}
+                                  type="button"
+                                  onClick={() => {
+                                    soundEngine.playUiClick();
+                                    setSelectedTierByItemId((prev) => ({
+                                      ...prev,
+                                      [activeItem.id]: tier.id,
+                                    }));
+                                  }}
+                                  className="px-2.5 py-2 rounded-xl border text-xs font-bold text-center transition-all cursor-pointer truncate"
+                                  style={{
+                                    backgroundColor: isSelected
+                                      ? theme.darkButtonHex
+                                      : '#FFFFFF',
+                                    borderColor: isSelected
+                                      ? theme.darkButtonHex
+                                      : theme.borderHex,
+                                    color: isSelected ? '#FFFFFF' : theme.primaryTextHex,
+                                  }}
+                                  title={tier.label}
+                                >
+                                  {tier.label}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        )}
+
+                        {/* Purchase CTA or Owned Confirmation */}
+                        {isStoreItemOwned(activeItem) ? (
+                          <div
+                            className="rounded-xl border px-3.5 py-2 flex items-center justify-between gap-2 shrink-0"
+                            style={{
+                              backgroundColor: '#F0FDF4',
+                              borderColor: '#BBF7D0',
+                              color: '#15803D',
+                            }}
+                          >
+                            <div className="flex items-center gap-2 min-w-0">
+                              <Check className="w-4 h-4 stroke-[2.8] shrink-0" aria-hidden="true" />
+                              <span className="text-xs font-bold truncate">
+                                Already owned in your collection
+                              </span>
+                            </div>
                             <button
-                              key={tier.id}
                               type="button"
                               onClick={() => {
                                 soundEngine.playUiClick();
-                                setSelectedTierByItemId((prev) => ({
-                                  ...prev,
-                                  [activeItem.id]: tier.id,
-                                }));
+                                setShopBrowseView('grid');
                               }}
-                              className="px-2.5 py-2 rounded-xl border text-xs font-bold text-center transition-all cursor-pointer truncate"
-                              style={{
-                                backgroundColor: isSelected
-                                  ? theme.darkButtonHex
-                                  : '#FFFFFF',
-                                borderColor: isSelected
-                                  ? theme.darkButtonHex
-                                  : theme.borderHex,
-                                color: isSelected ? '#FFFFFF' : theme.primaryTextHex,
-                              }}
-                              title={tier.label}
+                              className="text-[11px] font-bold underline underline-offset-2 whitespace-nowrap shrink-0 cursor-pointer hover:opacity-80"
                             >
-                              {tier.label}
+                              All items
                             </button>
-                          );
-                        })}
-                      </div>
-                    )}
+                          </div>
+                        ) : (
+                          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+                            <button
+                              type="button"
+                              disabled={activeItem.escrowStockCount <= 0}
+                              onClick={handleAddToBag}
+                              className="flex-1 min-w-[150px] py-2.5 px-4 rounded-full text-xs font-extrabold tracking-wider uppercase text-white shadow-sm hover:opacity-95 active:scale-[0.99] transition-all cursor-pointer disabled:opacity-40 flex items-center justify-center gap-1.5"
+                              style={{
+                                backgroundColor: isActiveItemInBag ? '#16A34A' : theme.accentHex,
+                              }}
+                            >
+                              {isActiveItemInBag ? (
+                                <>
+                                  <Check className="w-3.5 h-3.5 stroke-[3]" aria-hidden="true" />
+                                  <span>ADDED</span>
+                                </>
+                              ) : (
+                                <span>+ ADD TO BAG</span>
+                              )}
+                            </button>
 
-                    {/* Add to Bag + Buy Now (hidden when already owned in regular catalog; preserves row height) */}
-                    {isStoreItemOwned(activeItem) ? (
-                      <div className="h-[44px] shrink-0" aria-hidden="true" />
-                    ) : (
-                      <div className="flex flex-wrap items-center gap-2.5 pt-1 h-[44px] shrink-0">
-                        <button
-                          type="button"
-                          disabled={activeItem.escrowStockCount <= 0}
-                          onClick={handleAddToBag}
-                          className="flex-1 min-w-[150px] py-3 px-4 rounded-full text-xs font-extrabold tracking-wider uppercase text-white shadow-sm hover:opacity-95 active:scale-[0.99] transition-all cursor-pointer disabled:opacity-40 flex items-center justify-center gap-1.5"
-                          style={{
-                            backgroundColor: isActiveItemInBag ? '#16A34A' : theme.accentHex,
-                          }}
-                        >
-                          {isActiveItemInBag ? (
-                            <>
-                              <Check className="w-3.5 h-3.5 stroke-[3]" aria-hidden="true" />
-                              <span>ADDED</span>
-                            </>
-                          ) : (
-                            <span>+ ADD TO BAG</span>
-                          )}
-                        </button>
-
-                        <button
-                          type="button"
-                          disabled={activeItem.escrowStockCount <= 0}
-                          onClick={() => {
-                            soundEngine.playUiClick();
-                            const settlement =
-                              activeItemCurrency === 'RESPITE'
-                                ? computeAtomicSaleSettlement(totalLinePriceRespite)
-                                : null;
-                            setPendingConfirmPurchase({
-                              title: activeItem.title,
-                              subtitle: `${activeColor?.label ?? 'Standard'} · ${activeTier?.label ?? 'Standard'}${quantity > 1 ? ` · Qty ${quantity}` : ''}`,
-                              totalLabel: `${activeTotalLinePrice.toLocaleString()} ${activeItemCurrency === 'CERCOIN' ? 'CerCoins' : 'RESPITE'}`,
-                              requiredRespite:
-                                activeItemCurrency === 'RESPITE'
-                                  ? (settlement?.grossRespite ?? totalLinePriceRespite)
-                                  : 0,
-                              requiredCercoin:
-                                activeItemCurrency === 'CERCOIN' ? totalLinePriceCercoin : 0,
-                              ownerSettledRespite: settlement?.ownerSettledRespite,
-                              cityFeeRespite: settlement?.cityFeeRespite,
-                              onConfirm: handleInstantAtomicBuySingle,
-                            });
-                          }}
-                          className="py-3 px-4 rounded-full text-xs font-extrabold tracking-wider uppercase text-white shadow-sm hover:opacity-95 active:scale-[0.99] transition-all cursor-pointer disabled:opacity-40"
-                          style={{ backgroundColor: theme.darkButtonHex }}
-                          title="Buy now"
-                        >
-                          BUY NOW
-                        </button>
-                      </div>
-                    )}
-
-                    {/* Optional External Promotional / Marketplace Link */}
-                    {!isDistrictHub && activeExternalUrl && (() => {
-                      let safeExternalHref: string | null = null;
-                      try {
-                        const parsed = new URL(activeExternalUrl, window.location.origin);
-                        if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
-                          safeExternalHref = parsed.href;
-                        }
-                      } catch {
-                        safeExternalHref = null;
-                      }
-                      if (!safeExternalHref) return null;
-                      return (
-                      <div className="flex flex-wrap items-center gap-2.5 pt-0.5">
-                        <a
-                          href={safeExternalHref}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          onClick={() => soundEngine.playUiClick()}
-                          className="px-3.5 py-1.5 rounded-full text-[11px] font-extrabold tracking-wider uppercase text-white inline-flex items-center gap-1.5 shadow-sm hover:opacity-95 transition-opacity"
-                          style={{ backgroundColor: theme.externalBadgeHex }}
-                        >
-                          <span>{activeExternalLabel}</span>
-                          <ArrowUpRight className="w-3.5 h-3.5" aria-hidden="true" />
-                        </a>
-                        <span
-                          className="text-[11px] font-medium tabular-nums"
-                          style={{ color: theme.mutedTextHex }}
-                        >
-                          ({activeTotalLinePrice} {activeItemCurrency} · {activeTier?.label})
-                        </span>
-                      </div>
-                      );
-                    })()}
-                  </div>
-                </div>
-
-                {/* Bottom Horizontal Collection Selector Strip */}
-                <div
-                  className="pt-3 mt-3 border-t flex items-center gap-2 overflow-x-auto no-scrollbar h-[104px] shrink-0"
-                  style={{ borderColor: theme.borderHex }}
-                >
-                  {displayItems.slice(0, visibleStripCount).map((item) => {
-                    const isSelected = item.id === activeItem.id;
-                    const itemOwned = isStoreItemOwned(item);
-                    return (
-                      <button
-                        key={item.id}
-                        type="button"
-                        onClick={() => {
-                          soundEngine.playUiClick();
-                          setSelectedItemId(item.id);
-                          setQuantity(1);
-                        }}
-                        className="relative shrink-0 w-[112px] h-[88px] rounded-2xl border p-2 flex flex-col items-center justify-center text-center transition-all cursor-pointer"
-                        style={{
-                          backgroundColor: isSelected ? '#FFFFFF' : theme.cardBgHex,
-                          borderColor: isSelected
-                            ? theme.activeNavPillHex
-                            : theme.borderHex,
-                          boxShadow: isSelected
-                            ? `0 0 0 1.5px ${theme.activeNavPillHex}`
-                            : 'none',
-                        }}
-                      >
-                        {itemOwned && (
-                          <span
-                            className="absolute top-1.5 right-1.5 w-4 h-4 rounded-full bg-[#16A34A] text-white flex items-center justify-center shadow-sm z-10"
-                            title="Owned"
-                          >
-                            <Check className="w-2.5 h-2.5 stroke-[3.2]" aria-hidden="true" />
-                          </span>
+                            <button
+                              type="button"
+                              disabled={activeItem.escrowStockCount <= 0}
+                              onClick={() => {
+                                soundEngine.playUiClick();
+                                const settlement =
+                                  activeItemCurrency === 'RESPITE'
+                                    ? computeAtomicSaleSettlement(totalLinePriceRespite)
+                                    : null;
+                                setPendingConfirmPurchase({
+                                  title: activeItem.title,
+                                  subtitle: `${activeColor?.label ?? 'Standard'} · ${activeTier?.label ?? 'Standard'}${quantity > 1 ? ` · Qty ${quantity}` : ''}`,
+                                  totalLabel: `${activeTotalLinePrice.toLocaleString()} ${activeItemCurrency === 'CERCOIN' ? 'CerCoins' : 'RESPITE'}`,
+                                  requiredRespite:
+                                    activeItemCurrency === 'RESPITE'
+                                      ? (settlement?.grossRespite ?? totalLinePriceRespite)
+                                      : 0,
+                                  requiredCercoin:
+                                    activeItemCurrency === 'CERCOIN' ? totalLinePriceCercoin : 0,
+                                  ownerSettledRespite: settlement?.ownerSettledRespite,
+                                  cityFeeRespite: settlement?.cityFeeRespite,
+                                  onConfirm: handleInstantAtomicBuySingle,
+                                });
+                              }}
+                              className="py-2.5 px-5 rounded-full text-xs font-extrabold tracking-wider uppercase text-white shadow-sm hover:opacity-95 active:scale-[0.99] transition-all cursor-pointer disabled:opacity-40"
+                              style={{ backgroundColor: theme.darkButtonHex }}
+                              title="Buy now"
+                            >
+                              BUY NOW
+                            </button>
+                          </div>
                         )}
-                        <CatalogItemThumbnail
-                          item={item}
-                          fallbackPrimaryHex={theme.accentHex}
-                          fallbackSecondaryHex={theme.darkButtonHex}
-                          fallbackAccentHex={theme.accentHex}
-                          sizeClass="w-10 h-10"
-                        />
-                        <span className="mt-1.5 text-[11px] font-bold truncate w-full">
-                          {item.title}
-                        </span>
-                      </button>
-                    );
-                  })}
-                  {displayItems.length > visibleStripCount && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        soundEngine.playUiClick();
-                        setVisibleStripCount((c) => c + 48);
-                      }}
-                      className="shrink-0 w-[112px] h-[88px] rounded-2xl border border-dashed p-2 flex flex-col items-center justify-center text-center text-[11px] font-bold transition-colors hover:bg-white cursor-pointer"
-                      style={{
-                        borderColor: theme.borderHex,
-                        color: theme.accentHex,
-                      }}
-                    >
-                      <span>+{displayItems.length - visibleStripCount} more</span>
-                      <span className="text-[10px] font-semibold mt-0.5" style={{ color: theme.mutedTextHex }}>
-                        Load next 48
-                      </span>
-                    </button>
-                  )}
-                </div>
-                  </>
+
+                        {/* Optional External Promotional / Marketplace Link */}
+                        {!isDistrictHub && activeExternalUrl && (() => {
+                          let safeExternalHref: string | null = null;
+                          try {
+                            const parsed = new URL(activeExternalUrl, window.location.origin);
+                            if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+                              safeExternalHref = parsed.href;
+                            }
+                          } catch {
+                            safeExternalHref = null;
+                          }
+                          if (!safeExternalHref) return null;
+                          return (
+                            <div className="flex flex-wrap items-center gap-2.5">
+                              <a
+                                href={safeExternalHref}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                onClick={() => soundEngine.playUiClick()}
+                                className="px-3.5 py-1.5 rounded-full text-[11px] font-extrabold tracking-wider uppercase text-white inline-flex items-center gap-1.5 shadow-sm hover:opacity-95 transition-opacity"
+                                style={{ backgroundColor: theme.externalBadgeHex }}
+                              >
+                                <span>{activeExternalLabel}</span>
+                                <ArrowUpRight className="w-3.5 h-3.5" aria-hidden="true" />
+                              </a>
+                              <span
+                                className="text-[11px] font-medium tabular-nums"
+                                style={{ color: theme.mutedTextHex }}
+                              >
+                                ({activeTotalLinePrice} {activeItemCurrency} · {activeTier?.label})
+                              </span>
+                            </div>
+                          );
+                        })()}
+                      </div>
+                    </div>
+
+                    {/* Bottom Quick Choice Strip (Horizontal Cards — Unclipped, Instant Switch) */}
+                    {displayItems.length > 1 && (
+                      <div
+                        className="pt-2.5 border-t shrink-0"
+                        style={{ borderColor: theme.borderHex }}
+                      >
+                        <div
+                          ref={quickChoiceStripRef}
+                          className="flex items-center gap-2.5 overflow-x-auto no-scrollbar px-0.5 py-1"
+                        >
+                          {displayItems.slice(0, visibleStripCount).map((item) => {
+                            const isSelected = item.id === activeItem.id;
+                            const itemOwned = isStoreItemOwned(item);
+                            const itemCurrency = storeItemCurrency(item);
+                            const itemUnitPrice =
+                              itemCurrency === 'CERCOIN'
+                                ? Math.max(0, item.basePriceCercoin ?? 0)
+                                : Math.max(0, item.basePriceRespite ?? 0);
+                            const priceLabel =
+                              itemUnitPrice === 0
+                                ? 'FREE WEAR'
+                                : `${itemUnitPrice.toLocaleString()} ${itemCurrency === 'CERCOIN' ? 'CerCoins' : 'RESPITE'}`;
+
+                            return (
+                              <button
+                                key={item.id}
+                                type="button"
+                                data-quick-choice-active={isSelected ? 'true' : undefined}
+                                onClick={() => {
+                                  soundEngine.playUiClick();
+                                  setSelectedItemId(item.id);
+                                  setQuantity(1);
+                                }}
+                                className={`relative shrink-0 w-[176px] h-[64px] rounded-2xl p-1.5 flex items-center gap-2.5 text-left transition-[transform,box-shadow,border-color,background-color] duration-150 cursor-pointer ${
+                                  isSelected
+                                    ? 'border-2 shadow-[0_4px_14px_rgba(35,24,18,0.09)]'
+                                    : 'border hover:bg-white'
+                                }`}
+                                style={{
+                                  backgroundColor: isSelected ? '#FFFFFF' : theme.cardBgHex,
+                                  borderColor: isSelected
+                                    ? theme.activeNavPillHex
+                                    : theme.borderHex,
+                                }}
+                              >
+                                <div className="relative w-12 h-12 shrink-0">
+                                  <CatalogItemThumbnail
+                                    item={item}
+                                    fallbackPrimaryHex={theme.accentHex}
+                                    fallbackSecondaryHex={theme.darkButtonHex}
+                                    fallbackAccentHex={theme.accentHex}
+                                    sizeClass="w-12 h-12"
+                                    stageBgHex={theme.stageBgHex}
+                                  />
+                                  {itemOwned && (
+                                    <span
+                                      className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-[#16A34A] text-white flex items-center justify-center shadow-sm"
+                                      title="Owned"
+                                    >
+                                      <Check className="w-2.5 h-2.5 stroke-[3.2]" aria-hidden="true" />
+                                    </span>
+                                  )}
+                                </div>
+                                <div className="min-w-0 flex-1 pr-1">
+                                  <p
+                                    className="text-[11.5px] font-bold leading-tight truncate"
+                                    style={{ color: theme.primaryTextHex }}
+                                  >
+                                    {item.title}
+                                  </p>
+                                  <p
+                                    className="mt-1 text-[10.5px] font-extrabold tabular-nums truncate"
+                                    style={{
+                                      color: itemUnitPrice === 0 ? '#16A34A' : theme.accentHex,
+                                    }}
+                                  >
+                                    {priceLabel}
+                                  </p>
+                                </div>
+                              </button>
+                            );
+                          })}
+
+                          {displayItems.length > visibleStripCount && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                soundEngine.playUiClick();
+                                setVisibleStripCount((c) => c + 48);
+                              }}
+                              className="shrink-0 h-[64px] px-4 rounded-2xl border border-dashed bg-white/60 hover:bg-white flex flex-col items-center justify-center text-center transition-colors cursor-pointer"
+                              style={{
+                                borderColor: theme.borderHex,
+                                color: theme.accentHex,
+                              }}
+                            >
+                              <span className="text-[11px] font-extrabold whitespace-nowrap">
+                                +{displayItems.length - visibleStripCount} more
+                              </span>
+                              <span
+                                className="text-[10px] font-semibold mt-0.5 whitespace-nowrap"
+                                style={{ color: theme.mutedTextHex }}
+                              >
+                                Load next 48
+                              </span>
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    )}
+                  </div>
                 )}
                 </>
                 )}

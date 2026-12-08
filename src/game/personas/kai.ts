@@ -188,7 +188,7 @@ export const KAI_PERSONA: NpcPersonaPack = registerNpcPersona({
     ],
     likedItemIds: ['iced_latte', 'croissant', 'muffin'],
     dislikedItemIds: ['donut'],
-    lovedFishZones: ['east_beach'],
+    lovedFishZones: ['east_harbor', 'east_beach'],
     likedCategories: ['fish', 'cafe_food'],
     dislikedCategories: ['fashion_apparel'],
   },

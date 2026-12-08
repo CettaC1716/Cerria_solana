@@ -166,13 +166,34 @@ export interface BoutiqueInventorySpot {
   districtLabel: string;
 }
 
+export type ResidenceInspectorDistrictZone =
+  | 'west_plaza'
+  | 'central_plaza'
+  | 'beach_club'
+  | 'north_residence'
+  | 'south_residence';
+
+export interface ResidenceInspectorDistrictZoneMeta {
+  zoneId: ResidenceInspectorDistrictZone;
+  districtLabel: string;
+  shortTag: string;
+  employerCitizenId: CitizenId;
+  employerNpcId: NpcId;
+  employerName: string;
+  employerRoleLabel: string;
+  targetSummaryLabel: string;
+}
+
 export interface ResidenceInspectorSpot {
   id: string;
   x: number;
   z: number;
+  rotY: number;
+  wallOffsetM: number;
   label: string;
   actionVerb: string;
   taskKind: ResidenceTaskKind;
+  districtZone: ResidenceInspectorDistrictZone;
   districtLabel: string;
 }
 
@@ -257,6 +278,12 @@ export interface ResidenceInspectorJobState {
   kind: 'residence_inspector';
   shiftId: string;
   startedAtMs: number;
+  districtZone: ResidenceInspectorDistrictZone;
+  districtLabel: string;
+  employerCitizenId: CitizenId;
+  employerNpcId: NpcId;
+  employerName: string;
+  employerRoleLabel: string;
   spots: readonly ResidenceInspectorSpot[];
   inspectedSpotIds: readonly string[];
 }
@@ -328,8 +355,8 @@ export const RESIDENCE_INSPECTOR_CLOSENESS_BONUS = 8;
 export const RESIDENCE_INSPECTOR_INTERACT_RADIUS_M = 3.2;
 
 export const SCOOTER_HUB_RETURN_DOCK = {
-  x: -91.2,
-  z: -10.8,
+  x: -100.4,
+  z: -12.8,
   label: 'West Plaza Scooter Hub Dock',
   districtLabel: 'West Plaza · Scooter Hub',
 } as const;
@@ -409,10 +436,10 @@ export const CITIZEN_JOB_CATALOG: readonly CitizenJobCatalogEntry[] = [
     xpReward: HARBOR_SEAFOOD_REWARD_XP,
     bonusSummary: '+20 CB Fresh Catch bonus per fish caught',
     description:
-      'Gather 3 seafood crates or catch fresh fish at the harbor, then deliver to the plaza.',
+      'Pick up the 3 packed cargo crates lined up beside Kai Fish Market (or catch fresh fish), then deliver to the restaurant entrance.',
     stepsSummary: [
-      'Grab 3 harbor crates or fish',
-      'Deliver to Bites & Sips or Cafe',
+      'Pick up 3 side-by-side cargo packs',
+      'Deliver to restaurant entrance door',
       'Sort supply for payout',
     ],
     thumbnailKeys: ['kai_fish_market', 'beachfront_harbor', 'beach_club'],
@@ -475,26 +502,26 @@ export const CITIZEN_JOB_CATALOG: readonly CitizenJobCatalogEntry[] = [
     id: 'boutique_inventory_runner',
     category: 'courier',
     categoryLabel: 'Courier',
-    title: 'Boutique & Cafe Inventory Runner',
-    shortTitle: 'Boutique Inventory',
-    badgeLabel: 'RETAIL RUNNER',
+    title: 'Boutique Packaging & Display Assistant',
+    shortTitle: 'Boutique Packaging',
+    badgeLabel: 'BOUTIQUE STYLE',
     employerCitizenId: 'city_plaza_nadia',
     employerName: 'Nadia',
     employerRole: 'Style Director · Central Boutique',
-    districtLabel: 'West Plaza · Central Boutique · Salon',
+    districtLabel: 'Central Plaza · Boutique · Salon · Pavilion',
     payRangeLabel: '120–175 CB',
     minCerbuck: BOUTIQUE_INVENTORY_BASE_CERBUCK,
     maxCerbuck: BOUTIQUE_INVENTORY_BASE_CERBUCK + BOUTIQUE_INVENTORY_AUDIT_BONUS_CERBUCK + 20,
     xpReward: BOUTIQUE_INVENTORY_REWARD_XP,
     bonusSummary: '+35 CB Merchandising · up to +20 CB Stylist Bonus',
     description:
-      'Pick up stock crates, inspect displays, and style Nadia’s boutique window.',
+      'Help pack gift boxes at the storefront tables and style Nadia’s Central Plaza displays.',
     stepsSummary: [
-      'Collect 2 stock crates',
-      'Inspect 2 storefront displays',
-      'Style 3 showcase items',
+      'Help pack 2 gift tables',
+      'Style 2 front displays',
+      'Match 3 showcase looks',
     ],
-    thumbnailKeys: ['central_park', 'central_plaza', 'glasshouse_cafe'],
+    thumbnailKeys: ['central_plaza', 'central_park', 'glasshouse_cafe'],
     accentColor: 'violet',
   },
   {
@@ -553,26 +580,26 @@ export const CITIZEN_JOB_CATALOG: readonly CitizenJobCatalogEntry[] = [
     id: 'residence_inspector',
     category: 'city_care',
     categoryLabel: 'City Care',
-    title: 'House & Apartment Inspector',
-    shortTitle: 'Residence Inspector',
-    badgeLabel: 'ESTATE CARE',
+    title: 'City Building & Plot Kiosk Inspector',
+    shortTitle: 'City Inspector',
+    badgeLabel: 'CITY INSPECT',
     employerCitizenId: 'npc_hana',
-    employerName: 'Hana',
-    employerRole: 'City Host & Estate Director · West Plaza',
-    districtLabel: 'North & South Residence Plots',
+    employerName: 'Hana / Nadia / Raka',
+    employerRole: 'District Building & Plot Kiosk Care',
+    districtLabel: 'Single District · West / Central / Beach / Kiosks',
     payRangeLabel: '135–175 CB',
     minCerbuck: RESIDENCE_INSPECTOR_REWARD_CERBUCK,
     maxCerbuck: RESIDENCE_INSPECTOR_REWARD_CERBUCK + 40,
     xpReward: RESIDENCE_INSPECTOR_REWARD_XP,
     bonusSummary: 'Up to +10 CB Calibration Bonus per stop',
     description:
-      'Check 4 residential plots and calibrate their home utility panels.',
+      'Calibrate 4 wall-mounted building utility meters in one permanent plaza (West Plaza, Central Plaza, or Beach Club) or repair 4 plot kavling kiosks in a single residence block.',
     stepsSummary: [
-      'Visit 4 residence stops',
+      'Check 4 meters/kiosks in 1 district',
       'Calibrate 3 utility dials',
       'Finish all 4 checks for pay',
     ],
-    thumbnailKeys: ['north_residence', 'south_residence'],
+    thumbnailKeys: ['central_plaza', 'beach_club', 'north_residence'],
     fallbackImageUrl: '/assets/kiosk/glass_modern_exterior.jpg',
     accentColor: 'amber',
   },
@@ -698,43 +725,27 @@ export const CITY_RECYCLE_BIN_SPOTS: readonly CityRecycleBinSpot[] = [
 export const HARBOR_SEAFOOD_SPOT_POOL: readonly HarborSeafoodSpot[] = [
   {
     id: 'harbor_snapper_crate',
-    x: 87.5,
-    z: 58.2,
+    x: 80.1,
+    z: 54.85,
     label: 'Fresh Snapper Crate',
     supplyKind: 'seafood_crate',
-    districtLabel: 'Kai Fish Market Pier',
-  },
-  {
-    id: 'harbor_coconut_basket',
-    x: 82.0,
-    z: 50.0,
-    label: 'Young Coconut Basket',
-    supplyKind: 'coconut_basket',
-    districtLabel: 'Coastal Palm Shore',
+    districtLabel: 'Kai Fish Market Side Bay',
   },
   {
     id: 'harbor_prawn_cooler',
-    x: 78.0,
-    z: 58.0,
+    x: 81.3,
+    z: 54.85,
     label: 'Chilled Prawn Cooler',
     supplyKind: 'ice_cooler',
-    districtLabel: 'Fish Market Boardwalk',
+    districtLabel: 'Kai Fish Market Side Bay',
   },
   {
-    id: 'harbor_pier_catch_crate',
-    x: 82.0,
-    z: 34.0,
-    label: 'Morning Catch Crate',
-    supplyKind: 'seafood_crate',
-    districtLabel: 'Beachfront Harbor Deck',
-  },
-  {
-    id: 'harbor_tropical_basket',
-    x: 82.0,
-    z: 42.0,
-    label: 'Coastal Citrus & Coconut Basket',
+    id: 'harbor_coconut_basket',
+    x: 82.5,
+    z: 54.85,
+    label: 'Young Coconut Basket',
     supplyKind: 'coconut_basket',
-    districtLabel: 'Harbor Promenade',
+    districtLabel: 'Kai Fish Market Side Bay',
   },
 ];
 
@@ -742,16 +753,16 @@ export const HARBOR_SEAFOOD_DROPOFF_TARGETS: readonly HarborDropoffTarget[] = [
   {
     id: 'bites_sips',
     label: 'Bites & Sips Pavilion',
-    districtLabel: 'Central Plaza · Bites & Sips',
-    x: 36.6,
-    z: -1.6,
+    districtLabel: 'Central Plaza · Bites & Sips Entrance',
+    x: 39.2,
+    z: 0.6,
   },
   {
     id: 'glasshouse_cafe',
-    label: 'Glasshouse Cafe Patio',
-    districtLabel: 'West Plaza · Glasshouse Cafe',
-    x: -88.4,
-    z: 18.8,
+    label: 'Glasshouse Cafe',
+    districtLabel: 'West Plaza · Glasshouse Cafe Entrance',
+    x: -90.55,
+    z: 21.1,
   },
 ];
 
@@ -917,114 +928,362 @@ export const STRAY_SCOOTER_SPOT_POOL: readonly StrayScooterSpot[] = [
 
 export const BOUTIQUE_INVENTORY_SPOT_POOL: readonly BoutiqueInventorySpot[] = [
   {
-    id: 'boutique_stock_west_arcade',
-    x: -91.8,
-    z: 3.8,
-    label: 'Shop & Exchange Ribbon Pack',
-    actionVerb: 'Collect',
+    id: 'boutique_pack_boutique_north',
+    x: 14.3,
+    z: -2.2,
+    label: 'Boutique Ribbon Gift Table',
+    actionVerb: 'Pack',
     taskKind: 'collect_stock',
-    districtLabel: 'West Plaza Arcade',
+    districtLabel: 'Central Plaza Boutique',
   },
   {
-    id: 'boutique_stock_south_locker',
-    x: -6.2,
-    z: 30.2,
-    label: 'South Residence Parcel Stock',
-    actionVerb: 'Collect',
+    id: 'boutique_pack_boutique_south',
+    x: 14.3,
+    z: 1.4,
+    label: 'Apparel & Box Wrapping Table',
+    actionVerb: 'Pack',
     taskKind: 'collect_stock',
-    districtLabel: 'South Residence Entry',
+    districtLabel: 'Central Plaza Boutique',
   },
   {
-    id: 'boutique_stock_cafe_boxes',
-    x: 13.8,
-    z: 8.6,
-    label: 'Patio Packaging Crate',
-    actionVerb: 'Collect',
+    id: 'boutique_pack_glow_salon_west',
+    x: 26.8,
+    z: 7.1,
+    label: 'Salon Beauty Gift Table',
+    actionVerb: 'Pack',
     taskKind: 'collect_stock',
-    districtLabel: 'Central Plaza Terrace',
+    districtLabel: 'Glow Studio Salon',
   },
   {
     id: 'boutique_display_tower',
     x: 14.6,
     z: -0.4,
-    label: 'Boutique Tower Window',
-    actionVerb: 'Inspect',
+    label: 'Boutique Front Showcase',
+    actionVerb: 'Style',
     taskKind: 'inspect_display',
     districtLabel: 'Central Plaza Boutique',
   },
   {
     id: 'boutique_display_glow_studio',
-    x: 25.8,
-    z: 6.5,
-    label: 'Glow Studio Lookbook Display',
-    actionVerb: 'Inspect',
+    x: 32.8,
+    z: 7.1,
+    label: 'Glow Studio Lookbook Stand',
+    actionVerb: 'Style',
     taskKind: 'inspect_display',
     districtLabel: 'Glow Studio Salon',
   },
   {
     id: 'boutique_display_bites_sips',
-    x: 36.4,
-    z: -3.4,
-    label: 'Bites & Sips Merch Stand',
-    actionVerb: 'Inspect',
+    x: 37.8,
+    z: -4.2,
+    label: 'Bites & Sips Patio Stand',
+    actionVerb: 'Style',
     taskKind: 'inspect_display',
     districtLabel: 'Bites & Sips Pavilion',
   },
 ];
 
+export const RESIDENCE_INSPECTOR_DISTRICT_ZONES: readonly ResidenceInspectorDistrictZoneMeta[] = [
+  {
+    zoneId: 'west_plaza',
+    districtLabel: 'West Plaza',
+    shortTag: 'West Plaza · Hana',
+    employerCitizenId: 'npc_hana',
+    employerNpcId: 'hana',
+    employerName: 'Hana',
+    employerRoleLabel: 'City Host & Estate Director · West Plaza',
+    targetSummaryLabel: '4 building wall utility meters around West Plaza',
+  },
+  {
+    zoneId: 'central_plaza',
+    districtLabel: 'Central Plaza',
+    shortTag: 'Central Plaza · Nadia',
+    employerCitizenId: 'city_plaza_nadia',
+    employerNpcId: 'nadia',
+    employerName: 'Nadia',
+    employerRoleLabel: 'Style Director · Central Plaza Boutique',
+    targetSummaryLabel: '4 building wall utility meters around Central Plaza',
+  },
+  {
+    zoneId: 'beach_club',
+    districtLabel: 'Beach Club',
+    shortTag: 'Beach Club · Raka',
+    employerCitizenId: 'city_plaza_raka',
+    employerNpcId: 'raka',
+    employerName: 'Raka',
+    employerRoleLabel: 'Beach Club & Promenade Security',
+    targetSummaryLabel: '4 building wall utility meters around Beach Club & Harbor',
+  },
+  {
+    zoneId: 'north_residence',
+    districtLabel: 'North Residence',
+    shortTag: 'North Plot Kiosks · Hana',
+    employerCitizenId: 'npc_hana',
+    employerNpcId: 'hana',
+    employerName: 'Hana',
+    employerRoleLabel: 'City Host & Estate Director · North Residence',
+    targetSummaryLabel: '4 plot kavling kiosks along North Residence',
+  },
+  {
+    zoneId: 'south_residence',
+    districtLabel: 'South Residence',
+    shortTag: 'South Plot Kiosks · Hana',
+    employerCitizenId: 'npc_hana',
+    employerNpcId: 'hana',
+    employerName: 'Hana',
+    employerRoleLabel: 'City Host & Estate Director · South Residence',
+    targetSummaryLabel: '4 plot kavling kiosks along South Residence',
+  },
+];
+
 export const RESIDENCE_INSPECTOR_SPOT_POOL: readonly ResidenceInspectorSpot[] = [
+  // 1. West Plaza Permanent Buildings (Hana · mounted flush against arcade, cafe & model estate walls)
   {
-    id: 'res_north_mailbox_a',
-    x: -14.0,
-    z: -60.5,
-    label: 'North Residence Plot A Mailbox',
-    actionVerb: 'Check',
-    taskKind: 'check_mailbox',
-    districtLabel: 'North Residence',
-  },
-  {
-    id: 'res_north_meter_b',
-    x: 18.0,
-    z: -60.5,
-    label: 'North Residence Plot B Meter',
+    id: 'wp_real_estate_meter',
+    x: -102.85,
+    z: -1.15,
+    rotY: Math.PI / 2,
+    wallOffsetM: 0.82,
+    label: 'Real Estate Studio Wall Meter',
     actionVerb: 'Read',
     taskKind: 'read_utility_meter',
+    districtZone: 'west_plaza',
+    districtLabel: 'West Plaza',
+  },
+  {
+    id: 'wp_scooter_hub_meter',
+    x: -102.85,
+    z: -7.9,
+    rotY: Math.PI / 2,
+    wallOffsetM: 0.82,
+    label: 'Scooter Hub Wall Meter',
+    actionVerb: 'Read',
+    taskKind: 'read_utility_meter',
+    districtZone: 'west_plaza',
+    districtLabel: 'West Plaza',
+  },
+  {
+    id: 'wp_glasshouse_meter',
+    x: -98.5,
+    z: 12.95,
+    rotY: Math.PI,
+    wallOffsetM: 0.87,
+    label: 'Glasshouse Cafe Wall Meter',
+    actionVerb: 'Read',
+    taskKind: 'read_utility_meter',
+    districtZone: 'west_plaza',
+    districtLabel: 'West Plaza',
+  },
+  {
+    id: 'wp_civic_hall_meter',
+    x: -87.95,
+    z: -22.6,
+    rotY: 0,
+    wallOffsetM: 0.85,
+    label: 'Model Estate Facade Meter',
+    actionVerb: 'Read',
+    taskKind: 'read_utility_meter',
+    districtZone: 'west_plaza',
+    districtLabel: 'West Plaza',
+  },
+
+  // 2. Central Plaza Permanent Buildings (Nadia · mounted flush against Central Boutique, Glow Salon & Bites & Sips walls)
+  {
+    id: 'cp_boutique_north_meter',
+    x: 8.4,
+    z: -7.25,
+    rotY: Math.PI,
+    wallOffsetM: 0.86,
+    label: 'Central Boutique North Wall Meter',
+    actionVerb: 'Read',
+    taskKind: 'read_utility_meter',
+    districtZone: 'central_plaza',
+    districtLabel: 'Central Plaza',
+  },
+  {
+    id: 'cp_boutique_south_meter',
+    x: 6.6,
+    z: 6.45,
+    rotY: 0,
+    wallOffsetM: 0.86,
+    label: 'Central Boutique South Wall Meter',
+    actionVerb: 'Read',
+    taskKind: 'read_utility_meter',
+    districtZone: 'central_plaza',
+    districtLabel: 'Central Plaza',
+  },
+  {
+    id: 'cp_glow_salon_meter',
+    x: 37.22,
+    z: 13.8,
+    rotY: Math.PI / 2,
+    wallOffsetM: 0.86,
+    label: 'Glow Studio Salon Wall Meter',
+    actionVerb: 'Read',
+    taskKind: 'read_utility_meter',
+    districtZone: 'central_plaza',
+    districtLabel: 'Central Plaza',
+  },
+  {
+    id: 'cp_bites_sips_meter',
+    x: 45.94,
+    z: -6.44,
+    rotY: Math.PI,
+    wallOffsetM: 0.86,
+    label: 'Bites & Sips Pavilion Wall Meter',
+    actionVerb: 'Read',
+    taskKind: 'read_utility_meter',
+    districtZone: 'central_plaza',
+    districtLabel: 'Central Plaza',
+  },
+
+  // 3. Beach Club & Harbor Permanent Buildings (Raka · mounted flush against DJ Pavilion, Beach Bar, Fish Market & Pergola walls)
+  {
+    id: 'bc_dj_lounge_meter',
+    x: 100.6,
+    z: -3.2,
+    rotY: -Math.PI / 2,
+    wallOffsetM: 0.87,
+    label: 'Beach Club DJ Pavilion Wall Meter',
+    actionVerb: 'Read',
+    taskKind: 'read_utility_meter',
+    districtZone: 'beach_club',
+    districtLabel: 'Beach Club',
+  },
+  {
+    id: 'bc_bar_pavilion_meter',
+    x: 94.25,
+    z: 38.2,
+    rotY: -Math.PI / 2,
+    wallOffsetM: 0.85,
+    label: 'Beach Club Bar Wall Meter',
+    actionVerb: 'Read',
+    taskKind: 'read_utility_meter',
+    districtZone: 'beach_club',
+    districtLabel: 'Beach Club',
+  },
+  {
+    id: 'bc_fish_market_meter',
+    x: 78.18,
+    z: 60.0,
+    rotY: -Math.PI / 2,
+    wallOffsetM: 0.86,
+    label: 'Kai Fish Market Wall Meter',
+    actionVerb: 'Read',
+    taskKind: 'read_utility_meter',
+    districtZone: 'beach_club',
+    districtLabel: 'Beach Club',
+  },
+  {
+    id: 'bc_pergola_meter',
+    x: 78.8,
+    z: 88.5,
+    rotY: -Math.PI / 2,
+    wallOffsetM: 0.85,
+    label: 'Coastal Pergola Wall Meter',
+    actionVerb: 'Read',
+    taskKind: 'read_utility_meter',
+    districtZone: 'beach_club',
+    districtLabel: 'Beach Club',
+  },
+
+  // 4. North Residence Plot Kavling Kiosks (Hana · mounted beside the 4 North Residence Plot Claim Kiosks)
+  {
+    id: 'nr_kiosk_n03',
+    x: 8.95,
+    z: -69.1,
+    rotY: 0,
+    wallOffsetM: 0.65,
+    label: 'North Residence Plot N-03 Kiosk',
+    actionVerb: 'Repair',
+    taskKind: 'read_utility_meter',
+    districtZone: 'north_residence',
     districtLabel: 'North Residence',
   },
   {
-    id: 'res_north_garden_c',
-    x: -36.0,
-    z: -61.5,
-    label: 'North Residence Plot C Front Yard',
-    actionVerb: 'Tidy',
-    taskKind: 'tidy_front_garden',
+    id: 'nr_kiosk_n04',
+    x: 51.05,
+    z: -69.1,
+    rotY: 0,
+    wallOffsetM: 0.65,
+    label: 'North Residence Plot N-04 Kiosk',
+    actionVerb: 'Repair',
+    taskKind: 'read_utility_meter',
+    districtZone: 'north_residence',
     districtLabel: 'North Residence',
   },
   {
-    id: 'res_south_mailbox_a',
-    x: -36.0,
-    z: 60.5,
-    label: 'South Residence Plot A Mailbox',
-    actionVerb: 'Check',
-    taskKind: 'check_mailbox',
+    id: 'nr_kiosk_n06',
+    x: -8.95,
+    z: -89.1,
+    rotY: 0,
+    wallOffsetM: 0.65,
+    label: 'North Residence Plot N-06 Kiosk',
+    actionVerb: 'Repair',
+    taskKind: 'read_utility_meter',
+    districtZone: 'north_residence',
+    districtLabel: 'North Residence',
+  },
+  {
+    id: 'nr_kiosk_n07',
+    x: 8.95,
+    z: -89.1,
+    rotY: 0,
+    wallOffsetM: 0.65,
+    label: 'North Residence Plot N-07 Kiosk',
+    actionVerb: 'Repair',
+    taskKind: 'read_utility_meter',
+    districtZone: 'north_residence',
+    districtLabel: 'North Residence',
+  },
+
+  // 5. South Residence Plot Kavling Kiosks (Hana · mounted beside the 4 South Residence Plot Claim Kiosks)
+  {
+    id: 'sr_kiosk_s01',
+    x: -51.05,
+    z: 69.1,
+    rotY: Math.PI,
+    wallOffsetM: 0.65,
+    label: 'South Residence Plot S-01 Kiosk',
+    actionVerb: 'Repair',
+    taskKind: 'read_utility_meter',
+    districtZone: 'south_residence',
     districtLabel: 'South Residence',
   },
   {
-    id: 'res_south_meter_b',
-    x: -14.0,
-    z: 60.5,
-    label: 'South Residence Plot B Meter',
-    actionVerb: 'Read',
+    id: 'sr_kiosk_s02',
+    x: -8.95,
+    z: 69.1,
+    rotY: Math.PI,
+    wallOffsetM: 0.65,
+    label: 'South Residence Plot S-02 Kiosk',
+    actionVerb: 'Repair',
     taskKind: 'read_utility_meter',
+    districtZone: 'south_residence',
     districtLabel: 'South Residence',
   },
   {
-    id: 'res_south_garden_c',
-    x: 18.0,
-    z: 61.5,
-    label: 'South Residence Plot C Front Yard',
-    actionVerb: 'Tidy',
-    taskKind: 'tidy_front_garden',
+    id: 'sr_kiosk_s03',
+    x: 8.95,
+    z: 69.1,
+    rotY: Math.PI,
+    wallOffsetM: 0.65,
+    label: 'South Residence Plot S-03 Kiosk',
+    actionVerb: 'Repair',
+    taskKind: 'read_utility_meter',
+    districtZone: 'south_residence',
+    districtLabel: 'South Residence',
+  },
+  {
+    id: 'sr_kiosk_s04',
+    x: 51.05,
+    z: 69.1,
+    rotY: Math.PI,
+    wallOffsetM: 0.65,
+    label: 'South Residence Plot S-04 Kiosk',
+    actionVerb: 'Repair',
+    taskKind: 'read_utility_meter',
+    districtZone: 'south_residence',
     districtLabel: 'South Residence',
   },
 ];
@@ -1439,7 +1698,7 @@ export function startHarborSeafoodSupplyJob(
   nowMs: number,
   seed = nowMs,
 ): HarborSeafoodSupplyJobState {
-  const spots = pickDistinctFromPool(HARBOR_SEAFOOD_SPOT_POOL, seed, HARBOR_SEAFOOD_TOTAL_COUNT);
+  const spots = HARBOR_SEAFOOD_SPOT_POOL.slice(0, HARBOR_SEAFOOD_TOTAL_COUNT);
   const dropoffTarget =
     HARBOR_SEAFOOD_DROPOFF_TARGETS[
       Math.abs(Math.floor(seed)) % HARBOR_SEAFOOD_DROPOFF_TARGETS.length
@@ -1928,25 +2187,33 @@ export function evaluateBoutiqueInventoryCompletion(
 }
 
 // ============================================================================
-// 6. HOUSE & APARTMENT INSPECTOR (HANA · CITY CARE)
+// 6. CITY BUILDING & PLOT KIOSK INSPECTOR (SINGLE-DISTRICT · HANA / NADIA / RAKA)
 // ============================================================================
 export function startResidenceInspectorJob(
   nowMs: number,
-  seed = nowMs,
+  seedOrZone: number | ResidenceInspectorDistrictZone = nowMs,
 ): ResidenceInspectorJobState {
-  const northPool = RESIDENCE_INSPECTOR_SPOT_POOL.filter(
-    (s) => s.districtLabel === 'North Residence',
+  const zoneMeta =
+    typeof seedOrZone === 'string'
+      ? (RESIDENCE_INSPECTOR_DISTRICT_ZONES.find((z) => z.zoneId === seedOrZone) ??
+        RESIDENCE_INSPECTOR_DISTRICT_ZONES[0])
+      : RESIDENCE_INSPECTOR_DISTRICT_ZONES[
+          Math.abs(Math.floor(seedOrZone)) % RESIDENCE_INSPECTOR_DISTRICT_ZONES.length
+        ];
+  const zoneSpots = RESIDENCE_INSPECTOR_SPOT_POOL.filter(
+    (s) => s.districtZone === zoneMeta.zoneId,
   );
-  const southPool = RESIDENCE_INSPECTOR_SPOT_POOL.filter(
-    (s) => s.districtLabel === 'South Residence',
-  );
-  const pickedNorth = pickDistinctFromPool(northPool, seed, 2);
-  const pickedSouth = pickDistinctFromPool(southPool, seed + 1, 2);
   return {
     kind: 'residence_inspector',
-    shiftId: `residence_${Math.floor(nowMs)}`,
+    shiftId: `residence_${zoneMeta.zoneId}_${Math.floor(nowMs)}`,
     startedAtMs: nowMs,
-    spots: [...pickedNorth, ...pickedSouth],
+    districtZone: zoneMeta.zoneId,
+    districtLabel: zoneMeta.districtLabel,
+    employerCitizenId: zoneMeta.employerCitizenId,
+    employerNpcId: zoneMeta.employerNpcId,
+    employerName: zoneMeta.employerName,
+    employerRoleLabel: zoneMeta.employerRoleLabel,
+    spots: zoneSpots.slice(0, RESIDENCE_INSPECTOR_TOTAL_COUNT),
     inspectedSpotIds: [],
   };
 }
@@ -2016,7 +2283,7 @@ export interface CitizenJobIncomingCallProposal {
 export function buildCitizenJobIncomingCallProposal(
   kind: CitizenJobKind,
   nowMs: number,
-  seedOrRecipient?: number | CitizenId,
+  seedOrRecipient?: number | CitizenId | ResidenceInspectorDistrictZone,
 ): CitizenJobIncomingCallProposal {
   const numSeed = typeof seedOrRecipient === 'number' ? seedOrRecipient : nowMs;
 
@@ -2051,10 +2318,10 @@ export function buildCitizenJobIncomingCallProposal(
       callerName: 'Kai',
       callerRoleLabel: 'Harbor Fisherman · Kai Fish Market',
       districtBadge: 'Incoming Call · Fish Market',
-      callMessage: `Hey! It's Kai down by the harbor. ${jobState.dropoffTarget.label} needs 3 fresh seafood and coconut packs today. You can grab the packed crates along my pier—or reel in fresh fish yourself for a +20 CerBucks Fresh Catch Bonus per fish! Base pay is ${HARBOR_SEAFOOD_BASE_CERBUCK} CerBucks.`,
-      playerAcceptReply: `Got it, Kai! I'll gather the coastal supply and bring it over to ${jobState.dropoffTarget.label}.`,
+      callMessage: `Hey! It's Kai down by the harbor. ${jobState.dropoffTarget.label} needs 3 fresh seafood and coconut packs today. I've lined up the 3 packed cargo crates neatly right beside my Fish Market building—grab all 3 or reel in fresh fish yourself for a +20 CerBucks Fresh Catch Bonus per fish, then deliver them to the ${jobState.dropoffTarget.label} entrance! Base pay is ${HARBOR_SEAFOOD_BASE_CERBUCK} CerBucks.`,
+      playerAcceptReply: `Got it, Kai! I'll pick up the 3 cargo packs beside your building and bring them to the ${jobState.dropoffTarget.label} entrance.`,
       acceptedReplyMessage:
-        "Legend! Grab the glowing harbor crates or cast your rod right off the shore—I'll call you back with your CerBucks the second the kitchen confirms delivery!",
+        "Legend! Pick up the 3 side-by-side cargo packs right beside my Fish Market wall (or cast your rod off the shore), then head to the restaurant entrance door—I'll call you back with your CerBucks as soon as delivery is confirmed!",
       pendingJobState: jobState,
     };
   }
@@ -2125,41 +2392,60 @@ export function buildCitizenJobIncomingCallProposal(
     return {
       mode: 'offer',
       kind: 'boutique_inventory_runner',
-      jobShortLabel: 'Inventory Run',
+      jobShortLabel: 'Boutique Pack',
       callerCitizenId: 'city_plaza_nadia',
       callerNpcId: 'nadia',
       callerName: 'Nadia',
       callerRoleLabel: 'Style Director · Central Boutique',
-      districtBadge: 'Incoming Call · Boutique',
-      callMessage: `Hi! It's Nadia at Central Plaza Boutique. We're refreshing our seasonal displays—could you pick up 2 packaging stock crates, inspect 2 storefront displays around the plaza, and check the manifest in at my boutique? Up to ${maxPay} CerBucks with the quick merchandising bonus!`,
-      playerAcceptReply: "Happy to help, Nadia! I'll grab the stock, inspect the displays, and report back.",
+      districtBadge: 'Incoming Call · Central Plaza',
+      callMessage: `Hi! It's Nadia at Central Plaza Boutique. We're preparing gift packages and refreshing our storefront displays right here in front of the Central Plaza buildings—could you help pack 2 gift wrapping tables, style 2 front displays, and check in at my boutique counter? Up to ${maxPay} CerBucks with the quick merchandising bonus!`,
+      playerAcceptReply:
+        "Happy to help, Nadia! I'll help pack the gift tables, style the front displays, and check in with you.",
       acceptedReplyMessage:
-        "Thank you darling! Everything is marked along the blue path—swing by my Central Plaza Boutique counter once all 4 stops are done so I can wire your CerBucks!",
+        "Thank you darling! All the packaging tables and display stands are right here in front of our Central Plaza storefronts—swing by my boutique counter once all 4 stations are ready so I can wire your CerBucks!",
       pendingJobState: jobState,
     };
   }
 
   if (kind === 'residence_inspector') {
-    const jobState = startResidenceInspectorJob(nowMs, numSeed);
+    const zoneOrSeed =
+      typeof seedOrRecipient === 'string' &&
+      RESIDENCE_INSPECTOR_DISTRICT_ZONES.some((z) => z.zoneId === seedOrRecipient)
+        ? (seedOrRecipient as ResidenceInspectorDistrictZone)
+        : numSeed;
+    const jobState = startResidenceInspectorJob(nowMs, zoneOrSeed);
+    const isKioskZone =
+      jobState.districtZone === 'north_residence' || jobState.districtZone === 'south_residence';
+    const callMessage = isKioskZone
+      ? `Hello! It's ${jobState.employerName} from the Estate Office. Could you help me repair and calibrate the 4 plot kavling kiosks right along ${jobState.districtLabel}? Everything is in ${jobState.districtLabel}—I have ${RESIDENCE_INSPECTOR_REWARD_CERBUCK} CerBucks ready for you!`
+      : `Hi! It's ${jobState.employerName} over at ${jobState.districtLabel}. Could you check and calibrate the 4 utility meters mounted on our permanent buildings right here around ${jobState.districtLabel}? I have ${RESIDENCE_INSPECTOR_REWARD_CERBUCK} CerBucks ready for you!`;
     return {
       mode: 'offer',
       kind: 'residence_inspector',
-      jobShortLabel: 'Estate Inspect',
-      callerCitizenId: 'npc_hana',
-      callerNpcId: 'hana',
-      callerName: 'Hana',
-      callerRoleLabel: 'City Host & Estate Director · West Plaza',
-      districtBadge: 'Incoming Call · Residences',
-      callMessage: `Hello! It's Hana from the Residential Office. Could you help me complete a 4-point check across North and South Residence? Just check citizen mailboxes, read the utility meters, and tidy up the front garden borders—I have ${RESIDENCE_INSPECTOR_REWARD_CERBUCK} CerBucks ready for you!`,
-      playerAcceptReply: "Of course, Hana! I'll head out to North and South Residence right now.",
-      acceptedReplyMessage:
-        "Thank you so much! Take the tram or stroll down the residential boulevards—I'll call you back to send your CerBucks the moment all 4 plots are checked!",
+      jobShortLabel: 'City Inspect',
+      callerCitizenId: jobState.employerCitizenId,
+      callerNpcId: jobState.employerNpcId,
+      callerName: jobState.employerName,
+      callerRoleLabel: jobState.employerRoleLabel,
+      districtBadge: `Incoming Call · ${jobState.districtLabel}`,
+      callMessage,
+      playerAcceptReply: isKioskZone
+        ? `Of course, ${jobState.employerName}! I'll calibrate the 4 plot kiosks in ${jobState.districtLabel} right now.`
+        : `On it, ${jobState.employerName}! I'll check the 4 building wall meters around ${jobState.districtLabel}.`,
+      acceptedReplyMessage: isKioskZone
+        ? `Thank you so much! All 4 plot kiosks are right along ${jobState.districtLabel}—I'll call you back with your CerBucks the moment all 4 terminals are calibrated!`
+        : `Awesome! All 4 utility meters are mounted right on the building walls around ${jobState.districtLabel}—I'll call you back with your CerBucks as soon as all 4 are calibrated!`,
       pendingJobState: jobState,
     };
   }
 
   // express_delivery
-  const jobState = startExpressDeliveryJob(nowMs, seedOrRecipient);
+  const jobState = startExpressDeliveryJob(
+    nowMs,
+    typeof seedOrRecipient === 'number' || typeof seedOrRecipient === 'string'
+      ? (seedOrRecipient as number | CitizenId)
+      : undefined,
+  );
   const maxReward = EXPRESS_DELIVERY_BASE_CERBUCK + EXPRESS_DELIVERY_BONUS_TIP_CERBUCK;
   return {
     mode: 'offer',
@@ -2181,6 +2467,7 @@ export function buildCitizenJobCompletionCallProposal(
   kind: CitizenJobKind,
   cerbuckReward: number,
   bonusSummaryText?: string,
+  completedJobState?: ActiveCitizenJobState,
 ): CitizenJobIncomingCallProposal {
   const bonusClause = bonusSummaryText ? ` (${bonusSummaryText})` : '';
 
@@ -2270,16 +2557,30 @@ export function buildCitizenJobCompletionCallProposal(
   }
 
   if (kind === 'residence_inspector') {
+    const resState =
+      completedJobState && completedJobState.kind === 'residence_inspector'
+        ? completedJobState
+        : null;
+    const callerCitizenId = resState?.employerCitizenId ?? 'npc_hana';
+    const callerNpcId = resState?.employerNpcId ?? 'hana';
+    const callerName = resState?.employerName ?? 'Hana';
+    const callerRoleLabel =
+      resState?.employerRoleLabel ?? 'City Host & Estate Director · West Plaza';
+    const districtLabel = resState?.districtLabel ?? 'West Plaza';
+    const isKioskZone =
+      resState?.districtZone === 'north_residence' || resState?.districtZone === 'south_residence';
     return {
       mode: 'completion',
       kind,
-      jobShortLabel: 'Estate Inspect',
-      callerCitizenId: 'npc_hana',
-      callerNpcId: 'hana',
-      callerName: 'Hana',
-      callerRoleLabel: 'City Host & Estate Director · West Plaza',
-      districtBadge: 'Incoming Call · Residences',
-      callMessage: `All 4 North and South Residence plots are checked and looking welcoming for our neighbors! Thank you for taking care of Cerria—I just sent ${cerbuckReward} CerBucks to your wallet!`,
+      jobShortLabel: 'City Inspect',
+      callerCitizenId,
+      callerNpcId,
+      callerName,
+      callerRoleLabel,
+      districtBadge: `Incoming Call · ${districtLabel}`,
+      callMessage: isKioskZone
+        ? `All 4 plot kavling kiosks in ${districtLabel} are calibrated and back online! Thank you for taking care of ${districtLabel}—I just sent ${cerbuckReward} CerBucks${bonusClause} to your wallet!`
+        : `All 4 building utility meters around ${districtLabel} are calibrated and running smoothly! Thank you for the quick inspection—I just sent ${cerbuckReward} CerBucks${bonusClause} to your wallet!`,
       playerAcceptReply: '',
       acceptedReplyMessage: '',
       pendingJobState: null,
@@ -2479,9 +2780,9 @@ export function formatJobTrackerHudSummary(
         active: true,
         kind: 'harbor_seafood_supply',
         callerBadgeName: 'KAI',
-        guideText: `Supply ready (${count}/${total})! Follow the blue path to ${state.dropoffTarget.label} to drop off.`,
+        guideText: `Cargo loaded (${count}/${total})! Follow the blue path to the ${state.dropoffTarget.label} entrance to drop off.`,
         badgeLabel: 'HARBOR SUPPLY',
-        headline: `Deliver Coastal Supply to ${state.dropoffTarget.label}`,
+        headline: `Deliver Coastal Cargo to ${state.dropoffTarget.label} Entrance`,
         subline:
           state.freshCatchCount > 0
             ? `Includes +${bonusNow} CB Fresh Catch Bonus (${state.freshCatchCount} fish caught)`
@@ -2494,10 +2795,10 @@ export function formatJobTrackerHudSummary(
       active: true,
       kind: 'harbor_seafood_supply',
       callerBadgeName: 'KAI',
-      guideText: `Gather coastal supply (${count}/${total}) near Kai Fish Market—or catch fish for +20 CB bonus each!`,
+      guideText: `Pick up the 3 lined-up cargo packs (${count}/${total}) beside Kai Fish Market—or catch fish for +20 CB bonus each!`,
       badgeLabel: 'HARBOR SUPPLY',
-      headline: `Harbor Supply: ${count}/${total} Gathered`,
-      subline: 'Pick up cyan pier crates OR catch fresh fish with your fishing rod',
+      headline: `Harbor Cargo: ${count}/${total} Picked Up`,
+      subline: 'Pick up the 3 side-by-side cargo packs beside Kai Fish Market OR catch fresh fish',
       rewardLabel: `${totalPay}–${HARBOR_SEAFOOD_BASE_CERBUCK + total * HARBOR_SEAFOOD_FRESH_CATCH_BONUS_CERBUCK} CB`,
       accentColor: 'cyan',
     };
@@ -2593,9 +2894,9 @@ export function formatJobTrackerHudSummary(
         active: true,
         kind: 'boutique_inventory_runner',
         callerBadgeName: 'NADIA',
-        guideText: `Stock & displays verified (${count}/${total})! Check in at Nadia's Central Plaza Boutique.`,
-        badgeLabel: 'INVENTORY RUN',
-        headline: `Check In Manifest at Nadia's Boutique`,
+        guideText: `Gift packaging & displays ready (${count}/${total})! Check in at Nadia's Central Plaza Boutique.`,
+        badgeLabel: 'BOUTIQUE PACK',
+        headline: `Check In Packaging at Nadia's Boutique`,
         subline:
           timer.remainSec > 0
             ? `Merchandising Bonus Timer: ${timer.label}`
@@ -2609,9 +2910,9 @@ export function formatJobTrackerHudSummary(
       active: true,
       kind: 'boutique_inventory_runner',
       callerBadgeName: 'NADIA',
-      guideText: `Boutique Run (${count}/${total}): ${nextSpot?.actionVerb ?? 'Check'} ${nextSpot?.label ?? ''} at ${nextSpot?.districtLabel ?? 'Plaza'}.`,
-      badgeLabel: 'INVENTORY RUN',
-      headline: `Inventory & Displays: ${count}/${total}`,
+      guideText: `Boutique Packaging (${count}/${total}): ${nextSpot?.actionVerb ?? 'Pack'} ${nextSpot?.label ?? ''} in front of ${nextSpot?.districtLabel ?? 'Central Plaza'}.`,
+      badgeLabel: 'BOUTIQUE PACK',
+      headline: `Packaging & Displays: ${count}/${total}`,
       subline:
         timer.remainSec > 0
           ? `Next: ${nextSpot?.districtLabel ?? ''} · Bonus ${timer.label}`
@@ -2624,18 +2925,22 @@ export function formatJobTrackerHudSummary(
     const count = state.inspectedSpotIds.length;
     const total = state.spots.length;
     const nextSpot = state.spots.find((s) => !state.inspectedSpotIds.includes(s.id));
+    const isKioskZone =
+      state.districtZone === 'north_residence' || state.districtZone === 'south_residence';
     return {
       active: true,
       kind: 'residence_inspector',
-      callerBadgeName: 'HANA',
+      callerBadgeName: state.employerName.toUpperCase(),
       guideText: nextSpot
-        ? `Estate Inspection (${count}/${total}): ${nextSpot.actionVerb} ${nextSpot.label} (${nextSpot.districtLabel}).`
-        : `All ${total} residential plots inspected!`,
-      badgeLabel: 'ESTATE CARE',
-      headline: `Residence Inspector: ${count}/${total} Plots`,
+        ? `${state.districtLabel} Inspection (${count}/${total}): ${nextSpot.actionVerb} ${nextSpot.label}.`
+        : `All ${total} ${state.districtLabel} ${isKioskZone ? 'plot kiosks' : 'building meters'} calibrated!`,
+      badgeLabel: 'CITY INSPECT',
+      headline: isKioskZone
+        ? `${state.districtLabel} Kiosks: ${count}/${total} Repaired`
+        : `${state.districtLabel} Meters: ${count}/${total} Calibrated`,
       subline: nextSpot
-        ? `Follow the blue path to ${nextSpot.districtLabel}`
-        : 'Sending report to Hana',
+        ? `Next: ${nextSpot.label} · ${state.districtLabel}`
+        : `Sending report to ${state.employerName}`,
       rewardLabel: `${RESIDENCE_INSPECTOR_REWARD_CERBUCK} CerBucks`,
       accentColor: 'amber',
     };
@@ -3010,25 +3315,12 @@ export function buildRecycleBinBeaconMesh(): THREE.Group {
 }
 
 /**
- * Builds a compact floating delivery parcel indicator above the target NPC's head.
+ * Legacy delivery marker group kept empty because Express Delivery now renders a 2D pinpoint with parcel icon directly above the NPC's head.
  */
 export function buildDeliveryTargetMarkerMesh(): THREE.Group {
   const group = new THREE.Group();
   group.name = 'ExpressDeliveryTargetMarker';
-
-  const boxGeo = new THREE.BoxGeometry(0.24, 0.2, 0.24);
-  const boxMat = new THREE.MeshStandardMaterial({
-    color: 0xf59e0b,
-    roughness: 0.4,
-    metalness: 0.15,
-  });
-  const boxMesh = new THREE.Mesh(boxGeo, boxMat);
-
-  const ribbonGeo = new THREE.BoxGeometry(0.25, 0.21, 0.06);
-  const ribbonMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8 });
-  const ribbonMesh = new THREE.Mesh(ribbonGeo, ribbonMat);
-  boxMesh.add(ribbonMesh);
-
-  group.add(boxMesh);
+  group.visible = false;
   return group;
 }
+

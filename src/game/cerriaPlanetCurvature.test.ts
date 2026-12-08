@@ -60,7 +60,14 @@ import {
 } from './cerriaUnderwaterEcology';
 import { buildSouthEastCoastalBeachfront3D } from './cerriaCoastalBeachBuilder';
 import { buildCoastalBeachClub3D } from './cerriaBeachClubBuilder';
-import { BEACH_CLUB_MASTERPLAN, evaluateBeachClubElevation } from './cerriaBeachClubRules';
+import {
+  BEACH_CLUB_COCKTAIL_BAR_SEAT_SPOTS,
+  BEACH_CLUB_GLASSHOUSE_POTS,
+  BEACH_CLUB_MASTERPLAN,
+  evaluateBeachClubElevation,
+  evaluateBeachClubPoolWaterSdf,
+  isPointInBeachClubPoolWater,
+} from './cerriaBeachClubRules';
 
 test('PLANET_CURVATURE_STRENGTH is 0.0 for 100% flat Cerria ground', () => {
   assert.equal(PLANET_CURVATURE_STRENGTH, 0.0);
@@ -922,6 +929,69 @@ test('Coastal Beachfront & Beach Club render timber, shingles, and BeachfrontSti
     assert.ok(clubInstancedBatches >= 14, `Expected >= 14 instanced batches in Beach Club, got ${clubInstancedBatches}`);
     assert.ok(clubPbrWoodMeshes >= 5, `Expected >= 5 PBR wood batches/parts in Beach Club, got ${clubPbrWoodMeshes}`);
     assert.ok(clubTotalMeshes <= 160, `Expected <= 160 non-instanced Beach Club meshes after baking, got ${clubTotalMeshes}`);
+
+    // Verify Glasshouse Cafe potted flora in Beach Club are baked with zero extra draw calls and live wind sway
+    const clubPotGroup = clubHandle.group.getObjectByName('BeachClubGlasshousePottedFlora');
+    assert.ok(clubPotGroup, 'Expected BeachClubGlasshousePottedFlora group inside Coastal Beach Club');
+    assert.ok(BEACH_CLUB_GLASSHOUSE_POTS.length >= 24, `Expected >= 24 curated Glasshouse pots in Beach Club, got ${BEACH_CLUB_GLASSHOUSE_POTS.length}`);
+    let clubLeafBounceVerts = 0;
+    let clubStemBounceVerts = 0;
+    clubHandle.group.traverse((obj) => {
+      if (!(obj as THREE.Mesh).isMesh || (obj as THREE.InstancedMesh).isInstancedMesh) return;
+      const attr = (obj as THREE.Mesh).geometry.getAttribute('aColorAndBounce') as THREE.BufferAttribute | undefined;
+      if (!attr) return;
+      for (let i = 0; i < attr.count; i++) {
+        const w = attr.getW(i);
+        if (Math.abs(w - -1.25) < 0.05) clubLeafBounceVerts++;
+        if (Math.abs(w - -0.75) < 0.05) clubStemBounceVerts++;
+      }
+    });
+    assert.ok(clubLeafBounceVerts > 500, `Expected baked V-fold leaf wind-sway vertices (-1.25) in Beach Club, got ${clubLeafBounceVerts}`);
+    assert.ok(clubStemBounceVerts > 200, `Expected baked stem wind-sway vertices (-0.75) in Beach Club, got ${clubStemBounceVerts}`);
+
+    // Verify every Beach Club Glasshouse pot sits flush on dry deck, is hip-height (>= 1.55x scale), and stays clear of stairs, pools, palms, and barstools
+    for (const pot of BEACH_CLUB_GLASSHOUSE_POTS) {
+      assert.ok(
+        pot.scale >= 1.55,
+        `Beach Club pot ${pot.id} must be hip-height proportional to 3.312m player (scale >= 1.55), got ${pot.scale}`,
+      );
+      const groundY = evaluateBeachClubElevation(pot.x, pot.z);
+      assert.ok(
+        Math.abs(pot.y - groundY) < 1e-4,
+        `Beach Club pot ${pot.id} at (${pot.x}, ${pot.z}) has y=${pot.y} but evaluateBeachClubElevation=${groundY}`,
+      );
+      assert.equal(
+        isPointInBeachClubPoolWater(pot.x, pot.z),
+        false,
+        `Beach Club pot ${pot.id} must not sit in pool water`,
+      );
+      assert.ok(
+        evaluateBeachClubPoolWaterSdf(pot.x, pot.z) >= 0.35,
+        `Beach Club pot ${pot.id} at (${pot.x}, ${pot.z}) is too close to pool water edge`,
+      );
+      for (const sf of BEACH_CLUB_MASTERPLAN.stairFlights) {
+        const dx = Math.max(sf.minX - pot.x, 0, pot.x - sf.maxX);
+        const dz = Math.max(sf.minZ - pot.z, 0, pot.z - sf.maxZ);
+        assert.ok(
+          Math.hypot(dx, dz) >= 0.75,
+          `Beach Club pot ${pot.id} at (${pot.x}, ${pot.z}) encroaches on stair corridor ${sf.id}`,
+        );
+      }
+      for (const stool of BEACH_CLUB_COCKTAIL_BAR_SEAT_SPOTS) {
+        assert.ok(
+          Math.hypot(pot.x - stool.x, pot.z - stool.z) >= 1.2 &&
+            Math.hypot(pot.x - stool.standUpX, pot.z - stool.standUpZ) >= 1.2,
+          `Beach Club pot ${pot.id} encroaches on cocktail bar stool ${stool.id}`,
+        );
+      }
+      for (const palm of BEACH_CLUB_MASTERPLAN.palms) {
+        assert.ok(
+          Math.hypot(pot.x - palm.x, pot.z - palm.z) >= 1.0,
+          `Beach Club pot ${pot.id} overlaps palm ${palm.id}`,
+        );
+      }
+    }
+
     clubHandle.dispose();
   } finally {
     stubTex.dispose();

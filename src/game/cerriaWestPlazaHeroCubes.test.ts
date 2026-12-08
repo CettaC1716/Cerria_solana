@@ -39,6 +39,12 @@ test('WEST_PLAZA_HERO_CUBES_LAYOUT aligns world and westPlantGroup local coordin
       `Expected monument to stay clear of Hana patrol waypoint "${wp.label}" (dist=${dist.toFixed(2)}m)`,
     );
   }
+
+  assert.ok(
+    WEST_PLAZA_HERO_CUBES_LAYOUT.triggerRadiusM > ringRadiusM &&
+      WEST_PLAZA_HERO_CUBES_LAYOUT.triggerRadiusM <= 3.8,
+    `Hero Cubes radial trigger must stay tightly around the glowing ring (got ${WEST_PLAZA_HERO_CUBES_LAYOUT.triggerRadiusM}m)`,
+  );
 });
 
 test('createRoundedHeroCubeGeometry produces finite positions and normalized bevel normals', () => {

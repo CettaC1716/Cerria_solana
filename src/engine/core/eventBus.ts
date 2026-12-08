@@ -15,6 +15,7 @@ export type SceneModeId =
   | 'house_visit'
   | 'cafe_interior'
   | 'casino_interior'
+  | 'hidden_forest_hollow'
   | 'character_select'
   | 'city_view';
 

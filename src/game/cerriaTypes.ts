@@ -36,6 +36,7 @@ export interface PlacedMapProp {
   kind:
     | 'tree_purple'
     | 'tree_gold'
+    | 'tree_birch'
     | 'turbine'
     | 'power_core'
     | 'concrete_fence'

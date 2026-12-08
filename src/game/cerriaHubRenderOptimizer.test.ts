@@ -382,6 +382,34 @@ test('lighting hygiene, district chunk cull radius, and avatar LOD cadence behav
     }),
     0,
   );
+  assert.equal(
+    computeDistrictChunkCullRadius({
+      isFlatIndoorRoomMode: false,
+      isFullMapOverview: false,
+      isCityView: false,
+      isParkView: false,
+      isCasinoView: false,
+      isLandingTour: false,
+      isOrbit: false,
+      isSeatedOrPortrait: true,
+      fogFarM: 82,
+    }),
+    LIGHTING_HYGIENE_LIMITS.portraitDistrictChunkCullRadiusM,
+  );
+  assert.equal(
+    computeDistrictChunkCullRadius({
+      isFlatIndoorRoomMode: false,
+      isFullMapOverview: false,
+      isCityView: false,
+      isParkView: false,
+      isCasinoView: false,
+      isLandingTour: false,
+      isOrbit: false,
+      isSeatedOrPortrait: true,
+      fogFarM: 60,
+    }),
+    72,
+  );
 
   // Foreground character always updates at 60Hz; far character (>46m) throttles to stride 6 (~10Hz)
   for (let f = 0; f < 6; f++) {

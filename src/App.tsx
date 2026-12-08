@@ -14,7 +14,6 @@ import {
   Navigation,
   MapPin,
   Send,
-  PersonStanding,
   ClipboardList,
   Gift,
   HeartHandshake,
@@ -26,7 +25,6 @@ import {
   Users,
   Zap,
   ShoppingBag,
-  Camera,
   Sparkles,
 } from 'lucide-react';
 import {
@@ -35,6 +33,7 @@ import {
 import {
   CITIZEN_JOB_ACTION_EVENT,
   CITIZEN_JOB_STATE_SYNC_EVENT,
+  EXPRESS_DELIVERY_ORDER_CATALOG,
   buildBimaEcoCleanupCompletionCallProposal,
   buildCitizenJobCompletionCallProposal,
   collectEcoCleanupTrashSpot,
@@ -53,15 +52,25 @@ import {
   findNearestUncapturedPhotoLandmark,
   formatJobTrackerHudSummary,
   formatPhotoTimeWindowLabel,
+  getCitizenJobCatalogEntry,
   pickupExpressDeliveryOrderFromSender,
   recordHarborFreshFishCatch,
   recordPhotojournalistSnap,
   retrieveStrayScooterSpot,
+  startBoutiqueInventoryRunnerJob,
+  startCityPhotojournalistJob,
   startEcoCleanupJob,
+  startExpressDeliveryJob,
+  startHarborSeafoodSupplyJob,
+  startParkBotanistJob,
+  startResidenceInspectorJob,
+  startScooterRedistributionJob,
   type ActiveCitizenJobState,
   type CitizenJobActionDetail,
   type CitizenJobIncomingCallProposal,
   type CitizenJobKind,
+  type KioskJobId,
+  type ResidenceInspectorDistrictZone,
 } from './game/cerriaCitizenJobs';
 import {
   applySocialJobPayoutScaling,
@@ -205,6 +214,7 @@ import {
   buildResidenceCalibrationMinigameSession,
   buildScooterTuneupMinigameSession,
   type ActiveJobMinigameSession,
+  type JobMinigameKind,
   type JobMinigameOutcome,
 } from './game/cerriaJobMinigames';
 const CitizenDialogueModal = lazyNamedModal(
@@ -337,13 +347,30 @@ const MyThingsPanel = lazyNamedModal(
 );
 import {
   CERRIA_TESTER_WELCOME_PASS_ITEM_ID,
+  sanitizeOwnedItemLabel,
   type MyThingsSectionId,
   type PersonalWalletTabId,
 } from './components/myThingsRules';
+import {
+  STARTER_FISHING_ROD_HOTBAR_ID,
+  createDefaultHotbarSlots,
+  makeGearHotbarId,
+  makeGiftHotbarId,
+  makeScooterHotbarId,
+  moveHotbarSlot,
+  pinItemToHotbar,
+  readStoredHotbarSlots,
+  sanitizeHotbarSlots,
+  unpinHotbarSlot,
+  writeStoredHotbarSlots,
+  type QuickHotbarItemDescriptor,
+  type QuickHotbarSlots,
+} from './lib/quickHotbarLoadout';
 import type { CommercialSystemConfig, ShopBuildingFormId } from './game/cerriaCityRentalLotsRules';
 import {
   CITY_RENTAL_LOTS,
   DEFAULT_COMMERCIAL_CONFIG,
+  FLAGSHIP_RESERVED_LOT_IDS,
   SHOP_BUILDING_FORMS,
   buildCityRentalLotMapCardInfo,
   getAdjacentCityRentalLotId,
@@ -518,6 +545,7 @@ import {
 } from './game/npcClosenessEngine';
 import {
   CENTRAL_PLAZA_SPECIAL_GIFT_ITEMS,
+  filterGiftPickerItems,
   getGiftCatalogItem,
   isGiftPickerEligibleItem,
   loadNpcTreasuryStore,
@@ -575,10 +603,14 @@ const QaDirectorDrawer: ComponentType<
 import {
   NPC_PROACTIVE_TOPIC_EVENT,
   QA_DIRECTOR_TELEMETRY_EVENT,
+  advanceQaCitizenJobOneStep,
   applyQaClosenessPreset,
+  applyQaDailyMissionMutation,
   applyQaShopBillboardPreset,
   applyQaShopLotStateMutation,
   applyQaShopPlaceBuilding,
+  buildQaPreviewMinigameSession,
+  cloneDailyMissionsState,
   cloneLotRentalStore,
   cloneNpcClosenessStore,
   createInitialQaDirectorState,
@@ -586,9 +618,11 @@ import {
   dispatchQaArenaCommand,
   isQaDirectorAvailable,
   resolveQaEffectiveIds,
+  resolveQaNextJobObjectiveTarget,
   simulateQaAbsenceDecay,
   type QaArenaTelemetrySnapshot,
   type QaBillboardTestPreset,
+  type QaDailyMissionAction,
   type QaDirectorState,
   type QaShopLeaseStatePreset,
 } from './game/qaDirectorMode';
@@ -660,6 +694,7 @@ import {
   syncHouseInteriorToSupabase,
   syncNpcMerchantToSupabase,
   syncPlayerBalancesToSupabase,
+  checkUsernameAvailabilityInSupabase,
   type DbMarketTransactionRow,
   type DbPropertyListingRow,
   type FishNftMarketSalesStats,
@@ -669,6 +704,18 @@ import {
   type CerriaLetter,
   supabase,
 } from './lib/supabaseClient';
+import {
+  attachPlayerPersistenceSyncListeners,
+  hydratePlayerPersistenceFromSupabase,
+} from './lib/playerPersistenceBridge';
+import {
+  MIN_USERNAME_LENGTH,
+  MAX_USERNAME_LENGTH,
+  clampUsernameDisplay,
+  deriveDefaultShortUsername,
+  sanitizeUsernameDraft,
+  validateUsernameFormat,
+} from './lib/usernameRules';
 import {
   CITY_FEED_UPDATED_EVENT,
   fetchCityFeedPosts,
@@ -683,7 +730,10 @@ import {
   type LocalTxConfirmRequest,
   type PendingWalletTxItem,
 } from './lib/pendingWalletTxQueue';
-import { buildCityNewsCardSummary } from './lib/phoneHomeCityNews';
+import {
+  buildPhoneHomeBannerAlert,
+  pickLatestFollowedCityFeedPost,
+} from './lib/phoneHomeCityNews';
 import {
   FISHING_MANUAL_RECAST_COOLDOWN_MS,
   canStartManualFishingCast,
@@ -700,6 +750,7 @@ import {
   type ShorelineBiteSchedule,
   type ShorelineMinigameState,
 } from './game/cerriaFishingMarket';
+import { detectHiddenForestFishingWater } from './game/cerriaHiddenForestRules';
 import {
   UrbanScooterShowroomModal,
   getOrRenderScooterPortraitUrl,
@@ -801,7 +852,6 @@ const CitySelfieCameraOverlay = lazyDeferredModal(
 );
 import { useAdaptiveViewport } from './lib/useAdaptiveViewport';
 import {
-  HudSmartphoneIcon,
   SmartphoneOsModal,
   type SmartphoneAppId,
 } from './components/SmartphoneOsModal';
@@ -1155,7 +1205,7 @@ export default function App() {
     sessionId: number;
     nextStep: 'guest_character_select' | 'completed';
   } | null>(null);
-  const [playerDisplayName, setPlayerDisplayName] = useState<string>('Cerria Citizen');
+  const [playerDisplayName, setPlayerDisplayName] = useState<string>('CITIZEN');
   const [playerUid, setPlayerUid] = useState<string>(() => {
     if (typeof window !== 'undefined') {
       const activeRec = getActiveSolanaWalletRecord();
@@ -1189,6 +1239,16 @@ export default function App() {
     available: false,
     ownedByCurrentDevice: false,
     subAccountId: '',
+  });
+  const [guestUsernameAvailability, setGuestUsernameAvailability] = useState<{
+    checking: boolean;
+    validFormat: boolean;
+    available: boolean;
+    reason?: string;
+  }>({
+    checking: false,
+    validFormat: true,
+    available: true,
   });
   const [subWalletProvisionStageLabel, setSubWalletProvisionStageLabel] = useState<string>(
     'Creating your player account...',
@@ -1539,6 +1599,9 @@ export default function App() {
   const [isInsidePrivateHouse, setIsInsidePrivateHouse] = useState<boolean>(false);
   const [isInsideGlasshouseCafe, setIsInsideGlasshouseCafe] = useState<boolean>(false);
   const [isInsideGrandCasino, setIsInsideGrandCasino] = useState<boolean>(false);
+  const [isInsideHiddenForest, setIsInsideHiddenForest] = useState<boolean>(false);
+  const isInsideHiddenForestRef = useRef<boolean>(false);
+  isInsideHiddenForestRef.current = isInsideHiddenForest;
   const [activeCafeModal, setActiveCafeModal] = useState<
     | 'none'
     | 'order'
@@ -2257,6 +2320,10 @@ export default function App() {
   useEffect(() => {
     dailyMissionsStateRef.current = dailyMissionsState;
   }, [dailyMissionsState]);
+  const realDailyMissionsSnapshotRef = useRef<DailyMissionsState>(
+    cloneDailyMissionsState(dailyMissionsState),
+  );
+  const qaDailyMissionsDirtyRef = useRef<boolean>(false);
   const [isDailyMissionsModalOpen, setIsDailyMissionsModalOpen] = useState<boolean>(false);
   const [isScooterShowroomModalOpen, setIsScooterShowroomModalOpen] = useState<boolean>(false);
   const [isFashionBoutiqueModalOpen, setIsFashionBoutiqueModalOpen] = useState<boolean>(false);
@@ -2553,6 +2620,8 @@ export default function App() {
 
   useEffect(() => {
     const loaded = loadDailyMissionsFromStorage(dailyMissionsAccountKey);
+    qaDailyMissionsDirtyRef.current = false;
+    realDailyMissionsSnapshotRef.current = cloneDailyMissionsState(loaded);
     dailyMissionsStateRef.current = loaded;
     setDailyMissionsState(loaded);
   }, [dailyMissionsAccountKey, loadDailyMissionsFromStorage]);
@@ -3180,6 +3249,106 @@ export default function App() {
       qaDirectorState.previewCafeGifts,
     ],
   );
+
+  // 5-Slot Quick Hotbar Loadout connecting My Things (Pocket Bag) <-> Bottom HUD Quick Bar
+  const quickHotbarCatalog = useMemo(() => {
+    const map = new Map<string, QuickHotbarItemDescriptor>();
+    map.set(STARTER_FISHING_ROD_HOTBAR_ID, {
+      id: STARTER_FISHING_ROD_HOTBAR_ID,
+      kind: 'fishing_rod',
+      label: 'Fishing Rod',
+      shortLabel: 'Rod',
+    });
+
+    const merchantCounts = countOwnedMerchantItems([...effectiveOwnedMerchantItemIds]);
+    for (const item of MERCHANT_CATALOG_ITEMS) {
+      if (item.category !== 'fishing_gear') continue;
+      const qty = merchantCounts[item.id] ?? 0;
+      if (qty <= 0) continue;
+      const cleanName = sanitizeOwnedItemLabel(item.name);
+      const shortLabel = cleanName.split(/\s+/).slice(-2).join(' ').slice(0, 10);
+      const id = makeGearHotbarId(item.id);
+      map.set(id, {
+        id,
+        kind: 'fishing_gear',
+        label: cleanName,
+        shortLabel,
+        gearId: item.id,
+        qty,
+      });
+    }
+
+    for (const scooter of URBAN_SCOOTER_CATALOG_ITEMS) {
+      if (!effectiveOwnedScooterIds.includes(scooter.id)) continue;
+      const cleanName = sanitizeOwnedItemLabel(scooter.name);
+      const id = makeScooterHotbarId(scooter.kind);
+      map.set(id, {
+        id,
+        kind: 'scooter',
+        label: cleanName,
+        shortLabel: scooter.kind === 'electric_scooter_bike' ? 'E-Bike' : 'Scooter',
+        scooterKind: scooter.kind,
+      });
+    }
+
+    const giftItems = filterGiftPickerItems(effectiveOwnedCafeFoodIds);
+    const giftCounts = new Map<string, { name: string; qty: number }>();
+    for (const g of giftItems) {
+      const prev = giftCounts.get(g.itemId);
+      giftCounts.set(g.itemId, { name: g.name, qty: (prev?.qty ?? 0) + 1 });
+    }
+    for (const [giftItemId, info] of giftCounts.entries()) {
+      const id = makeGiftHotbarId(giftItemId);
+      map.set(id, {
+        id,
+        kind: 'gift',
+        label: info.name,
+        shortLabel: info.name.split(/\s+/)[0].slice(0, 9),
+        giftItemId,
+        qty: info.qty,
+      });
+    }
+    return map;
+  }, [effectiveOwnedMerchantItemIds, effectiveOwnedScooterIds, effectiveOwnedCafeFoodIds]);
+
+  const [storedHotbarSlots, setStoredHotbarSlots] = useState<QuickHotbarSlots | null>(() =>
+    readStoredHotbarSlots(),
+  );
+
+  const effectiveHotbarSlots = useMemo<QuickHotbarSlots>(() => {
+    const availableIds = new Set(quickHotbarCatalog.keys());
+    if (!storedHotbarSlots) {
+      return createDefaultHotbarSlots(Array.from(quickHotbarCatalog.values()));
+    }
+    return sanitizeHotbarSlots(storedHotbarSlots, availableIds);
+  }, [storedHotbarSlots, quickHotbarCatalog]);
+
+  const handlePinHotbarItem = useCallback(
+    (itemId: string, preferredSlotIndex?: number) => {
+      const next = pinItemToHotbar(effectiveHotbarSlots, itemId, preferredSlotIndex);
+      setStoredHotbarSlots(next);
+      writeStoredHotbarSlots(next);
+    },
+    [effectiveHotbarSlots],
+  );
+
+  const handleUnpinHotbarSlot = useCallback(
+    (slotIndex: number) => {
+      const next = unpinHotbarSlot(effectiveHotbarSlots, slotIndex);
+      setStoredHotbarSlots(next);
+      writeStoredHotbarSlots(next);
+    },
+    [effectiveHotbarSlots],
+  );
+
+  const handleMoveHotbarSlot = useCallback(
+    (slotIndex: number, direction: -1 | 1) => {
+      const next = moveHotbarSlot(effectiveHotbarSlots, slotIndex, direction);
+      setStoredHotbarSlots(next);
+      writeStoredHotbarSlots(next);
+    },
+    [effectiveHotbarSlots],
+  );
   const effectiveGold =
     hud.gold + (qaDirectorAvailable && qaDirectorState.enabled ? qaDirectorState.qaBonusCerbuck : 0);
   const effectiveHasHouseOwnership = Boolean(
@@ -3192,6 +3361,12 @@ export default function App() {
   const handleRentLotAction = useCallback(async (): Promise<LotRentActionResult> => {
     if (!selectedRentalLotId) {
       return { ok: false, error: 'No commercial lot selected.' };
+    }
+    if (FLAGSHIP_RESERVED_LOT_IDS.has(selectedRentalLotId)) {
+      return {
+        ok: false,
+        error: 'This lot already has a permanent flagship building and cannot be rented.',
+      };
     }
     if (qaFreeBuyActive) {
       qaShopDirtyRef.current = true;
@@ -3539,6 +3714,12 @@ export default function App() {
           qaShopDirtyRef.current = false;
           setLotRentalStore(cloneLotRentalStore(realLotRentalSnapshotRef.current));
         }
+        if (qaDailyMissionsDirtyRef.current) {
+          qaDailyMissionsDirtyRef.current = false;
+          const restoredMissions = cloneDailyMissionsState(realDailyMissionsSnapshotRef.current);
+          dailyMissionsStateRef.current = restoredMissions;
+          setDailyMissionsState(restoredMissions);
+        }
         setQaPurchasedMerchantIds([]);
         setQaHasHouseOwnership(false);
       }
@@ -3554,6 +3735,12 @@ export default function App() {
     if (qaShopDirtyRef.current) {
       qaShopDirtyRef.current = false;
       setLotRentalStore(cloneLotRentalStore(realLotRentalSnapshotRef.current));
+    }
+    if (qaDailyMissionsDirtyRef.current) {
+      qaDailyMissionsDirtyRef.current = false;
+      const restoredMissions = cloneDailyMissionsState(realDailyMissionsSnapshotRef.current);
+      dailyMissionsStateRef.current = restoredMissions;
+      setDailyMissionsState(restoredMissions);
     }
     setQaPurchasedMerchantIds([]);
     setQaHasHouseOwnership(false);
@@ -3983,9 +4170,10 @@ export default function App() {
     string | null
   >(null);
   const [latestUnreadLetter, setLatestUnreadLetter] = useState<CerriaLetter | null>(null);
-  const [latestCityFeedPost, setLatestCityFeedPost] = useState<CityFeedPost | null>(
-    () => readCachedCityFeedPosts()[0] ?? null,
+  const [cityFeedPosts, setCityFeedPosts] = useState<CityFeedPost[]>(() =>
+    readCachedCityFeedPosts(),
   );
+  const [lastSeenCityFeedAtMs, setLastSeenCityFeedAtMs] = useState<number>(0);
 
   // Wallet locks again whenever the phone (or standalone wallet) closes, unless a timed unlock session is active.
   useEffect(() => {
@@ -4028,10 +4216,10 @@ export default function App() {
     return () => window.clearInterval(intervalId);
   }, [pendingWalletTxs.length, isWalletModalVisible]);
 
-  // Keep Home "City News" card fresh with City Feed updates.
+  // Keep Home dynamic banner fresh with City Feed updates from followed accounts.
   useEffect(() => {
     const onFeedUpdated = () => {
-      setLatestCityFeedPost(readCachedCityFeedPosts()[0] ?? null);
+      setCityFeedPosts(readCachedCityFeedPosts());
     };
     window.addEventListener(CITY_FEED_UPDATED_EVENT, onFeedUpdated);
     return () => window.removeEventListener(CITY_FEED_UPDATED_EVENT, onFeedUpdated);
@@ -4042,7 +4230,7 @@ export default function App() {
     let cancelled = false;
     void fetchCityFeedPosts().then((posts) => {
       if (!cancelled) {
-        setLatestCityFeedPost(posts[0] ?? null);
+        setCityFeedPosts(posts);
       }
     });
     return () => {
@@ -4319,7 +4507,7 @@ export default function App() {
   useEffect(() => {
     let mounted = true;
     void fetchCityFeedPosts().then((posts) => {
-      if (mounted) setLatestCityFeedPost(posts[0] ?? null);
+      if (mounted) setCityFeedPosts(posts);
     });
     void fetchSolanaSimplePrices(['solana'])
       .then((prices) => {
@@ -5282,6 +5470,8 @@ export default function App() {
   const cafeLoadingTimeoutRef = useRef<number | null>(null);
   const [isCasinoInteriorLoading, setIsCasinoInteriorLoading] = useState<boolean>(false);
   const casinoLoadingTimeoutRef = useRef<number | null>(null);
+  const [isHiddenForestLoading, setIsHiddenForestLoading] = useState<boolean>(false);
+  const hiddenForestLoadingTimeoutRef = useRef<number | null>(null);
   const [loadingTargetMode, setLoadingTargetMode] = useState<WorldMode | null>(null);
   const loadingTimeoutRef = useRef<number | null>(null);
   const loadingCommitTimeoutRef = useRef<number | null>(null);
@@ -5303,14 +5493,20 @@ export default function App() {
         window.clearTimeout(casinoLoadingTimeoutRef.current);
         casinoLoadingTimeoutRef.current = null;
       }
+      if (hiddenForestLoadingTimeoutRef.current !== null) {
+        window.clearTimeout(hiddenForestLoadingTimeoutRef.current);
+        hiddenForestLoadingTimeoutRef.current = null;
+      }
       setIsKioskModalOpen(false);
       setIsGrandCasinoModalOpen(false);
       setActiveSpecialModal('none');
       setIsInsidePrivateHouse(false);
       setIsInsideGlasshouseCafe(false);
       setIsInsideGrandCasino(false);
+      setIsInsideHiddenForest(false);
       setIsCafeInteriorLoading(false);
       setIsCasinoInteriorLoading(false);
+      setIsHiddenForestLoading(false);
       setIsSocialChatModalOpen(false);
       setActiveTeleportKioskModal('none');
       window.dispatchEvent(new CustomEvent('close-teleport-kiosk-ui'));
@@ -5837,6 +6033,11 @@ export default function App() {
       setIsInsideGrandCasino(false);
       dispatchBuddyAction('exitGrandCasino');
     }
+    if (isInsideHiddenForestRef.current) {
+      setIsInsideHiddenForest(false);
+      setIsHiddenForestLoading(false);
+      dispatchBuddyAction('exitHiddenForestHollow');
+    }
     if (isInsidePrivateHouse) {
       setIsInsidePrivateHouse(false);
       dispatchBuddyAction('exitPrivateHouseInterior');
@@ -6247,6 +6448,8 @@ export default function App() {
       setIsCafeInteriorLoading(false);
       setIsInsideGrandCasino(false);
       setIsCasinoInteriorLoading(false);
+      setIsInsideHiddenForest(false);
+      setIsHiddenForestLoading(false);
       setActiveTeleportKioskModal('none');
       window.dispatchEvent(new CustomEvent('close-teleport-kiosk-ui'));
       setHouseEntryScanState('scanning');
@@ -6293,6 +6496,8 @@ export default function App() {
       setIsGrandCasinoModalOpen(false);
       setIsInsideGrandCasino(false);
       setIsCasinoInteriorLoading(false);
+      setIsInsideHiddenForest(false);
+      setIsHiddenForestLoading(false);
       setActiveTeleportKioskModal('none');
       window.dispatchEvent(new CustomEvent('close-teleport-kiosk-ui'));
       setActiveSpecialModal('none');
@@ -6336,6 +6541,8 @@ export default function App() {
       setIsInsidePrivateHouse(false);
       setIsInsideGlasshouseCafe(false);
       setIsCafeInteriorLoading(false);
+      setIsInsideHiddenForest(false);
+      setIsHiddenForestLoading(false);
       setActiveCafeModal('none');
       if (casinoLoadingTimeoutRef.current !== null) {
         window.clearTimeout(casinoLoadingTimeoutRef.current);
@@ -6355,6 +6562,43 @@ export default function App() {
       setIsCasinoInteriorLoading(false);
       setIsInsideGrandCasino(false);
       setIsGrandCasinoModalOpen(false);
+    };
+    const onEnterHiddenForestHollow = () => {
+      if (hudRef.current.worldMode === 'warzone') return;
+      setIsKioskModalOpen(false);
+      setIsSocialChatModalOpen(false);
+      setIsPersonalWalletModalOpen(false);
+      setIsProfileModalOpen(false);
+      setIsDailyMissionsModalOpen(false);
+      setIsScooterShowroomModalOpen(false);
+      setIsRealEstateCatalogModalOpen(false);
+      setIsGrandCasinoModalOpen(false);
+      setActiveTeleportKioskModal('none');
+      window.dispatchEvent(new CustomEvent('close-teleport-kiosk-ui'));
+      setActiveSpecialModal('none');
+      setIsInsidePrivateHouse(false);
+      setIsInsideGlasshouseCafe(false);
+      setIsCafeInteriorLoading(false);
+      setIsInsideGrandCasino(false);
+      setIsCasinoInteriorLoading(false);
+      setActiveCafeModal('none');
+      if (hiddenForestLoadingTimeoutRef.current !== null) {
+        window.clearTimeout(hiddenForestLoadingTimeoutRef.current);
+      }
+      setIsHiddenForestLoading(true);
+      hiddenForestLoadingTimeoutRef.current = window.setTimeout(() => {
+        hiddenForestLoadingTimeoutRef.current = null;
+        setIsHiddenForestLoading(false);
+      }, 4000);
+      setIsInsideHiddenForest(true);
+    };
+    const onExitHiddenForestHollow = () => {
+      if (hiddenForestLoadingTimeoutRef.current !== null) {
+        window.clearTimeout(hiddenForestLoadingTimeoutRef.current);
+        hiddenForestLoadingTimeoutRef.current = null;
+      }
+      setIsHiddenForestLoading(false);
+      setIsInsideHiddenForest(false);
     };
     const onStartCafeWorkShiftEvent = () => {
       window.dispatchEvent(new CustomEvent('app-cafe-action', { detail: 'start_shift' }));
@@ -6713,12 +6957,22 @@ export default function App() {
       }
       setIsCasinoInteriorLoading(false);
     };
+    const onHiddenForestHollowReady = () => {
+      if (hiddenForestLoadingTimeoutRef.current !== null) {
+        window.clearTimeout(hiddenForestLoadingTimeoutRef.current);
+        hiddenForestLoadingTimeoutRef.current = null;
+      }
+      setIsHiddenForestLoading(false);
+    };
     window.addEventListener('enter-glasshouse-cafe', onEnterGlasshouseCafe);
     window.addEventListener('exit-glasshouse-cafe', onExitGlasshouseCafe);
     window.addEventListener('cafe-interior-ready', onCafeInteriorReady);
     window.addEventListener('enter-grand-casino-interior', onEnterGrandCasinoInterior);
     window.addEventListener('exit-grand-casino-interior', onExitGrandCasinoInterior);
     window.addEventListener('casino-interior-ready', onCasinoInteriorReady);
+    window.addEventListener('enter-hidden-forest-hollow', onEnterHiddenForestHollow);
+    window.addEventListener('exit-hidden-forest-hollow', onExitHiddenForestHollow);
+    window.addEventListener('hidden-forest-hollow-ready', onHiddenForestHollowReady);
     window.addEventListener('open-cafe-order-modal', onOpenCafeOrderModal);
     window.addEventListener('open-cafe-atm-modal', onOpenCafeAtmModal);
     window.addEventListener('open-cafe-arcade-slot-modal', onOpenCafeArcadeSlotModal);
@@ -6866,12 +7120,19 @@ export default function App() {
         window.clearTimeout(casinoLoadingTimeoutRef.current);
         casinoLoadingTimeoutRef.current = null;
       }
+      if (hiddenForestLoadingTimeoutRef.current !== null) {
+        window.clearTimeout(hiddenForestLoadingTimeoutRef.current);
+        hiddenForestLoadingTimeoutRef.current = null;
+      }
       window.removeEventListener('enter-glasshouse-cafe', onEnterGlasshouseCafe);
       window.removeEventListener('exit-glasshouse-cafe', onExitGlasshouseCafe);
       window.removeEventListener('cafe-interior-ready', onCafeInteriorReady);
       window.removeEventListener('enter-grand-casino-interior', onEnterGrandCasinoInterior);
       window.removeEventListener('exit-grand-casino-interior', onExitGrandCasinoInterior);
       window.removeEventListener('casino-interior-ready', onCasinoInteriorReady);
+      window.removeEventListener('enter-hidden-forest-hollow', onEnterHiddenForestHollow);
+      window.removeEventListener('exit-hidden-forest-hollow', onExitHiddenForestHollow);
+      window.removeEventListener('hidden-forest-hollow-ready', onHiddenForestHollowReady);
       window.removeEventListener('open-cafe-order-modal', onOpenCafeOrderModal);
       window.removeEventListener('open-cafe-atm-modal', onOpenCafeAtmModal);
       window.removeEventListener('open-cafe-arcade-slot-modal', onOpenCafeArcadeSlotModal);
@@ -7236,29 +7497,106 @@ export default function App() {
       .trim()
       .toLowerCase()
       .replace(/[^a-z0-9_-]/g, '')
-      .slice(0, 32);
+      .slice(0, MAX_USERNAME_LENGTH);
     const fullSubId = clean ? `${clean}.cerria.sol` : '';
-    if (clean.length < 2) {
+    const formatCheck = validateUsernameFormat(clean);
+    if (!formatCheck.valid) {
       setSubWalletAvailability({
         checking: false,
         validFormat: false,
         available: false,
         ownedByCurrentDevice: false,
         subAccountId: fullSubId,
-        reason: 'Use at least 2 lowercase letters or numbers (e.g. sakura).',
+        reason:
+          formatCheck.reason ||
+          `Gunakan ${MIN_USERNAME_LENGTH}–${MAX_USERNAME_LENGTH} huruf atau angka (contoh: sakura).`,
       });
       return;
     }
+
+    let cancelled = false;
     setSubWalletAvailability({
-      checking: false,
+      checking: true,
       validFormat: true,
-      available: true,
+      available: false,
       ownedByCurrentDevice: false,
       subAccountId: fullSubId,
       reason: undefined,
     });
-    return;
-  }, [onboardingStep, subWalletHandleDraft]);
+
+    const activeAccount =
+      connectedExternalWalletId || hudRef.current.nearWalletId || playerUid || '';
+    const timer = window.setTimeout(() => {
+      void checkUsernameAvailabilityInSupabase(clean, activeAccount).then((res) => {
+        if (cancelled) return;
+        setSubWalletAvailability({
+          checking: false,
+          validFormat: res.validFormat,
+          available: res.available,
+          ownedByCurrentDevice: res.ownedByCurrentAccount,
+          subAccountId: fullSubId,
+          reason: res.reason,
+        });
+      });
+    }, 240);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [
+    onboardingStep,
+    subWalletHandleDraft,
+    connectedExternalWalletId,
+    playerUid,
+  ]);
+
+  useEffect(() => {
+    if (onboardingStep !== 'guest_character_select') return;
+    const candidate = playerDisplayName.trim();
+    const formatCheck = validateUsernameFormat(candidate);
+    if (!formatCheck.valid) {
+      setGuestUsernameAvailability({
+        checking: false,
+        validFormat: false,
+        available: false,
+        reason: formatCheck.reason,
+      });
+      return;
+    }
+
+    let cancelled = false;
+    setGuestUsernameAvailability({
+      checking: true,
+      validFormat: true,
+      available: false,
+      reason: undefined,
+    });
+
+    const activeAccount =
+      connectedExternalWalletId || hudRef.current.nearWalletId || playerUid || '';
+    const timer = window.setTimeout(() => {
+      void checkUsernameAvailabilityInSupabase(candidate, activeAccount).then((res) => {
+        if (cancelled) return;
+        setGuestUsernameAvailability({
+          checking: false,
+          validFormat: res.validFormat,
+          available: res.available,
+          reason: res.reason,
+        });
+      });
+    }, 240);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [
+    onboardingStep,
+    playerDisplayName,
+    connectedExternalWalletId,
+    playerUid,
+  ]);
 
   const [dailyEarnCapLedger, setDailyEarnCapLedger] = useState<DailyEarnCapLedger>(() =>
     loadDailyEarnCapLedger(),
@@ -7547,7 +7885,7 @@ export default function App() {
         ]);
       }
     },
-    [grantPlayerCerbucks, grantPlayerXpSilently, handleNpcConversationTurn],
+    [grantPlayerCerbucks, grantPlayerXpSilently, handleNpcConversationTurn, showLocalSystemToast],
   );
   onNpcModalOpeningExpressDeliveryCheckRef.current =
     applyActiveExpressDeliveryConversationIfMatching;
@@ -7592,6 +7930,14 @@ export default function App() {
   const handleJobMinigamePass = useCallback(
     (session: ActiveJobMinigameSession, outcome: JobMinigameOutcome) => {
       setActiveJobMinigame(null);
+      if (session.sessionId.startsWith('qa_preview_')) {
+        soundEngine.playPickup();
+        showLocalSystemToast(
+          `QA Minigame Passed: ${session.title} (${outcome.isPerfect ? 'PERFECT' : `${outcome.mistakes} mistakes`})`,
+          'success',
+        );
+        return;
+      }
       const current = activeCitizenJobRef.current;
 
       if (session.kind === 'eco_waste_sorting') {
@@ -7739,6 +8085,7 @@ export default function App() {
         if (!res.justCompleted) return;
         soundEngine.playPickup();
         if (res.allCompleted) {
+          const completedJob = current.kind === 'residence_inspector' ? current : undefined;
           const cleared: ActiveCitizenJobState = { kind: 'none' };
           activeCitizenJobRef.current = cleared;
           setActiveCitizenJob(cleared);
@@ -7750,7 +8097,11 @@ export default function App() {
           );
           grantPlayerCerbucks(scaledRes.totalCerbucks);
           grantPlayerXpSilently(res.xpReward);
-          handleNpcConversationTurn('hana', res.closenessBonus, 'happy');
+          handleNpcConversationTurn(
+            completedJob ? completedJob.employerNpcId : 'hana',
+            res.closenessBonus,
+            'happy',
+          );
           const bonusParts: string[] = [];
           if (outcome.skillBonusCerbuck > 0) {
             bonusParts.push(`+${outcome.skillBonusCerbuck} CB Calibration Bonus`);
@@ -7764,6 +8115,7 @@ export default function App() {
               'residence_inspector',
               scaledRes.totalCerbucks,
               bonusNote,
+              completedJob,
             ),
           );
           setNpcJobIncomingCallState('ringing');
@@ -7910,6 +8262,7 @@ export default function App() {
             spotLabel: spot.label,
             districtLabel: spot.districtLabel,
             taskKind: spot.taskKind,
+            employerName: current.employerName,
           }),
         );
       } else if (detail.type === 'pickup_express_delivery') {
@@ -8040,6 +8393,8 @@ export default function App() {
   const saveDailyMissions = useCallback((nextState: DailyMissionsState) => {
     dailyMissionsStateRef.current = nextState;
     setDailyMissionsState(nextState);
+    if (qaDailyMissionsDirtyRef.current) return;
+    realDailyMissionsSnapshotRef.current = cloneDailyMissionsState(nextState);
     try {
       window.localStorage.setItem(
         getDailyMissionsStorageKey(dailyMissionsAccountRef.current),
@@ -8145,6 +8500,246 @@ export default function App() {
     },
     [showLocalSystemToast, grantPlayerCerbucks, grantPlayerXp, saveDailyMissions],
   );
+
+  const handleQaStartCitizenJobInstant = useCallback(
+    (jobId: KioskJobId, expressOrderId?: string) => {
+      soundEngine.stopPhoneRing();
+      setNpcJobIncomingCallState('idle');
+      setNpcJobIncomingCallProposal(null);
+      setActiveJobMinigame(null);
+
+      if (jobId === 'cafe_glasshouse') {
+        if (isInsidePrivateHouse) {
+          dispatchBuddyAction('exitPrivateHouseInterior');
+        }
+        if (isInsideGrandCasino) {
+          dispatchBuddyAction('exitGrandCasino');
+        }
+        dispatchBuddyAction('enterGlasshouseCafe');
+        return;
+      }
+
+      const now = Date.now();
+      let started: ActiveCitizenJobState;
+      if (jobId === 'express_delivery') {
+        const ord = EXPRESS_DELIVERY_ORDER_CATALOG.find((o) => o.orderId === expressOrderId);
+        started = startExpressDeliveryJob(now, ord ? ord.recipientCitizenId : now);
+      } else if (jobId === 'eco_cleanup') {
+        started = startEcoCleanupJob(now);
+      } else if (jobId === 'harbor_seafood_supply') {
+        started = startHarborSeafoodSupplyJob(now);
+      } else if (jobId === 'city_photojournalist') {
+        started = startCityPhotojournalistJob(now);
+      } else if (jobId === 'park_botanist') {
+        started = startParkBotanistJob(now);
+      } else if (jobId === 'scooter_redistribution') {
+        started = startScooterRedistributionJob(now);
+      } else if (jobId === 'boutique_inventory_runner') {
+        started = startBoutiqueInventoryRunnerJob(now);
+      } else {
+        started = startResidenceInspectorJob(
+          now,
+          (expressOrderId as ResidenceInspectorDistrictZone | undefined) ?? now,
+        );
+      }
+      soundEngine.playPickup();
+      activeCitizenJobRef.current = started;
+      setActiveCitizenJob(started);
+    },
+    [isInsideGrandCasino, isInsidePrivateHouse],
+  );
+
+  const handleQaTriggerCitizenJobCall = useCallback(
+    (kind: CitizenJobKind, expressOrderId?: string) => {
+      soundEngine.stopPhoneRing();
+      setActiveJobMinigame(null);
+      const ord =
+        kind === 'express_delivery' && expressOrderId
+          ? EXPRESS_DELIVERY_ORDER_CATALOG.find((o) => o.orderId === expressOrderId)
+          : undefined;
+      const seedOrRecipient =
+        kind === 'express_delivery'
+          ? ord?.recipientCitizenId
+          : kind === 'residence_inspector' && expressOrderId
+            ? (expressOrderId as ResidenceInspectorDistrictZone)
+            : undefined;
+      const proposal = buildProgressiveCitizenJobIncomingCallProposal(
+        npcClosenessStoreRef.current,
+        kind,
+        Date.now(),
+        seedOrRecipient ? { seedOrRecipient } : undefined,
+      );
+      setNpcJobIncomingCallProposal(proposal);
+      setNpcJobIncomingCallState('ringing');
+    },
+    [],
+  );
+
+  const handleQaTeleportToJobObjective = useCallback((jobId?: KioskJobId) => {
+    if (jobId) {
+      if (jobId === 'cafe_glasshouse') {
+        dispatchQaArenaCommand({
+          type: 'teleport_to_coord',
+          x: -90.55,
+          z: 22.35,
+          standOffsetM: 2.2,
+        });
+        return;
+      }
+      const entry = getCitizenJobCatalogEntry(jobId);
+      const npcId = resolveNpcId(entry.employerCitizenId);
+      if (npcId) {
+        dispatchQaArenaCommand({ type: 'teleport_to_npc', npcId });
+      }
+      return;
+    }
+
+    const px = hudRef.current.playerWorldX ?? 0;
+    const pz = hudRef.current.playerWorldZ ?? 0;
+    const target = resolveQaNextJobObjectiveTarget(activeCitizenJobRef.current, px, pz);
+    if (!target) return;
+    if (target.kind === 'npc') {
+      dispatchQaArenaCommand({ type: 'teleport_to_npc', npcId: target.npcId });
+    } else {
+      dispatchQaArenaCommand({
+        type: 'teleport_to_coord',
+        x: target.x,
+        z: target.z,
+        standOffsetM: 2.0,
+      });
+    }
+  }, []);
+
+  const handleQaAdvanceActiveJobStep = useCallback((): string => {
+    const res = advanceQaCitizenJobOneStep(activeCitizenJobRef.current, Date.now());
+    activeCitizenJobRef.current = res.nextState;
+    setActiveCitizenJob(res.nextState);
+
+    if (res.openMinigameKind === 'eco_waste_sorting') {
+      window.dispatchEvent(
+        new CustomEvent<CitizenJobActionDetail>(CITIZEN_JOB_ACTION_EVENT, {
+          detail: { type: 'deposit_recycle_bin' },
+        }),
+      );
+      return res.note;
+    }
+    if (res.openMinigameKind === 'scooter_tuneup') {
+      window.dispatchEvent(
+        new CustomEvent<CitizenJobActionDetail>(CITIZEN_JOB_ACTION_EVENT, {
+          detail: { type: 'return_scooters_to_hub' },
+        }),
+      );
+      return res.note;
+    }
+    if (res.openMinigameKind === 'boutique_style_match') {
+      window.dispatchEvent(
+        new CustomEvent<CitizenJobActionDetail>(CITIZEN_JOB_ACTION_EVENT, {
+          detail: { type: 'report_boutique_inventory' },
+        }),
+      );
+      return res.note;
+    }
+
+    if (res.completedJobKind === 'express_delivery') {
+      handleCompleteExpressDelivery(true);
+    } else if (res.completedJobKind === 'harbor_seafood_supply') {
+      window.dispatchEvent(
+        new CustomEvent<CitizenJobActionDetail>(CITIZEN_JOB_ACTION_EVENT, {
+          detail: { type: 'deliver_harbor_supply' },
+        }),
+      );
+    } else if (res.completedJobKind === 'city_photojournalist') {
+      soundEngine.playPickup();
+      const cleared: ActiveCitizenJobState = { kind: 'none' };
+      activeCitizenJobRef.current = cleared;
+      setActiveCitizenJob(cleared);
+      const scaled = applySocialJobPayoutScaling(
+        npcClosenessStoreRef.current,
+        'city_photojournalist',
+        120,
+      );
+      grantPlayerCerbucks(scaled.totalCerbucks);
+      grantPlayerXpSilently(120);
+      handleNpcConversationTurn('mira', 8, 'happy');
+      setNpcJobIncomingCallProposal(
+        buildCitizenJobCompletionCallProposal('city_photojournalist', scaled.totalCerbucks),
+      );
+      setNpcJobIncomingCallState('ringing');
+    } else if (res.completedJobKind === 'park_botanist') {
+      soundEngine.playPickup();
+      const cleared: ActiveCitizenJobState = { kind: 'none' };
+      activeCitizenJobRef.current = cleared;
+      setActiveCitizenJob(cleared);
+      const scaled = applySocialJobPayoutScaling(
+        npcClosenessStoreRef.current,
+        'park_botanist',
+        125,
+      );
+      grantPlayerCerbucks(scaled.totalCerbucks);
+      grantPlayerXpSilently(100);
+      handleNpcConversationTurn('kenji', 7, 'happy');
+      setNpcJobIncomingCallProposal(
+        buildCitizenJobCompletionCallProposal('park_botanist', scaled.totalCerbucks),
+      );
+      setNpcJobIncomingCallState('ringing');
+    } else if (res.completedJobKind === 'residence_inspector') {
+      const prevInspector =
+        activeCitizenJobRef.current.kind === 'residence_inspector'
+          ? activeCitizenJobRef.current
+          : undefined;
+      soundEngine.playPickup();
+      const cleared: ActiveCitizenJobState = { kind: 'none' };
+      activeCitizenJobRef.current = cleared;
+      setActiveCitizenJob(cleared);
+      const scaled = applySocialJobPayoutScaling(
+        npcClosenessStoreRef.current,
+        'residence_inspector',
+        135,
+      );
+      grantPlayerCerbucks(scaled.totalCerbucks);
+      grantPlayerXpSilently(110);
+      handleNpcConversationTurn(
+        prevInspector ? prevInspector.employerNpcId : 'hana',
+        8,
+        'happy',
+      );
+      setNpcJobIncomingCallProposal(
+        buildCitizenJobCompletionCallProposal(
+          'residence_inspector',
+          scaled.totalCerbucks,
+          undefined,
+          prevInspector,
+        ),
+      );
+      setNpcJobIncomingCallState('ringing');
+    } else {
+      soundEngine.playPickup();
+    }
+
+    return res.note;
+  }, [
+    grantPlayerCerbucks,
+    grantPlayerXpSilently,
+    handleCompleteExpressDelivery,
+    handleNpcConversationTurn,
+  ]);
+
+  const handleQaPreviewJobMinigame = useCallback((kind: JobMinigameKind) => {
+    soundEngine.playUiClick();
+    setActiveJobMinigame(buildQaPreviewMinigameSession(kind));
+  }, []);
+
+  const handleQaMutateDailyMission = useCallback((action: QaDailyMissionAction) => {
+    setQaDirectorState((prev) => (prev.enabled ? prev : { ...prev, enabled: true }));
+    qaDailyMissionsDirtyRef.current = true;
+    const next = applyQaDailyMissionMutation(
+      dailyMissionsStateRef.current,
+      action,
+      getLocalDailyDateKey(),
+    );
+    dailyMissionsStateRef.current = next;
+    setDailyMissionsState(next);
+  }, []);
 
   const handleClaimDailyAllClearBonus = useCallback(() => {
     const todayKey = getLocalDailyDateKey();
@@ -8901,6 +9496,7 @@ export default function App() {
       document.body.dataset.playerXp = String(levelProgress.totalXp);
       document.body.dataset.cafeInterior = String(isInsideGlasshouseCafe);
       document.body.dataset.casinoInterior = String(isInsideGrandCasino);
+      document.body.dataset.hiddenForestHollow = String(isInsideHiddenForest);
       document.body.dataset.cafeShiftWorking = String(cafeShiftState.isWorking);
     }
   }, [
@@ -8908,6 +9504,7 @@ export default function App() {
     levelProgress.totalXp,
     isInsideGlasshouseCafe,
     isInsideGrandCasino,
+    isInsideHiddenForest,
     cafeShiftState.isWorking,
   ]);
 
@@ -8921,13 +9518,15 @@ export default function App() {
               onboardingStep === 'subwallet_naming' ||
               onboardingStep === 'provisioning_subwallet'
             ? 'character_select'
-            : activeSpecialModal === 'none' && isInsideGrandCasino
-              ? 'casino_interior'
-              : activeSpecialModal === 'none' && isInsideGlasshouseCafe
-                ? 'cafe_interior'
-                : activeSpecialModal === 'none' && isInsidePrivateHouse
-                  ? 'house_visit'
-                  : activeSpecialModal;
+            : activeSpecialModal === 'none' && isInsideHiddenForest
+              ? 'hidden_forest_hollow'
+              : activeSpecialModal === 'none' && isInsideGrandCasino
+                ? 'casino_interior'
+                : activeSpecialModal === 'none' && isInsideGlasshouseCafe
+                  ? 'cafe_interior'
+                  : activeSpecialModal === 'none' && isInsidePrivateHouse
+                    ? 'house_visit'
+                    : activeSpecialModal;
     const syncDetail = {
       mode: effectiveMode,
       flyTargetMode: plazaFlyTargetMode,
@@ -8968,6 +9567,7 @@ export default function App() {
     onboardingStep,
     plazaFlyTargetMode,
     activeSpecialModal,
+    isInsideHiddenForest,
     isInsideGrandCasino,
     isInsideGlasshouseCafe,
     isInsidePrivateHouse,
@@ -9232,6 +9832,8 @@ export default function App() {
         setActivePrivateNotificationToast(null);
       } else if (app === 'contacts') {
         setSelectedPrivateUser(null);
+      } else if (app === 'city_feed') {
+        setLastSeenCityFeedAtMs(Date.now());
       }
 
       if (!isSmartphoneOsOpen) {
@@ -9417,8 +10019,8 @@ export default function App() {
       setUsdcBalance(resolvedConnectUsdc);
 
       const normalizedDefaultName = isValidSolanaAddress(normalizedWallet)
-        ? formatShortSolanaAddress(normalizedWallet, 4, 4)
-        : normalizedWallet.split('.')[0].toUpperCase();
+        ? deriveDefaultShortUsername(normalizedWallet.slice(0, MAX_USERNAME_LENGTH))
+        : deriveDefaultShortUsername(normalizedWallet.split('.')[0].toUpperCase());
       let savedLocalProfile: { displayName: string; gender: 'male' | 'female' } | null = null;
       if (typeof window !== 'undefined') {
         try {
@@ -9447,6 +10049,7 @@ export default function App() {
         }),
         fetchMarketTransactionsFromSupabase(normalizedWallet, 30).catch(() => []),
       ]);
+      void hydratePlayerPersistenceFromSupabase(normalizedWallet, remoteProfile);
 
       const hasOffChainTesterClaim = loginMarketTxs.some(
         (tx) =>
@@ -9830,10 +10433,7 @@ export default function App() {
           // ignore
         }
 
-        const suggestedCitizenName = cleanEmail
-          .split('@')[0]
-          .replace(/[^a-zA-Z0-9_-]/g, '')
-          .slice(0, 20);
+        const suggestedCitizenName = deriveDefaultShortUsername(cleanEmail.split('@')[0]);
         if (suggestedCitizenName && !isCustomGuestNameEdited) {
           setPlayerDisplayName(suggestedCitizenName);
           setWalletUsernameDraft(suggestedCitizenName);
@@ -9843,7 +10443,7 @@ export default function App() {
             suggestedCitizenName
               .toLowerCase()
               .replace(/[^a-z0-9_-]/g, '')
-              .slice(0, 24),
+              .slice(0, MAX_USERNAME_LENGTH),
           );
         }
       }
@@ -10093,7 +10693,9 @@ export default function App() {
 
   const handleUpdatePlayerUsername = useCallback(
     (rawNewName: string) => {
-      const cleanName = rawNewName.trim().slice(0, 24);
+      const formatCheck = validateUsernameFormat(rawNewName);
+      if (!formatCheck.valid) return;
+      const cleanName = clampUsernameDisplay(formatCheck.cleaned);
       if (!cleanName) return;
       setPlayerDisplayName(cleanName);
       setWalletUsernameDraft(cleanName);
@@ -10623,20 +11225,45 @@ export default function App() {
       soundEngine.playUiClick();
       setWalletConnectError(null);
       const isAutoProvision = Boolean(options?.autoFromDisplayName);
-      const cleanCitizenName =
-        (options?.displayNameOverride ?? playerDisplayName).trim() ||
-        (characterGender === 'male' ? 'Cerria Citizen' : 'Cerria Citizen');
+      const rawCandidateName = (options?.displayNameOverride ?? playerDisplayName).trim();
+      const formatEval = validateUsernameFormat(rawCandidateName);
+      if (!formatEval.valid) {
+        setWalletConnectError(
+          formatEval.reason ||
+            `Username harus ${MIN_USERNAME_LENGTH}–${MAX_USERNAME_LENGTH} karakter.`,
+        );
+        return;
+      }
+      const cleanCitizenName = formatEval.cleaned;
       const activeEmail = connectedGoogleEmail.trim().toLowerCase();
 
       let cleanHandle = subWalletHandleDraft
         .trim()
         .toLowerCase()
         .replace(/[^a-z0-9_-]/g, '')
-        .slice(0, 32);
+        .slice(0, MAX_USERNAME_LENGTH);
 
-      if (!isAutoProvision && cleanHandle.length < 2) {
-        setWalletConnectError('Player ID must be at least 2 characters.');
-        return;
+      if (!isAutoProvision) {
+        const handleEval = validateUsernameFormat(cleanHandle);
+        if (!handleEval.valid) {
+          setWalletConnectError(
+            handleEval.reason ||
+              `Username wallet harus ${MIN_USERNAME_LENGTH}–${MAX_USERNAME_LENGTH} karakter.`,
+          );
+          return;
+        }
+        const activeAccount =
+          connectedExternalWalletId || privySolanaWalletAddress || playerUid || '';
+        const uniquenessCheck = await checkUsernameAvailabilityInSupabase(
+          cleanHandle,
+          activeAccount,
+        );
+        if (!uniquenessCheck.available) {
+          setWalletConnectError(
+            uniquenessCheck.reason || 'Username sudah terdaftar di Supabase. Pilih nama lain.',
+          );
+          return;
+        }
       }
 
       if (isAutoProvision) {
@@ -10766,11 +11393,13 @@ export default function App() {
     [
       buildProfileUnlockedSkins,
       characterGender,
+      connectedExternalWalletId,
       connectedGoogleEmail,
       createPrivySolanaWallet,
       dispatchBuddyAction,
       persistWalletProfileLocally,
       playerDisplayName,
+      playerUid,
       privyAuthenticated,
       privySolanaWalletAddress,
       subWalletHandleDraft,
@@ -10778,11 +11407,35 @@ export default function App() {
     ],
   );
 
-  const handleConfirmGuestCharacterAndEnterLobby = useCallback(() => {
+  const handleConfirmGuestCharacterAndEnterLobby = useCallback(async () => {
     soundEngine.playUiClick();
     setWalletConnectError(null);
-    const cleanGuestName =
-      playerDisplayName.trim() || (characterGender === 'male' ? 'Cerria Citizen' : 'Cerria Citizen');
+    const candidateName = playerDisplayName.trim();
+    const formatCheck = validateUsernameFormat(candidateName);
+    if (!formatCheck.valid) {
+      soundEngine.playHit();
+      setWalletConnectError(
+        formatCheck.reason ||
+          `Username harus terdiri dari ${MIN_USERNAME_LENGTH}–${MAX_USERNAME_LENGTH} huruf.`,
+      );
+      return;
+    }
+
+    const activeAccount =
+      connectedExternalWalletId || privySolanaWalletAddress || playerUid || '';
+    const availability = await checkUsernameAvailabilityInSupabase(
+      formatCheck.cleaned,
+      activeAccount,
+    );
+    if (!availability.available) {
+      soundEngine.playHit();
+      setWalletConnectError(
+        availability.reason || 'Username sudah dipakai pemain lain. Pilih nama lain.',
+      );
+      return;
+    }
+
+    const cleanGuestName = availability.cleaned;
     setPlayerDisplayName(cleanGuestName);
     setWalletUsernameDraft(cleanGuestName);
 
@@ -10862,6 +11515,8 @@ export default function App() {
     onboardingAuthMode,
     persistWalletProfileLocally,
     playerDisplayName,
+    playerUid,
+    privySolanaWalletAddress,
     respiteBalance,
   ]);
 
@@ -11235,10 +11890,15 @@ export default function App() {
   ]);
 
   const playerRadarDot = hud.radarDots.find((d) => d.kind === 'player');
-  const rawWaterZone = detectNearbyFishingWaterZone(
-    playerRadarDot?.x ?? -999,
-    playerRadarDot?.z ?? -999,
-  );
+  const rawWaterZone = isInsideHiddenForest
+    ? detectHiddenForestFishingWater(
+        playerRadarDot?.x ?? -999,
+        playerRadarDot?.z ?? -999,
+      )
+    : detectNearbyFishingWaterZone(
+        playerRadarDot?.x ?? -999,
+        playerRadarDot?.z ?? -999,
+      );
   const isJoranEquipped = hud.equippedWeapon === 'Joran Fishing';
   const nearbyWaterZone =
     hud.worldMode === 'warzone' || !playerRadarDot
@@ -11340,6 +12000,23 @@ export default function App() {
     clearFishingCastTimers,
   ]);
 
+  // Reset active fishing cast cleanly whenever entering/leaving Hidden Forest Hollow
+  useEffect(() => {
+    clearFishingCastTimers();
+    setIsChargingCast(false);
+    setIsHoldingReel(false);
+    setFishingMinigame(null);
+    setFishingHintMessage(null);
+    setFishingPhase('idle');
+  }, [isInsideHiddenForest, clearFishingCastTimers]);
+
+  // P0 + P1 Supabase persistence sync listeners (profile photo, bio, privacy, friends, XP, loadout)
+  useEffect(() => {
+    const activeWallet = hud.nearWalletId;
+    if (!activeWallet || !hud.nearWalletConnected) return;
+    return attachPlayerPersistenceSyncListeners(activeWallet);
+  }, [hud.nearWalletId, hud.nearWalletConnected]);
+
   // Sync Shoreline 3D Bobber, 48-Seg Catenary Line, Progressive Rod Bend & Spinning Reel with CerriaArena
   useEffect(() => {
     window.dispatchEvent(
@@ -11407,8 +12084,10 @@ export default function App() {
       return;
     }
     const pDot = hudRef.current.radarDots.find((d) => d.kind === 'player');
-    const waterCheck = detectNearbyFishingWaterZone(pDot?.x ?? 0, pDot?.z ?? 0);
-    const activeZone = waterCheck.zoneId ?? 'east_beach';
+    const waterCheck = isInsideHiddenForestRef.current
+      ? detectHiddenForestFishingWater(pDot?.x ?? 0, pDot?.z ?? 0)
+      : detectNearbyFishingWaterZone(pDot?.x ?? 0, pDot?.z ?? 0);
+    const activeZone = waterCheck.zoneId ?? (isInsideHiddenForestRef.current ? 'forest_lake' : 'east_beach');
     const actorAccount =
       hudRef.current.nearWalletId || nep171Ledger.ownerNearAccount || playerDisplayName || 'guest';
 
@@ -11486,8 +12165,11 @@ export default function App() {
       clearFishingCastTimers();
 
       const pDot = hudRef.current.radarDots.find((d) => d.kind === 'player');
-      const waterCheck = detectNearbyFishingWaterZone(pDot?.x ?? 0, pDot?.z ?? 0);
-      const activeZone = waterCheck.zoneId ?? 'east_beach';
+      const waterCheck = isInsideHiddenForestRef.current
+        ? detectHiddenForestFishingWater(pDot?.x ?? 0, pDot?.z ?? 0)
+        : detectNearbyFishingWaterZone(pDot?.x ?? 0, pDot?.z ?? 0);
+      const activeZone =
+        waterCheck.zoneId ?? (isInsideHiddenForestRef.current ? 'forest_lake' : 'east_beach');
 
       soundEngine.playPickup();
       const clampedPower = Math.max(0.2, Math.min(1.0, powerToUse));
@@ -11559,8 +12241,11 @@ export default function App() {
     if (hudRef.current.worldMode === 'warzone') return;
     ensureFishingRodEquipped();
     const pDot = hudRef.current.radarDots.find((d) => d.kind === 'player');
-    const waterCheck = detectNearbyFishingWaterZone(pDot?.x ?? 0, pDot?.z ?? 0);
-    const activeZone = waterCheck.zoneId ?? 'east_beach';
+    const waterCheck = isInsideHiddenForestRef.current
+      ? detectHiddenForestFishingWater(pDot?.x ?? 0, pDot?.z ?? 0)
+      : detectNearbyFishingWaterZone(pDot?.x ?? 0, pDot?.z ?? 0);
+    const activeZone =
+      waterCheck.zoneId ?? (isInsideHiddenForestRef.current ? 'forest_lake' : 'east_beach');
 
     soundEngine.playSoftTap();
 
@@ -13619,6 +14304,11 @@ export default function App() {
             setLotRentalStore(res.store);
           }
         }}
+        hotbarSlots={effectiveHotbarSlots}
+        hotbarCatalog={quickHotbarCatalog}
+        onPinHotbarItem={handlePinHotbarItem}
+        onUnpinHotbarSlot={handleUnpinHotbarSlot}
+        onMoveHotbarSlot={handleMoveHotbarSlot}
       />
     );
   };
@@ -13634,6 +14324,10 @@ export default function App() {
       // Already inside the cafe: the shift can start right here.
       return;
     }
+    if (missionId === 'go_fishing' && isInsideHiddenForest) {
+      // Already inside Hidden Forest Hollow: fish directly along the river or forest lake.
+      return;
+    }
     if (isInsidePrivateHouse) {
       dispatchBuddyAction('exitPrivateHouseInterior');
     }
@@ -13642,6 +14336,9 @@ export default function App() {
     }
     if (isInsideGrandCasino) {
       dispatchBuddyAction('exitGrandCasino');
+    }
+    if (isInsideHiddenForest) {
+      dispatchBuddyAction('exitHiddenForestHollow');
     }
     if (missionId === 'claim_plot_house' || missionId === 'visit_claimed_house') {
       // Reroute apartment missions directly to the player's apartment (or Hana's West Plaza Catalog → Apartments if no deed yet).
@@ -13911,10 +14608,12 @@ export default function App() {
           ? 'Glasshouse Cafe'
           : isInsideGrandCasino
             ? 'Grand Casino'
-            : resolveCityDistrictLabelAtPosition(
-                hud.playerWorldX ?? -85,
-                hud.playerWorldZ ?? 0,
-              );
+            : isInsideHiddenForest
+              ? 'Hidden Forest Hollow'
+              : resolveCityDistrictLabelAtPosition(
+                  hud.playerWorldX ?? -85,
+                  hud.playerWorldZ ?? 0,
+                );
 
   const characterProfileCommonProps = {
     targetUser: profileTargetUser,
@@ -14130,6 +14829,21 @@ export default function App() {
           </div>
           <p className="text-xs sm:text-sm font-black tracking-widest uppercase text-amber-200/90">
             Preparing Luxury Grand Casino Interior
+          </p>
+        </div>
+      )}
+
+      {/* Hidden Forest Hollow Isolated Scene Lazy-Loading Overlay */}
+      {isPreloadComplete && !isWorldLoading && isHiddenForestLoading && (
+        <div
+          data-hidden-forest-loading="true"
+          className="fixed inset-0 z-[140] bg-[#071510] flex flex-col items-center justify-center gap-4 select-none pointer-events-auto"
+        >
+          <div className="-skew-x-12 px-8 py-4 bg-[#34d399] text-[#05140e] border-4 border-[#05140e] ring-4 ring-white shadow-[6px_6px_0_#05140e] font-black text-2xl sm:text-3xl tracking-widest uppercase">
+            <span className="skew-x-12 inline-block">ENTERING HIDDEN FOREST HOLLOW...</span>
+          </div>
+          <p className="text-xs sm:text-sm font-black tracking-widest uppercase text-emerald-200/90">
+            Stepping Beyond the Fishing Club Into the Forest Sanctuary
           </p>
         </div>
       )}
@@ -14949,29 +15663,45 @@ export default function App() {
 
                       {/* 7–9. DISPLAY NAME section */}
                       <div className="space-y-1.5">
-                        <label
-                          htmlFor="guest-display-name-input"
-                          className="block text-[10px] font-bold uppercase tracking-[0.16em] text-white/50"
-                        >
-                          DISPLAY NAME
-                        </label>
+                        <div className="flex items-center justify-between gap-2">
+                          <label
+                            htmlFor="guest-display-name-input"
+                            className="block text-[10px] font-bold uppercase tracking-[0.16em] text-white/50"
+                          >
+                            DISPLAY NAME (4–8 CHARS)
+                          </label>
+                          <span className="font-mono text-[10px] font-semibold tabular-nums text-white/60">
+                            {playerDisplayName.trim().length}/{MAX_USERNAME_LENGTH}
+                          </span>
+                        </div>
                         <input
                           ref={guestNameInputRef}
                           id="guest-display-name-input"
                           type="text"
-                          maxLength={20}
+                          maxLength={MAX_USERNAME_LENGTH}
                           data-guest-username-input="true"
                           value={playerDisplayName}
                           onChange={(e) => {
                             setIsCustomGuestNameEdited(true);
-                            setPlayerDisplayName(e.target.value);
+                            setWalletConnectError(null);
+                            setPlayerDisplayName(sanitizeUsernameDraft(e.target.value));
                           }}
-                          placeholder={characterGender === 'male' ? 'Cerria Citizen' : 'Cerria Citizen'}
+                          placeholder="CITIZEN"
                           className="w-full rounded-xl bg-white/[0.08] border border-white/18 px-3.5 py-2.5 text-sm font-semibold text-white placeholder:text-white/35 focus:outline-none focus:border-[#b8ff3c] focus:ring-2 focus:ring-[#b8ff3c]/55 transition-all"
                         />
-                        <p className="text-[11px] text-white/50">
-                          This name floats above your avatar
-                        </p>
+                        <div className="flex items-center justify-between gap-2 text-[11px]">
+                          <span className="text-white/50">Floats above your avatar</span>
+                          {guestUsernameAvailability.checking ? (
+                            <span className="text-[#facc15] font-semibold">Checking...</span>
+                          ) : guestUsernameAvailability.validFormat &&
+                            guestUsernameAvailability.available ? (
+                            <span className="text-[#b8ff3c] font-semibold">Available</span>
+                          ) : (
+                            <span className="text-rose-300 font-semibold">
+                              {guestUsernameAvailability.reason || 'Min 4–Max 8 chars'}
+                            </span>
+                          )}
+                        </div>
                       </div>
 
                       {walletConnectError && (
@@ -14988,8 +15718,13 @@ export default function App() {
                         <button
                           type="button"
                           data-confirm-guest-character-btn="true"
-                          onClick={handleConfirmGuestCharacterAndEnterLobby}
-                          className="w-full py-3 sm:py-3.5 rounded-2xl bg-[#b8ff3c] hover:bg-[#c9ff66] active:scale-[0.985] text-[#0b0f17] font-black text-sm uppercase tracking-[0.14em] shadow-[0_8px_24px_rgba(184,255,60,0.28)] cursor-pointer transition-all"
+                          disabled={
+                            guestUsernameAvailability.checking ||
+                            !guestUsernameAvailability.validFormat ||
+                            !guestUsernameAvailability.available
+                          }
+                          onClick={() => void handleConfirmGuestCharacterAndEnterLobby()}
+                          className="w-full py-3 sm:py-3.5 rounded-2xl bg-[#b8ff3c] hover:bg-[#c9ff66] disabled:opacity-50 disabled:cursor-not-allowed active:scale-[0.985] text-[#0b0f17] font-black text-sm uppercase tracking-[0.14em] shadow-[0_8px_24px_rgba(184,255,60,0.28)] cursor-pointer transition-all"
                         >
                           PLAY
                         </button>
@@ -15007,24 +15742,30 @@ export default function App() {
                           CREATE WALLET
                         </div>
                         <div className="text-[11px] font-medium text-white/70">
-                          Choose a unique wallet username.
+                          Choose a unique wallet username (4–8 letters).
                         </div>
                       </div>
 
                       <div className="space-y-2">
-                        <label className="block text-[10px] font-bold uppercase tracking-[0.16em] text-white/50">
-                          USERNAME
-                        </label>
+                        <div className="flex items-center justify-between gap-2">
+                          <label className="block text-[10px] font-bold uppercase tracking-[0.16em] text-white/50">
+                            USERNAME (4–8 CHARS)
+                          </label>
+                          <span className="font-mono text-[10px] font-semibold tabular-nums text-white/60">
+                            {subWalletHandleDraft.trim().length}/{MAX_USERNAME_LENGTH}
+                          </span>
+                        </div>
                         <div className="flex items-stretch rounded-xl border border-white/20 bg-white/[0.08] overflow-hidden focus-within:border-[#b8ff3c] focus-within:ring-2 focus-within:ring-[#b8ff3c]/50">
                           <input
                             type="text"
-                            maxLength={24}
+                            maxLength={MAX_USERNAME_LENGTH}
                             data-subwallet-prefix-input="true"
                             value={subWalletHandleDraft}
                             onChange={(e) => {
                               const sanitized = e.target.value
                                 .toLowerCase()
-                                .replace(/[^a-z0-9_-]/g, '');
+                                .replace(/[^a-z0-9_-]/g, '')
+                                .slice(0, MAX_USERNAME_LENGTH);
                               setSubWalletHandleDraft(sanitized);
                               setWalletConnectError(null);
                             }}
@@ -15063,7 +15804,7 @@ export default function App() {
                                 </span>
                               ) : (
                                 <span className="text-rose-300">
-                                  {subWalletAvailability.reason || 'Min 2 characters'}
+                                  {subWalletAvailability.reason || 'Min 4–Max 8 characters'}
                                 </span>
                               )}
                             </span>
@@ -15185,6 +15926,7 @@ export default function App() {
         !isSelfieCameraOpen &&
         !isInsideGrandCasino &&
         !isInsideGlasshouseCafe &&
+        !isInsideHiddenForest &&
         !isInsidePrivateHouse &&
         activeSpecialModal === 'none' &&
         activeTeleportKioskModal === 'none' &&
@@ -15372,12 +16114,27 @@ export default function App() {
                         ? 'Glasshouse Cafe'
                         : isInsideGrandCasino
                           ? 'Grand Casino'
-                          : resolveCityDistrictLabelAtPosition(
-                              hud.playerWorldX ?? -85,
-                              hud.playerWorldZ ?? 0,
-                            )}
+                          : isInsideHiddenForest
+                            ? 'Hidden Forest Hollow'
+                            : resolveCityDistrictLabelAtPosition(
+                                hud.playerWorldX ?? -85,
+                                hud.playerWorldZ ?? 0,
+                              )}
                   </span>
                 </div>
+                {isInsideHiddenForest && (
+                  <button
+                    type="button"
+                    data-leave-hidden-forest-btn="true"
+                    onClick={() => {
+                      soundEngine.playUiClick();
+                      dispatchBuddyAction('exitHiddenForestHollow');
+                    }}
+                    className="pointer-events-auto flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#092118]/90 hover:bg-[#0f3426] text-emerald-100 border border-emerald-400/50 shadow-md text-[10.5px] font-semibold tracking-tight cursor-pointer transition-colors"
+                  >
+                    <span>Leave Hollow</span>
+                  </button>
+                )}
                 {qaDirectorAvailable && !qaDirectorState.drawerOpen && (
                   <button
                     type="button"
@@ -16312,8 +17069,7 @@ export default function App() {
             hanaTourPhase !== 'welcome' &&
             hanaTourPhase !== 'smartphone' &&
             (hanaTourPhase !== 'bottom_dock' ||
-              HANA_BOTTOM_DOCK_TOUR_STEPS[hanaTourStepIdx]?.targetId === 'chat_bar' ||
-              HANA_BOTTOM_DOCK_TOUR_STEPS[hanaTourStepIdx]?.targetId === 'action_buttons') && (
+              HANA_BOTTOM_DOCK_TOUR_STEPS[hanaTourStepIdx]?.targetId === 'chat_bar') && (
             <div
               data-cerria-chat-bar="true"
               style={{
@@ -16327,18 +17083,17 @@ export default function App() {
               }}
               className={`fixed z-30 pointer-events-auto flex flex-col items-start gap-2 ${
                 hanaTourPhase === 'bottom_dock' &&
-                (HANA_BOTTOM_DOCK_TOUR_STEPS[hanaTourStepIdx]?.targetId === 'chat_bar' ||
-                  HANA_BOTTOM_DOCK_TOUR_STEPS[hanaTourStepIdx]?.targetId === 'action_buttons')
+                HANA_BOTTOM_DOCK_TOUR_STEPS[hanaTourStepIdx]?.targetId === 'chat_bar'
                   ? 'rounded-full ring-[3px] ring-amber-300 shadow-[0_0_26px_rgba(251,191,36,0.65)]'
                   : ''
               } ${
                 adaptiveViewport.isPhonePortrait
                   ? 'w-auto'
                   : adaptiveViewport.isCompactHeight
-                    ? 'w-[min(316px,48vw)]'
+                    ? 'w-[min(256px,42vw)]'
                     : adaptiveViewport.isTablet
-                      ? 'w-[min(324px,44vw)]'
-                      : 'w-[calc(100vw-2rem)] max-w-[376px]'
+                      ? 'w-[min(264px,38vw)]'
+                      : 'w-[calc(100vw-2rem)] max-w-[288px]'
               }`}
             >
               {/* Incoming Private Chat Notification Popup (Hidden during active NPC Dialogue) */}
@@ -16484,7 +17239,9 @@ export default function App() {
                   data-social-chat-send="true"
                   title={isNpcTarget ? 'Ask' : 'Send message'}
                   aria-label={isNpcTarget ? 'Ask' : 'Send'}
-                  className={`h-7 px-2.5 rounded-full font-semibold text-[11px] flex items-center justify-center gap-1 cursor-pointer active:scale-95 transition-all shrink-0 ${
+                  className={`${
+                    isNpcTarget ? 'h-8 px-3' : 'w-8 h-8'
+                  } rounded-full font-semibold text-[11px] flex items-center justify-center gap-1 cursor-pointer active:scale-95 transition-all shrink-0 ${
                     isNpcTarget
                       ? 'bg-gradient-to-br from-amber-300 to-amber-500 hover:brightness-110 text-slate-950 shadow-[0_3px_10px_rgba(245,158,11,0.4)]'
                       : 'bg-gradient-to-br from-sky-400 to-blue-600 hover:brightness-110 border border-sky-200/45 text-white shadow-[0_3px_10px_rgba(56,189,248,0.42)]'
@@ -16493,142 +17250,6 @@ export default function App() {
                   <Send className="w-3.5 h-3.5 stroke-[2.2]" aria-hidden="true" />
                   {isNpcTarget && <span>Ask</span>}
                 </button>
-                {!isNpcTarget && (
-                  <button
-                    type="button"
-                    data-quick-pose-btn="true"
-                    data-social-emote-toggle="true"
-                    onClick={() => {
-                      soundEngine.playUiClick();
-                      setIsQuickPoseModalOpen((prev) => {
-                        const next = !prev;
-                        if (next) {
-                          closeSmartphone();
-                          setPairedInteractTarget(null);
-                          setIsSocialChatModalOpen(false);
-                          setIsKioskModalOpen(false);
-                          setIsCitizenDialogueOpen(false);
-                          setActiveSpecialModal('none');
-                          setActiveTeleportKioskModal('none');
-                          window.dispatchEvent(new CustomEvent('close-teleport-kiosk-ui'));
-                          window.dispatchEvent(new CustomEvent('close-kiosk-ui'));
-                        }
-                        return next;
-                      });
-                    }}
-                    className={`w-7 h-7 rounded-full flex items-center justify-center cursor-pointer active:scale-95 transition-all shrink-0 ${
-                      isQuickPoseModalOpen || activeQuickPoseId
-                        ? 'bg-gradient-to-br from-cyan-300 to-teal-500 text-slate-950 ring-2 ring-white/80 shadow-[0_3px_12px_rgba(34,211,238,0.55)]'
-                        : 'bg-gradient-to-br from-cyan-400 to-teal-500 hover:brightness-110 border border-cyan-200/45 text-white shadow-[0_3px_10px_rgba(20,184,166,0.42)]'
-                    }`}
-                    title="Pose, Dance & Emotes"
-                    aria-label="Pose, Dance & Emotes"
-                    aria-expanded={isQuickPoseModalOpen}
-                  >
-                    <PersonStanding className="w-4 h-4 stroke-[2.2]" aria-hidden="true" />
-                  </button>
-                )}
-                {!isNpcTarget && worldMode !== 'warzone' && (
-                  <button
-                    type="button"
-                    data-dock-quick-selfie-camera="true"
-                    onClick={() => {
-                      soundEngine.playUiClick();
-                      closeSmartphone();
-                      setIsQuickPoseModalOpen(false);
-                      setIsKioskModalOpen(false);
-                      setIsProfileModalOpen(false);
-                      setIsSocialChatModalOpen(false);
-                      setIsPersonalWalletModalOpen(false);
-                      setIsPersonalBagModalOpen(false);
-                      setIsPinTargetPopupOpen(false);
-                      setIsTargetMenuExpanded(false);
-                      setPairedInteractTarget(null);
-                      setActiveSpecialModal('none');
-                      setActiveTeleportKioskModal('none');
-                      window.dispatchEvent(new CustomEvent('close-teleport-kiosk-ui'));
-                      window.dispatchEvent(new CustomEvent('close-kiosk-ui'));
-                      setIsSelfieCameraOpen(true);
-                    }}
-                    title={
-                      pairedStatus?.active
-                        ? 'Take Photo Together'
-                        : 'City Selfie Camera'
-                    }
-                    aria-label="City Selfie Camera"
-                    aria-pressed={isSelfieCameraOpen}
-                    className={`w-7 h-7 rounded-full flex items-center justify-center cursor-pointer active:scale-95 transition-all shrink-0 ${
-                      isSelfieCameraOpen
-                        ? 'bg-gradient-to-br from-emerald-400 to-teal-500 text-white ring-2 ring-white/80 shadow-[0_3px_12px_rgba(16,185,129,0.55)]'
-                        : 'bg-gradient-to-br from-rose-400 to-pink-600 hover:brightness-110 border border-rose-200/50 text-white shadow-[0_3px_10px_rgba(244,63,94,0.42)]'
-                    }`}
-                  >
-                    <Camera className="w-3.5 h-3.5 stroke-[2.2]" aria-hidden="true" />
-                  </button>
-                )}
-                {!isNpcTarget && (
-                  <button
-                    type="button"
-                    data-open-social-chat-btn="true"
-                    data-open-smartphone-btn="true"
-                    onClick={() => {
-                      soundEngine.playUiClick();
-                      setIsQuickPoseModalOpen(false);
-                      setPairedInteractTarget(null);
-                      if (isSocialChatModalOpen) {
-                        setIsSocialChatModalOpen(false);
-                        return;
-                      }
-                      setIsSmartphoneOsOpen((prev) => {
-                        const next = !prev;
-                        if (next) {
-                          setIsKioskModalOpen(false);
-                          setIsCitizenDialogueOpen(false);
-                          setActiveSpecialModal('none');
-                          setActiveTeleportKioskModal('none');
-                          window.dispatchEvent(new CustomEvent('close-teleport-kiosk-ui'));
-                          window.dispatchEvent(new CustomEvent('close-kiosk-ui'));
-                        }
-                        return next;
-                      });
-                    }}
-                    className={`relative h-7 w-8 rounded-full flex items-center justify-center cursor-pointer active:scale-95 transition-all shrink-0 ${
-                      isSocialChatModalOpen
-                        ? 'bg-gradient-to-br from-rose-400 to-red-600 hover:brightness-110 text-white shadow-[0_3px_10px_rgba(244,63,94,0.45)]'
-                        : isSmartphoneOsOpen
-                          ? 'bg-gradient-to-br from-fuchsia-400 to-purple-600 ring-2 ring-white/80 shadow-[0_3px_12px_rgba(168,85,247,0.55)]'
-                          : 'bg-gradient-to-br from-fuchsia-500/45 to-purple-600/55 hover:from-fuchsia-500/65 hover:to-purple-600/75 border border-purple-300/50 shadow-[0_3px_10px_rgba(168,85,247,0.38)]'
-                    }`}
-                    title={
-                      isSocialChatModalOpen
-                        ? 'Close Messages'
-                        : isSmartphoneOsOpen
-                          ? 'Close Smartphone'
-                          : 'Open Cerria Smartphone (Messages, Map, Missions & Apps)'
-                    }
-                    aria-label="Open Cerria Smartphone"
-                  >
-                    {isSocialChatModalOpen ? (
-                      <X className="w-3.5 h-3.5" aria-hidden="true" />
-                    ) : (
-                      <>
-                        <HudSmartphoneIcon className="w-5 h-5" />
-                        {unreadPrivateCount + unreadLetterCount + activePendingWalletTxCount > 0 && (
-                          <span
-                            data-chat-unread-private-badge="true"
-                            className={`absolute -top-1 -right-1 min-w-[15px] h-[15px] px-1 rounded-full text-[9px] font-bold flex items-center justify-center border border-[#0d1118] ${
-                              activePendingWalletTxCount > 0
-                                ? 'bg-rose-500 text-white'
-                                : 'bg-sky-400 text-slate-950'
-                            }`}
-                          >
-                            {unreadPrivateCount + unreadLetterCount + activePendingWalletTxCount}
-                          </span>
-                        )}
-                      </>
-                    )}
-                  </button>
-                )}
               </form>
                 );
               })()}
@@ -16685,7 +17306,8 @@ export default function App() {
             hanaTourPhase !== 'welcome' &&
             hanaTourPhase !== 'smartphone' &&
             (hanaTourPhase !== 'bottom_dock' ||
-              HANA_BOTTOM_DOCK_TOUR_STEPS[hanaTourStepIdx]?.targetId === 'avatar_dock') &&
+              HANA_BOTTOM_DOCK_TOUR_STEPS[hanaTourStepIdx]?.targetId === 'avatar_dock' ||
+              HANA_BOTTOM_DOCK_TOUR_STEPS[hanaTourStepIdx]?.targetId === 'action_buttons') &&
             hud.worldMode !== 'warzone' &&
             (!isAnyNpcChatBarMode || isCitizenDialogueOpen || activeSpecialModal === 'npc_merchant') &&
             fishingPhase === 'idle' &&
@@ -16797,9 +17419,11 @@ export default function App() {
                             ? 'In Cafe'
                             : isInsideGrandCasino
                               ? 'Casino'
-                              : isInsidePrivateHouse
-                                ? 'Home'
-                                : 'Online'
+                              : isInsideHiddenForest
+                                ? 'In Hollow'
+                                : isInsidePrivateHouse
+                                  ? 'Home'
+                                  : 'Online'
                   }
                   statusTone={
                     equippedScooterKind || hud.equippedWeapon === 'Joran Fishing'
@@ -16818,6 +17442,7 @@ export default function App() {
                     !isInsidePrivateHouse &&
                     !isInsideGlasshouseCafe &&
                     !isInsideGrandCasino &&
+                    !isInsideHiddenForest &&
                     activeSpecialModal === 'none' &&
                     !hud.isRidingCityTram &&
                     hud.controlMode !== 'tank'
@@ -16837,6 +17462,10 @@ export default function App() {
                   isTourHighlighted={
                     hanaTourPhase === 'bottom_dock' &&
                     HANA_BOTTOM_DOCK_TOUR_STEPS[hanaTourStepIdx]?.targetId === 'avatar_dock'
+                  }
+                  isActionButtonsTourHighlighted={
+                    hanaTourPhase === 'bottom_dock' &&
+                    HANA_BOTTOM_DOCK_TOUR_STEPS[hanaTourStepIdx]?.targetId === 'action_buttons'
                   }
                   pendingTogethernessChip={pendingDockChip}
                   showPendingChipLabel={Boolean(
@@ -17103,6 +17732,119 @@ export default function App() {
                       dispatchBuddyAction('unequipScooter');
                     } else {
                       dispatchBuddyAction(`equipScooter:${kind}`);
+                    }
+                  }}
+                  isQuickPoseOpen={isQuickPoseModalOpen}
+                  hasActiveQuickPose={Boolean(activeQuickPoseId)}
+                  onToggleQuickPose={() => {
+                    setIsQuickPoseModalOpen((prev) => {
+                      const next = !prev;
+                      if (next) {
+                        closeSmartphone();
+                        setPairedInteractTarget(null);
+                        setIsSocialChatModalOpen(false);
+                        setIsKioskModalOpen(false);
+                        setIsCitizenDialogueOpen(false);
+                        setActiveSpecialModal('none');
+                        setActiveTeleportKioskModal('none');
+                        window.dispatchEvent(new CustomEvent('close-teleport-kiosk-ui'));
+                        window.dispatchEvent(new CustomEvent('close-kiosk-ui'));
+                      }
+                      return next;
+                    });
+                  }}
+                  isSelfieCameraOpen={isSelfieCameraOpen}
+                  onOpenSelfieCamera={
+                    worldMode !== 'warzone'
+                      ? () => {
+                          closeSmartphone();
+                          setIsQuickPoseModalOpen(false);
+                          setIsKioskModalOpen(false);
+                          setIsProfileModalOpen(false);
+                          setIsSocialChatModalOpen(false);
+                          setIsPersonalWalletModalOpen(false);
+                          setIsPersonalBagModalOpen(false);
+                          setIsPinTargetPopupOpen(false);
+                          setIsTargetMenuExpanded(false);
+                          setPairedInteractTarget(null);
+                          setActiveSpecialModal('none');
+                          setActiveTeleportKioskModal('none');
+                          window.dispatchEvent(new CustomEvent('close-teleport-kiosk-ui'));
+                          window.dispatchEvent(new CustomEvent('close-kiosk-ui'));
+                          setIsSelfieCameraOpen(true);
+                        }
+                      : undefined
+                  }
+                  isSmartphoneOpen={isSmartphoneOsOpen}
+                  isSocialChatModalOpen={isSocialChatModalOpen}
+                  smartphoneBadgeCount={
+                    unreadPrivateCount + unreadLetterCount + activePendingWalletTxCount
+                  }
+                  hasUrgentSmartphoneBadge={activePendingWalletTxCount > 0}
+                  onToggleSmartphone={() => {
+                    setIsQuickPoseModalOpen(false);
+                    setPairedInteractTarget(null);
+                    if (isSocialChatModalOpen) {
+                      setIsSocialChatModalOpen(false);
+                      return;
+                    }
+                    setIsSmartphoneOsOpen((prev) => {
+                      const next = !prev;
+                      if (next) {
+                        setIsKioskModalOpen(false);
+                        setIsCitizenDialogueOpen(false);
+                        setActiveSpecialModal('none');
+                        setActiveTeleportKioskModal('none');
+                        window.dispatchEvent(new CustomEvent('close-teleport-kiosk-ui'));
+                        window.dispatchEvent(new CustomEvent('close-kiosk-ui'));
+                      }
+                      return next;
+                    });
+                  }}
+                  hotbarSlots={effectiveHotbarSlots}
+                  hotbarCatalog={quickHotbarCatalog}
+                  onActivateHotbarItem={(item) => {
+                    if (
+                      item.kind === 'fishing_rod' ||
+                      item.kind === 'fishing_gear'
+                    ) {
+                      if (hud.equippedWeapon === 'Joran Fishing') {
+                        setIsChargingCast(false);
+                        setIsHoldingReel(false);
+                        setFishingMinigame(null);
+                        setFishingHintMessage(null);
+                        setFishingPhase('idle');
+                        dispatchBuddyAction('qcEquipWeapon:unarmed');
+                      } else {
+                        dispatchBuddyAction('qcEquipWeapon:fishing_rod');
+                      }
+                      return;
+                    }
+                    if (item.kind === 'scooter' && item.scooterKind) {
+                      const canRideNow =
+                        equippedScooterKind === item.scooterKind ||
+                        (worldMode !== 'warzone' &&
+                          !isInsidePrivateHouse &&
+                          !isInsideGlasshouseCafe &&
+                          !isInsideGrandCasino &&
+                          activeSpecialModal === 'none' &&
+                          !hud.isRidingCityTram &&
+                          hud.controlMode !== 'tank');
+                      if (canRideNow) {
+                        if (equippedScooterKind === item.scooterKind) {
+                          dispatchBuddyAction('unequipScooter');
+                        } else {
+                          dispatchBuddyAction(`equipScooter:${item.scooterKind}`);
+                        }
+                      } else {
+                        setMyThingsTab('vehicles');
+                        openSmartphoneApp('my_things');
+                      }
+                      return;
+                    }
+                    if (item.kind === 'gift') {
+                      setMyThingsTab('properties');
+                      openSmartphoneApp('my_things');
                     }
                   }}
                 />
@@ -17912,6 +18654,78 @@ export default function App() {
                   closeSmartphone();
                   handleEnterOwnHouse();
                 }}
+                ownedMerchantItemIds={effectiveOwnedMerchantItemIds}
+                placedLotIdByBuildingForm={Object.entries(lotRentalStore.rentalsByLotId).reduce<
+                  Partial<Record<string, string>>
+                >((acc, [lotId, rec]) => {
+                  const acct = (hud.nearWalletId || playerUid || '').trim().toLowerCase();
+                  if (
+                    rec.placedBuildingFormId &&
+                    acct &&
+                    rec.renterAccountId.trim().toLowerCase() === acct
+                  ) {
+                    acc[rec.placedBuildingFormId] = lotId;
+                  }
+                  return acc;
+                }, {})}
+                hasActiveRentedLot={Object.values(lotRentalStore.rentalsByLotId).some((rec) => {
+                  const acct = (hud.nearWalletId || playerUid || '').trim().toLowerCase();
+                  return Boolean(acct) && rec.renterAccountId.trim().toLowerCase() === acct;
+                })}
+                onPlaceShopBuilding={(formId) => {
+                  const acct = (hud.nearWalletId || playerUid || '').trim();
+                  const targetLot = Object.entries(lotRentalStore.rentalsByLotId).find(
+                    ([, rec]) =>
+                      rec.renterAccountId.trim().toLowerCase() === acct.toLowerCase() &&
+                      !rec.placedBuildingFormId,
+                  )?.[0];
+                  if (!targetLot || !acct) return;
+                  const res = placeBuildingFromMyThingsOnLot({
+                    store: lotRentalStore,
+                    lotId: targetLot,
+                    accountId: acct,
+                    buildingFormId: formId as ShopBuildingFormId,
+                    ownedCatalogItemIds: ownedMerchantItemIds,
+                  });
+                  if (res.ok) {
+                    setLotRentalStore(res.store);
+                  }
+                }}
+                onRemoveShopBuilding={(formId) => {
+                  const acct = (hud.nearWalletId || playerUid || '').trim();
+                  const targetLot = Object.entries(lotRentalStore.rentalsByLotId).find(
+                    ([, rec]) =>
+                      rec.renterAccountId.trim().toLowerCase() === acct.toLowerCase() &&
+                      rec.placedBuildingFormId === formId,
+                  )?.[0];
+                  if (!targetLot || !acct) return;
+                  const res = removeBuildingFromLotToInventory({
+                    store: lotRentalStore,
+                    lotId: targetLot,
+                    accountId: acct,
+                  });
+                  if (res.ok) {
+                    setLotRentalStore(res.store);
+                  }
+                }}
+                onUploadShopBillboardLogo={(formId, logoUrl) => {
+                  const acct = (hud.nearWalletId || playerUid || '').trim();
+                  const targetLot = Object.entries(lotRentalStore.rentalsByLotId).find(
+                    ([, rec]) =>
+                      rec.renterAccountId.trim().toLowerCase() === acct.toLowerCase() &&
+                      rec.placedBuildingFormId === formId,
+                  )?.[0];
+                  if (!targetLot || !acct) return;
+                  const res = setPlacedBuildingBillboardLogo({
+                    store: lotRentalStore,
+                    lotId: targetLot,
+                    actorAccountId: acct,
+                    logoUrl,
+                  });
+                  if (res.ok) {
+                    setLotRentalStore(res.store);
+                  }
+                }}
               />
             );
           }
@@ -18002,14 +18816,26 @@ export default function App() {
         timeOfDayHours={timeOfDayHours}
         lightingPreset={lightingPreset}
         weatherCondition={weatherCondition}
-        cityNews={buildCityNewsCardSummary({
-          latestPost: latestCityFeedPost,
+        bannerAlert={buildPhoneHomeBannerAlert({
           latestUnreadLetter,
-          onlinePeersCount: filterRealHumanOnlinePlayers(
-            hud.nearbyRadiusUsers ?? [],
-            playerDisplayName,
-            hud.nearWalletId || playerUid,
-          ).length,
+          unreadLettersCount: unreadLetterCount,
+          activeMissionTitle: missionGuide
+            ? missionGuide.stage === 'to_kiosk'
+              ? missionGuide.stationLabel
+                ? `Transit Kiosk → ${missionGuide.stationLabel}`
+                : 'Go to Nearest Transit Kiosk'
+              : missionGuide.title
+            : null,
+          actionableMissionsCount: dailyMissionsSummary.actionableCount,
+          completedMissionsCount: dailyMissionsSummary.completedCount,
+          totalMissionsCount: dailyMissionsSummary.totalCount,
+          latestFollowedPost: pickLatestFollowedCityFeedPost({
+            posts: cityFeedPosts,
+            socialGraph: playerSocialGraph,
+            selfAccountId: hud.nearWalletId || playerUid,
+            selfDisplayName: playerDisplayName,
+            lastSeenAtMs: lastSeenCityFeedAtMs,
+          }),
         })}
         pendingWalletTxCount={activePendingWalletTxCount}
         completedMissionsCount={dailyMissionsSummary.completedCount}
@@ -18153,10 +18979,12 @@ export default function App() {
               ? 'Glasshouse Cafe'
               : isInsideGrandCasino
                 ? 'Grand Casino'
-                : resolveCityDistrictLabelAtPosition(
-                    hud.playerWorldX ?? -85,
-                    hud.playerWorldZ ?? 0,
-                  )
+                : isInsideHiddenForest
+                  ? 'Hidden Forest Hollow'
+                  : resolveCityDistrictLabelAtPosition(
+                      hud.playerWorldX ?? -85,
+                      hud.playerWorldZ ?? 0,
+                    )
         }
         playerDisplayName={playerDisplayName || 'Buddy'}
         characterGender={characterGender}
@@ -18983,10 +19811,11 @@ export default function App() {
                 {
                   id: 'tour_coingecko_solana_district',
                   label: 'Shop Lots',
-                  icon: <Navigation className="w-3.5 h-3.5" />,
-                  iconWrapClassName: 'bg-emerald-400/20 text-emerald-700',
+                  selectedPillClassName:
+                    'bg-gradient-to-r from-amber-300 via-yellow-300 to-amber-200 text-amber-950 font-extrabold border-amber-200 ring-2 ring-yellow-300 shadow-[0_0_24px_rgba(250,204,21,0.8),0_8px_22px_rgba(217,119,6,0.38)]',
                   badgeText: 'Tour',
-                  badgeClassName: 'bg-emerald-100 text-emerald-800',
+                  badgeClassName: 'bg-slate-200/90 text-slate-700',
+                  selectedBadgeClassName: 'bg-amber-950/15 text-amber-950 ring-1 ring-amber-900/20',
                   dataAttr: { 'data-hero-cubes-tour-btn': 'true' },
                   onSelect: () => {
                     setIsHeroCubesRadialMenuOpen(false);
@@ -18996,10 +19825,11 @@ export default function App() {
                 {
                   id: 'open_pre_swap_token_check',
                   label: 'Token Check',
-                  icon: <Sparkles className="w-3.5 h-3.5" />,
-                  iconWrapClassName: 'bg-lime-400/25 text-lime-800',
+                  selectedPillClassName:
+                    'bg-gradient-to-r from-lime-300 via-emerald-300 to-lime-200 text-emerald-950 font-extrabold border-lime-200 ring-2 ring-lime-300 shadow-[0_0_24px_rgba(132,204,22,0.8),0_8px_22px_rgba(16,185,129,0.38)]',
                   badgeText: '3s',
-                  badgeClassName: 'bg-lime-100 text-lime-800',
+                  badgeClassName: 'bg-slate-200/90 text-slate-700',
+                  selectedBadgeClassName: 'bg-emerald-950/15 text-emerald-950 ring-1 ring-emerald-900/20',
                   onSelect: () => {
                     setIsHeroCubesRadialMenuOpen(false);
                     openSmartphoneApp('token_check');
@@ -19008,8 +19838,8 @@ export default function App() {
                 {
                   id: 'open_live_solana_dex',
                   label: 'DEX & Charts',
-                  icon: <Zap className="w-3.5 h-3.5" />,
-                  iconWrapClassName: 'bg-sky-400/20 text-sky-700',
+                  selectedPillClassName:
+                    'bg-gradient-to-r from-sky-300 via-cyan-300 to-sky-200 text-sky-950 font-extrabold border-cyan-200 ring-2 ring-sky-300 shadow-[0_0_24px_rgba(56,189,248,0.8),0_8px_22px_rgba(2,132,199,0.38)]',
                   onSelect: () => {
                     setIsHeroCubesRadialMenuOpen(false);
                     window.dispatchEvent(new CustomEvent('start-west-plaza-kiosk-dex-tour'));
@@ -19018,8 +19848,8 @@ export default function App() {
                 {
                   id: 'open_whats_new_readme',
                   label: 'Read Me',
-                  icon: <ClipboardList className="w-3.5 h-3.5" />,
-                  iconWrapClassName: 'bg-violet-400/20 text-violet-700',
+                  selectedPillClassName:
+                    'bg-gradient-to-r from-violet-300 via-fuchsia-200 to-violet-200 text-violet-950 font-extrabold border-violet-200 ring-2 ring-violet-300 shadow-[0_0_24px_rgba(167,139,250,0.8),0_8px_22px_rgba(124,58,237,0.38)]',
                   onSelect: () => {
                     setIsHeroCubesRadialMenuOpen(false);
                     setActiveFlagshipPavilionModal('whats_new_readme');
@@ -20534,10 +21364,12 @@ export default function App() {
             ? 'Glasshouse Cafe'
             : isInsideGrandCasino
               ? 'Grand Casino'
-              : resolveCityDistrictLabelAtPosition(
-                  hud.playerWorldX ?? -85,
-                  hud.playerWorldZ ?? 0,
-                )
+              : isInsideHiddenForest
+                ? 'Hidden Forest Hollow'
+                : resolveCityDistrictLabelAtPosition(
+                    hud.playerWorldX ?? -85,
+                    hud.playerWorldZ ?? 0,
+                  )
         }
         weatherLabel={weatherCondition === 'hujan' ? 'rainy' : 'clear'}
         daytimePhase={
@@ -20989,10 +21821,11 @@ export default function App() {
                       <span
                         className="flex-none w-9 h-9 rounded-xl border border-white/20 flex items-center justify-center text-xs font-black tracking-wider shadow-inner"
                         style={{
-                          background: info.hasShop
-                            ? 'linear-gradient(135deg, rgba(56,189,248,0.28), rgba(14,165,233,0.12))'
-                            : 'linear-gradient(135deg, rgba(163,230,53,0.28), rgba(101,163,13,0.12))',
-                          color: info.hasShop ? '#7dd3fc' : '#bef264',
+                          background:
+                            info.hasShop || info.flagshipPavilionId
+                              ? 'linear-gradient(135deg, rgba(56,189,248,0.28), rgba(14,165,233,0.12))'
+                              : 'linear-gradient(135deg, rgba(163,230,53,0.28), rgba(101,163,13,0.12))',
+                          color: info.hasShop || info.flagshipPavilionId ? '#7dd3fc' : '#bef264',
                         }}
                       >
                         {info.shortCode}
@@ -21093,7 +21926,29 @@ export default function App() {
                         </button>
                       </div>
 
-                      {info.hasShop ? (
+                      {info.flagshipPavilionId ? (
+                        <button
+                          type="button"
+                          data-city-view-open-flagship={info.flagshipPavilionId}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            e.currentTarget.blur();
+                            soundEngine.playUiConfirm();
+                            const pavilion = info.flagshipPavilionId;
+                            setCityViewSelectedLotId(null);
+                            setCityViewLotCardCollapsed(false);
+                            window.dispatchEvent(
+                              new CustomEvent('open-flagship-pavilion-modal', {
+                                detail: { pavilion },
+                              }),
+                            );
+                          }}
+                          className="ml-auto px-4 py-1.5 rounded-full bg-[#38bdf8] hover:bg-[#7dd3fc] text-[#08101c] font-bold text-[12.5px] shadow-[0_6px_18px_rgba(0,0,0,0.28)] cursor-pointer transition-all hover:-translate-y-0.5 active:scale-95 inline-flex items-center gap-1.5 whitespace-nowrap"
+                        >
+                          <span>Open Pavilion</span>
+                          <span aria-hidden="true">&rarr;</span>
+                        </button>
+                      ) : info.hasShop ? (
                         <button
                           type="button"
                           data-city-view-enter-shop="true"
@@ -21111,7 +21966,7 @@ export default function App() {
                           <span>Enter Shop</span>
                           <span aria-hidden="true">&rarr;</span>
                         </button>
-                      ) : (
+                      ) : info.isAvailableForRent ? (
                         <button
                           type="button"
                           data-city-view-rent-lot="true"
@@ -21129,6 +21984,10 @@ export default function App() {
                           <span>Rent Lot</span>
                           <span aria-hidden="true">&rarr;</span>
                         </button>
+                      ) : (
+                        <span className="ml-auto px-3.5 py-1.5 rounded-full bg-white/10 text-white/70 font-semibold text-[12px] whitespace-nowrap">
+                          Occupied
+                        </span>
                       )}
                     </div>
                   </section>
@@ -21555,6 +22414,20 @@ export default function App() {
               setDistrictStorefrontMap(loadPersistedStorefrontCatalogMap());
               setActiveDistrictPlazaCatalog('WEST-PLAZA');
             }}
+            activeCitizenJob={activeCitizenJob}
+            dailyMissionsState={dailyMissionsState}
+            onQaStartCitizenJobInstant={handleQaStartCitizenJobInstant}
+            onQaTriggerCitizenJobCall={handleQaTriggerCitizenJobCall}
+            onQaTeleportToJobObjective={handleQaTeleportToJobObjective}
+            onQaAdvanceActiveJobStep={handleQaAdvanceActiveJobStep}
+            onQaCancelActiveJob={() => {
+              setActiveJobMinigame(null);
+              handleCancelCitizenJob();
+            }}
+            onQaPreviewJobMinigame={handleQaPreviewJobMinigame}
+            onQaMutateDailyMission={handleQaMutateDailyMission}
+            onQaFocusMission={handleDailyMissionShortcutTravel}
+            onQaOpenMissionsModal={() => setIsDailyMissionsModalOpen(true)}
             hanaTourPhase={hanaTourPhase}
             hanaTourStepIdx={hanaTourStepIdx}
             hideFloatingToggle={Boolean(
@@ -21599,6 +22472,19 @@ export default function App() {
               closeSmartphone();
               setHanaTourPhase('none');
               setHanaTourStepIdx(0);
+            }}
+            isFreeCameraPreviewActive={playMode === 'editor'}
+            onToggleFreeCameraPreview={(active) => {
+              if (active) {
+                if (cityViewActive) {
+                  setCityViewActive(false);
+                  setCityViewSelectedLotId(null);
+                }
+                setQaDirectorState((prev) => ({ ...prev, drawerOpen: false }));
+                handleSwitchPlayMode('editor');
+              } else {
+                handleSwitchPlayMode('sandbox');
+              }
             }}
           />
         )}

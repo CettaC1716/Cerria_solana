@@ -606,7 +606,7 @@ export const TacticalKioskModal: React.FC<TacticalKioskModalProps> = ({
           recipeId: 'cluster_bomb',
           isSilhouetteLocked: !clusterAccess.isRevealed,
           inspectDetail: clusterAccess.isRevealed
-            ? `Strike Aircraft Only (Blitz Plane) · 24x Submunition Cluster Bomb · ${clusterAccess.statusMessage}`
+            ? `Strike Aircraft Only (Cerria Plane) · 24x Submunition Cluster Bomb · ${clusterAccess.statusMessage}`
             : clusterAccess.statusMessage,
         },
       ],

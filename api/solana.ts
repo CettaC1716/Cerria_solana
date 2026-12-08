@@ -26,7 +26,10 @@ import { loadEd25519SignerKey } from './_attester.js';
  * - GET/POST `action=jupiter_quote`             -> Jupiter Swap v1 quote proxy (slippage <= 300 bps)
  * - POST `{ action: 'jupiter_swap', ... }`      -> Jupiter Swap v1 transaction builder proxy
  * - POST `{ action: 'jupiter_execute', ... }`   -> Broadcast signed tx via Solana RPC / Jupiter Ultra
- * - POST `{ action: 'profile_sync', ... }`      -> Session-verified server upsert to `cerria_profiles`
+ * - POST `{ action: 'profile_sync', ... }`      -> Session-verified server upsert to `cerria_profiles` (balances, avatar, bio, privacy, XP, progression, loadout)
+ * - POST `{ action: 'social_graph_sync', ... }` -> Session-verified friend/follow/block graph sync (`cerria_friendships`)
+ * - POST `{ action: 'lot_rental_sync', ... }`   -> Public list or session-verified commercial lot rental & storefront sync (`cerria_commercial_lot_rentals`)
+ * - POST `{ action: 'daily_claim_check', ... }` -> Session-verified anti-farming daily economy cap ledger (`cerria_daily_economy_claims`)
  * - POST `{ action: 'house_interior_sync' }`    -> Session-verified server upsert to `cerria_house_interiors`
  */
 
@@ -1320,43 +1323,125 @@ async function handleProfileSync(
   const row: Record<string, unknown> = {
     wallet_address: walletAddress,
     auth_mode: verified.payload.authMode,
-    display_name: displayNameRaw || 'CITIZEN',
-    cerbuck_balance: clampNumeric(
+    updated_at: new Date().toISOString(),
+  };
+
+  if (displayNameRaw) {
+    row.display_name = displayNameRaw;
+  }
+  if ((profilePatch.cerbuckBalance ?? profilePatch.cerbuck_balance) !== undefined) {
+    row.cerbuck_balance = clampNumeric(
       profilePatch.cerbuckBalance ?? profilePatch.cerbuck_balance,
       0,
       1_000_000,
       0,
-    ),
-    cercoin_balance: clampNumeric(
+    );
+  }
+  if ((profilePatch.cercoinBalance ?? profilePatch.cercoin_balance) !== undefined) {
+    row.cercoin_balance = clampNumeric(
       profilePatch.cercoinBalance ?? profilePatch.cercoin_balance,
       0,
       1_000_000,
       0,
-    ),
-    respite_balance: clampNumeric(
+    );
+  }
+  if ((profilePatch.respiteBalance ?? profilePatch.respite_balance) !== undefined) {
+    row.respite_balance = clampNumeric(
       profilePatch.respiteBalance ?? profilePatch.respite_balance,
       0,
       100_000,
       0,
-    ),
-    warzone_gold: clampNumeric(
+    );
+  }
+  if ((profilePatch.warzoneGold ?? profilePatch.warzone_gold) !== undefined) {
+    row.warzone_gold = clampNumeric(
       profilePatch.warzoneGold ?? profilePatch.warzone_gold,
       0,
       1_000_000,
       0,
-    ),
-    owned_token_ids: Array.isArray(profilePatch.ownedTokenIds ?? profilePatch.owned_token_ids)
-      ? (profilePatch.ownedTokenIds ?? profilePatch.owned_token_ids)
-      : [],
-    unlocked_skins: Array.isArray(profilePatch.unlockedSkins ?? profilePatch.unlocked_skins)
-      ? (profilePatch.unlockedSkins ?? profilePatch.unlocked_skins)
-      : ['default'],
-    updated_at: new Date().toISOString(),
-  };
+    );
+  }
+  if (Array.isArray(profilePatch.ownedTokenIds ?? profilePatch.owned_token_ids)) {
+    row.owned_token_ids = profilePatch.ownedTokenIds ?? profilePatch.owned_token_ids;
+  }
+  if (Array.isArray(profilePatch.unlockedSkins ?? profilePatch.unlocked_skins)) {
+    row.unlocked_skins = profilePatch.unlockedSkins ?? profilePatch.unlocked_skins;
+  }
 
   const emailRaw = typeof profilePatch.email === 'string' ? profilePatch.email.trim() : '';
   if (emailRaw.length > 3 && emailRaw.includes('@')) {
     row.email = emailRaw.toLowerCase();
+  }
+
+  // P0/P1 Profile Identity, Photo, Privacy, Progression & Loadout fields (optional patch — never clobbers when omitted)
+  const sanitizeSafeImageRef = (val: unknown, maxLen = 220_000): string | null | undefined => {
+    if (val === undefined) return undefined;
+    if (val === null || val === '') return null;
+    if (typeof val !== 'string') return undefined;
+    const trimmed = val.trim();
+    if (!trimmed || trimmed.length > maxLen) return undefined;
+    // Block SVG / scriptable data URIs
+    if (/^data:image\/svg\+xml/i.test(trimmed) || /^javascript:/i.test(trimmed)) return undefined;
+    if (
+      /^https?:\/\//i.test(trimmed) ||
+      /^\/assets\//i.test(trimmed) ||
+      /^data:image\/(png|jpeg|jpg|webp|gif);base64,/i.test(trimmed)
+    ) {
+      return trimmed;
+    }
+    return undefined;
+  };
+
+  const avatarUrl = sanitizeSafeImageRef(profilePatch.avatarUrl ?? profilePatch.avatar_url);
+  if (avatarUrl !== undefined) row.avatar_url = avatarUrl;
+
+  const statusPhotoUrl = sanitizeSafeImageRef(
+    profilePatch.statusPhotoUrl ?? profilePatch.status_photo_url,
+  );
+  if (statusPhotoUrl !== undefined) row.status_photo_url = statusPhotoUrl;
+
+  const statusCaptionRaw = profilePatch.statusCaption ?? profilePatch.status_caption;
+  if (typeof statusCaptionRaw === 'string') {
+    row.status_caption = statusCaptionRaw.replace(/[<>]/g, '').trim().slice(0, 180);
+  }
+
+  const roleBadgeRaw = profilePatch.roleBadge ?? profilePatch.role_badge;
+  if (roleBadgeRaw === null || typeof roleBadgeRaw === 'string') {
+    row.role_badge =
+      typeof roleBadgeRaw === 'string' ? roleBadgeRaw.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 40) || null : null;
+  }
+
+  const buildingProjectRaw = profilePatch.buildingProject ?? profilePatch.building_project;
+  if (buildingProjectRaw === null || typeof buildingProjectRaw === 'string') {
+    row.building_project =
+      typeof buildingProjectRaw === 'string'
+        ? buildingProjectRaw.replace(/[<>]/g, '').trim().slice(0, 80) || null
+        : null;
+  }
+
+  const socialLinksRaw = profilePatch.socialLinks ?? profilePatch.social_links;
+  if (socialLinksRaw && typeof socialLinksRaw === 'object' && !Array.isArray(socialLinksRaw)) {
+    row.social_links = socialLinksRaw;
+  }
+
+  const privacySettingsRaw = profilePatch.privacySettings ?? profilePatch.privacy_settings;
+  if (privacySettingsRaw && typeof privacySettingsRaw === 'object' && !Array.isArray(privacySettingsRaw)) {
+    row.privacy_settings = privacySettingsRaw;
+  }
+
+  const totalXpRaw = profilePatch.totalXp ?? profilePatch.total_xp;
+  if (totalXpRaw !== undefined) {
+    row.total_xp = Math.floor(clampNumeric(totalXpRaw, 0, 100_000_000, 0));
+  }
+
+  const progressionRaw = profilePatch.progressionJson ?? profilePatch.progression_json;
+  if (progressionRaw && typeof progressionRaw === 'object' && !Array.isArray(progressionRaw)) {
+    row.progression_json = progressionRaw;
+  }
+
+  const loadoutPrefsRaw = profilePatch.loadoutPrefs ?? profilePatch.loadout_prefs;
+  if (loadoutPrefsRaw && typeof loadoutPrefsRaw === 'object' && !Array.isArray(loadoutPrefsRaw)) {
+    row.loadout_prefs = loadoutPrefsRaw;
   }
 
   try {
@@ -1521,6 +1606,357 @@ async function readJsonBody(req: IncomingMessage): Promise<Record<string, unknow
       }
     });
   });
+}
+
+const LOT_ID_SYNC_RE = /^lot-[ns]-0[1-8]$/;
+const FLAGSHIP_RESERVED_LOTS = new Set(['lot-n-01', 'lot-n-02']);
+const DAILY_CLAIM_TYPE_RE = /^[a-z0-9_:-]{2,48}$/;
+const DAILY_CLAIM_DEFAULT_CAPS: Record<string, { maxAmount: number; maxCount: number }> = {
+  apartment_cerbuck: { maxAmount: 250, maxCount: 5 },
+  daily_earn_cap: { maxAmount: 1500, maxCount: 50 },
+  atelier_drop_mint: { maxAmount: 10, maxCount: 10 },
+};
+
+async function handleSocialGraphSync(
+  req: IncomingMessage,
+  body: Record<string, unknown>,
+): Promise<{ status: number; payload: Record<string, unknown> }> {
+  const token = extractBearerToken(req, body);
+  const requestedWallet = typeof body.walletAddress === 'string' ? body.walletAddress.trim() : '';
+  const verified = verifySolanaSessionToken(token, requestedWallet || undefined);
+  if (!verified.ok) {
+    return { status: 401, payload: { ok: false, error: verified.error } };
+  }
+  const walletAddress = verified.payload.walletAddress;
+
+  const cfg = getSupabaseServerConfig();
+  if (!cfg) {
+    return { status: 200, payload: { ok: true, persisted: false, mode: 'local_only', walletAddress } };
+  }
+
+  const mode = typeof body.mode === 'string' ? body.mode.trim().toLowerCase() : 'sync';
+  const sbHeaders = {
+    'Content-Type': 'application/json',
+    apikey: cfg.serviceKey,
+    Authorization: `Bearer ${cfg.serviceKey}`,
+  };
+
+  try {
+    if (mode === 'fetch') {
+      const url = `${cfg.url}/rest/v1/cerria_friendships?requester_wallet=eq.${encodeURIComponent(walletAddress)}&select=addressee_wallet,addressee_display_name,relation_type,status,metadata_json,updated_at&limit=200`;
+      const resp = await fetch(url, { headers: sbHeaders });
+      if (!resp.ok) {
+        return { status: 500, payload: { ok: false, error: `Social graph fetch failed (${resp.status}).` } };
+      }
+      const rows = (await resp.json().catch(() => [])) as Array<Record<string, unknown>>;
+      return { status: 200, payload: { ok: true, persisted: true, walletAddress, edges: rows } };
+    }
+
+    // Reconcile requester's outgoing social graph edges (friends, following, pending requests, blocks)
+    const edgesOut: Array<Record<string, unknown>> = [];
+    const seen = new Set<string>();
+    const nowIso = new Date().toISOString();
+
+    const pushContacts = (
+      rawList: unknown,
+      relationType: 'friend' | 'follow' | 'block',
+      status: 'pending' | 'accepted' | 'blocked',
+      maxItems: number,
+    ) => {
+      if (!Array.isArray(rawList)) return;
+      for (const item of rawList.slice(0, maxItems)) {
+        if (!item || typeof item !== 'object') continue;
+        const rec = item as Record<string, unknown>;
+        const target = String(rec.id ?? rec.walletAddress ?? '').trim().slice(0, 64);
+        if (!target || target.length < 2 || target === walletAddress) continue;
+        const dedupKey = `${relationType}|${target}`;
+        if (seen.has(dedupKey)) continue;
+        seen.add(dedupKey);
+        edgesOut.push({
+          requester_wallet: walletAddress,
+          addressee_wallet: target,
+          addressee_display_name: String(rec.name ?? rec.displayName ?? target).replace(/[<>]/g, '').trim().slice(0, 48),
+          relation_type: relationType,
+          status,
+          metadata_json: {
+            roleBadge: typeof rec.roleBadge === 'string' ? rec.roleBadge.slice(0, 40) : undefined,
+            buildingProject: typeof rec.buildingProject === 'string' ? rec.buildingProject.slice(0, 80) : undefined,
+          },
+          updated_at: nowIso,
+        });
+      }
+    };
+
+    const graph = (body.graph && typeof body.graph === 'object' ? body.graph : body) as Record<string, unknown>;
+    pushContacts(graph.friends, 'friend', 'accepted', 60);
+    pushContacts(graph.pendingOutgoingFriendRequests, 'friend', 'pending', 40);
+    pushContacts(graph.following, 'follow', 'accepted', 60);
+    pushContacts(graph.blockedPlayers ?? body.blockedPlayers, 'block', 'blocked', 80);
+
+    // Replace requester's outgoing edges cleanly
+    const delResp = await fetch(
+      `${cfg.url}/rest/v1/cerria_friendships?requester_wallet=eq.${encodeURIComponent(walletAddress)}`,
+      { method: 'DELETE', headers: sbHeaders },
+    );
+    if (!delResp.ok) {
+      return { status: 500, payload: { ok: false, error: `Social graph replace failed (${delResp.status}).` } };
+    }
+
+    if (edgesOut.length > 0) {
+      const insResp = await fetch(`${cfg.url}/rest/v1/cerria_friendships`, {
+        method: 'POST',
+        headers: { ...sbHeaders, Prefer: 'resolution=merge-duplicates' },
+        body: JSON.stringify(edgesOut),
+      });
+      if (!insResp.ok) {
+        return { status: 500, payload: { ok: false, error: `Social graph insert failed (${insResp.status}).` } };
+      }
+    }
+
+    return { status: 200, payload: { ok: true, persisted: true, walletAddress, edgeCount: edgesOut.length } };
+  } catch (err) {
+    return {
+      status: 502,
+      payload: { ok: false, error: err instanceof Error ? err.message : 'Social graph sync failed.' },
+    };
+  }
+}
+
+async function handleLotRentalSync(
+  req: IncomingMessage,
+  body: Record<string, unknown>,
+): Promise<{ status: number; payload: Record<string, unknown> }> {
+  const cfg = getSupabaseServerConfig();
+  const mode = typeof body.mode === 'string' ? body.mode.trim().toLowerCase() : 'list';
+
+  if (!cfg) {
+    return { status: 200, payload: { ok: true, persisted: false, mode: 'local_only', rentals: [] } };
+  }
+
+  const sbHeaders = {
+    'Content-Type': 'application/json',
+    apikey: cfg.serviceKey,
+    Authorization: `Bearer ${cfg.serviceKey}`,
+  };
+
+  try {
+    if (mode === 'list') {
+      const nowIso = new Date().toISOString();
+      const url = `${cfg.url}/rest/v1/cerria_commercial_lot_rentals?expires_at=gt.${encodeURIComponent(nowIso)}&select=lot_id,tenant_wallet,tenant_display_name,shop_name,billboard_tagline,billboard_image_url,rented_at,expires_at,storefront_catalog,sales_counts,tx_signature,updated_at&limit=32`;
+      const resp = await fetch(url, { headers: sbHeaders });
+      if (!resp.ok) {
+        return { status: 500, payload: { ok: false, error: `Lot rentals list failed (${resp.status}).` } };
+      }
+      const rows = (await resp.json().catch(() => [])) as Array<Record<string, unknown>>;
+      return { status: 200, payload: { ok: true, persisted: true, rentals: rows } };
+    }
+
+    // Mutating lot rental or storefront requires verified Solana session
+    const token = extractBearerToken(req, body);
+    const requestedWallet = typeof body.walletAddress === 'string' ? body.walletAddress.trim() : '';
+    const verified = verifySolanaSessionToken(token, requestedWallet || undefined);
+    if (!verified.ok) {
+      return { status: 401, payload: { ok: false, error: verified.error } };
+    }
+    const walletAddress = verified.payload.walletAddress;
+
+    const lotId = typeof body.lotId === 'string' ? body.lotId.trim().toLowerCase() : '';
+    if (!LOT_ID_SYNC_RE.test(lotId) || FLAGSHIP_RESERVED_LOTS.has(lotId)) {
+      return { status: 400, payload: { ok: false, error: 'Invalid or Flagship-reserved commercial lot id.' } };
+    }
+
+    const billboardImageRaw = typeof body.billboardImageUrl === 'string' ? body.billboardImageUrl.trim() : '';
+    const safeBillboardImg =
+      billboardImageRaw &&
+      billboardImageRaw.length <= 220_000 &&
+      !/^data:image\/svg\+xml/i.test(billboardImageRaw) &&
+      (/^https?:\/\//i.test(billboardImageRaw) ||
+        /^\/assets\//i.test(billboardImageRaw) ||
+        /^data:image\/(png|jpeg|jpg|webp|gif);base64,/i.test(billboardImageRaw))
+        ? billboardImageRaw
+        : null;
+
+    const nowMs = Date.now();
+    const expiresAtMs =
+      typeof body.expiresAtMs === 'number' && Number.isFinite(body.expiresAtMs) && body.expiresAtMs > nowMs
+        ? Math.min(body.expiresAtMs, nowMs + 365 * 24 * 60 * 60 * 1000)
+        : nowMs + 7 * 24 * 60 * 60 * 1000;
+
+    const row: Record<string, unknown> = {
+      lot_id: lotId,
+      tenant_wallet: walletAddress,
+      tenant_display_name:
+        typeof body.tenantDisplayName === 'string' && body.tenantDisplayName.trim()
+          ? body.tenantDisplayName.replace(/[<>]/g, '').trim().slice(0, 48)
+          : 'CITIZEN',
+      shop_name:
+        typeof body.shopName === 'string' && body.shopName.trim()
+          ? body.shopName.replace(/[<>]/g, '').trim().slice(0, 64)
+          : 'Cerria Shop',
+      billboard_tagline:
+        typeof body.billboardTagline === 'string'
+          ? body.billboardTagline.replace(/[<>]/g, '').trim().slice(0, 140)
+          : '',
+      billboard_image_url: safeBillboardImg,
+      rented_at: new Date(
+        typeof body.rentedAtMs === 'number' && Number.isFinite(body.rentedAtMs) ? body.rentedAtMs : nowMs,
+      ).toISOString(),
+      expires_at: new Date(expiresAtMs).toISOString(),
+      storefront_catalog: Array.isArray(body.storefrontCatalog) ? body.storefrontCatalog.slice(0, 60) : [],
+      sales_counts:
+        body.salesCounts && typeof body.salesCounts === 'object' && !Array.isArray(body.salesCounts)
+          ? body.salesCounts
+          : {},
+      tx_signature: typeof body.txSignature === 'string' ? body.txSignature.trim().slice(0, 128) : null,
+      updated_at: new Date().toISOString(),
+    };
+
+    const upsertResp = await fetch(`${cfg.url}/rest/v1/cerria_commercial_lot_rentals?on_conflict=lot_id`, {
+      method: 'POST',
+      headers: { ...sbHeaders, Prefer: 'resolution=merge-duplicates,return=representation' },
+      body: JSON.stringify(row),
+    });
+    if (!upsertResp.ok) {
+      return { status: 500, payload: { ok: false, error: `Lot rental upsert failed (${upsertResp.status}).` } };
+    }
+    const saved = await upsertResp.json().catch(() => null);
+    return {
+      status: 200,
+      payload: { ok: true, persisted: true, rental: Array.isArray(saved) ? saved[0] : saved },
+    };
+  } catch (err) {
+    return {
+      status: 502,
+      payload: { ok: false, error: err instanceof Error ? err.message : 'Lot rental sync failed.' },
+    };
+  }
+}
+
+async function handleDailyClaimCheck(
+  req: IncomingMessage,
+  body: Record<string, unknown>,
+): Promise<{ status: number; payload: Record<string, unknown> }> {
+  const token = extractBearerToken(req, body);
+  const requestedWallet = typeof body.walletAddress === 'string' ? body.walletAddress.trim() : '';
+  const verified = verifySolanaSessionToken(token, requestedWallet || undefined);
+  if (!verified.ok) {
+    return { status: 401, payload: { ok: false, error: verified.error } };
+  }
+  const walletAddress = verified.payload.walletAddress;
+
+  const claimType = typeof body.claimType === 'string' ? body.claimType.trim().toLowerCase() : '';
+  if (!DAILY_CLAIM_TYPE_RE.test(claimType)) {
+    return { status: 400, payload: { ok: false, error: 'Invalid claimType.' } };
+  }
+  const amount = clampNumeric(body.amount, 0, 10_000, 0);
+  const capRule = DAILY_CLAIM_DEFAULT_CAPS[claimType] ?? { maxAmount: 500, maxCount: 20 };
+  const utcDate = new Date().toISOString().slice(0, 10);
+
+  const cfg = getSupabaseServerConfig();
+  if (!cfg) {
+    return {
+      status: 200,
+      payload: {
+        ok: true,
+        persisted: false,
+        allowed: amount <= capRule.maxAmount,
+        claimedToday: amount,
+        remainingCap: Math.max(0, capRule.maxAmount - amount),
+        utcDate,
+      },
+    };
+  }
+
+  const sbHeaders = {
+    'Content-Type': 'application/json',
+    apikey: cfg.serviceKey,
+    Authorization: `Bearer ${cfg.serviceKey}`,
+  };
+
+  try {
+    const queryUrl =
+      `${cfg.url}/rest/v1/cerria_daily_economy_claims` +
+      `?wallet_address=eq.${encodeURIComponent(walletAddress)}` +
+      `&claim_type=eq.${encodeURIComponent(claimType)}` +
+      `&utc_date=eq.${encodeURIComponent(utcDate)}` +
+      `&select=claimed_amount,claim_count&limit=1`;
+    const curResp = await fetch(queryUrl, { headers: sbHeaders });
+    if (!curResp.ok) {
+      return { status: 500, payload: { ok: false, error: `Daily claim check failed (${curResp.status}).` } };
+    }
+    const existingRows = (await curResp.json().catch(() => [])) as Array<{
+      claimed_amount?: number;
+      claim_count?: number;
+    }>;
+    const prevAmount = Number(existingRows[0]?.claimed_amount ?? 0);
+    const prevCount = Number(existingRows[0]?.claim_count ?? 0);
+    const dryRun = body.dryRun === true;
+
+    if (prevAmount + amount > capRule.maxAmount || prevCount + 1 > capRule.maxCount) {
+      return {
+        status: 200,
+        payload: {
+          ok: true,
+          persisted: true,
+          allowed: false,
+          claimedToday: prevAmount,
+          remainingCap: Math.max(0, capRule.maxAmount - prevAmount),
+          utcDate,
+        },
+      };
+    }
+
+    if (!dryRun && amount > 0) {
+      const nextAmount = prevAmount + amount;
+      const nextCount = prevCount + 1;
+      const upsertResp = await fetch(
+        `${cfg.url}/rest/v1/cerria_daily_economy_claims?on_conflict=wallet_address,claim_type,utc_date`,
+        {
+          method: 'POST',
+          headers: { ...sbHeaders, Prefer: 'resolution=merge-duplicates' },
+          body: JSON.stringify({
+            wallet_address: walletAddress,
+            claim_type: claimType,
+            utc_date: utcDate,
+            claimed_amount: nextAmount,
+            claim_count: nextCount,
+            updated_at: new Date().toISOString(),
+          }),
+        },
+      );
+      if (!upsertResp.ok) {
+        return { status: 500, payload: { ok: false, error: `Daily claim record failed (${upsertResp.status}).` } };
+      }
+      return {
+        status: 200,
+        payload: {
+          ok: true,
+          persisted: true,
+          allowed: true,
+          claimedToday: nextAmount,
+          remainingCap: Math.max(0, capRule.maxAmount - nextAmount),
+          utcDate,
+        },
+      };
+    }
+
+    return {
+      status: 200,
+      payload: {
+        ok: true,
+        persisted: true,
+        allowed: true,
+        claimedToday: prevAmount,
+        remainingCap: Math.max(0, capRule.maxAmount - prevAmount),
+        utcDate,
+      },
+    };
+  } catch (err) {
+    return {
+      status: 502,
+      payload: { ok: false, error: err instanceof Error ? err.message : 'Daily claim check failed.' },
+    };
+  }
 }
 
 async function handleDevnetAirdrop(
@@ -1856,6 +2292,24 @@ export async function handleSolanaRequest(
 
   if (action === 'house_interior_sync') {
     const out = await handleHouseInteriorSync(req, body);
+    sendJson(res, out.status, out.payload);
+    return;
+  }
+
+  if (action === 'social_graph_sync') {
+    const out = await handleSocialGraphSync(req, body);
+    sendJson(res, out.status, out.payload);
+    return;
+  }
+
+  if (action === 'lot_rental_sync') {
+    const out = await handleLotRentalSync(req, body);
+    sendJson(res, out.status, out.payload);
+    return;
+  }
+
+  if (action === 'daily_claim_check') {
+    const out = await handleDailyClaimCheck(req, body);
     sendJson(res, out.status, out.payload);
     return;
   }

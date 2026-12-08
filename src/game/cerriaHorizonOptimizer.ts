@@ -10,6 +10,11 @@ import {
   evaluateEmbankmentTierOffsets,
   getBaseProceduralGroundElevation,
 } from './cerriaPlanetCurvature';
+import {
+  createProceduralTreePrototype,
+  type ProceduralTreePrototype,
+  type ProceduralTreeSpecies,
+} from './cerriaProceduralTreeEngine';
 
 /**
  * Sky-matching daylight horizon fog color (#bae2ff) for Linear `THREE.Fog`.
@@ -19,11 +24,12 @@ import {
 export const HORIZON_CLEAR_FOG_COLOR_HEX = 0xbae2ff;
 export const HORIZON_CLEAR_FOG_COLOR_CSS = '#bae2ff';
 
-export const HORIZON_BACKDROP_DRAW_CALL_LIMIT = 3;
+export const HORIZON_BACKDROP_DRAW_CALL_LIMIT = 11;
 
 export const HORIZON_FAR_CLIP_BUFFERS = {
   gameplay: 32,
-  seated: 30,
+  seated: 20,
+  portrait: 20,
   city_overview: 45,
   city_district: 34,
   park_view: 36,
@@ -34,6 +40,10 @@ export const HORIZON_FAR_CLIP_BUFFERS = {
 } as const;
 
 export type HorizonCameraViewMode = keyof typeof HORIZON_FAR_CLIP_BUFFERS;
+
+export function isPortraitLikeHorizonMode(mode: HorizonCameraViewMode): boolean {
+  return mode === 'seated' || mode === 'portrait';
+}
 
 export interface HorizonFogCalibrationInput {
   mode: HorizonCameraViewMode;
@@ -56,10 +66,13 @@ export interface HorizonOptimizerSceneState {
   mode: HorizonCameraViewMode;
   baseNear: number;
   baseFar: number;
+  targetNear: number;
+  targetFar: number;
   effectiveNear: number;
   effectiveFar: number;
   farClipBuffer: number;
   cameraFar: number;
+  isPortraitLike: boolean;
 }
 
 export interface HorizonCliffBackdropOptions {
@@ -73,6 +86,7 @@ export interface HorizonCliffBackdropHandle {
   hillMoundsMesh: THREE.InstancedMesh;
   treeCanopiesMesh: THREE.InstancedMesh;
   treeTrunksMesh: THREE.InstancedMesh;
+  hiddenForestTreeMeshes: readonly THREE.InstancedMesh[];
   instancedMeshes: readonly THREE.InstancedMesh[];
   getDrawCallCount(): number;
   setLeafMaskTexture(tex: THREE.Texture | null | undefined): void;
@@ -218,8 +232,21 @@ export function evaluateHorizonFogAndFarClip(
   }
 
   if (input.mode === 'seated') {
-    const fogNear = 64;
-    const fogFar = 114;
+    const fogNear = 30;
+    const fogFar = 82;
+    return {
+      fogEnabled: true,
+      fogColorHex: HORIZON_CLEAR_FOG_COLOR_HEX,
+      fogNear,
+      fogFar,
+      farClipBuffer: buffer,
+      cameraFar: fogFar + buffer,
+    };
+  }
+
+  if (input.mode === 'portrait') {
+    const fogNear = 28;
+    const fogFar = 78;
     return {
       fogEnabled: true,
       fogColorHex: HORIZON_CLEAR_FOG_COLOR_HEX,
@@ -260,6 +287,7 @@ export function syncSceneHorizonFogAndFarClip(params: {
   cameraHeightM?: number;
   targetFovDeg?: number;
   isSoftwareGl?: boolean;
+  dtSec?: number;
 }): HorizonFogCalibrationResult {
   const { scene, camera, mode } = params;
   const cal = evaluateHorizonFogAndFarClip({
@@ -270,6 +298,35 @@ export function syncSceneHorizonFogAndFarClip(params: {
     isSoftwareGl: params.isSoftwareGl,
   });
 
+  const prevState = scene.userData?.horizonOptimizerState as
+    | HorizonOptimizerSceneState
+    | undefined;
+  let smoothedBaseNear = cal.fogNear;
+  let smoothedBaseFar = cal.fogFar;
+  const canSmoothOutdoor =
+    cal.fogEnabled &&
+    params.dtSec !== undefined &&
+    params.dtSec > 0 &&
+    prevState !== undefined &&
+    prevState.baseFar > 1 &&
+    prevState.baseFar < 2000 &&
+    prevState.baseNear < prevState.baseFar &&
+    prevState.mode !== 'indoor' &&
+    prevState.mode !== 'showcase' &&
+    prevState.mode !== 'full_map_overview';
+
+  if (canSmoothOutdoor && prevState) {
+    const alpha = 1 - Math.exp(-clamp(params.dtSec!, 0, 0.05) * 6.5);
+    smoothedBaseNear =
+      Math.abs(cal.fogNear - prevState.baseNear) < 0.2
+        ? cal.fogNear
+        : prevState.baseNear + (cal.fogNear - prevState.baseNear) * alpha;
+    smoothedBaseFar =
+      Math.abs(cal.fogFar - prevState.baseFar) < 0.2
+        ? cal.fogFar
+        : prevState.baseFar + (cal.fogFar - prevState.baseFar) * alpha;
+  }
+
   const weatherState = scene.userData?.weatherEnvState as
     | { fogFactor01?: number; rainFactor01?: number }
     | undefined;
@@ -278,8 +335,8 @@ export function syncSceneHorizonFogAndFarClip(params: {
       ((weatherState.fogFactor01 ?? 0) > 0.01 || (weatherState.rainFactor01 ?? 0) > 0.01),
   );
 
-  let effectiveNear = cal.fogNear;
-  let effectiveFar = cal.fogFar;
+  let effectiveNear = smoothedBaseNear;
+  let effectiveFar = smoothedBaseFar;
 
   if (mode === 'full_map_overview' || mode === 'showcase') {
     if (scene.fog !== null) {
@@ -294,20 +351,20 @@ export function syncSceneHorizonFogAndFarClip(params: {
     }
   } else {
     if (!(scene.fog instanceof THREE.Fog)) {
-      scene.fog = new THREE.Fog(cal.fogColorHex, cal.fogNear, cal.fogFar);
+      scene.fog = new THREE.Fog(cal.fogColorHex, smoothedBaseNear, smoothedBaseFar);
     } else if (!isWeatherCompressing) {
-      scene.fog.near = cal.fogNear;
-      scene.fog.far = cal.fogFar;
+      scene.fog.near = smoothedBaseNear;
+      scene.fog.far = smoothedBaseFar;
       if (!weatherState) {
         scene.fog.color.setHex(cal.fogColorHex);
       }
     }
     if (isWeatherCompressing && scene.fog instanceof THREE.Fog) {
-      effectiveNear = scene.fog.near;
+      effectiveNear = Math.min(smoothedBaseNear, scene.fog.near);
       effectiveFar =
         scene.fog.far > 20 && scene.fog.far < 2000
-          ? Math.min(cal.fogFar, scene.fog.far)
-          : cal.fogFar;
+          ? Math.min(smoothedBaseFar, scene.fog.far)
+          : smoothedBaseFar;
     }
   }
 
@@ -317,7 +374,10 @@ export function syncSceneHorizonFogAndFarClip(params: {
     camera.fov = params.targetFovDeg;
     projChanged = true;
   }
-  if (Math.abs(camera.far - targetCameraFar) > 0.25) {
+  const isSettled = smoothedBaseFar === cal.fogFar && smoothedBaseNear === cal.fogNear;
+  const farThreshold =
+    params.dtSec !== undefined && params.dtSec > 0 ? (isSettled ? 0.05 : 0.5) : 0.25;
+  if (Math.abs(camera.far - targetCameraFar) > farThreshold) {
     camera.far = targetCameraFar;
     projChanged = true;
   }
@@ -327,12 +387,15 @@ export function syncSceneHorizonFogAndFarClip(params: {
 
   const optimizerState: HorizonOptimizerSceneState = {
     mode,
-    baseNear: cal.fogNear,
-    baseFar: cal.fogFar,
+    baseNear: smoothedBaseNear,
+    baseFar: smoothedBaseFar,
+    targetNear: cal.fogNear,
+    targetFar: cal.fogFar,
     effectiveNear,
     effectiveFar,
     farClipBuffer: cal.farClipBuffer,
     cameraFar: targetCameraFar,
+    isPortraitLike: isPortraitLikeHorizonMode(mode),
   };
   scene.userData.horizonOptimizerState = optimizerState;
 
@@ -931,24 +994,121 @@ function createHorizonCanopyShaderMaterial(
 
         vec3 N = normalize(vSphereNormal);
         vec3 L = normalize(uLightDirection);
-        float halfLambert = clamp(dot(N, L) * 0.5 + 0.5, 0.0, 1.0);
-        float ndl = smoothstep(0.08, 0.94, halfLambert * 0.82 + vCrownHeight * 0.24);
+        float rawDot = dot(N, L);
+        float shadowMask = smoothstep(-0.54, 0.30, rawDot);
+        float sunKiss = smoothstep(0.38, 0.98, rawDot) * 0.24;
 
-        vec3 lightTint = mix(vec3(0.92), uLightColor, 0.62);
+        vec3 lightTint = mix(vec3(0.88), uLightColor, 0.24);
         float lightLuma = max(0.24, dot(uLightColor, vec3(0.299, 0.587, 0.114)));
-        vec3 shadowTint = mix(vec3(0.55, 0.60, 0.72), uShadowColor * 1.38, 0.42);
+        vec3 shadowTint = mix(vec3(0.54, 0.58, 0.56), uShadowColor * 1.18, 0.34);
 
-        vec3 shadeCol = vInstanceColor * shadowTint * lightLuma * mix(0.84, 0.98, vCrownHeight);
-        vec3 midCol = vInstanceColor * lightTint;
-        vec3 sunCol = vInstanceColor * lightTint * 1.14 + vec3(0.035, 0.035, 0.015) * lightLuma * vCrownHeight;
+        vec3 shadeCol = vInstanceColor * shadowTint * lightLuma * mix(0.76, 0.92, vCrownHeight);
+        vec3 midCol = vInstanceColor * lightTint * 0.88;
+        vec3 sunCol = vInstanceColor * lightTint * 0.98;
 
-        vec3 leafCol = mix(shadeCol, midCol, smoothstep(0.0, 0.58, ndl));
-        leafCol = mix(leafCol, sunCol, smoothstep(0.54, 1.0, ndl));
-
-        vec3 mistTint = vec3(0.46, 0.68, 0.88) * lightLuma;
-        leafCol = mix(leafCol, mistTint, vWestDepth01 * 0.20);
+        vec3 leafCol = mix(shadeCol, midCol, shadowMask);
+        leafCol = mix(leafCol, sunCol, sunKiss);
 
         gl_FragColor = vec4(leafCol, 1.0);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+        #include <fog_fragment>
+      }
+    `,
+  });
+}
+
+function createHorizonProceduralBarkShaderMaterial(
+  lightDirUniform: { value: THREE.Vector3 },
+  lightColorUniform: { value: THREE.Color },
+  shadowColorUniform: { value: THREE.Color },
+  windTimeUniform: { value: number },
+): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
+    uniforms: {
+      ...THREE.UniformsUtils.clone(THREE.UniformsLib.fog),
+      uLightDirection: lightDirUniform,
+      uLightColor: lightColorUniform,
+      uShadowColor: shadowColorUniform,
+      uTreeWindTime: windTimeUniform,
+    },
+    fog: true,
+    vertexShader: /* glsl */ `
+      attribute vec3 color;
+      attribute float aWindWeight;
+      uniform float uTreeWindTime;
+
+      varying vec3 vWorldNormal;
+      varying vec3 vBarkColor;
+      varying vec2 vBarkUv;
+      #include <fog_pars_vertex>
+
+      void main() {
+        vBarkColor = color;
+        vBarkUv = uv;
+        #ifdef USE_INSTANCING
+          mat4 worldMat = modelMatrix * instanceMatrix;
+          float treePhase = instanceMatrix[3][0] * 0.37 + instanceMatrix[3][2] * 0.29;
+        #else
+          mat4 worldMat = modelMatrix;
+          float treePhase = 0.0;
+        #endif
+
+        vec3 p = position;
+        float windBase = sin(uTreeWindTime * 1.15 + treePhase + p.y * 0.22);
+        float windGust = cos(uTreeWindTime * 1.85 + treePhase * 1.4 + p.x * 0.55);
+        float swayAmp = 0.065 * aWindWeight;
+        p.x += (windBase * 0.72 + windGust * 0.28) * swayAmp;
+        p.z += cos(uTreeWindTime * 0.92 + treePhase + p.z * 0.3) * swayAmp * 0.65;
+
+        vec4 worldPosition = worldMat * vec4(p, 1.0);
+        vec3 col0 = worldMat[0].xyz;
+        vec3 col1 = worldMat[1].xyz;
+        vec3 col2 = worldMat[2].xyz;
+        vec3 invScaleSq = vec3(
+          1.0 / max(1e-4, dot(col0, col0)),
+          1.0 / max(1e-4, dot(col1, col1)),
+          1.0 / max(1e-4, dot(col2, col2))
+        );
+        vWorldNormal = normalize(mat3(worldMat) * (normal * invScaleSq));
+
+        vec4 mvPosition = viewMatrix * worldPosition;
+        gl_Position = projectionMatrix * mvPosition;
+        #include <fog_vertex>
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      uniform vec3 uLightDirection;
+      uniform vec3 uLightColor;
+      uniform vec3 uShadowColor;
+      varying vec3 vWorldNormal;
+      varying vec3 vBarkColor;
+      varying vec2 vBarkUv;
+      #include <fog_pars_fragment>
+
+      void main() {
+        vec3 N = normalize(vWorldNormal);
+        vec3 L = normalize(uLightDirection);
+        float halfLambert = clamp(dot(N, L) * 0.5 + 0.5, 0.0, 1.0);
+        float softLit = smoothstep(0.06, 0.94, halfLambert);
+
+        float lightLuma = max(0.24, dot(uLightColor, vec3(0.299, 0.587, 0.114)));
+        vec3 lightTint = mix(vec3(0.88), uLightColor, 0.28);
+        vec3 shadowTint = mix(vec3(0.54, 0.58, 0.64), uShadowColor * 1.20, 0.36);
+
+        // Distinguish white silver-birch bark vs brown conifer/oak bark and add subtle bark grain
+        float isBirch = step(0.76, dot(vBarkColor, vec3(0.3333)));
+        float birchLenticel = smoothstep(0.68, 0.92, sin(vBarkUv.y * 38.0 + sin(vBarkUv.x * 12.0) * 1.6));
+        float brownFurrow = 0.92 + 0.08 * sin(vBarkUv.x * 26.0 + sin(vBarkUv.y * 5.0));
+        vec3 grainedBark = mix(
+          vBarkColor * brownFurrow,
+          mix(vBarkColor, vec3(0.32, 0.28, 0.25), birchLenticel * 0.52),
+          isBirch
+        );
+
+        vec3 trunkCol = mix(grainedBark * shadowTint * lightLuma, grainedBark * lightTint, softLit);
+
+        gl_FragColor = vec4(trunkCol, 1.0);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
         #include <fog_fragment>
@@ -1250,24 +1410,50 @@ export function buildHorizonCliffBackdrop3D(
   hillMoundsMesh.matrixAutoUpdate = false;
   group.add(hillMoundsMesh);
 
-  // Treeline palette: lush greens balanced with signature cityscape sakura pink & lilac accents
+  // Treeline palette: rich matte woodland greens balanced with soft non-glaring sakura pink & lilac accents
   const treePalette = [
-    '#349a3c',
-    '#42aa3e',
-    '#4fb844',
-    '#60c446',
-    '#388e44',
-    '#78c83e',
-    '#2e863c',
-    '#58b24c',
-    '#f58cd8',
-    '#ff9ee6',
-    '#b474f0',
+    '#266e2c',
+    '#2e7c32',
+    '#358638',
+    '#3e8f3c',
+    '#297434',
+    '#489436',
+    '#22662b',
+    '#3b843b',
+    '#c86492',
+    '#d4729e',
+    '#9658c2',
   ];
 
   const canopyMatrices: THREE.Matrix4[] = [];
   const canopyColors: THREE.Color[] = [];
   const trunkMatrices: THREE.Matrix4[] = [];
+
+  const hiddenForestSpeciesOrder: readonly ProceduralTreeSpecies[] = [
+    'alpine_pine',
+    'tall_spruce',
+    'forest_oak',
+    'riverside_birch',
+  ];
+  const hiddenForestSpeciesSeeds: Record<ProceduralTreeSpecies, number> = {
+    alpine_pine: 104729,
+    tall_spruce: 209311,
+    forest_oak: 318247,
+    riverside_birch: 427913,
+  };
+  const hiddenForestMatrices: Record<ProceduralTreeSpecies, THREE.Matrix4[]> = {
+    alpine_pine: [],
+    tall_spruce: [],
+    forest_oak: [],
+    riverside_birch: [],
+  };
+  const hiddenForestTints: Record<ProceduralTreeSpecies, THREE.Color[]> = {
+    alpine_pine: [],
+    tall_spruce: [],
+    forest_oak: [],
+    riverside_birch: [],
+  };
+  let backdropTreeIdx = 0;
 
   const addBackdropTree = (x: number, z: number, scaleXZ: number, scaleY: number, trunkH: number) => {
     const tiers = evaluateEmbankmentTierOffsets(x, z);
@@ -1281,9 +1467,44 @@ export function buildHorizonCliffBackdrop3D(
     }
 
     const surfY = evaluateMaxHillSurfaceY(x, z, mounds);
-    const trunkBaseY = surfY - 0.45;
     const yaw = rng() * Math.PI * 2;
+    const slot = backdropTreeIdx % 7;
+    const cycleGroup = Math.floor(backdropTreeIdx / 7);
+    backdropTreeIdx++;
 
+    // Mix Hidden Forest tree species (~71%: alpine_pine, tall_spruce, forest_oak, riverside_birch)
+    // with toned-down Sakura & Broadleaf horizon trees (~29%) across all bluff and hillside belts
+    if (slot !== 2 && slot !== 5) {
+      const species: ProceduralTreeSpecies =
+        slot === 0
+          ? 'alpine_pine'
+          : slot === 1
+            ? 'tall_spruce'
+            : slot === 3
+              ? 'forest_oak'
+              : slot === 4
+                ? 'riverside_birch'
+                : hiddenForestSpeciesOrder[cycleGroup % 4];
+
+      const procScale = clamp(0.48 + scaleXZ * 0.24 + scaleY * 0.12, 0.88, 1.62);
+      const procBaseY = surfY - 0.35;
+      const leanX = (rng() - 0.5) * 0.05;
+      const leanZ = (rng() - 0.5) * 0.05;
+
+      dummy.position.set(x, procBaseY, z);
+      dummy.rotation.set(leanX, yaw, leanZ);
+      dummy.scale.setScalar(procScale);
+      dummy.updateMatrix();
+      hiddenForestMatrices[species].push(dummy.matrix.clone());
+
+      const tintVal = 0.86 + rng() * 0.14;
+      hiddenForestTints[species].push(
+        new THREE.Color(tintVal * 0.98, tintVal * 1.0, tintVal * 0.96),
+      );
+      return;
+    }
+
+    const trunkBaseY = surfY - 0.45;
     dummy.position.set(x, trunkBaseY, z);
     dummy.rotation.set(0, yaw, 0);
     dummy.scale.set(scaleXZ * 0.56, trunkH + 0.65, scaleXZ * 0.56);
@@ -1301,9 +1522,9 @@ export function buildHorizonCliffBackdrop3D(
   };
 
   // Front bluff treeline nestled between Casino/Plaza/Tennis and West Ridge Highway inner cut
-  const treeStepFront = isCompact ? 6.8 : 5.2;
+  const treeStepFront = isCompact ? 5.6 : 4.2;
   for (let z = -126; z <= 126; z += treeStepFront) {
-    const tz = z + (rng() - 0.5) * 3.4;
+    const tz = z + (rng() - 0.5) * 3.0;
     const tx = -112.4 - rng() * 3.8;
     const sXZ = 1.65 + rng() * 0.7;
     const sY = 2.1 + rng() * 1.2;
@@ -1311,23 +1532,35 @@ export function buildHorizonCliffBackdrop3D(
     addBackdropTree(tx, tz, sXZ, sY, trunkH);
   }
 
-  // Second elevated treeline west of West Ridge Highway & West Villa Plateau
-  const treeStepBack = isCompact ? 7.6 : 5.8;
+  // Second elevated treeline west of West Ridge Highway & West Villa Plateau (Fishing Club Lodge hillside)
+  const treeStepBack = isCompact ? 6.0 : 4.5;
   for (let z = -138; z <= 138; z += treeStepBack) {
-    const tz = z + (rng() - 0.5) * 4.2;
+    const tz = z + (rng() - 0.5) * 3.6;
     const behindVilla = Math.abs(tz) < 58;
     const tx = (behindVilla ? -153.5 : -136.0) - rng() * 22.0;
-    const sXZ = 2.8 + rng() * 1.8;
-    const sY = 3.0 + rng() * 2.0;
+    const sXZ = 2.6 + rng() * 1.6;
+    const sY = 2.8 + rng() * 1.8;
     const trunkH = 2.4 + rng() * 1.8;
+    addBackdropTree(tx, tz, sXZ, sY, trunkH);
+  }
+
+  // Upper western slope woodland layer mixing deep pines, spruces, oaks & birches across the ridge
+  const treeStepUpperSlope = isCompact ? 8.2 : 6.0;
+  for (let z = -134; z <= 134; z += treeStepUpperSlope) {
+    const tz = z + (rng() - 0.5) * 4.0;
+    const behindVilla = Math.abs(tz) < 58;
+    const tx = (behindVilla ? -161.0 : -148.0) - rng() * 18.0;
+    const sXZ = 2.7 + rng() * 1.5;
+    const sY = 2.9 + rng() * 1.7;
+    const trunkH = 2.4 + rng() * 1.6;
     addBackdropTree(tx, tz, sXZ, sY, trunkH);
   }
 
   // Extra dense treeline clusters behind Tennis (z in [35..88]), Plaza (z in [-35..+35]), and Casino (z in [-108..-42])
   const denseZones: Array<[number, number, number]> = [
-    [34, 88, isCompact ? 12 : 18],
-    [-34, 34, isCompact ? 10 : 16],
-    [-108, -42, isCompact ? 12 : 18],
+    [34, 88, isCompact ? 14 : 22],
+    [-34, 34, isCompact ? 12 : 20],
+    [-108, -42, isCompact ? 14 : 22],
   ];
   for (const [zMin, zMax, count] of denseZones) {
     for (let k = 0; k < count; k++) {
@@ -1346,7 +1579,7 @@ export function buildHorizonCliffBackdrop3D(
 
   // North & South outer ridge trees behind North/South Ridge Highways (|z| >= 151.5)
   for (const zSign of [-1, 1] as const) {
-    const cornerTreeCount = isCompact ? 10 : 16;
+    const cornerTreeCount = isCompact ? 12 : 18;
     for (let k = 0; k < cornerTreeCount; k++) {
       const tx = -142 + (k / cornerTreeCount) * 188 + (rng() - 0.5) * 6;
       const tz = zSign * (152.0 + rng() * 16);
@@ -1394,12 +1627,78 @@ export function buildHorizonCliffBackdrop3D(
   treeTrunksMesh.matrixAutoUpdate = false;
   group.add(treeTrunksMesh);
 
+  // Build InstancedMeshes for the 4 Hidden Forest procedural tree species (alpine_pine, tall_spruce, forest_oak, riverside_birch)
+  const windTimeUniform = windUniforms?.uTime ?? windPhaseUniform;
+  const proceduralBarkMat = createHorizonProceduralBarkShaderMaterial(
+    lightDirUniform,
+    lightColorUniform,
+    shadowColorUniform,
+    windTimeUniform,
+  );
+  const hiddenForestPrototypes: ProceduralTreePrototype[] = [];
+  const hiddenForestTreeMeshes: THREE.InstancedMesh[] = [];
+
+  for (const species of hiddenForestSpeciesOrder) {
+    const mats = hiddenForestMatrices[species];
+    const tints = hiddenForestTints[species];
+    if (mats.length === 0) continue;
+
+    const proto = createProceduralTreePrototype(species, hiddenForestSpeciesSeeds[species]);
+    hiddenForestPrototypes.push(proto);
+
+    proto.leafMaterial.uniforms.uWindTime = windTimeUniform;
+    if (!proto.leafMaterial.uniforms.uLeafTex.value) {
+      proto.leafMaterial.uniforms.uLeafTex.value = initialLeafTex;
+    }
+
+    const barkInst = new THREE.InstancedMesh(
+      proto.barkGeometry,
+      proceduralBarkMat,
+      mats.length,
+    );
+    barkInst.name = `HorizonHiddenForestBark_${species}`;
+    barkInst.count = mats.length;
+    barkInst.castShadow = false;
+    barkInst.receiveShadow = false;
+
+    const leafInst = new THREE.InstancedMesh(
+      proto.leafGeometry,
+      proto.leafMaterial,
+      mats.length,
+    );
+    leafInst.name = `HorizonHiddenForestLeaf_${species}`;
+    leafInst.count = mats.length;
+    leafInst.castShadow = false;
+    leafInst.receiveShadow = false;
+
+    for (let i = 0; i < mats.length; i++) {
+      barkInst.setMatrixAt(i, mats[i]);
+      leafInst.setMatrixAt(i, mats[i]);
+      leafInst.setColorAt(i, tints[i]);
+    }
+    barkInst.instanceMatrix.needsUpdate = true;
+    leafInst.instanceMatrix.needsUpdate = true;
+    if (leafInst.instanceColor) leafInst.instanceColor.needsUpdate = true;
+
+    computeInstancedBoundingVolumes(barkInst, { padding: 2.0, frustumCulled: true });
+    barkInst.updateMatrix();
+    barkInst.matrixAutoUpdate = false;
+
+    computeInstancedBoundingVolumes(leafInst, { padding: 2.5, frustumCulled: true });
+    leafInst.updateMatrix();
+    leafInst.matrixAutoUpdate = false;
+
+    group.add(barkInst, leafInst);
+    hiddenForestTreeMeshes.push(barkInst, leafInst);
+  }
+
   scene.add(group);
 
   const instancedMeshes: readonly THREE.InstancedMesh[] = [
     hillMoundsMesh,
     treeCanopiesMesh,
     treeTrunksMesh,
+    ...hiddenForestTreeMeshes,
   ];
 
   return {
@@ -1407,6 +1706,7 @@ export function buildHorizonCliffBackdrop3D(
     hillMoundsMesh,
     treeCanopiesMesh,
     treeTrunksMesh,
+    hiddenForestTreeMeshes,
     instancedMeshes,
     getDrawCallCount: () => instancedMeshes.length,
     setLeafMaskTexture: (tex: THREE.Texture | null | undefined) => {
@@ -1422,6 +1722,10 @@ export function buildHorizonCliffBackdrop3D(
       hillMat.dispose();
       canopyMat.dispose();
       trunkMat.dispose();
+      proceduralBarkMat.dispose();
+      for (const proto of hiddenForestPrototypes) {
+        proto.dispose();
+      }
       if (ownedFallbackLeafTex) {
         ownedFallbackLeafTex.dispose();
         ownedFallbackLeafTex = null;

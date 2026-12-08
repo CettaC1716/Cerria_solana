@@ -964,10 +964,10 @@ export function evaluateLinearFogParams(params: {
   const baseFar = params.baseFar ?? (isCityView ? 360 : 215);
   const rainT = clamp01(params.rainFactor01);
   const mistT = clamp01(params.fogFactor01);
-  const rainTargetNear = isCityView ? 128 : 54;
-  const rainTargetFar = isCityView ? 248 : 122;
-  const mistTargetNear = isCityView ? 52 : 14;
-  const mistTargetFar = isCityView ? 195 : 74;
+  const rainTargetNear = isCityView ? 128 : Math.min(54, baseNear * 0.74);
+  const rainTargetFar = isCityView ? 248 : Math.min(122, baseFar * 0.76);
+  const mistTargetNear = isCityView ? 52 : Math.min(14, baseNear * 0.48);
+  const mistTargetFar = isCityView ? 195 : Math.min(74, baseFar * 0.70);
 
   const extraMist = clamp01((mistT - rainT * 0.28) / Math.max(0.01, 1.0 - rainT * 0.28));
   const afterRainNear = lerpScalar(baseNear, rainTargetNear, rainT * 0.92);
@@ -2124,7 +2124,26 @@ export function buildDynamicWeatherSystem3D(params: {
       if (scene.fog instanceof THREE.Fog) {
         const modeKey = opts.isCityView ? 'city_view' : 'gameplay';
         const modeBase = capturedBaseByMode[modeKey];
-        if (
+        const horizonState = scene.userData?.horizonOptimizerState as
+          | {
+              baseNear?: number;
+              baseFar?: number;
+              effectiveNear?: number;
+              effectiveFar?: number;
+            }
+          | undefined;
+        const hasHorizonBase = Boolean(
+          horizonState &&
+            typeof horizonState.baseNear === 'number' &&
+            typeof horizonState.baseFar === 'number' &&
+            horizonState.baseNear > 1 &&
+            horizonState.baseNear < 2000 &&
+            horizonState.baseFar > horizonState.baseNear,
+        );
+        if (hasHorizonBase && horizonState) {
+          modeBase.near = horizonState.baseNear!;
+          modeBase.far = horizonState.baseFar!;
+        } else if (
           scene.fog.near > 1 &&
           scene.fog.near < 2000 &&
           scene.fog.far > scene.fog.near &&
@@ -2147,6 +2166,10 @@ export function buildDynamicWeatherSystem3D(params: {
         scene.fog.color.copy(state.fog.color);
         scene.fog.near = linearFog.near;
         scene.fog.far = linearFog.far;
+        if (horizonState) {
+          horizonState.effectiveNear = linearFog.near;
+          horizonState.effectiveFar = linearFog.far;
+        }
         lastWrittenFogNear = linearFog.near;
         lastWrittenFogFar = linearFog.far;
       }

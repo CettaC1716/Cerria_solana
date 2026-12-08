@@ -30,6 +30,39 @@ import {
   type LotRentalStore,
 } from './shopRentalEngine';
 import { MS_PER_DAY } from '../lib/cerriaBrand';
+import {
+  BOUTIQUE_REPORT_POINT,
+  HARBOR_SEAFOOD_SPOT_POOL,
+  SCOOTER_HUB_RETURN_DOCK,
+  collectEcoCleanupTrashSpot,
+  collectHarborSupplySpot,
+  completeBoutiqueInventorySpot,
+  completeParkBotanistSpot,
+  completeResidenceInspectorSpot,
+  findNearestRecycleBinSpot,
+  pickupExpressDeliveryOrderFromSender,
+  retrieveStrayScooterSpot,
+  type ActiveCitizenJobState,
+  type CitizenJobKind,
+} from './cerriaCitizenJobs';
+import {
+  DAILY_MISSIONS_CATALOG,
+  REPEATABLE_DAILY_MISSIONS,
+  createInitialDailyMissionsState,
+  ensureDailyMissionsCurrentDay,
+  getLocalDailyDateKey,
+  type DailyMissionId,
+  type DailyMissionsState,
+} from './cerriaDailyMissions';
+import {
+  buildBoutiqueStyleMatchMinigameSession,
+  buildEcoWasteSortingMinigameSession,
+  buildParkBotanistMinigameSession,
+  buildResidenceCalibrationMinigameSession,
+  buildScooterTuneupMinigameSession,
+  type ActiveJobMinigameSession,
+  type JobMinigameKind,
+} from './cerriaJobMinigames';
 
 /**
  * Dev-Only QA Director Mode (Non-Destructive)
@@ -181,6 +214,7 @@ export type QaArenaCommand =
   | { type: 'set_world_hour_override'; hour: number | null }
   | { type: 'set_telemetry_active'; active: boolean }
   | { type: 'teleport_to_lot'; lotId: string }
+  | { type: 'teleport_to_coord'; x: number; z: number; standOffsetM?: number }
   | { type: 'set_shop_qa_visuals'; previewAllBuildings: boolean; debugBounds3D: boolean }
   | { type: 'enter_apartment'; modelId: 'glass_modern' | 'spring_courtyard_villa'; mode: 'visit' | 'studio' }
   | { type: 'exit_apartment' };
@@ -720,3 +754,615 @@ export function dispatchNpcEmotionReaction(
     ),
   );
 }
+
+// ============================================================================
+// JOBS, MINIGAMES & DAILY MISSIONS QA HELPERS (NON-DESTRUCTIVE IN-MEMORY)
+// ============================================================================
+
+export function cloneDailyMissionsState(state: DailyMissionsState): DailyMissionsState {
+  const clonedMissions = {} as DailyMissionsState['missions'];
+  for (const def of DAILY_MISSIONS_CATALOG) {
+    const entry = state.missions[def.id];
+    clonedMissions[def.id] = entry
+      ? { ...entry }
+      : { progress: 0, claimed: false, completedAtIso: null, claimedAtIso: null };
+  }
+  return {
+    dateKey: state.dateKey,
+    missions: clonedMissions,
+    bonusClaimed: Boolean(state.bonusClaimed),
+    bonusClaimedAtIso: state.bonusClaimedAtIso ?? null,
+  };
+}
+
+export type QaDailyMissionAction =
+  | { type: 'complete_one'; missionId: DailyMissionId }
+  | { type: 'reset_one'; missionId: DailyMissionId }
+  | { type: 'complete_all_daily' }
+  | { type: 'reset_all_daily' }
+  | { type: 'reset_all' };
+
+/**
+ * Pure non-destructive QA state mutator for Daily & Milestone Missions.
+ */
+export function applyQaDailyMissionMutation(
+  prevState: DailyMissionsState,
+  action: QaDailyMissionAction,
+  currentDateKey: string = getLocalDailyDateKey(),
+  nowIso: string = new Date().toISOString(),
+): DailyMissionsState {
+  const base = ensureDailyMissionsCurrentDay(cloneDailyMissionsState(prevState), currentDateKey);
+
+  if (action.type === 'reset_all') {
+    return createInitialDailyMissionsState(currentDateKey);
+  }
+
+  if (action.type === 'reset_all_daily') {
+    for (const def of REPEATABLE_DAILY_MISSIONS) {
+      base.missions[def.id] = {
+        progress: 0,
+        claimed: false,
+        completedAtIso: null,
+        claimedAtIso: null,
+      };
+    }
+    base.bonusClaimed = false;
+    base.bonusClaimedAtIso = null;
+    return base;
+  }
+
+  if (action.type === 'complete_all_daily') {
+    for (const def of REPEATABLE_DAILY_MISSIONS) {
+      const prev = base.missions[def.id];
+      base.missions[def.id] = {
+        progress: def.targetCount,
+        claimed: false,
+        completedAtIso: prev.completedAtIso ?? nowIso,
+        claimedAtIso: null,
+      };
+    }
+    base.bonusClaimed = false;
+    base.bonusClaimedAtIso = null;
+    return base;
+  }
+
+  const def = DAILY_MISSIONS_CATALOG.find((d) => d.id === action.missionId);
+  if (!def) return base;
+
+  if (action.type === 'complete_one') {
+    const prev = base.missions[action.missionId];
+    base.missions[action.missionId] = {
+      progress: def.targetCount,
+      claimed: false,
+      completedAtIso: prev.completedAtIso ?? nowIso,
+      claimedAtIso: null,
+    };
+    return base;
+  }
+
+  // reset_one
+  base.missions[action.missionId] = {
+    progress: 0,
+    claimed: false,
+    completedAtIso: null,
+    claimedAtIso: null,
+  };
+  if (def.category === 'daily') {
+    base.bonusClaimed = false;
+    base.bonusClaimedAtIso = null;
+  }
+  return base;
+}
+
+export type QaNextJobObjectiveTarget =
+  | {
+      kind: 'npc';
+      npcId: NpcId;
+      label: string;
+      districtLabel: string;
+      actionHint: string;
+    }
+  | {
+      kind: 'coord';
+      x: number;
+      z: number;
+      label: string;
+      districtLabel: string;
+      actionHint: string;
+    };
+
+/**
+ * Resolves the exact next waypoint target (NPC or 3D coordinate) for the currently active job.
+ */
+export function resolveQaNextJobObjectiveTarget(
+  activeJob: ActiveCitizenJobState,
+  playerX: number = 0,
+  playerZ: number = 0,
+): QaNextJobObjectiveTarget | null {
+  if (activeJob.kind === 'none') return null;
+
+  if (activeJob.kind === 'eco_cleanup') {
+    if (activeJob.stage === 'ready_to_recycle') {
+      const { bin } = findNearestRecycleBinSpot(playerX, playerZ);
+      return {
+        kind: 'coord',
+        x: bin.x,
+        z: bin.z,
+        label: `Recycle Bin (${bin.districtLabel})`,
+        districtLabel: bin.districtLabel,
+        actionHint: 'Sort trash at Recycle Bin',
+      };
+    }
+    const nextSpot = activeJob.spots.find((s) => !activeJob.collectedSpotIds.includes(s.id));
+    if (!nextSpot) return null;
+    return {
+      kind: 'coord',
+      x: nextSpot.x,
+      z: nextSpot.z,
+      label: nextSpot.label,
+      districtLabel: nextSpot.districtLabel,
+      actionHint: 'Collect litter spot',
+    };
+  }
+
+  if (activeJob.kind === 'express_delivery') {
+    if (activeJob.stage === 'pickup_from_sender') {
+      return {
+        kind: 'npc',
+        npcId: activeJob.senderNpcId,
+        label: `Pickup from ${activeJob.senderName}`,
+        districtLabel: activeJob.originLabel,
+        actionHint: `Talk to ${activeJob.senderName} to collect ${activeJob.itemLabel}`,
+      };
+    }
+    return {
+      kind: 'npc',
+      npcId: activeJob.recipientNpcId,
+      label: `Deliver to ${activeJob.recipientName}`,
+      districtLabel: activeJob.districtHint,
+      actionHint: `Hand over ${activeJob.itemLabel} to ${activeJob.recipientName}`,
+    };
+  }
+
+  if (activeJob.kind === 'harbor_seafood_supply') {
+    if (activeJob.stage === 'delivering') {
+      return {
+        kind: 'coord',
+        x: activeJob.dropoffTarget.x,
+        z: activeJob.dropoffTarget.z,
+        label: activeJob.dropoffTarget.label,
+        districtLabel: activeJob.dropoffTarget.districtLabel,
+        actionHint: 'Drop off coastal supply',
+      };
+    }
+    const nextSpot = activeJob.spots.find((s) => !activeJob.collectedSpotIds.includes(s.id));
+    const fallback = HARBOR_SEAFOOD_SPOT_POOL[0];
+    const target = nextSpot ?? fallback;
+    return {
+      kind: 'coord',
+      x: target.x,
+      z: target.z,
+      label: target.label,
+      districtLabel: target.districtLabel,
+      actionHint: 'Grab harbor crate or fish nearby',
+    };
+  }
+
+  if (activeJob.kind === 'city_photojournalist') {
+    const nextSpot = activeJob.landmarks.find((l) => !activeJob.capturedLandmarkIds.includes(l.id));
+    if (!nextSpot) return null;
+    return {
+      kind: 'coord',
+      x: nextSpot.x,
+      z: nextSpot.z,
+      label: nextSpot.label,
+      districtLabel: nextSpot.districtLabel,
+      actionHint: 'Snap landmark with City Camera',
+    };
+  }
+
+  if (activeJob.kind === 'park_botanist') {
+    const nextSpot = activeJob.spots.find((s) => !activeJob.completedSpotIds.includes(s.id));
+    if (!nextSpot) return null;
+    return {
+      kind: 'coord',
+      x: nextSpot.x,
+      z: nextSpot.z,
+      label: nextSpot.label,
+      districtLabel: nextSpot.districtLabel,
+      actionHint: `${nextSpot.actionVerb} station`,
+    };
+  }
+
+  if (activeJob.kind === 'scooter_redistribution') {
+    if (activeJob.stage === 'returning_to_hub') {
+      return {
+        kind: 'coord',
+        x: SCOOTER_HUB_RETURN_DOCK.x,
+        z: SCOOTER_HUB_RETURN_DOCK.z,
+        label: SCOOTER_HUB_RETURN_DOCK.label,
+        districtLabel: SCOOTER_HUB_RETURN_DOCK.districtLabel,
+        actionHint: 'Complete Scooter Tune-Up minigame at dock',
+      };
+    }
+    const nextSpot = activeJob.spots.find((s) => !activeJob.retrievedSpotIds.includes(s.id));
+    if (!nextSpot) return null;
+    return {
+      kind: 'coord',
+      x: nextSpot.x,
+      z: nextSpot.z,
+      label: `${nextSpot.label} (${nextSpot.scooterCode})`,
+      districtLabel: nextSpot.districtLabel,
+      actionHint: 'Tag stray scooter',
+    };
+  }
+
+  if (activeJob.kind === 'boutique_inventory_runner') {
+    if (activeJob.stage === 'report_to_boutique') {
+      return {
+        kind: 'coord',
+        x: BOUTIQUE_REPORT_POINT.x,
+        z: BOUTIQUE_REPORT_POINT.z,
+        label: BOUTIQUE_REPORT_POINT.label,
+        districtLabel: BOUTIQUE_REPORT_POINT.districtLabel,
+        actionHint: 'Complete Boutique Style Match minigame',
+      };
+    }
+    const nextSpot = activeJob.spots.find((s) => !activeJob.completedSpotIds.includes(s.id));
+    if (!nextSpot) return null;
+    return {
+      kind: 'coord',
+      x: nextSpot.x,
+      z: nextSpot.z,
+      label: nextSpot.label,
+      districtLabel: nextSpot.districtLabel,
+      actionHint: `${nextSpot.actionVerb} item`,
+    };
+  }
+
+  if (activeJob.kind === 'residence_inspector') {
+    const nextSpot = activeJob.spots.find((s) => !activeJob.inspectedSpotIds.includes(s.id));
+    if (!nextSpot) return null;
+    return {
+      kind: 'coord',
+      x: nextSpot.x,
+      z: nextSpot.z,
+      label: nextSpot.label,
+      districtLabel: nextSpot.districtLabel,
+      actionHint: `${nextSpot.actionVerb} plot`,
+    };
+  }
+
+  return null;
+}
+
+export interface QaAdvanceJobStepResult {
+  nextState: ActiveCitizenJobState;
+  note: string;
+  openMinigameKind?: JobMinigameKind;
+  completedJobKind?: CitizenJobKind;
+}
+
+/**
+ * Advances any active citizen job forward by one objective step for step-by-step QA evaluation.
+ */
+export function advanceQaCitizenJobOneStep(
+  activeJob: ActiveCitizenJobState,
+  nowMs: number = Date.now(),
+): QaAdvanceJobStepResult {
+  if (activeJob.kind === 'none') {
+    return { nextState: activeJob, note: 'No active job to advance.' };
+  }
+
+  if (activeJob.kind === 'eco_cleanup') {
+    if (activeJob.stage === 'ready_to_recycle') {
+      return {
+        nextState: activeJob,
+        note: 'Opening Eco Waste Sorting minigame...',
+        openMinigameKind: 'eco_waste_sorting',
+      };
+    }
+    const nextSpot = activeJob.spots.find((s) => !activeJob.collectedSpotIds.includes(s.id));
+    if (!nextSpot) {
+      return {
+        nextState: { ...activeJob, stage: 'ready_to_recycle' },
+        note: 'All litter collected -> Ready to sort at Recycle Bin.',
+      };
+    }
+    const res = collectEcoCleanupTrashSpot(activeJob, nextSpot.id);
+    return {
+      nextState: res.nextState,
+      note: res.allCollected
+        ? `Collected ${res.collectedCount}/${res.totalCount} -> Ready for Recycle Bin`
+        : `Collected ${nextSpot.label} (${res.collectedCount}/${res.totalCount})`,
+    };
+  }
+
+  if (activeJob.kind === 'express_delivery') {
+    if (activeJob.stage === 'pickup_from_sender') {
+      const res = pickupExpressDeliveryOrderFromSender(activeJob, nowMs);
+      return {
+        nextState: res.nextState,
+        note: `Picked up ${activeJob.itemLabel} from ${activeJob.senderName} -> Deliver to ${activeJob.recipientName}`,
+      };
+    }
+    return {
+      nextState: activeJob,
+      note: `Completed Express Delivery to ${activeJob.recipientName}!`,
+      completedJobKind: 'express_delivery',
+    };
+  }
+
+  if (activeJob.kind === 'harbor_seafood_supply') {
+    if (activeJob.stage === 'delivering') {
+      return {
+        nextState: activeJob,
+        note: `Delivered coastal supply to ${activeJob.dropoffTarget.label}!`,
+        completedJobKind: 'harbor_seafood_supply',
+      };
+    }
+    const nextSpot = activeJob.spots.find((s) => !activeJob.collectedSpotIds.includes(s.id));
+    if (!nextSpot) {
+      return {
+        nextState: { ...activeJob, stage: 'delivering' },
+        note: `Supply ready -> Deliver to ${activeJob.dropoffTarget.label}`,
+      };
+    }
+    const res = collectHarborSupplySpot(activeJob, nextSpot.id);
+    const count =
+      res.nextState.kind === 'harbor_seafood_supply'
+        ? res.nextState.collectedSpotIds.length
+        : activeJob.collectedSpotIds.length;
+    return {
+      nextState: res.nextState,
+      note: res.allCollected
+        ? `3/3 Harbor supplies gathered -> Deliver to ${activeJob.dropoffTarget.label}`
+        : `Gathered ${nextSpot.label} (${count}/${activeJob.spots.length})`,
+    };
+  }
+
+  if (activeJob.kind === 'city_photojournalist') {
+    const nextSpot = activeJob.landmarks.find((l) => !activeJob.capturedLandmarkIds.includes(l.id));
+    if (!nextSpot) {
+      return {
+        nextState: activeJob,
+        note: 'All 3 landmarks snapped -> Completing Photojournalist shift!',
+        completedJobKind: 'city_photojournalist',
+      };
+    }
+    const nextCaptured = [...activeJob.capturedLandmarkIds, nextSpot.id];
+    const nextState: ActiveCitizenJobState = {
+      ...activeJob,
+      capturedLandmarkIds: nextCaptured,
+    };
+    const allCaptured = nextCaptured.length >= activeJob.landmarks.length;
+    return {
+      nextState,
+      note: allCaptured
+        ? `Snapped final landmark (${nextSpot.label}) -> Completing shift!`
+        : `Snapped ${nextSpot.label} (${nextCaptured.length}/${activeJob.landmarks.length})`,
+      completedJobKind: allCaptured ? 'city_photojournalist' : undefined,
+    };
+  }
+
+  if (activeJob.kind === 'park_botanist') {
+    const nextSpot = activeJob.spots.find((s) => !activeJob.completedSpotIds.includes(s.id));
+    if (!nextSpot) {
+      return {
+        nextState: activeJob,
+        note: 'All 4 garden stations tended -> Completing Park Botanist!',
+        completedJobKind: 'park_botanist',
+      };
+    }
+    const res = completeParkBotanistSpot(activeJob, nextSpot.id);
+    const count =
+      res.nextState.kind === 'park_botanist'
+        ? res.nextState.completedSpotIds.length
+        : activeJob.completedSpotIds.length;
+    return {
+      nextState: res.nextState,
+      note: res.allCompleted
+        ? `Tended final stop (${nextSpot.label}) -> Completing Park Botanist!`
+        : `Tended ${nextSpot.label} (${count}/${activeJob.spots.length})`,
+      completedJobKind: res.allCompleted ? 'park_botanist' : undefined,
+    };
+  }
+
+  if (activeJob.kind === 'scooter_redistribution') {
+    if (activeJob.stage === 'returning_to_hub') {
+      return {
+        nextState: activeJob,
+        note: 'Opening Scooter Pit-Stop Tune-Up minigame...',
+        openMinigameKind: 'scooter_tuneup',
+      };
+    }
+    const nextSpot = activeJob.spots.find((s) => !activeJob.retrievedSpotIds.includes(s.id));
+    if (!nextSpot) {
+      return {
+        nextState: { ...activeJob, stage: 'returning_to_hub' },
+        note: 'All scooters tagged -> Return to West Plaza Hub',
+      };
+    }
+    const res = retrieveStrayScooterSpot(activeJob, nextSpot.id);
+    const count =
+      res.nextState.kind === 'scooter_redistribution'
+        ? res.nextState.retrievedSpotIds.length
+        : activeJob.retrievedSpotIds.length;
+    return {
+      nextState: res.nextState,
+      note: res.allRetrieved
+        ? `All ${activeJob.spots.length} scooters tagged -> Return to Hub`
+        : `Retrieved ${nextSpot.scooterCode} (${count}/${activeJob.spots.length})`,
+    };
+  }
+
+  if (activeJob.kind === 'boutique_inventory_runner') {
+    if (activeJob.stage === 'report_to_boutique') {
+      return {
+        nextState: activeJob,
+        note: 'Opening Boutique Display Styling minigame...',
+        openMinigameKind: 'boutique_style_match',
+      };
+    }
+    const nextSpot = activeJob.spots.find((s) => !activeJob.completedSpotIds.includes(s.id));
+    if (!nextSpot) {
+      return {
+        nextState: { ...activeJob, stage: 'report_to_boutique' },
+        note: 'All boutique stops done -> Report to Nadia',
+      };
+    }
+    const res = completeBoutiqueInventorySpot(activeJob, nextSpot.id);
+    const count =
+      res.nextState.kind === 'boutique_inventory_runner'
+        ? res.nextState.completedSpotIds.length
+        : activeJob.completedSpotIds.length;
+    return {
+      nextState: res.nextState,
+      note: res.allCompleted
+        ? `All ${activeJob.spots.length} stops cleared -> Report to Boutique`
+        : `Checked ${nextSpot.label} (${count}/${activeJob.spots.length})`,
+    };
+  }
+
+  if (activeJob.kind === 'residence_inspector') {
+    const nextSpot = activeJob.spots.find((s) => !activeJob.inspectedSpotIds.includes(s.id));
+    if (!nextSpot) {
+      return {
+        nextState: activeJob,
+        note: 'All 4 residence plots inspected -> Completing shift!',
+        completedJobKind: 'residence_inspector',
+      };
+    }
+    const res = completeResidenceInspectorSpot(activeJob, nextSpot.id);
+    const count =
+      res.nextState.kind === 'residence_inspector'
+        ? res.nextState.inspectedSpotIds.length
+        : activeJob.inspectedSpotIds.length;
+    return {
+      nextState: res.nextState,
+      note: res.allCompleted
+        ? `Inspected final plot (${nextSpot.label}) -> Completing shift!`
+        : `Inspected ${nextSpot.label} (${count}/${activeJob.spots.length})`,
+      completedJobKind: res.allCompleted ? 'residence_inspector' : undefined,
+    };
+  }
+
+  return { nextState: activeJob, note: 'No step advanced.' };
+}
+
+export const QA_JOB_MINIGAME_LABELS: ReadonlyArray<{
+  kind: JobMinigameKind;
+  shortLabel: string;
+  employer: string;
+}> = [
+  { kind: 'eco_waste_sorting', shortLabel: 'Waste Sort', employer: 'Raka' },
+  { kind: 'botanist_watering', shortLabel: 'Plant Care', employer: 'Kenji' },
+  { kind: 'botanist_lamp_fuse', shortLabel: 'Lamp Fuse', employer: 'Kenji' },
+  { kind: 'scooter_tuneup', shortLabel: 'Scooter Tune', employer: 'Bima' },
+  { kind: 'boutique_style_match', shortLabel: 'Boutique Style', employer: 'Nadia' },
+  { kind: 'residence_calibration', shortLabel: 'Utility Dial', employer: 'Hana' },
+];
+
+/**
+ * Builds an isolated standalone minigame preview session (sessionId prefixed with `qa_preview_`)
+ * so passing/failing never touches active Citizen Job progress.
+ */
+export function buildQaPreviewMinigameSession(
+  kind: JobMinigameKind,
+  nowMs: number = Date.now(),
+): ActiveJobMinigameSession {
+  const qaSessionId = `qa_preview_${kind}_${Math.floor(nowMs)}`;
+
+  if (kind === 'eco_waste_sorting') {
+    return {
+      ...buildEcoWasteSortingMinigameSession({
+        collectedSpots: [
+          {
+            id: 'qa_cup',
+            x: 0,
+            z: 0,
+            label: 'Used Coffee Cup',
+            trashKind: 'coffee_cup',
+            districtLabel: 'Central Plaza',
+          },
+          {
+            id: 'qa_bag_1',
+            x: 0,
+            z: 0,
+            label: 'Leaf & Compost Bag',
+            trashKind: 'trash_bag',
+            districtLabel: 'Central Park',
+          },
+          {
+            id: 'qa_bag_2',
+            x: 0,
+            z: 0,
+            label: 'Plastic Bottle Bag',
+            trashKind: 'trash_bag',
+            districtLabel: 'Promenade',
+          },
+        ],
+        nowMs,
+      }),
+      sessionId: qaSessionId,
+      title: '[QA Preview] Quick Recycling Sort',
+    };
+  }
+
+  if (kind === 'botanist_watering') {
+    return {
+      ...buildParkBotanistMinigameSession({
+        spotId: 'qa_botanist_hydrangea',
+        spotLabel: 'Hydrangea Planter (QA)',
+        districtLabel: 'Central Park',
+        taskKind: 'water_hydrangea',
+        nowMs,
+      }),
+      sessionId: qaSessionId,
+      title: '[QA Preview] Precision Plant Watering',
+    };
+  }
+
+  if (kind === 'botanist_lamp_fuse') {
+    return {
+      ...buildParkBotanistMinigameSession({
+        spotId: 'qa_botanist_lamp',
+        spotLabel: 'North Lantern (QA)',
+        districtLabel: 'Central Park',
+        taskKind: 'check_park_lamp',
+        nowMs,
+      }),
+      sessionId: qaSessionId,
+      title: '[QA Preview] Park Lamp Fuse Repair',
+    };
+  }
+
+  if (kind === 'scooter_tuneup') {
+    return {
+      ...buildScooterTuneupMinigameSession({ scooterCount: 3, nowMs }),
+      sessionId: qaSessionId,
+      title: '[QA Preview] Scooter Pit-Stop Tune-Up',
+    };
+  }
+
+  if (kind === 'boutique_style_match') {
+    return {
+      ...buildBoutiqueStyleMatchMinigameSession({ nowMs }),
+      sessionId: qaSessionId,
+      title: '[QA Preview] Boutique Display Styling',
+    };
+  }
+
+  return {
+    ...buildResidenceCalibrationMinigameSession({
+      spotId: 'qa_res_plot',
+      spotLabel: 'North Residence Plot A (QA)',
+      districtLabel: 'North Residence',
+      taskKind: 'read_utility_meter',
+      nowMs,
+    }),
+    sessionId: qaSessionId,
+    title: '[QA Preview] Home Utility Panel Calibration',
+  };
+}
+

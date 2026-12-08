@@ -1,8 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  FLAGSHIP_GATEWAY_ARCH_SPEC,
   FLAGSHIP_PAVILIONS_LAYOUT,
   FLAGSHIP_RESERVED_LOT_IDS,
+  FLAGSHIP_TREE_PLANTER_PLACEMENTS,
   buildFlagshipPavilions3D,
   computeFlagshipPavilionsColliders,
 } from './cerriaFlagshipPavilionsBuilder';
@@ -52,6 +54,19 @@ test('FLAGSHIP_PAVILIONS_LAYOUT aligns exactly with North-West front lots N-01 a
     FLAGSHIP_PAVILIONS_LAYOUT.districtSidewalkAnchor.worldZ > cgCol.z + cgCol.halfZ + 3.0,
     'South Promenade gathering anchor must remain well clear of building walls',
   );
+  // Entrance radial triggers must require close doorway proximity (never triggerable from across the street)
+  assert.ok(
+    FLAGSHIP_PAVILIONS_LAYOUT.entranceTriggerRadiusM >= 2.2 &&
+      FLAGSHIP_PAVILIONS_LAYOUT.entranceTriggerRadiusM <= 3.2,
+    `Flagship entrance trigger radius must stay close-range (got ${FLAGSHIP_PAVILIONS_LAYOUT.entranceTriggerRadiusM}m)`,
+  );
+  // CoinGecko South entrance pin must center right at the South double doors (x = -40.0), clear of both South planters (-43.96 & -36.04)
+  assert.equal(FLAGSHIP_PAVILIONS_LAYOUT.coingeckoLot.southEntrancePinWorldX, -40.0);
+  assert.ok(
+    FLAGSHIP_PAVILIONS_LAYOUT.coingeckoLot.southEntrancePinWorldZ <= -62.5 &&
+      FLAGSHIP_PAVILIONS_LAYOUT.coingeckoLot.southEntrancePinWorldZ >= -63.4,
+    'CoinGecko South entrance pin must sit directly in front of the South double glass doors',
+  );
 });
 
 test('buildFlagshipPavilions3D mounts real Shop Building GLBs (glass_corner_3story & canopy_storefront_2story), binds live rooftop billboards, excludes low-poly visitors, and disposes cleanly', async () => {
@@ -94,8 +109,132 @@ test('buildFlagshipPavilions3D mounts real Shop Building GLBs (glass_corner_3sto
   ]);
   handle.update(0, 0, 0);
   handle.update(4.5, 0.85, 0.2);
+
+  // Baked static promenade + signage geometry must stay well below 45 draw calls (down from 377+)
+  let totalMeshes = 0;
+  let promenadeMeshes = 0;
+  const promenadeGroup = handle.rootGroup.getObjectByName('coingecko_solana_lively_promenade');
+  assert.ok(promenadeGroup, 'coingecko_solana_lively_promenade group must exist');
+  handle.rootGroup.traverse((obj) => {
+    if ((obj as { isMesh?: boolean }).isMesh) totalMeshes++;
+  });
+  promenadeGroup.traverse((obj) => {
+    if ((obj as { isMesh?: boolean }).isMesh) promenadeMeshes++;
+  });
+  assert.ok(
+    totalMeshes <= 45,
+    `Expected <= 45 baked meshes across flagship deco, got ${totalMeshes}`,
+  );
+  assert.ok(
+    promenadeMeshes <= 30,
+    `Expected <= 30 baked meshes in coingecko_solana_lively_promenade, got ${promenadeMeshes}`,
+  );
+
+  // Gateway arch must be recessed inside the courtyard alley mouth, well off the outer South sidewalk (z = -60.33)
+  const archGroup = handle.rootGroup.getObjectByName('coingecko_solana_gateway_arch');
+  assert.ok(archGroup, 'coingecko_solana_gateway_arch must exist');
+  assert.equal(archGroup.position.z, FLAGSHIP_GATEWAY_ARCH_SPEC.worldZ);
+  assert.ok(
+    FLAGSHIP_GATEWAY_ARCH_SPEC.worldZ + FLAGSHIP_GATEWAY_ARCH_SPEC.plinthHalfZ <= -62.8,
+    'Gateway arch plinth front must stay recessed >= 2.4m behind the outer South sidewalk (-60.33)',
+  );
+  // Both arch piers must fit cleanly inside the 6.48m alley between CoinGecko (x = -33.23) and Solana (x = -26.75)
+  const leftOuterX =
+    FLAGSHIP_GATEWAY_ARCH_SPEC.worldX -
+    FLAGSHIP_GATEWAY_ARCH_SPEC.pierOffsetX -
+    FLAGSHIP_GATEWAY_ARCH_SPEC.plinthHalfX;
+  const rightOuterX =
+    FLAGSHIP_GATEWAY_ARCH_SPEC.worldX +
+    FLAGSHIP_GATEWAY_ARCH_SPEC.pierOffsetX +
+    FLAGSHIP_GATEWAY_ARCH_SPEC.plinthHalfX;
+  assert.ok(leftOuterX >= -33.23, `Left arch pier (${leftOuterX}) clips into CoinGecko East wall (-33.23)`);
+  assert.ok(rightOuterX <= -26.75, `Right arch pier (${rightOuterX}) clips into Solana West wall (-26.75)`);
+
   handle.dispose();
   boundBillboardMats.forEach((m) => m.dispose());
+});
+
+test('All flagship Solana-style planters stay clear of building doors, bollards, kiosks, Solana perimeter, and outer sidewalks', () => {
+  assert.ok(FLAGSHIP_TREE_PLANTER_PLACEMENTS.length >= 6);
+
+  // Exact door exclusion zones (with >= 1.1m pedestrian approach buffer) from GLB geometry audit
+  const doorClearanceZones = [
+    { name: 'CoinGecko West Front Double Door + Mat', minX: -50.2, maxX: -46.2, minZ: -73.4, maxZ: -67.2 },
+    { name: 'CoinGecko South Promenade Double Door', minX: -42.5, maxX: -37.5, minZ: -64.0, maxZ: -60.3 },
+    { name: 'CoinGecko East Courtyard Service Door', minX: -33.4, maxX: -30.6, minZ: -69.8, maxZ: -66.0 },
+    { name: 'CoinGecko North-West Service Door + Kiosk', minX: -49.0, maxX: -43.2, minZ: -80.2, maxZ: -77.0 },
+    { name: 'Solana North Double Entrance + Benches + Built-In Planters', minX: -27.5, maxX: -11.5, minZ: -80.5, maxZ: -76.8 },
+    { name: 'Solana South Service Door', minX: -24.8, maxX: -22.2, minZ: -64.2, maxZ: -60.5 },
+  ];
+
+  // Built-in CoinGecko bollards (0.27m square posts) that planters must never clip into
+  const cgBollards: ReadonlyArray<[number, number]> = [
+    [-48.78, -76.02],
+    [-48.78, -74.07],
+    [-48.78, -66.59],
+    [-48.78, -64.64],
+    [-48.78, -62.77],
+    [-47.49, -61.55],
+    [-44.97, -61.55],
+    [-42.95, -61.55],
+    [-37.05, -61.55],
+    [-35.03, -61.55],
+    [-33.02, -61.55],
+  ];
+
+  for (const p of FLAGSHIP_TREE_PLANTER_PLACEMENTS) {
+    const pMinX = p.x - p.halfWidthM;
+    const pMaxX = p.x + p.halfWidthM;
+    const pMinZ = p.z - p.halfDepthM;
+    const pMaxZ = p.z + p.halfDepthM;
+
+    // Must stay strictly inside Block-NW front lot boundaries (never encroach onto outer sidewalks!)
+    assert.ok(pMinX >= -49.9, `Planter ${p.id} encroaches onto outer West sidewalk (${pMinX})`);
+    assert.ok(pMaxZ <= -60.45, `Planter ${p.id} encroaches onto outer South sidewalk (${pMaxZ})`);
+    assert.ok(pMinZ >= -80.2, `Planter ${p.id} encroaches past North lot boundary (${pMinZ})`);
+
+    // Must never overlap any door clearance zone
+    for (const z of doorClearanceZones) {
+      const overlaps =
+        pMinX < z.maxX && pMaxX > z.minX && pMinZ < z.maxZ && pMaxZ > z.minZ;
+      assert.equal(
+        overlaps,
+        false,
+        `Planter ${p.id} (${p.x}, ${p.z}) blocks ${z.name}`,
+      );
+    }
+
+    // Must never clip into any built-in CoinGecko bollard
+    for (const [bx, bz] of cgBollards) {
+      const overlapsBollard =
+        pMinX < bx + 0.14 && pMaxX > bx - 0.14 && pMinZ < bz + 0.14 && pMaxZ > bz - 0.14;
+      assert.equal(
+        overlapsBollard,
+        false,
+        `Planter ${p.id} (${p.x}, ${p.z}) clips built-in bollard at (${bx}, ${bz})`,
+      );
+    }
+
+    // Must stay clear of all NPC event visit spots
+    for (const spot of FLAGSHIP_EVENT_VISIT_SPOTS) {
+      const dist = Math.hypot(p.x - spot.x, p.z - spot.z);
+      assert.ok(
+        dist >= 1.5,
+        `Planter ${p.id} is too close (${dist.toFixed(2)}m) to NPC event visit spot ${spot.id}`,
+      );
+    }
+  }
+
+  // Must not invoke Blitz pink/yellow tree populator — Solana-style sculpted trees are baked directly
+  let blitzTreeCalls = 0;
+  const h = buildFlagshipPavilions3D({
+    populateStylizedTree: () => {
+      blitzTreeCalls++;
+    },
+  });
+  h.refreshStylizedTrees();
+  assert.equal(blitzTreeCalls, 0, 'Flagship planters must use unified Solana-style trees instead of Blitz trees');
+  h.dispose();
 });
 
 test('evaluateDistrictFlyoverFrame smoothly transitions through all 3 phases and returns to start camera', () => {

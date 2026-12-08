@@ -8,6 +8,8 @@ import {
 } from './cerriaWindowAuditRules';
 import { CENTRAL_PARK_MASTERPLAN } from './cerriaCentralParkRules';
 import {
+  addGlbGlasshousePotSpots,
+  addGlbTroughFloraRows,
   applyGrainUvs,
   buildArchedCasementWindow,
   buildRooftopGardenPlanterBox,
@@ -1699,23 +1701,72 @@ export const SALON_EXTERIOR_GLB_SCALE = 1.4;
 export const GLOW_STUDIO_SALON_GLB_ORIGIN_SHIFT_X = 0.37;
 export const GLOW_STUDIO_SALON_GLB_ORIGIN_SHIFT_Z = -0.1;
 
-const SALON_WALKWAY_AFRAME_ART_NODES: readonly string[] = [
+const SALON_EXCLUDED_NODES: readonly string[] = [
   'AFrame_Art_-5.0_1',
   'AFrame_Art_-5.0_-1',
+  // Strip low-poly olive topiary pots, dark pot soil discs, cylinder trunks & faceted foliage blobs
+  'Pot_Round_Pot_Stoneware_Cream',
+  'Pot_Soil_Planter_Soil_Dark',
+  'Tree_Trunk_Tree_Olive_Bark',
+  'Foliage_3D_Foliage_Olive_3D',
 ];
 
 export function buildBeautySalonStudioGlb3D(ctx: UrbanPlazaBuildingsContext): void {
   const bs = CENTRAL_PARK_MASTERPLAN.beautySalon;
+  const originX = bs.x + GLOW_STUDIO_SALON_GLB_ORIGIN_SHIFT_X;
+  const originZ = bs.z + GLOW_STUDIO_SALON_GLB_ORIGIN_SHIFT_Z;
   const grp = new THREE.Group();
   grp.name = 'UrbanPlazaBeautySalonGlb3D';
-  grp.position.set(
-    bs.x + GLOW_STUDIO_SALON_GLB_ORIGIN_SHIFT_X,
-    CENTRAL_PLAZA_GLB_MOUNT_Y,
-    bs.z + GLOW_STUDIO_SALON_GLB_ORIGIN_SHIFT_Z,
-  );
+  grp.position.set(originX, CENTRAL_PLAZA_GLB_MOUNT_Y, originZ);
   grp.rotation.y = bs.yaw;
   grp.scale.setScalar(SALON_EXTERIOR_GLB_SCALE);
   ctx.staticGroup.add(grp);
+
+  // Dynamic wind-swayed Glasshouse Cafe potted Monsteras, Fiddle-Leaf Figs & floral stoneware pots
+  addGlbGlasshousePotSpots(
+    ctx,
+    originX,
+    originZ,
+    bs.yaw,
+    SALON_EXTERIOR_GLB_SCALE,
+    CENTRAL_PLAZA_GLB_MOUNT_Y,
+    [
+      // Ground floor entrance & perimeter
+      { lx: 4.18, ly: 0.0, lz: 4.92, kind: 'monstera', potScale: 1.34 },
+      { lx: 4.92, ly: 0.0, lz: 1.25, kind: 'fiddle', potScale: 1.32 },
+      { lx: 4.92, ly: 0.0, lz: -1.25, kind: 'monstera', potScale: 1.30 },
+      { lx: -4.92, ly: 0.0, lz: -2.95, kind: 'fiddle', potScale: 1.32 },
+      // 2F wrap-around balconies (`Pot_Round` base = 3.86 local)
+      { lx: -3.85, ly: 3.86, lz: 4.18, kind: 'monstera', potScale: 1.18 },
+      { lx: 4.10, ly: 3.86, lz: 4.32, kind: 'fiddle', potScale: 1.18 },
+      { lx: -4.32, ly: 3.86, lz: -4.05, kind: 'monstera', potScale: 1.16 },
+      { lx: -3.15, ly: 3.86, lz: -0.35, kind: 'floral_rose', potScale: 1.15 },
+      { lx: 0.55, ly: 3.86, lz: -3.10, kind: 'floral_hydrangea', potScale: 1.15 },
+      // 3F rooftop terrace (`Pot_Round` base = 7.57 local)
+      { lx: -3.00, ly: 7.57, lz: 2.95, kind: 'fiddle', potScale: 1.24 },
+      { lx: 3.00, ly: 7.57, lz: -3.00, kind: 'monstera', potScale: 1.24 },
+    ],
+  );
+
+  // Flush wind-swayed Roses, Hydrangeas & Lavender inside 2F & 3F cream stoneware Planter_Box troughs
+  addGlbTroughFloraRows(
+    ctx,
+    originX,
+    originZ,
+    bs.yaw,
+    SALON_EXTERIOR_GLB_SCALE,
+    CENTRAL_PLAZA_GLB_MOUNT_Y,
+    [
+      // 2F balcony stoneware planter boxes (`Planter_Soil` top y = 4.16)
+      { x1: -2.70, z1: 4.34, x2: -2.00, z2: 4.34, soilY: 4.16, count: 2, scale: 0.40 },
+      { x1: 2.00, z1: 4.34, x2: 2.70, z2: 4.34, soilY: 4.16, count: 2, scale: 0.40 },
+      { x1: -4.34, z1: -0.38, x2: -4.34, z2: 0.38, soilY: 4.16, count: 2, scale: 0.40 },
+      // 3F rooftop stoneware planter boxes (`Planter_Soil` top y = 8.05 / 8.01)
+      { x1: -3.10, z1: -3.10, x2: -1.50, z2: -3.10, soilY: 8.05, count: 3, scale: 0.44 },
+      { x1: 3.10, z1: -1.40, x2: 3.10, z2: 0.30, soilY: 8.05, count: 3, scale: 0.44 },
+      { x1: -1.00, z1: 3.05, x2: 0.30, z2: 3.05, soilY: 8.01, count: 3, scale: 0.44 },
+    ],
+  );
 
   if (typeof window === 'undefined') return; // node/tests: skip async load
   const glowUniforms = ctx.plazaBuildingGlowUniforms ?? createPlazaBuildingGlowUniforms();
@@ -1729,7 +1780,7 @@ export function buildBeautySalonStudioGlb3D(ctx: UrbanPlazaBuildingsContext): vo
         windUniforms: ctx.windUniforms,
         isSoftwareGl: ctx.isSoftwareGl,
         glassWarmTintHex: '#ffe3b5',
-        excludedNodeNames: SALON_WALKWAY_AFRAME_ART_NODES,
+        excludedNodeNames: SALON_EXCLUDED_NODES,
         excludeTriangleCentroid: (nodeName, c) =>
           // Strip only the east walkway A-frame wooden easel (local x ≈ -5.0),
           // keeping the front Cerria BEAUTY & GLOW A-frame (local x ≈ +0.8).

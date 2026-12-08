@@ -27,6 +27,7 @@ import {
   PHOTOJOURNALIST_BASE_CERBUCK,
   PHOTOJOURNALIST_LANDMARK_POOL,
   PHOTOJOURNALIST_TIME_BONUS_PER_SHOT_CERBUCK,
+  RESIDENCE_INSPECTOR_DISTRICT_ZONES,
   RESIDENCE_INSPECTOR_REWARD_CERBUCK,
   RESIDENCE_INSPECTOR_SPOT_POOL,
   SCOOTER_HUB_RETURN_DOCK,
@@ -486,11 +487,23 @@ test('Park Botanist, Scooter Redistribution, Boutique Inventory Runner, and Resi
     BOUTIQUE_INVENTORY_BASE_CERBUCK + BOUTIQUE_INVENTORY_AUDIT_BONUS_CERBUCK,
   );
 
-  // 4. House & Apartment Inspector
-  let resJob = startResidenceInspectorJob(now, 17);
+  // 4. City Inspector (localized single-district shift on permanent building meters or plot kiosks)
+  for (const zoneMeta of RESIDENCE_INSPECTOR_DISTRICT_ZONES) {
+    const zJob = startResidenceInspectorJob(now, zoneMeta.zoneId);
+    assert.equal(zJob.spots.length, 4);
+    assert.equal(zJob.districtZone, zoneMeta.zoneId);
+    assert.equal(zJob.districtLabel, zoneMeta.districtLabel);
+    assert.equal(zJob.employerName, zoneMeta.employerName);
+    assert.equal(
+      new Set(zJob.spots.map((s) => s.districtZone)).size,
+      1,
+      `All 4 City Inspector spots for ${zoneMeta.zoneId} must stay within that single district`,
+    );
+  }
+  let resJob = startResidenceInspectorJob(now, 'central_plaza');
   assert.equal(resJob.spots.length, 4);
-  assert.equal(resJob.spots.filter((s) => s.districtLabel === 'North Residence').length, 2);
-  assert.equal(resJob.spots.filter((s) => s.districtLabel === 'South Residence').length, 2);
+  assert.equal(resJob.employerName, 'Nadia');
+  assert.equal(resJob.spots.filter((s) => s.districtLabel === 'Central Plaza').length, 4);
   let resFinalReward = 0;
   for (const spot of resJob.spots) {
     const res = completeResidenceInspectorSpot(resJob, spot.id);
@@ -554,6 +567,13 @@ test('All 8 field citizen jobs produce valid offer calls, completion calls, HUD 
     });
     assert.ok(meshes >= 6, `Expected >= 6 meshes in ${grp.name}, got ${meshes}`);
   }
+  const strayScooterGrp = buildStrayScooterMesh();
+  const pushScooterRoot = strayScooterGrp.getObjectByName('ModernUrbanPushKickScooter3D');
+  assert.ok(pushScooterRoot, 'Expected ModernUrbanPushKickScooter3D inside buildStrayScooterMesh');
+  assert.equal(pushScooterRoot.scale.x, 2.0);
+  assert.equal(SCOOTER_HUB_RETURN_DOCK.x, -100.4);
+  assert.equal(SCOOTER_HUB_RETURN_DOCK.z, -12.8);
+
   const dropBeacon = buildJobDropoffBeaconMesh(0x06b6d4);
   assert.ok(dropBeacon.getObjectByName('DropoffDiamond'));
 });
@@ -677,17 +697,27 @@ test('all citizen job spawn spots and drop-off points are strictly off active ro
     );
   }
 
-  // Residence Inspector spots must sit on the outer residential sidewalks across the tram ring (|z| >= 58)
+  // City Inspector spots: permanent building districts mount flush on building walls (wallOffsetM >= 0.8),
+  // while North/South Residence plot kiosk checks sit on the outer residential sidewalks (|z| >= 58).
   for (const resSpot of RESIDENCE_INSPECTOR_SPOT_POOL) {
-    if (resSpot.districtLabel.includes('North')) {
+    assert.ok(
+      resSpot.wallOffsetM >= 0.65,
+      `City Inspector spot ${resSpot.id} must have wallOffsetM >= 0.65 to mount flush against its building wall or plot kiosk`,
+    );
+    if (resSpot.districtZone === 'north_residence') {
       assert.ok(
         resSpot.z <= -58,
         `North Residence spot ${resSpot.id} must be on North Residence outer sidewalk (z <= -58), got z=${resSpot.z}`,
       );
-    } else {
+    } else if (resSpot.districtZone === 'south_residence') {
       assert.ok(
         resSpot.z >= 58,
         `South Residence spot ${resSpot.id} must be on South Residence outer sidewalk (z >= 58), got z=${resSpot.z}`,
+      );
+    } else {
+      assert.ok(
+        resSpot.wallOffsetM >= 0.8,
+        `Permanent building spot ${resSpot.id} must mount against building facade (wallOffsetM >= 0.8)`,
       );
     }
   }

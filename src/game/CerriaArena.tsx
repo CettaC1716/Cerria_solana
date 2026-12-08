@@ -2,6 +2,21 @@ import React, { useEffect, useRef } from 'react';
 import * as THREE from 'three';
 import { registerGltfDecoderRenderer } from './cerriaGltfDecoders';
 import {
+  FISHING_CLUB_LODGE_SPEC,
+  HIDDEN_FOREST_EXIT_GATE,
+  HIDDEN_FOREST_ORIGIN_Y,
+  HIDDEN_FOREST_SPAWN,
+  HIDDEN_FOREST_WATER_SURFACE_Y,
+  clampHiddenForestPlayerPosition,
+  detectHiddenForestFishingWater,
+  getHiddenForestWalkableY,
+} from './cerriaHiddenForestRules';
+import type { HiddenForestHollowSceneHandle } from './cerriaHiddenForestBuilder';
+import {
+  createProceduralTreePrototype,
+  type ProceduralTreePrototype,
+} from './cerriaProceduralTreeEngine';
+import {
   applyBuddyRigFaceCustomization,
   type BuddyFaceCustomizationProfile,
 } from './cerriaFaceCompositor';
@@ -357,6 +372,8 @@ import {
   stepPlazaTrafficSignalState,
   stepCityTramTrafficSpeedAndDistance,
   shouldPedestrianYieldForTramOrSignal,
+  sampleNavPathCrosswalkProbe,
+  stepNpcOutOfCurbGutterToSidewalk,
   stepCityAmbientNpcSchedule,
   isSeatSpotOccupiedByActors,
   findNearestUnoccupiedSeatForNpc,
@@ -841,6 +858,11 @@ import {
   type ClickToWalkState,
   type InteriorRoomKind,
 } from './cerriaClickToWalkRules';
+import {
+  FootRingTerrainConformer,
+  createConformingDiscGeometry,
+  createConformingRingGeometry,
+} from './cerriaFootRingTerrainConformer';
 
 export type {
   GameState,
@@ -1233,6 +1255,32 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
     );
     enterGrandCasinoPromptBtn.setAttribute('data-enter-grand-casino-floating-btn', 'true');
 
+    const ENTER_FISHING_CLUB_BTN_HTML = getGameStyleBottomDockHtml(
+      'ENTER FISHING CLUB',
+      '#34d399',
+      DOCK_ICON_DOOR_SVG,
+      'E',
+    );
+    const enterFishingClubPromptBtn = createPromptButton(
+      ENTER_FISHING_CLUB_BTN_HTML,
+      'ENTER HIDDEN FOREST HOLLOW [E]',
+      'enterHiddenForestHollow',
+    );
+    enterFishingClubPromptBtn.setAttribute('data-enter-fishing-club-floating-btn', 'true');
+
+    const EXIT_HIDDEN_FOREST_BTN_HTML = getGameStyleBottomDockHtml(
+      'LEAVE HOLLOW',
+      '#34d399',
+      DOCK_ICON_DOOR_SVG,
+      'E',
+    );
+    const exitHiddenForestPromptBtn = createPromptButton(
+      EXIT_HIDDEN_FOREST_BTN_HTML,
+      'RETURN TO FISHING CLUB [E]',
+      'exitHiddenForestHollow',
+    );
+    exitHiddenForestPromptBtn.setAttribute('data-exit-hidden-forest-floating-btn', 'true');
+
 
     const getCafeStationBtnHtml = (
       label: string,
@@ -1308,17 +1356,21 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
 
     // Green Holographic Ground Selection Ring for Clicked Character (#22c55e)
     const characterSelectionRing = new THREE.Mesh(
-      new THREE.RingGeometry(0.70, 0.96, 36),
+      createConformingRingGeometry(0.70, 0.96, 36),
       new THREE.MeshBasicMaterial({
         color: 0x22c55e,
         side: THREE.DoubleSide,
         transparent: true,
         opacity: 0.95,
         depthWrite: false,
+        polygonOffset: true,
+        polygonOffsetFactor: -2,
+        polygonOffsetUnits: -2,
       }),
     );
     characterSelectionRing.rotation.x = -Math.PI / 2;
-    characterSelectionRing.position.y = 0.04;
+    characterSelectionRing.position.y = 0;
+    characterSelectionRing.renderOrder = 2;
     characterSelectionRing.visible = false;
 
     let selectedCharacterTarget: {
@@ -1992,6 +2044,9 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
       // North Grand Casino Staging Promenade Vintage Park Benches (bench-only, facing East +X toward Valet Loop)
       { id: 'casino_vintage_bench_s', x: -78.59, z: -56.6, yaw: 0.0, seatLiftY: -0.02, indicatorHeightY: 1.42 },
       { id: 'casino_vintage_bench_n', x: -78.59, z: -84.6, yaw: 0.0, seatLiftY: -0.02, indicatorHeightY: 1.42 },
+      // Solana Flagship Store West Courtyard Architectural Bench (relocated clear of North doors, facing West -X)
+      { id: 'solana_courtyard_bench_l', x: -27.46, z: -75.0, yaw: Math.PI, seatLiftY: -0.02, indicatorHeightY: 1.42 },
+      { id: 'solana_courtyard_bench_r', x: -27.46, z: -73.56, yaw: Math.PI, seatLiftY: -0.02, indicatorHeightY: 1.42 },
       // City Park Benches (Vintage Park Bench, BENCH_GOLDEN_SCALE=1.58, 3.22m wide).
       // Scenic park benches (#520, #521, #524, #525, #526, #527) support 2 avatars side-by-side (±0.72m).
       { id: 'park_bench_520_l', x: -4.52, z: -34.5, yaw: Math.PI / 2, seatLiftY: -0.11, indicatorHeightY: 1.32 },
@@ -2936,9 +2991,23 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
               ? CASINO_ORIGIN_Y
                 : npcCameraMode === 'house_visit'
                   ? HOUSE_ORIGIN_Y
-                  : getTerrainElevation(found.root.position.x, found.root.position.z);
-        characterSelectionRing.position.set(found.root.position.x, groundElev + 0.04, found.root.position.z);
+                  : footRingTerrainConformer.sampleStandingGroundY(
+                      found.root.position.x,
+                      found.root.position.z,
+                    );
+        characterSelectionRing.position.set(found.root.position.x, groundElev, found.root.position.z);
         characterSelectionRing.visible = npcCameraMode === 'none';
+        if (characterSelectionRing.visible) {
+          footRingTerrainConformer.conformRingMesh({
+            ringMesh: characterSelectionRing,
+            centerX: found.root.position.x,
+            centerZ: found.root.position.z,
+            rootWorldY: groundElev,
+            ringScale: 1.0,
+            spinLocalZ: characterSelectionRing.rotation.z,
+            clearanceY: 0.036,
+          });
+        }
       }
     };
     window.addEventListener('select-character-by-id', onSelectCharacterById);
@@ -3195,6 +3264,7 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
     let pairedModalInspectTargetId: string | null = null;
     let leftSideOverlayPanelOpen = false;
     let citySelfieCameraOpen = false;
+    let citySelfieHidePlayer = false;
     let citySelfieDesiredDistScale = 0.88;
     let posePortraitState: {
       mode: 'solo' | 'paired';
@@ -3697,6 +3767,7 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
       dirLight.shadow.camera.bottom = -halfSpan;
       dirLight.shadow.camera.far = far;
       const texelWorld = (halfSpan * 2) / shadowMapRes;
+      shadowTexelWorldSize = texelWorld;
       const depthSpan = Math.max(1, far - dirLight.shadow.camera.near);
       // Scale normalBias proportionally to shadow texel width (~1.65x texel) and depth bias to ~0.035m
       // so newly shadow-receiving wooden roofs, facades, and curved tree trunks render soft dappled
@@ -3705,6 +3776,7 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
       dirLight.shadow.bias = -Math.min(0.0005, (0.030 + texelWorld * 0.16) / depthSpan);
       dirLight.shadow.radius = isSoftwareGl ? 1.0 : halfSpan > 100 ? 1.5 : 1.85;
       dirLight.shadow.camera.updateProjectionMatrix();
+      renderer.shadowMap.needsUpdate = true;
     };
     syncDirShadowCameraEnvelope(d, 122, true);
     dirLight.shadow.intensity = 0.9;
@@ -4473,6 +4545,15 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
 
     let currentMapLayout: ArenaMapLayout = loadSavedLayout();
     const trees: DestructibleTree[] = [];
+    let parkBirchProto: ProceduralTreePrototype | null = null;
+    const parkBirchMeshes: Array<{ bark: THREE.Mesh; leaf: THREE.Mesh }> = [];
+    const setParkBirchShadowsEnabled = (enabled: boolean) => {
+      const cast = enabled && !isSoftwareGl;
+      for (let i = 0; i < parkBirchMeshes.length; i++) {
+        parkBirchMeshes[i].bark.castShadow = cast;
+        parkBirchMeshes[i].leaf.castShadow = cast;
+      }
+    };
     const activeMapProps: ActiveMapPropPhysics[] = [];
     const worldPropBatchManager = new InstancedWorldPropBatchManager('WorldMapInstancedProps');
     scene.add(worldPropBatchManager.batchRootGroup);
@@ -4623,6 +4704,60 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
           return;
         }
       }
+      if (prop.kind === 'tree_birch') {
+        if (!parkBirchProto) {
+          parkBirchProto = createProceduralTreePrototype('riverside_birch', 427913);
+        }
+        const groundElevY = getTerrainElevation(prop.x, prop.z);
+        const grp = new THREE.Group();
+        grp.position.set(prop.x, groundElevY, prop.z);
+        grp.rotation.y = prop.rotY;
+        grp.userData.baseRotY = prop.rotY;
+        grp.userData.extraLiftY = 0;
+
+        const shadow = new THREE.Mesh(shadowDiscGeo, shadowDiscMat);
+        shadow.name = 'ContactShadowDisc';
+        shadow.position.y = 0.02;
+        shadow.scale.setScalar(2.35 * prop.scale);
+        grp.add(shadow);
+
+        const barkMesh = new THREE.Mesh(parkBirchProto.barkGeometry, parkBirchProto.barkMaterial);
+        barkMesh.scale.setScalar(prop.scale);
+        barkMesh.castShadow = activeFoliageShadowsEnabled && !isSoftwareGl;
+        barkMesh.receiveShadow = !isSoftwareGl;
+        barkMesh.frustumCulled = true;
+
+        const leafMesh = new THREE.Mesh(parkBirchProto.leafGeometry, parkBirchProto.leafMaterial);
+        leafMesh.scale.setScalar(prop.scale);
+        leafMesh.castShadow = activeFoliageShadowsEnabled && !isSoftwareGl;
+        leafMesh.receiveShadow = !isSoftwareGl;
+        leafMesh.frustumCulled = true;
+        leafMesh.customDepthMaterial = parkBirchProto.leafDepthMaterial;
+
+        grp.add(barkMesh, leafMesh);
+        parkBirchMeshes.push({ bark: barkMesh, leaf: leafMesh });
+        scene.add(grp);
+
+        trees.push({
+          id: nextEntityId++,
+          propId: prop.id,
+          isPurple: false,
+          scale: prop.scale,
+          mesh: grp,
+          x: prop.x,
+          z: prop.z,
+          hp: 45,
+          maxHp: 45,
+          alive: true,
+          hitFlashTimer: 0,
+          jiggleTimer: 0,
+          jiggleIntensity: 0,
+          jiggleDirX: 0,
+          jiggleDirZ: 1,
+        });
+        return;
+      }
+
       if (prop.kind === 'tree_purple' || prop.kind === 'tree_gold') {
         const isPurple = prop.kind === 'tree_purple';
         const groundElevY = getTerrainElevation(prop.x, prop.z);
@@ -4738,7 +4873,7 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
         return;
       }
       const gltfMap: Record<
-        Exclude<PlacedMapProp['kind'], 'tree_purple' | 'tree_gold' | 'river_rock' | 'flower_cluster'>,
+        Exclude<PlacedMapProp['kind'], 'tree_purple' | 'tree_gold' | 'tree_birch' | 'river_rock' | 'flower_cluster'>,
         typeof loadedBlitzAssets.turbineGltf
       > = {
         turbine: loadedBlitzAssets.turbineGltf,
@@ -4856,6 +4991,7 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
       // 2. Clear existing trees & props (and any unmounted map-prop dump trucks if in editor mode)
       trees.forEach((t) => removeObjectFromParent(t.mesh));
       trees.length = 0;
+      parkBirchMeshes.length = 0;
       activeMapProps.length = 0;
       for (let i = realPropsGroup.children.length - 1; i >= 0; i--) {
         realPropsGroup.remove(realPropsGroup.children[i]);
@@ -4894,8 +5030,6 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
     };
 
     type UnitFootRingVariant = 'blue' | 'red' | 'neutral' | 'selected';
-    const sharedUnitFootRingGeo = new THREE.RingGeometry(0.76, 0.86, 48);
-    const sharedUnitFootDiscGeo = new THREE.CircleGeometry(0.76, 48);
     const sharedUnitFootRingMats: Record<UnitFootRingVariant, THREE.MeshBasicMaterial> = {
       blue: new THREE.MeshBasicMaterial({
         color: getUnitFootRingTeamColor('blue').hexInt,
@@ -4903,6 +5037,9 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
         opacity: 0.9,
         side: THREE.DoubleSide,
         depthWrite: false,
+        polygonOffset: true,
+        polygonOffsetFactor: -2,
+        polygonOffsetUnits: -2,
       }),
       red: new THREE.MeshBasicMaterial({
         color: getUnitFootRingTeamColor('red').hexInt,
@@ -4910,6 +5047,9 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
         opacity: 0.9,
         side: THREE.DoubleSide,
         depthWrite: false,
+        polygonOffset: true,
+        polygonOffsetFactor: -2,
+        polygonOffsetUnits: -2,
       }),
       neutral: new THREE.MeshBasicMaterial({
         color: 0xe2e8f0,
@@ -4917,6 +5057,9 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
         opacity: 0.55,
         side: THREE.DoubleSide,
         depthWrite: false,
+        polygonOffset: true,
+        polygonOffsetFactor: -2,
+        polygonOffsetUnits: -2,
       }),
       selected: new THREE.MeshBasicMaterial({
         color: 0x22c55e,
@@ -4924,6 +5067,9 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
         opacity: 0.95,
         side: THREE.DoubleSide,
         depthWrite: false,
+        polygonOffset: true,
+        polygonOffsetFactor: -2,
+        polygonOffsetUnits: -2,
       }),
     };
     const sharedUnitFootDiscMats: Record<UnitFootRingVariant, THREE.MeshBasicMaterial> = {
@@ -4933,6 +5079,9 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
         opacity: 0.14,
         side: THREE.DoubleSide,
         depthWrite: false,
+        polygonOffset: true,
+        polygonOffsetFactor: -1,
+        polygonOffsetUnits: -1,
       }),
       red: new THREE.MeshBasicMaterial({
         color: getUnitFootRingTeamColor('red').hexInt,
@@ -4940,6 +5089,9 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
         opacity: 0.14,
         side: THREE.DoubleSide,
         depthWrite: false,
+        polygonOffset: true,
+        polygonOffsetFactor: -1,
+        polygonOffsetUnits: -1,
       }),
       neutral: new THREE.MeshBasicMaterial({
         color: 0xe2e8f0,
@@ -4947,6 +5099,9 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
         opacity: 0.12,
         side: THREE.DoubleSide,
         depthWrite: false,
+        polygonOffset: true,
+        polygonOffsetFactor: -1,
+        polygonOffsetUnits: -1,
       }),
       selected: new THREE.MeshBasicMaterial({
         color: 0x22c55e,
@@ -4954,6 +5109,9 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
         opacity: 0.2,
         side: THREE.DoubleSide,
         depthWrite: false,
+        polygonOffset: true,
+        polygonOffsetFactor: -1,
+        polygonOffsetUnits: -1,
       }),
     };
 
@@ -4983,13 +5141,21 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
       shadow.renderOrder = 1;
       root.add(shadow);
 
-      const teamRing = new THREE.Mesh(sharedUnitFootRingGeo, sharedUnitFootRingMats[team]);
+      const teamRing = new THREE.Mesh(
+        createConformingRingGeometry(0.76, 0.86, 36),
+        sharedUnitFootRingMats[team],
+      );
       teamRing.name = 'unitFootTeamRing';
       teamRing.rotation.x = -Math.PI / 2;
-      teamRing.position.y = 0.04;
-      const innerFootDisc = new THREE.Mesh(sharedUnitFootDiscGeo, sharedUnitFootDiscMats[team]);
+      teamRing.position.y = 0;
+      teamRing.renderOrder = 2;
+      const innerFootDisc = new THREE.Mesh(
+        createConformingDiscGeometry(0.76, 36),
+        sharedUnitFootDiscMats[team],
+      );
       innerFootDisc.name = 'unitFootInnerGlowDisc';
-      innerFootDisc.position.z = -0.005;
+      innerFootDisc.position.z = 0;
+      innerFootDisc.renderOrder = 1;
       teamRing.add(innerFootDisc);
       teamRing.scale.setScalar(0.845);
       root.add(teamRing);
@@ -5199,16 +5365,21 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
       npcGrp.add(npcShadow);
 
       const npcRing = new THREE.Mesh(
-        new THREE.RingGeometry(0.82, 0.96, 48),
+        createConformingRingGeometry(0.82, 0.96, 36),
         new THREE.MeshBasicMaterial({
           color: 0x22c55e,
           side: THREE.DoubleSide,
           transparent: true,
           opacity: 0.92,
+          depthWrite: false,
+          polygonOffset: true,
+          polygonOffsetFactor: -2,
+          polygonOffsetUnits: -2,
         }),
       );
       npcRing.rotation.x = -Math.PI / 2;
-      npcRing.position.y = 0.04;
+      npcRing.position.y = 0;
+      npcRing.renderOrder = 2;
       npcRing.scale.setScalar(0.845);
       npcGrp.add(npcRing);
 
@@ -5305,7 +5476,7 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
       merchantChevron.group.position.set(0, 3.68, 0);
       npcGrp.add(merchantChevron.group);
 
-      return { npcGrp, bodyGrp, npcRig, npcNameplate, exclamationGroup, merchantChevron };
+      return { npcGrp, bodyGrp, npcRig, npcRing, npcNameplate, exclamationGroup, merchantChevron };
     };
 
     const lobbyCafeNpc = buildStandingNpcMerchant3D(
@@ -5382,6 +5553,7 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
       'male',
     );
     beachHouseNpc.npcRig.idleClipOverrideName = 'kai_idle.001';
+    beachHouseNpc.npcRig.sitClipOverrideName = 'kai_sit.001';
     beachHouseNpc.npcRig.umbrellaColorHex = '#0284c7';
     const kaiSchedulePreset: CityAmbientNpcPreset = {
       id: 'npc_kai',
@@ -5395,6 +5567,7 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
       speedMps: 1.55,
       pauseSecAtWaypoint: 8.0,
       idleOverrideClip: 'kai_idle.001',
+      sitOverrideClip: 'kai_sit.001',
       waypoints: [
         {
           x: 84.85,
@@ -5811,7 +5984,7 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
               id: s.id,
               x: s.x,
               z: s.z,
-              build: () => buildResidenceInspectMesh(s.taskKind),
+              build: () => buildResidenceInspectMesh(s.taskKind, s.rotY, s.wallOffsetM),
             })),
         );
       } else {
@@ -7406,8 +7579,6 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
             npc.pauseTimer = 0;
           }
 
-          const fwdX = Math.cos(npc.yaw);
-          const fwdZ = -Math.sin(npc.yaw);
           const preSteerExemptSeat = resolveAmbientNpcExemptSeatPoint(
             effectiveSchedulePreset,
             npc.waypointIdx,
@@ -7489,18 +7660,16 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
             });
           }
 
-          // Curb, lane-divider & red-light crosswalk safety: yield before stepping onto a roadway OR
-          // crossing from the parallel outer car lane onto the inner Halte-side tram track.
-          const nextNavNode =
-            npc.navPath.length > 0 && npc.navWaypointIndex < npc.navPath.length
-              ? npc.navPath[npc.navWaypointIndex]
-              : null;
-          const headingDx = (nextNavNode ? nextNavNode.x : npc.x + fwdX * 3.0) - npc.x;
-          const headingDz = (nextNavNode ? nextNavNode.z : npc.z + fwdZ * 3.0) - npc.z;
-          const headingDist = Math.hypot(headingDx, headingDz);
-          const probeDist = Math.min(3.4, Math.max(1.4, headingDist));
-          const probeX = headingDist > 0.05 ? npc.x + (headingDx / headingDist) * probeDist : npc.x;
-          const probeZ = headingDist > 0.05 ? npc.z + (headingDz / headingDist) * probeDist : npc.z;
+          // Curb & red-light crosswalk safety: look ahead along the A* path so pedestrians stop
+          // cleanly on the sidewalk behind the curb instead of waiting on the asphalt roadway.
+          const { probeX, probeZ } = sampleNavPathCrosswalkProbe({
+            x: npc.x,
+            z: npc.z,
+            yaw: npc.yaw,
+            navPath: npc.navPath,
+            navWaypointIndex: npc.navWaypointIndex,
+            maxLookaheadM: 2.6,
+          });
           const yieldForTram =
             !npc.isSitting &&
             npc.pauseTimer <= 0 &&
@@ -7511,6 +7680,7 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
               probeZ,
               tramState: tramStateNow,
               signalState: plazaTrafficSignalState,
+              northSignalState: plazaTrafficSignalState,
               eastSignalState: eastTrafficSignalState,
             });
 
@@ -7668,6 +7838,31 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
               npc.replanCount += 1;
             },
             });
+            if (yieldForTram && !stepped.isSitting) {
+              const curbStepBack = stepNpcOutOfCurbGutterToSidewalk({
+                x: stepped.x,
+                z: stepped.z,
+                yaw: stepped.yaw,
+                dt,
+                speedMps: effectiveSchedulePreset.speedMps,
+              });
+              if (curbStepBack.steppedBack) {
+                const backSpeed =
+                  dt > 1e-4
+                    ? Math.hypot(curbStepBack.x - stepped.x, curbStepBack.z - stepped.z) / dt
+                    : 0;
+                stepped = {
+                  ...stepped,
+                  x: curbStepBack.x,
+                  z: curbStepBack.z,
+                  yaw: curbStepBack.yaw,
+                  speedMps: backSpeed,
+                  isMoving: backSpeed > 0.15,
+                  lastProgressX: curbStepBack.x,
+                  lastProgressZ: curbStepBack.z,
+                };
+              }
+            }
           }
           npc.lastYieldForHazard = yieldForTram;
           if (
@@ -7894,6 +8089,14 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
           });
           finalX = postStatic.x;
           finalZ = postStatic.z;
+        }
+        if (
+          st.yieldForTram &&
+          evaluateRoadNetworkSdf(st.curX, st.curZ) >= 0.45 &&
+          evaluateRoadNetworkSdf(finalX, finalZ) < 0.45
+        ) {
+          finalX = st.curX;
+          finalZ = st.curZ;
         }
 
         const wasMoving = npc.isMoving;
@@ -9667,6 +9870,16 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
     );
     scene.add(grandCasinoDoorChevron.group);
 
+    // Compact 3D interaction triangle in front of the secret West Hilltop Fishing Club Lodge doorway
+    const fishingClubDoorChevron = buildCompactInteractiveChevronMarker(0.18, 0.34, '#34d399');
+    fishingClubDoorChevron.group.name = 'FishingClubLodgeDoorInteractionChevron';
+    fishingClubDoorChevron.group.position.set(
+      FISHING_CLUB_LODGE_SPEC.doorX,
+      FISHING_CLUB_LODGE_SPEC.doorY + 2.35,
+      FISHING_CLUB_LODGE_SPEC.doorZ,
+    );
+    scene.add(fishingClubDoorChevron.group);
+
 
     // 1:1 Central Botanical Park ("Taman Tengah"): Stone Fountain, Wisteria Gazebo, Duck Pond & Wind-Animated Flora
     const centralPark = buildCentralBotanicalPark3D({
@@ -9681,7 +9894,10 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
       // Plaza GLBs mount asynchronously inside the already-scanned park subtree, so the
       // night-window registry must be invalidated once per mount to discover their
       // tagged signage on the next frame's update.
-      onAsyncGlbMounted: () => invalidateCityWindowNightLightingCache(scene),
+      onAsyncGlbMounted: () => {
+        invalidateCityWindowNightLightingCache(scene);
+        footRingTerrainConformer.invalidateCache();
+      },
     });
     centralPark.setCanopyShadowsEnabled(activeFoliageShadowsEnabled);
     scene.add(centralPark.group);
@@ -10028,6 +10244,32 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
       casinoInterior = builtCasino;
       casinoInteriorShadersCompiled = false;
       return builtCasino;
+    };
+
+    // Lazy-loaded Isolated Hidden Forest Hollow Sanctuary (World Origin y = HIDDEN_FOREST_ORIGIN_Y)
+    let hiddenForestHollow: HiddenForestHollowSceneHandle | null = null;
+    let hiddenForestShadersCompiled = false;
+    let pendingHiddenForestActivationToken = 0;
+
+    lazyModuleRegistry.register(
+      'interior:hidden_forest_hollow',
+      () => import('./cerriaHiddenForestBuilder'),
+    );
+
+    const ensureHiddenForestHollowLoaded = async (): Promise<HiddenForestHollowSceneHandle> => {
+      if (hiddenForestHollow) return hiddenForestHollow;
+      const mod = await lazyModuleRegistry.load<typeof import('./cerriaHiddenForestBuilder')>(
+        'interior:hidden_forest_hollow',
+      );
+      if (hiddenForestHollow) return hiddenForestHollow;
+      const builtHollow = mod.buildHiddenForestHollowScene({
+        enableShadows: !isSoftwareGl,
+      });
+      builtHollow.group.visible = false;
+      scene.add(builtHollow.group);
+      hiddenForestHollow = builtHollow;
+      hiddenForestShadersCompiled = false;
+      return builtHollow;
     };
 
 
@@ -10946,6 +11188,7 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
       | 'house_visit'
       | 'cafe_interior'
       | 'casino_interior'
+      | 'hidden_forest_hollow'
       | 'character_select'
       | 'city_view';
     let npcCameraMode: ArenaNpcCameraMode = initialMpAppSync?.mode ?? 'landing_tour';
@@ -10953,6 +11196,7 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
     let savedOutdoorHousePos: { x: number; z: number; yaw: number } | null = null;
     let savedOutdoorCafePos: { x: number; z: number; yaw: number } | null = null;
     let savedOutdoorCasinoPos: { x: number; z: number; yaw: number } | null = null;
+    let savedOutdoorHiddenForestPos: { x: number; z: number; yaw: number } | null = null;
     let cafeWorkShiftActive = Boolean(initialMpAppSync?.isWorkingCafeShift);
     let activeCafeOrderLabel = initialMpAppSync?.activeCafeOrderLabel ?? '';
     let activeCafeOrderAccent = initialMpAppSync?.activeCafeOrderAccent ?? '#b8ff3c';
@@ -11083,6 +11327,16 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
     };
     let activeCasinoSeatedSpot: CasinoInteriorSeatSpot | null = null;
     let currentNearestCasinoSeat: CasinoInteriorSeatSpot | null = null;
+    let hiddenForestCamYaw = 0.0;
+    let hiddenForestCamPitch = 0.42;
+    let hiddenForestCamDist = 11.2;
+    let isOrbitingHiddenForestCamera = false;
+    let hiddenForestOrbitDragStart = {
+      x: 0,
+      y: 0,
+      yaw: hiddenForestCamYaw,
+      pitch: hiddenForestCamPitch,
+    };
     let activeHouseSeatedSpot: HouseInteriorSeatSpot | null = null;
     let currentNearestHouseSeat: HouseInteriorSeatSpot | null = null;
     let mpOnboardingCompleted = initialMpAppSync?.onboardingCompleted ?? false;
@@ -11202,6 +11456,9 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
     };
 
     const getLocalMultiplayerZoneKey = (): string => {
+      if (npcCameraMode === 'hidden_forest_hollow') {
+        return 'hidden_forest:hollow';
+      }
       if (npcCameraMode === 'casino_interior') {
         return 'casino:grand';
       }
@@ -11229,6 +11486,7 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
             | 'house_visit'
             | 'cafe_interior'
             | 'casino_interior'
+            | 'hidden_forest_hollow'
             | 'character_select';
           flyTargetMode?: 'character_select' | 'gameplay';
           flySessionId?: number;
@@ -11382,6 +11640,8 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
         const isCafeMode = detail.mode === 'cafe_interior';
         const wasCasinoMode = npcCameraMode === 'casino_interior';
         const isCasinoMode = detail.mode === 'casino_interior';
+        const wasHiddenForestMode = npcCameraMode === 'hidden_forest_hollow';
+        const isHiddenForestMode = detail.mode === 'hidden_forest_hollow';
         const prevMode = npcCameraMode;
         if (pendingFurnitureMove && detail.mode !== 'house_interior') {
           resolvePendingFurnitureMove(false);
@@ -11542,7 +11802,7 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
             stopActivePairedInteraction(true);
           }
           if (cafeInterior) cafeInterior.root.visible = false;
-          syncIndoorOutdoorSceneVisibility(!isHouseMode && !isCasinoMode);
+          syncIndoorOutdoorSceneVisibility(!isHouseMode && !isCasinoMode && !isHiddenForestMode);
           activeCafeSeatedSpot = null;
           playerUnit.isSitting = false;
           playerUnit.root.scale.setScalar(1.0);
@@ -11662,7 +11922,7 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
         } else if (wasCasinoMode && !isCasinoMode && playerUnit) {
           pendingCasinoActivationToken++;
           if (casinoInterior) casinoInterior.root.visible = false;
-          syncIndoorOutdoorSceneVisibility(!isHouseMode && !isCafeMode);
+          syncIndoorOutdoorSceneVisibility(!isHouseMode && !isCafeMode && !isHiddenForestMode);
           activeCasinoSeatedSpot = null;
           playerUnit.isSitting = false;
           playerUnit.root.scale.setScalar(1.0);
@@ -11674,6 +11934,125 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
           }
         } else if (casinoInterior) {
           casinoInterior.root.visible = isCasinoMode;
+        }
+        if (isHiddenForestMode && !wasHiddenForestMode && playerUnit) {
+          if (scooterRideState) {
+            dismountScooter();
+          }
+          savedOutdoorHiddenForestPos = {
+            x: FISHING_CLUB_LODGE_SPEC.returnSpawn.x,
+            z: FISHING_CLUB_LODGE_SPEC.returnSpawn.z,
+            yaw: FISHING_CLUB_LODGE_SPEC.returnSpawn.yaw,
+          };
+          playerUnit.isSitting = false;
+          playerUnit.isSleeping = false;
+          playerUnit.x = HIDDEN_FOREST_SPAWN.x;
+          playerUnit.z = HIDDEN_FOREST_SPAWN.z;
+          playerUnit.vx = 0;
+          playerUnit.vz = 0;
+          playerUnit.vy = 0;
+          playerUnit.yaw = HIDDEN_FOREST_SPAWN.yaw;
+          playerUnit.visualYaw = HIDDEN_FOREST_SPAWN.yaw;
+          const spawnGroundY =
+            HIDDEN_FOREST_ORIGIN_Y +
+            getHiddenForestWalkableY(HIDDEN_FOREST_SPAWN.x, HIDDEN_FOREST_SPAWN.z);
+          playerUnit.root.position.set(playerUnit.x, spawnGroundY, playerUnit.z);
+          playerUnit.root.rotation.set(0, 0, 0);
+          playerUnit.root.scale.setScalar(1.0);
+          clickToWalkState.active = false;
+          if (windUniforms.uCurvatureStrength) windUniforms.uCurvatureStrength.value = 0;
+          hiddenForestCamYaw = 0.0;
+          hiddenForestCamPitch = 0.42;
+          hiddenForestCamDist = 11.2;
+
+          syncIndoorOutdoorSceneVisibility(false);
+          const hollowActivationToken = ++pendingHiddenForestActivationToken;
+          const dispatchHiddenForestReadyAfterPaint = () => {
+            window.requestAnimationFrame(() => {
+              if (
+                isDisposed ||
+                hollowActivationToken !== pendingHiddenForestActivationToken ||
+                npcCameraMode !== 'hidden_forest_hollow'
+              ) {
+                return;
+              }
+              window.dispatchEvent(new CustomEvent('hidden-forest-hollow-ready'));
+            });
+          };
+
+          if (!hiddenForestHollow || !hiddenForestShadersCompiled) {
+            window.requestAnimationFrame(() => {
+              window.setTimeout(() => {
+                void (async () => {
+                  if (
+                    isDisposed ||
+                    hollowActivationToken !== pendingHiddenForestActivationToken ||
+                    npcCameraMode !== 'hidden_forest_hollow'
+                  ) {
+                    return;
+                  }
+                  const loadedHollow = await ensureHiddenForestHollowLoaded();
+                  if (
+                    isDisposed ||
+                    hollowActivationToken !== pendingHiddenForestActivationToken ||
+                    npcCameraMode !== 'hidden_forest_hollow'
+                  ) {
+                    return;
+                  }
+                  loadedHollow.group.visible = true;
+                  syncIndoorOutdoorSceneVisibility(false);
+
+                  const lookY = spawnGroundY + 1.55;
+                  const horizDist = Math.cos(hiddenForestCamPitch) * hiddenForestCamDist;
+                  const camX = playerUnit.x + Math.sin(hiddenForestCamYaw) * horizDist;
+                  const camY = lookY + Math.sin(hiddenForestCamPitch) * hiddenForestCamDist;
+                  const camZ = playerUnit.z + Math.cos(hiddenForestCamYaw) * horizDist;
+                  camera.fov = CERRIA_CONSTANTS.camera.fov;
+                  camera.updateProjectionMatrix();
+                  camera.position.set(camX, camY, camZ);
+                  camera.lookAt(playerUnit.x, lookY, playerUnit.z);
+                  camera.updateMatrixWorld();
+                  scene.updateMatrixWorld(true);
+
+                  if (!hiddenForestShadersCompiled && hiddenForestHollow) {
+                    const hollowRoot = hiddenForestHollow.group;
+                    const stillActive = await precompileIndoorRoomShaders(
+                      hollowRoot,
+                      () =>
+                        hollowActivationToken === pendingHiddenForestActivationToken &&
+                        npcCameraMode === 'hidden_forest_hollow',
+                    );
+                    if (!stillActive) {
+                      return;
+                    }
+                    hiddenForestShadersCompiled = true;
+                  }
+                  dispatchHiddenForestReadyAfterPaint();
+                })();
+              }, 16);
+            });
+          } else {
+            hiddenForestHollow.group.visible = true;
+            dispatchHiddenForestReadyAfterPaint();
+          }
+        } else if (wasHiddenForestMode && !isHiddenForestMode && playerUnit) {
+          pendingHiddenForestActivationToken++;
+          if (hiddenForestHollow) hiddenForestHollow.group.visible = false;
+          animeSkyDomeMesh.position.y = 0;
+          syncIndoorOutdoorSceneVisibility(!isHouseMode && !isCafeMode && !isCasinoMode);
+          playerUnit.isSitting = false;
+          playerUnit.root.scale.setScalar(1.0);
+          clickToWalkState.active = false;
+          const ret = savedOutdoorHiddenForestPos ?? FISHING_CLUB_LODGE_SPEC.returnSpawn;
+          playerUnit.x = ret.x;
+          playerUnit.z = ret.z;
+          playerUnit.vx = 0;
+          playerUnit.vz = 0;
+          playerUnit.yaw = ret.yaw;
+          playerUnit.visualYaw = ret.yaw;
+          savedOutdoorHiddenForestPos = null;
+        } else if (hiddenForestHollow) {
+          hiddenForestHollow.group.visible = isHiddenForestMode;
         }
         houseInteriorRoomGrp.visible = isHouseMode;
         if (isHouseMode) {
@@ -13891,20 +14270,31 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
         opacity: 0.9,
         side: THREE.DoubleSide,
         depthWrite: false,
+        polygonOffset: true,
+        polygonOffsetFactor: -2,
+        polygonOffsetUnits: -2,
       });
-      const teamRing = new THREE.Mesh(new THREE.RingGeometry(0.76, 0.86, 36), ringMat);
+      const teamRing = new THREE.Mesh(createConformingRingGeometry(0.76, 0.86, 36), ringMat);
       teamRing.name = 'remotePlayerFootRing';
       teamRing.rotation.x = -Math.PI / 2;
-      teamRing.position.y = 0.04;
+      teamRing.position.y = 0;
+      teamRing.renderOrder = 2;
       const innerFootDiscMat = new THREE.MeshBasicMaterial({
         color: footHex,
         transparent: true,
         opacity: 0.14,
         side: THREE.DoubleSide,
         depthWrite: false,
+        polygonOffset: true,
+        polygonOffsetFactor: -1,
+        polygonOffsetUnits: -1,
       });
-      const innerFootDisc = new THREE.Mesh(new THREE.CircleGeometry(0.76, 36), innerFootDiscMat);
-      innerFootDisc.position.z = -0.005;
+      const innerFootDisc = new THREE.Mesh(
+        createConformingDiscGeometry(0.76, 36),
+        innerFootDiscMat,
+      );
+      innerFootDisc.position.z = 0;
+      innerFootDisc.renderOrder = 1;
       teamRing.add(innerFootDisc);
       teamRing.scale.setScalar(0.845);
       root.add(teamRing);
@@ -13916,18 +14306,22 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
         transparent: true,
         opacity: FRIEND_WORLD_RING_SPEC.opacity,
         depthWrite: false,
+        polygonOffset: true,
+        polygonOffsetFactor: -2,
+        polygonOffsetUnits: -2,
       });
       const friendRing = new THREE.Mesh(
-        new THREE.RingGeometry(
+        createConformingRingGeometry(
           FRIEND_WORLD_RING_SPEC.innerRadius,
           FRIEND_WORLD_RING_SPEC.outerRadius,
-          FRIEND_WORLD_RING_SPEC.segments,
+          36,
         ),
         friendRingMat,
       );
       friendRing.name = 'remotePlayerFriendRing';
       friendRing.rotation.x = -Math.PI / 2;
-      friendRing.position.y = FRIEND_WORLD_RING_SPEC.groundOffsetY;
+      friendRing.position.y = 0;
+      friendRing.renderOrder = 2;
       friendRing.visible = resolveRemoteAvatarFriendRing({
         isLocalPlayer: false,
         socialGraph: playerSocialGraphRef.current,
@@ -14074,6 +14468,8 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
       }
       scene.remove(av.root);
       av.teamRing.geometry.dispose();
+      const avInnerDisc = av.teamRing.children[0] as THREE.Mesh | undefined;
+      avInnerDisc?.geometry?.dispose();
       av.ringMat.dispose();
       av.innerFootDiscMat.dispose();
       av.friendRing.geometry.dispose();
@@ -14342,6 +14738,38 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
         leanRollZ: driverAv.scooterPose?.leanRollZ ?? 0,
       });
     };
+
+    const footRingTerrainConformer = new FootRingTerrainConformer({
+      scene,
+      getTerrainElevation,
+      isIgnoredObject: (obj) =>
+        obj === curvedPlanetEnv.groundMesh ||
+        obj === curvedPlanetEnv.waterMesh ||
+        obj === curvedPlanetEnv.planetCoreMesh ||
+        obj === curvedPlanetEnv.natureGroup ||
+        obj === curvedPlanetEnv.sunbeamGroup ||
+        obj === animeSkyDomeMesh ||
+        obj === animeCloudRingGroup ||
+        obj === animeSparklePoints ||
+        obj === tutorialWaypointGroup ||
+        obj === clickToWalkIndicator3D.root ||
+        obj === cityViewFocusRingGroup ||
+        obj === characterSelectionRing ||
+        obj === supplyDropBeaconGroup ||
+        obj === editorCursorGroup ||
+        obj === nukeTargetReticleGroup ||
+        obj === nukeCinematicRocketGroup ||
+        obj === shorelineFishing3DGroup ||
+        obj === houseInteriorRoomGrp ||
+        obj === cafeInterior?.root ||
+        obj === casinoInterior?.root ||
+        obj === lobbyCafeNpc?.npcGrp ||
+        obj === beachHouseNpc?.npcGrp ||
+        obj === playerUnit?.root ||
+        obj === cityTram?.car1Group ||
+        obj === cityTram?.car2Group ||
+        obj === cityTram?.jointGroup,
+    });
 
     const stopActivePlayerPillion = (broadcastDismount = true) => {
       const prev = activePlayerPillion;
@@ -16994,13 +17422,23 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
       editorCursorGroup.visible = false;
 
       if (nextMode === 'editor') {
-        editorPan.x = playerUnit ? playerUnit.x : 0;
-        editorPan.z = playerUnit ? playerUnit.z : 1.5;
-        editorZoom = 1.0;
+        if (npcCameraMode === 'city_view') {
+          editorPan.x = cityViewOrbit.panX;
+          editorPan.z = cityViewOrbit.panZ;
+          npcCameraMode = 'none';
+          cityViewFlyActive = false;
+          cityViewExitingToPlayer = false;
+          cityViewFocusRingGroup.visible = false;
+        } else {
+          editorPan.x = playerUnit ? playerUnit.x : 0;
+          editorPan.z = playerUnit ? playerUnit.z : 1.5;
+        }
+        editorZoom = 0.85;
         editorOrbitYaw = 0.0;
-        editorOrbitPitch = 0.68;
+        editorOrbitPitch = 0.62;
         return;
       }
+      restoreNormalCameraEnvelope();
 
       if (previousNonEditorPlayMode !== nextMode) {
         projectilePool.releaseAll();
@@ -18962,11 +19400,16 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
       dismountScooter();
       const handle: ScooterRideHandle =
         kind === 'electric_scooter_bike'
-          ? createElectricScooterBike3D({ parked: false })
-          : createPushKickScooter3D({ parked: false, folded: false });
+          ? createElectricScooterBike3D({ parked: false, castShadow: false })
+          : createPushKickScooter3D({ parked: false, folded: false, castShadow: false });
       handle.root.scale.setScalar(getScooterRideModelScale(kind));
       handle.setParked(false);
       handle.setNightIllumination(latestScooterHeadlightStrength01);
+      handle.syncGroundShadow?.(
+        playerUnit.yaw + Math.PI / 2,
+        windUniforms.uLightDirection.value,
+        (scene.userData.weatherEnvState as { nightFactor01?: number } | undefined)?.nightFactor01 ?? 0,
+      );
       scene.add(handle.root);
       const initialPose = computeScooterRiderRigPose({
         kind,
@@ -20261,6 +20704,36 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
           return;
         }
 
+        // 0B-6. Secret West Hilltop Fishing Club Lodge Entrance -> Isolated Hidden Forest Hollow
+        if (
+          worldModeRef.current !== 'warzone' &&
+          npcCameraMode === 'none' &&
+          getPlanetShortestDistance(
+            actorX,
+            actorZ,
+            FISHING_CLUB_LODGE_SPEC.doorX,
+            FISHING_CLUB_LODGE_SPEC.doorZ,
+          ) <= FISHING_CLUB_LODGE_SPEC.interactRadiusM
+        ) {
+          soundEngine.playUiClick();
+          clearCharacterSelection();
+          window.dispatchEvent(new CustomEvent('enter-hidden-forest-hollow'));
+          return;
+        }
+
+        // 0B-7. Hidden Forest Hollow Trailhead Exit Gate -> Return to West Hilltop Fishing Club Lodge
+        if (npcCameraMode === 'hidden_forest_hollow') {
+          const distToHollowExit = Math.hypot(
+            actorX - HIDDEN_FOREST_EXIT_GATE.x,
+            actorZ - HIDDEN_FOREST_EXIT_GATE.z,
+          );
+          if (distToHollowExit <= HIDDEN_FOREST_EXIT_GATE.interactRadiusM) {
+            soundEngine.playUiClick();
+            window.dispatchEvent(new CustomEvent('exit-hidden-forest-hollow'));
+            return;
+          }
+        }
+
 
         // 1. Black City Transit Kiosk & Merchant NPCs (Strictly disabled inside Warzone!)
         if (worldModeRef.current !== 'warzone') {
@@ -20706,6 +21179,20 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
         return;
       }
 
+      if (npcCameraMode === 'hidden_forest_hollow') {
+        if (isOrbitingHiddenForestCamera) {
+          const dx = e.clientX - hiddenForestOrbitDragStart.x;
+          const dy = e.clientY - hiddenForestOrbitDragStart.y;
+          hiddenForestCamYaw = hiddenForestOrbitDragStart.yaw - dx * 0.007;
+          hiddenForestCamPitch = clamp(
+            hiddenForestOrbitDragStart.pitch + dy * 0.0055,
+            0.18,
+            1.08,
+          );
+        }
+        return;
+      }
+
 
       if (npcCameraMode === 'house_visit') {
         if (isOrbitingHouseVisitCamera) {
@@ -20804,7 +21291,7 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
           const dx = e.clientX - orbitDragStart.x;
           const dy = e.clientY - orbitDragStart.y;
           editorOrbitYaw = orbitDragStart.yaw - dx * 0.0075;
-          editorOrbitPitch = clamp(orbitDragStart.pitch + dy * 0.0065, 0.22, 1.38);
+          editorOrbitPitch = clamp(orbitDragStart.pitch + dy * 0.0065, 0.08, 1.48);
         }
         return;
       }
@@ -20897,6 +21384,26 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
           y: e.clientY,
           yaw: casinoVisitCamYaw,
           pitch: casinoVisitCamPitch,
+        };
+        return;
+      }
+
+      if (npcCameraMode === 'hidden_forest_hollow') {
+        if (e.button === 0 && e.target === renderer.domElement) {
+          clickToWalkPointerDown = {
+            pointerId: e.pointerId,
+            x: e.clientX,
+            y: e.clientY,
+            mode: npcCameraMode,
+            houseFurnitureClicked: false,
+          };
+        }
+        isOrbitingHiddenForestCamera = true;
+        hiddenForestOrbitDragStart = {
+          x: e.clientX,
+          y: e.clientY,
+          yaw: hiddenForestCamYaw,
+          pitch: hiddenForestCamPitch,
         };
         return;
       }
@@ -21263,6 +21770,19 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
         }
         return;
       }
+      if (npcCameraMode === 'hidden_forest_hollow') {
+        isOrbitingHiddenForestCamera = false;
+        isPointerDown = false;
+        if (isCleanTapEvent && pendingClickTap) {
+          handleCleanClickToWalkTap(
+            e.clientX,
+            e.clientY,
+            pendingClickTap.mode,
+            pendingClickTap.houseFurnitureClicked,
+          );
+        }
+        return;
+      }
       if (npcCameraMode === 'house_visit') {
         isOrbitingHouseVisitCamera = false;
         isPointerDown = false;
@@ -21367,6 +21887,14 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
         );
         return;
       }
+      if (npcCameraMode === 'hidden_forest_hollow') {
+        hiddenForestCamDist = clamp(
+          hiddenForestCamDist + Math.sign(e.deltaY) * 0.65,
+          5.5,
+          22.0,
+        );
+        return;
+      }
       if (npcCameraMode === 'house_visit') {
         houseVisitCamDist = clamp(
           houseVisitCamDist + Math.sign(e.deltaY) * 0.3,
@@ -21418,7 +21946,7 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
         return;
       }
       if (playModeRef.current === 'editor') {
-        editorZoom = clamp(editorZoom + Math.sign(e.deltaY) * 0.1, 0.35, 2.2);
+        editorZoom = clamp(editorZoom + Math.sign(e.deltaY) * 0.08, 0.12, 4.8);
       } else if (playerUnit?.isSitting && activeSeatedSpot) {
         seatedCameraDist = clamp(seatedCameraDist + Math.sign(e.deltaY) * 0.30, 2.2, 5.25);
       } else if (npcCameraMode === 'npc_merchant' || citizenPortraitState || posePortraitState) {
@@ -23085,6 +23613,13 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
       } else if (act === 'exitGrandCasino') {
         soundEngine.playUiClick();
         window.dispatchEvent(new CustomEvent('exit-grand-casino-interior'));
+      } else if (act === 'enterHiddenForestHollow') {
+        soundEngine.playUiClick();
+        clearCharacterSelection();
+        window.dispatchEvent(new CustomEvent('enter-hidden-forest-hollow'));
+      } else if (act === 'exitHiddenForestHollow') {
+        soundEngine.playUiClick();
+        window.dispatchEvent(new CustomEvent('exit-hidden-forest-hollow'));
       } else if (act === 'casinoStationInteract' && playerUnit) {
         if (playerUnit.isSitting && activeCasinoSeatedSpot) {
           triggerCasinoStationAction(getCasinoGameKindForSeat(activeCasinoSeatedSpot.chairKind));
@@ -23439,7 +23974,10 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
       ) {
         handleQcEquipWeapon('fishing_rod');
         // Aim toward nearest water when casting
-        if (shorelineFishingSync.zoneId === 'central_oasis') {
+        if (npcCameraMode === 'hidden_forest_hollow') {
+          const hollowWater = detectHiddenForestFishingWater(playerUnit.x, playerUnit.z);
+          playerUnit.yaw = hollowWater.aimYaw;
+        } else if (shorelineFishingSync.zoneId === 'central_oasis') {
           const dx = -31.0 - playerUnit.x;
           const dz = 0.0 - playerUnit.z;
           if (Math.hypot(dx, dz) > 0.2) {
@@ -23963,6 +24501,7 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
         }
       }
       if (cachedStaticWorldStructures !== null && cachedStaticWorldStructuresKey !== stateKey) {
+        footRingTerrainConformer.invalidateCache();
         navGridDirty = true;
       }
       cachedStaticWorldStructures = structures;
@@ -24482,6 +25021,31 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
           goalX: targetX,
           goalZ: targetZ,
         });
+        return;
+      }
+
+      if (npcCameraMode === 'hidden_forest_hollow') {
+        if (!hiddenForestHollow) return;
+        const hits = raycaster.intersectObject(hiddenForestHollow.terrainMesh, false);
+        if (hits.length === 0) return;
+        const hitPt = hits[0].point;
+        const clampedGoal = clampHiddenForestPlayerPosition(hitPt.x, hitPt.z);
+        soundEngine.playUiClick();
+        clickToWalkStartedMode = npcCameraMode;
+        clickToWalkState = startClickToWalkState({
+          source: 'world',
+          startX: playerUnit.x,
+          startZ: playerUnit.z,
+          rawTargetX: clampedGoal.x,
+          rawTargetZ: clampedGoal.z,
+          targetX: clampedGoal.x,
+          targetZ: clampedGoal.z,
+          waypoints: [{ x: clampedGoal.x, z: clampedGoal.z }],
+          targetLabel: null,
+          pendingInteraction: { kind: 'none' },
+          nowMs: performance.now(),
+        });
+        syncClickToWalkToReact(true);
         return;
       }
 
@@ -25877,16 +26441,19 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
     // Toggle all outdoor-world meshes/lights/NPCs together so indoor scenes (`cafe_interior`,
     // `casino_interior`, `house_interior`, `house_visit`) skip outdoor rendering, shadows, and directional lighting.
     syncIndoorOutdoorSceneVisibility = (showOutdoor: boolean) => {
+      const isHiddenForestOutdoorEnv = !showOutdoor && npcCameraMode === 'hidden_forest_hollow';
       const lightingIsolation = resolveOutdoorLightingState(
         lightingPresetRef.current,
-        !showOutdoor,
+        !showOutdoor && !isHiddenForestOutdoorEnv,
         isSoftwareGl,
         '#ffe9bc',
       );
-      hemiLight.visible = lightingIsolation.outdoorLightsVisible;
-      dirLight.visible = lightingIsolation.outdoorLightsVisible;
-      dirLight.castShadow = lightingIsolation.outdoorCastShadow;
-      if (windUniforms.uHasDirShadow && !showOutdoor) {
+      hemiLight.visible = lightingIsolation.outdoorLightsVisible || isHiddenForestOutdoorEnv;
+      dirLight.visible = lightingIsolation.outdoorLightsVisible || isHiddenForestOutdoorEnv;
+      dirLight.castShadow = isHiddenForestOutdoorEnv
+        ? !isSoftwareGl
+        : lightingIsolation.outdoorCastShadow;
+      if (windUniforms.uHasDirShadow && !showOutdoor && !isHiddenForestOutdoorEnv) {
         windUniforms.uHasDirShadow.value = 0.0;
       }
       curvedPlanetEnv.groundMesh.visible = showOutdoor;
@@ -25912,9 +26479,9 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
       redBase.baseGroup.visible = realmVis.showWarzoneBases;
       blitzGrassSystem.grassMesh.visible = showOutdoor && !isFullMapOverview;
       blitzGrassSystem.petalMesh.visible = showOutdoor && !isFullMapOverview;
-      animeSkyDomeMesh.visible = showOutdoor;
-      animeCloudRingGroup.visible = showOutdoor;
-      animeSparklePoints.visible = showOutdoor;
+      animeSkyDomeMesh.visible = showOutdoor || isHiddenForestOutdoorEnv;
+      animeCloudRingGroup.visible = showOutdoor || isHiddenForestOutdoorEnv;
+      animeSparklePoints.visible = showOutdoor || isHiddenForestOutdoorEnv;
       cityTram.rootGroup.visible = showOutdoor;
       centralPark.group.visible = showOutdoor;
       const groundCutoutUniformIndoor = (curvedPlanetEnv.groundMesh.material as THREE.ShaderMaterial).uniforms?.uCentralPlazaCutout;
@@ -25953,7 +26520,10 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
         realEstateCatalogChevron.group.visible = false;
         modelHouseDoorChevron.group.visible = false;
         grandCasinoDoorChevron.group.visible = false;
-        shorelineFishing3DGroup.visible = false;
+        fishingClubDoorChevron.group.visible = false;
+        if (!isHiddenForestOutdoorEnv) {
+          shorelineFishing3DGroup.visible = false;
+        }
         for (let i = 0; i < trees.length; i++) {
           trees[i].mesh.visible = false;
         }
@@ -26079,6 +26649,7 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
         activeFoliageShadowsEnabled = profile.foliageShadowsEnabled;
         worldPropBatchManager.setTreeFoliageShadowsEnabled(activeFoliageShadowsEnabled);
         centralPark.setCanopyShadowsEnabled(activeFoliageShadowsEnabled);
+        setParkBirchShadowsEnabled(activeFoliageShadowsEnabled);
       }
       if (activeHudBlurEnabled !== profile.hudBackdropBlurEnabled) {
         activeHudBlurEnabled = profile.hudBackdropBlurEnabled;
@@ -26967,7 +27538,8 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
         npcCameraMode === 'house_visit' ||
         npcCameraMode === 'house_interior' ||
         npcCameraMode === 'cafe_interior' ||
-        npcCameraMode === 'casino_interior' ;
+        npcCameraMode === 'casino_interior' ||
+        npcCameraMode === 'hidden_forest_hollow';
       if (!isFlatIndoorRoomTick) {
         blitzGrassSystem.update(
           npcCameraMode === 'landing_tour' ||
@@ -27255,7 +27827,8 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
           npcCameraMode !== 'house_visit' &&
           npcCameraMode !== 'house_interior' &&
           npcCameraMode !== 'cafe_interior' &&
-          npcCameraMode !== 'casino_interior' 
+          npcCameraMode !== 'casino_interior' &&
+          npcCameraMode !== 'hidden_forest_hollow'
         ) {
           const mirrorSign =
             !isEditorOrPeacefulCamera && (playerUnit?.team ?? 'blue') === 'red' ? -1 : 1;
@@ -27265,7 +27838,8 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
         if (
           npcCameraMode === 'house_visit' ||
           npcCameraMode === 'cafe_interior' ||
-          npcCameraMode === 'casino_interior' 
+          npcCameraMode === 'casino_interior' ||
+          npcCameraMode === 'hidden_forest_hollow'
         ) {
           if (isTextInputFocused) {
             moveX = 0;
@@ -27276,6 +27850,8 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
                 ? cafeVisitCamYaw
                 : npcCameraMode === 'casino_interior'
                   ? casinoVisitCamYaw
+                  : npcCameraMode === 'hidden_forest_hollow'
+                    ? hiddenForestCamYaw
                     : houseVisitCamYaw;
             const inFwd =
               joyMag > 0.06
@@ -29227,8 +29803,12 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
               }
             }
 
-            // Resolve character collision against solid buildings/pipes/trees and pushable props/crates (skip when seated on a bench or inside elevated private house / glasshouse cafe / grand casino)
-            if (npcCameraMode === 'casino_interior') {
+            // Resolve character collision against solid buildings/pipes/trees and pushable props/crates (skip when seated on a bench or inside elevated private house / glasshouse cafe / grand casino / hidden forest hollow)
+            if (npcCameraMode === 'hidden_forest_hollow') {
+              const clampedPos = clampHiddenForestPlayerPosition(playerUnit.x, playerUnit.z);
+              playerUnit.x = clampedPos.x;
+              playerUnit.z = clampedPos.z;
+            } else if (npcCameraMode === 'casino_interior') {
               const clampedPos = clampCasinoInteriorPosition(playerUnit.x, playerUnit.z);
               playerUnit.x = clampedPos.x;
               playerUnit.z = clampedPos.z;
@@ -32599,7 +33179,8 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
         npcCameraMode === 'house_visit' ||
         npcCameraMode === 'house_interior' ||
         npcCameraMode === 'cafe_interior' ||
-        npcCameraMode === 'casino_interior' ;
+        npcCameraMode === 'casino_interior' ||
+        npcCameraMode === 'hidden_forest_hollow';
       const planetPivotX =
         isFlatIndoorRoomMode ||
         isFullMapOverview ||
@@ -32866,14 +33447,23 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
         const orbitDist = 38.0 * editorZoom;
         const horizDist = Math.cos(editorOrbitPitch) * orbitDist;
         const vertDist = Math.sin(editorOrbitPitch) * orbitDist;
+        const edCamX = finalLookX + Math.sin(editorOrbitYaw) * horizDist;
+        const edCamY = Math.max(0.65, camFollowPos.y + vertDist);
+        const edCamZ = finalLookZ + Math.cos(editorOrbitYaw) * horizDist;
+        syncSceneHorizonFogAndFarClip({
+          scene,
+          camera,
+          mode: orbitDist > 75 ? 'city_overview' : 'city_district',
+          cameraDistanceM: orbitDist,
+          cameraHeightM: edCamY,
+          targetFovDeg: CERRIA_CONSTANTS.camera.fov,
+          isSoftwareGl,
+        });
         camera.up.set(0, 1, 0);
-        camera.position.set(
-          finalLookX + Math.sin(editorOrbitYaw) * horizDist,
-          camFollowPos.y + vertDist,
-          finalLookZ + Math.cos(editorOrbitYaw) * horizDist,
-        );
+        camera.position.set(edCamX, edCamY, edCamZ);
         camera.lookAt(finalLookX, camFollowPos.y, finalLookZ);
         camera.updateMatrixWorld();
+        syncDirShadowCameraEnvelope(clamp(orbitDist * 1.15, 55, 135), 360);
         raycaster.setFromCamera(mouseNdc, camera);
         raycaster.ray.intersectPlane(groundPlane, aimWorldPoint);
       } else if (npcCameraMode === 'npc_merchant' && npcCameraLocation !== 'central_plaza') {
@@ -33442,7 +34032,7 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
         //    - In 'house_visit', use a true 3rd-person perspective camera following behind/above the character
         //    - In 'house_interior' (Edit Room mode), use the cutaway studio camera
         if (npcCameraMode === 'house_visit' && playerUnit) {
-          playerUnit.root.visible = true;
+          playerUnit.root.visible = !(citySelfieCameraOpen && citySelfieHidePlayer);
           const visitPose = houseVisitSystem.resolveDampedCameraPose({
             originY: HOUSE_ORIGIN_Y,
             anchorX: playerUnit.x,
@@ -33886,7 +34476,9 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
           cafeMiraPortraitBlend01 = Math.max(0, cafeMiraPortraitBlend01 - Math.min(rawDt, 0.05) / 0.24);
         }
         if (playerUnit) {
-          playerUnit.root.visible = !isTalkingWithCafeMira || isCafePoseCameraOverride;
+          playerUnit.root.visible =
+            (!isTalkingWithCafeMira || isCafePoseCameraOverride) &&
+            !(citySelfieCameraOpen && citySelfieHidePlayer);
           const cafeAnchorX = cafeWorkShiftActive
             ? CAFE_INTERIOR_BOUNDS.baristaCounterFrontX
             : playerUnit.x;
@@ -34167,7 +34759,7 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
         }
         syncCasinoStaffNpcsFrame(false);
         if (playerUnit) {
-          playerUnit.root.visible = true;
+          playerUnit.root.visible = !(citySelfieCameraOpen && citySelfieHidePlayer);
           const casinoPose = computeIndoorRoomOrbitCameraPose({
             roomKind: 'casino_interior',
             originY: CASINO_ORIGIN_Y,
@@ -34261,6 +34853,32 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
             hasLastRenderedCamPose = true;
           }
         }
+      } else if (npcCameraMode === 'hidden_forest_hollow' && playerUnit) {
+        if (playerUnit.alive && !mountedTank && !activeCitizenPortraitNpc) {
+          playerUnit.root.visible = true;
+        }
+        const desiredHollowFov = CERRIA_CONSTANTS.camera.fov;
+        if (camera.fov !== desiredHollowFov) {
+          camera.fov = desiredHollowFov;
+          camera.updateProjectionMatrix();
+        }
+        const walkableY = getHiddenForestWalkableY(playerUnit.x, playerUnit.z);
+        const lookX = playerUnit.x;
+        const lookY = HIDDEN_FOREST_ORIGIN_Y + walkableY + 1.55;
+        const lookZ = playerUnit.z;
+        const horizDist = Math.cos(hiddenForestCamPitch) * hiddenForestCamDist;
+        const camX = lookX + Math.sin(hiddenForestCamYaw) * horizDist;
+        const camY = lookY + Math.sin(hiddenForestCamPitch) * hiddenForestCamDist;
+        const camZ = lookZ + Math.cos(hiddenForestCamYaw) * horizDist;
+        camera.up.set(0, 1, 0);
+        camera.position.set(camX, camY, camZ);
+        camera.lookAt(lookX, lookY, lookZ);
+        camera.updateMatrixWorld();
+        animeSkyDomeMesh.position.set(lookX, HIDDEN_FOREST_ORIGIN_Y, lookZ);
+        lastRenderedCamPos = { x: camX, y: camY, z: camZ };
+        lastRenderedLookAt = { x: lookX, y: lookY, z: lookZ };
+        lastRenderedFov = desiredHollowFov;
+        hasLastRenderedCamPose = true;
       } else {
         if (playerUnit && playerUnit.alive && !mountedTank && !activeCitizenPortraitNpc) {
           playerUnit.root.visible = true;
@@ -34880,7 +35498,7 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
           lastRenderedFov = curFov;
           hasLastRenderedCamPose = true;
         } else if (posePortraitState && playerUnit && playerUnit.alive) {
-          playerUnit.root.visible = true;
+          playerUnit.root.visible = !(citySelfieCameraOpen && citySelfieHidePlayer);
           const groundY = getTerrainElevation(
             posePortraitState.curCenterX,
             posePortraitState.curCenterZ,
@@ -35290,6 +35908,21 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
         }
       }
 
+      const isSeatedOutdoorCam = Boolean(
+        !isFlatIndoorRoomMode &&
+          playerUnit &&
+          playerUnit.isSitting &&
+          activeSeatedSpot &&
+          state === 'playing',
+      );
+      const isPosePortraitOutdoorCam = Boolean(
+        !isFlatIndoorRoomMode &&
+          state === 'playing' &&
+          ((posePortraitState && playerUnit && playerUnit.alive) || citizenPortraitState),
+      );
+      let isSeatedOrPortraitHorizon = false;
+      let activeHorizonEffectiveFar = 132;
+
       if (
         !buildingViewMode &&
         !skyshieldViewMode &&
@@ -35302,16 +35935,21 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
           ? 'indoor'
           : npcCameraMode === 'landing_tour'
             ? 'landing_tour'
-            : playerUnit && playerUnit.isSitting && activeSeatedSpot && state === 'playing'
-              ? 'seated'
-              : 'gameplay';
-        syncSceneHorizonFogAndFarClip({
+            : isPosePortraitOutdoorCam
+              ? 'portrait'
+              : isSeatedOutdoorCam
+                ? 'seated'
+                : 'gameplay';
+        isSeatedOrPortraitHorizon = horizonMode === 'seated' || horizonMode === 'portrait';
+        const horizonResult = syncSceneHorizonFogAndFarClip({
           scene,
           camera,
           mode: horizonMode,
           cameraHeightM: camera.position.y,
           isSoftwareGl,
+          dtSec: rawDt,
         });
+        activeHorizonEffectiveFar = horizonResult.fogFar;
       }
 
       // =======================================================================
@@ -35582,8 +36220,8 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
             if (peer.scooterKind) {
               av.scooterHandle =
                 peer.scooterKind === 'electric_scooter_bike'
-                  ? createElectricScooterBike3D({ parked: false })
-                  : createPushKickScooter3D({ parked: false, folded: false });
+                  ? createElectricScooterBike3D({ parked: false, castShadow: false })
+                  : createPushKickScooter3D({ parked: false, folded: false, castShadow: false });
               av.scooterHandle.root.scale.setScalar(getScooterRideModelScale(peer.scooterKind));
               av.scooterHandle.setParked(false);
               av.scooterHandle.setNightIllumination(latestScooterHeadlightStrength01);
@@ -36197,6 +36835,8 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
           isCasinoView: isCasinoViewMode,
           isLandingTour: npcCameraMode === 'landing_tour',
           isOrbit: false,
+          isSeatedOrPortrait: isSeatedOrPortraitHorizon,
+          fogFarM: activeHorizonEffectiveFar,
         });
         curvedPlanetEnv.update(
           planetPivotX,
@@ -36228,9 +36868,12 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
         npcCameraMode === 'city_view' && cityViewPoseNow
           ? cityViewPoseNow.lookAtPos.y
           : activeTerrainY;
-      const weatherPivotY = isWeatherCenterZero
-        ? 12.0
-        : weatherBaseY + clamp((camera.position.y - weatherBaseY) * 0.42, 4.0, 26.0);
+      const isHiddenForestEnv = npcCameraMode === 'hidden_forest_hollow';
+      const weatherPivotY = isHiddenForestEnv && playerUnit
+        ? HIDDEN_FOREST_ORIGIN_Y + getHiddenForestWalkableY(playerUnit.x, playerUnit.z) + 12.0
+        : isWeatherCenterZero
+          ? 12.0
+          : weatherBaseY + clamp((camera.position.y - weatherBaseY) * 0.42, 4.0, 26.0);
       const weatherSpanScale =
         npcCameraMode === 'city_view'
           ? 1.78
@@ -36249,21 +36892,35 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
         viewportHeightPx: renderer.domElement.height || window.innerHeight,
         pixelRatio: currentAdaptiveDpr,
         windUniforms,
-        isFlatIndoorRoomMode,
+        isFlatIndoorRoomMode: isFlatIndoorRoomMode && !isHiddenForestEnv,
         isShowcaseMode: Boolean(buildingViewMode || skyshieldViewMode || planeViewMode),
         isFullMapOverview,
         isCityView: npcCameraMode === 'city_view',
         spanScale: weatherSpanScale,
       });
+      if (isHiddenForestEnv && hiddenForestHollow?.group.visible) {
+        hiddenForestHollow.updateVisuals(
+          timeSec,
+          lightingPresetRef.current,
+          currentWeatherEnv.weatherCondition,
+          currentWeatherEnv.timeOfDayHours,
+        );
+      }
+      const postWeatherHorizonFar = (
+        scene.userData.horizonOptimizerState as { effectiveFar?: number } | undefined
+      )?.effectiveFar;
+      if (typeof postWeatherHorizonFar === 'number' && Number.isFinite(postWeatherHorizonFar)) {
+        activeHorizonEffectiveFar = postWeatherHorizonFar;
+      }
 
       const ambientEnvMode: AmbientEnvironmentMode =
         npcCameraMode === 'cafe_interior'
           ? 'cafe_interior'
           : npcCameraMode === 'casino_interior'
             ? 'casino_interior'
-              : isFlatIndoorRoomMode
-                ? 'house_interior'
-                : 'outdoor';
+            : isFlatIndoorRoomMode && !isHiddenForestEnv
+              ? 'house_interior'
+              : 'outdoor';
       const useCamListener =
         npcCameraMode === 'city_view' || currentPlayMode === 'editor' || !playerUnit;
       soundEngine.updateAmbientSoundscape(
@@ -36850,6 +37507,8 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
           isCasinoView: isCasinoViewMode,
           isLandingTour: npcCameraMode === 'landing_tour',
           isOrbit: false,
+          isSeatedOrPortrait: isSeatedOrPortraitHorizon,
+          fogFarM: activeHorizonEffectiveFar,
         });
         const dxCp = Math.max(-8 - planetPivotX, 0, planetPivotX - 57);
         const dzCp = Math.max(-19 - planetPivotZ, 0, planetPivotZ - 19);
@@ -36858,9 +37517,14 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
         centralPark.group.visible = cpVis;
         const groundCutoutUniform = (curvedPlanetEnv.groundMesh.material as THREE.ShaderMaterial).uniforms?.uCentralPlazaCutout;
         if (groundCutoutUniform) groundCutoutUniform.value = cpVis ? 1.0 : 0.0;
+        const weatherNight =
+          (scene.userData.weatherEnvState as { nightFactor01?: number } | undefined)?.nightFactor01 ?? 0;
+        if (parkBirchProto) {
+          parkBirchProto.windUniform.value = timeSec;
+          parkBirchProto.nightLiftUniform.value = weatherNight;
+          parkBirchProto.barkMaterial.emissiveIntensity = weatherNight * 0.22;
+        }
         if (cpVis) {
-          const weatherNight =
-            (scene.userData.weatherEnvState as { nightFactor01?: number } | undefined)?.nightFactor01 ?? 0;
           const parkLampNight = Math.min(1, Math.max(weatherNight, liveCityIllum.streetLampBrightness01));
           centralPark.update(timeSec, parkLampNight);
         }
@@ -37415,7 +38079,11 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
           b.hitReactionDirZ ?? 1,
           b.isPlayer,
         );
-        const localY = getTerrainElevation(b.x, b.z);
+        const analyticLocalY = getTerrainElevation(b.x, b.z);
+        const localY =
+          npcCameraMode === 'none' && !b.isSitting && !b.isSleeping
+            ? footRingTerrainConformer.sampleStandingGroundY(b.x, b.z, now)
+            : analyticLocalY;
         const shadowMesh = b.root.children[0];
         if (shadowMesh) {
           const jumpShrink = Math.max(0.42, 1.0 - b.jumpOffset * 0.22);
@@ -37427,6 +38095,28 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
           b.root.position.set(b.x, CAFE_ORIGIN_Y, b.z);
           b.root.rotation.set(0, 0, 0);
           b.root.scale.setScalar(0.55);
+          if (b.teamRing.visible) {
+            footRingTerrainConformer.conformRingMesh({
+              ringMesh: b.teamRing,
+              centerX: b.x,
+              centerZ: b.z,
+              rootWorldY: CAFE_ORIGIN_Y,
+              ringScale: 0.845 * 0.55,
+              clearanceY: 0.022,
+              discMesh: b.teamRing.children[0] as THREE.Mesh | undefined,
+              discClearanceY: 0.014,
+              isFlatIndoorMode: true,
+              nowMs: now,
+            });
+          }
+          continue;
+        }
+        if (b.isPlayer && npcCameraMode === 'hidden_forest_hollow') {
+          const hollowGroundY = HIDDEN_FOREST_ORIGIN_Y + getHiddenForestWalkableY(b.x, b.z);
+          b.bodyGroup.position.set(0, floatY + b.jumpOffset + bHitPose.hopY, 0);
+          b.root.position.set(b.x, hollowGroundY, b.z);
+          b.root.rotation.set(0, 0, 0);
+          b.root.scale.setScalar(1.0);
           continue;
         }
         if (b.isPlayer && npcCameraMode === 'casino_interior') {
@@ -37437,6 +38127,20 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
           b.root.position.set(b.x, CASINO_ORIGIN_Y, b.z);
           b.root.rotation.set(0, 0, 0);
           b.root.scale.setScalar(0.55);
+          if (b.teamRing.visible) {
+            footRingTerrainConformer.conformRingMesh({
+              ringMesh: b.teamRing,
+              centerX: b.x,
+              centerZ: b.z,
+              rootWorldY: CASINO_ORIGIN_Y,
+              ringScale: 0.845 * 0.55,
+              clearanceY: 0.022,
+              discMesh: b.teamRing.children[0] as THREE.Mesh | undefined,
+              discClearanceY: 0.014,
+              isFlatIndoorMode: true,
+              nowMs: now,
+            });
+          }
           continue;
         }
         if (b.isPlayer && (npcCameraMode === 'house_visit' || npcCameraMode === 'house_interior')) {
@@ -37457,6 +38161,20 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
           b.root.position.set(b.x, HOUSE_ORIGIN_Y + floorY, b.z);
           b.root.rotation.set(0, 0, 0);
           b.root.scale.setScalar(0.55);
+          if (b.teamRing.visible) {
+            footRingTerrainConformer.conformRingMesh({
+              ringMesh: b.teamRing,
+              centerX: b.x,
+              centerZ: b.z,
+              rootWorldY: HOUSE_ORIGIN_Y + floorY,
+              ringScale: 0.845 * 0.55,
+              clearanceY: 0.022,
+              discMesh: b.teamRing.children[0] as THREE.Mesh | undefined,
+              discClearanceY: 0.014,
+              isFlatIndoorMode: true,
+              nowMs: now,
+            });
+          }
           continue;
         }
         if (b.isPlayer && scooterRideState?.pose) {
@@ -37477,6 +38195,19 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
             0,
             kCurve,
           );
+          if (b.teamRing.visible) {
+            footRingTerrainConformer.conformRingMesh({
+              ringMesh: b.teamRing,
+              centerX: b.x,
+              centerZ: b.z,
+              rootWorldY: b.root.position.y,
+              ringScale: 0.845,
+              clearanceY: 0.032,
+              discMesh: b.teamRing.children[0] as THREE.Mesh | undefined,
+              discClearanceY: 0.02,
+              nowMs: now,
+            });
+          }
           applyPlanetCurvatureToObject(
             scooterRideState.handle.root,
             b.x,
@@ -37489,6 +38220,11 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
             0.85,
             scooterRideState.slopePitchX,
             0,
+          );
+          scooterRideState.handle.syncGroundShadow?.(
+            scooterRideState.yaw + Math.PI / 2,
+            windUniforms.uLightDirection.value,
+            (scene.userData.weatherEnvState as { nightFactor01?: number } | undefined)?.nightFactor01 ?? 0,
           );
         } else if (b.isPlayer && activePlayerPillion?.role === 'passenger') {
           const localPillionTf = resolveDriverPillionTransform(activePlayerPillion.driverSessionId);
@@ -37535,6 +38271,19 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
               : 0;
           b.bodyGroup.position.set(0, floatY + b.jumpOffset + bHitPose.hopY + seatLift, 0);
           applyPlanetCurvatureToObject(b.root, b.x, localY, b.z, planetPivotX, planetPivotZ, 0, kCurve);
+          if (b.teamRing.visible && npcCameraMode === 'none') {
+            footRingTerrainConformer.conformRingMesh({
+              ringMesh: b.teamRing,
+              centerX: b.x,
+              centerZ: b.z,
+              rootWorldY: b.root.position.y,
+              ringScale: 0.845,
+              clearanceY: 0.032,
+              discMesh: b.teamRing.children[0] as THREE.Mesh | undefined,
+              discClearanceY: 0.02,
+              nowMs: now,
+            });
+          }
         }
       }
 
@@ -37543,6 +38292,7 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
         npcCameraMode === 'house_visit' || npcCameraMode === 'house_interior';
       const isLocalInCafeAlign = npcCameraMode === 'cafe_interior';
       const isLocalInCasinoAlign = npcCameraMode === 'casino_interior';
+      const isLocalInHiddenForestAlign = npcCameraMode === 'hidden_forest_hollow';
       for (const av of remotePlayerAvatars.values()) {
         if (!av.root.visible) continue;
         const activePeerEmote = getActiveRemoteEmoteClip(av.emoteState, Date.now());
@@ -37551,7 +38301,15 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
             activePairedSession.partnerKind === 'remote_peer' &&
             activePairedSession.partnerSessionId === av.peer.sessionId,
         );
-        if (isLocalInCasinoAlign) {
+        if (isLocalInHiddenForestAlign) {
+          const peerHollowY =
+            HIDDEN_FOREST_ORIGIN_Y + getHiddenForestWalkableY(av.renderX, av.renderZ);
+          av.bodyGroup.position.set(0, av.renderJumpOffset, 0);
+          av.bodyGroup.rotation.set(0, av.renderYaw + Math.PI / 2, 0, 'YXZ');
+          av.root.position.set(av.renderX, peerHollowY, av.renderZ);
+          av.root.rotation.set(0, 0, 0);
+          av.root.scale.setScalar(1.0);
+        } else if (isLocalInCasinoAlign) {
           const casinoLift = !isAvPairedWithLocal && av.peer.isSitting ? (av.peer.seatLiftY ?? 0.23) : 0;
           av.bodyGroup.position.y = av.renderJumpOffset * 0.55 + casinoLift;
           av.root.position.set(av.renderX, CASINO_ORIGIN_Y, av.renderZ);
@@ -37663,6 +38421,11 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
               peerScooterPitch,
               0,
             );
+            av.scooterHandle.syncGroundShadow?.(
+              av.renderYaw + Math.PI / 2,
+              windUniforms.uLightDirection.value,
+              (scene.userData.weatherEnvState as { nightFactor01?: number } | undefined)?.nightFactor01 ?? 0,
+            );
             const fwdDot =
               (av.renderX - av.scooterLastX) * Math.cos(av.renderYaw) +
               (av.renderZ - av.scooterLastZ) * -Math.sin(av.renderYaw);
@@ -37674,16 +38437,82 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
             av.scooterLastZ = av.renderZ;
           }
           av.root.scale.setScalar(1.0);
+          const avRootBaseY = avScooterContact
+            ? avScooterContact.groundY
+            : footRingTerrainConformer.sampleStandingGroundY(av.renderX, av.renderZ, now);
           applyPlanetCurvatureToObject(
             av.root,
             av.renderX,
-            avScooterContact ? avScooterContact.groundY : avTerrainY,
+            avRootBaseY,
             av.renderZ,
             planetPivotX,
             planetPivotZ,
             0,
             kCurve,
           );
+          if (av.teamRing.visible) {
+            footRingTerrainConformer.conformRingMesh({
+              ringMesh: av.teamRing,
+              centerX: av.renderX,
+              centerZ: av.renderZ,
+              rootWorldY: av.root.position.y,
+              ringScale: 0.845,
+              clearanceY: 0.032,
+              discMesh: av.teamRing.children[0] as THREE.Mesh | undefined,
+              discClearanceY: 0.02,
+              nowMs: now,
+            });
+          }
+          if (av.friendRing.visible) {
+            footRingTerrainConformer.conformRingMesh({
+              ringMesh: av.friendRing,
+              centerX: av.renderX,
+              centerZ: av.renderZ,
+              rootWorldY: av.root.position.y,
+              ringScale: 1.0,
+              clearanceY: FRIEND_WORLD_RING_SPEC.groundOffsetY,
+              nowMs: now,
+            });
+          }
+        }
+      }
+
+      if (!isFlatIndoorRoomTick && !isFullMapOverview) {
+        if (lobbyCafeNpc?.npcGrp?.visible) {
+          const hx = lobbyCafeNpc.npcGrp.position.x;
+          const hz = lobbyCafeNpc.npcGrp.position.z;
+          const hanaSurfY = footRingTerrainConformer.sampleStandingGroundY(hx, hz, now);
+          lobbyCafeNpc.npcGrp.position.y = hanaSurfY;
+          if (lobbyCafeNpc.npcRing.visible) {
+            footRingTerrainConformer.conformRingMesh({
+              ringMesh: lobbyCafeNpc.npcRing,
+              centerX: hx,
+              centerZ: hz,
+              rootWorldY: hanaSurfY,
+              ringScale: 0.845,
+              parentYawY: lobbyCafeNpc.npcGrp.rotation.y,
+              clearanceY: 0.034,
+              nowMs: now,
+            });
+          }
+        }
+        if (beachHouseNpc?.npcGrp?.visible) {
+          const kx = beachHouseNpc.npcGrp.position.x;
+          const kz = beachHouseNpc.npcGrp.position.z;
+          const kaiSurfY = footRingTerrainConformer.sampleStandingGroundY(kx, kz, now);
+          beachHouseNpc.npcGrp.position.y = kaiSurfY;
+          if (beachHouseNpc.npcRing.visible) {
+            footRingTerrainConformer.conformRingMesh({
+              ringMesh: beachHouseNpc.npcRing,
+              centerX: kx,
+              centerZ: kz,
+              rootWorldY: kaiSurfY,
+              ringScale: 0.845,
+              parentYawY: beachHouseNpc.npcGrp.rotation.y,
+              clearanceY: 0.034,
+              nowMs: now,
+            });
+          }
         }
       }
 
@@ -37699,6 +38528,7 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
         cityArenaMode !== 'warzone' &&
         npcCameraMode !== 'cafe_interior' &&
         npcCameraMode !== 'casino_interior' &&
+        npcCameraMode !== 'hidden_forest_hollow' &&
         npcCameraMode !== 'house_interior' &&
         npcCameraMode !== 'house_visit';
       updateCityAmbientNpcsFrame(
@@ -37820,7 +38650,12 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
           const startLy = shorelineFishingSync.landingOriginY;
           const startLz = shorelineFishingSync.landingOriginZ;
           const endLx = playerUnit.x;
-          const endLy = getTerrainElevation(playerUnit.x, playerUnit.z) + 1.32;
+          const endLy =
+            npcCameraMode === 'hidden_forest_hollow'
+              ? HIDDEN_FOREST_ORIGIN_Y +
+                getHiddenForestWalkableY(playerUnit.x, playerUnit.z) +
+                1.32
+              : getTerrainElevation(playerUnit.x, playerUnit.z) + 1.32;
           const endLz = playerUnit.z;
 
           const startVx = planetPivotX + getPlanetShortestDelta(startLx, planetPivotX);
@@ -37889,20 +38724,24 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
                 Math.sin(timeSec * 5.7) * (shorelineFishingSync.isSurging ? 0.95 : 0.32)
               : 0;
 
-          const targetLogicalX = wrapPlanetCoord(
-            playerUnit.x + fwdX * castReach + rightX * fishSway,
-          );
-          const targetLogicalZ = wrapPlanetCoord(
-            playerUnit.z + fwdZ * castReach + rightZ * fishSway,
-          );
+          const isHiddenForestFish = npcCameraMode === 'hidden_forest_hollow';
+          const targetLogicalX = isHiddenForestFish
+            ? playerUnit.x + fwdX * castReach + rightX * fishSway
+            : wrapPlanetCoord(playerUnit.x + fwdX * castReach + rightX * fishSway);
+          const targetLogicalZ = isHiddenForestFish
+            ? playerUnit.z + fwdZ * castReach + rightZ * fishSway
+            : wrapPlanetCoord(playerUnit.z + fwdZ * castReach + rightZ * fishSway);
           const waveSample = evaluateShorelineWaveHeight(
             targetLogicalX,
             targetLogicalZ,
             timeSec,
             shorelineFishingSync.zoneId,
           );
-          const baseWaterY =
-            targetLogicalX < 90.0 ? -0.16 : EAST_WATER_SURFACE_Y;
+          const baseWaterY = isHiddenForestFish
+            ? HIDDEN_FOREST_ORIGIN_Y + HIDDEN_FOREST_WATER_SURFACE_Y
+            : targetLogicalX < 90.0
+              ? -0.16
+              : EAST_WATER_SURFACE_Y;
           const nibbleDip =
             shorelineFishingSync.nibblePulse > 0.01
               ? -0.058 *
@@ -38719,6 +39558,7 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
         (npcCameraMode === 'npc_merchant' && !activePairedSession) ||
         npcCameraMode === 'house_interior' ||
         (Boolean(activeCitizenPortraitNpc) && !activePairedSession) ||
+        (citySelfieCameraOpen && citySelfieHidePlayer) ||
         mountedTank
       ) {
         playerUnit.root.visible = false;
@@ -38812,7 +39652,10 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
         p.padSign.sprite.visible = false;
       }
 
-      if (renderer.shadowMap.enabled && !isFlatIndoorRoomMode) {
+      const enableDirShadowPass =
+        renderer.shadowMap.enabled &&
+        (!isFlatIndoorRoomMode || npcCameraMode === 'hidden_forest_hollow');
+      if (enableDirShadowPass) {
         const isAerialOverview =
           isFullMapOverview || (npcCameraMode === 'city_view' && cityViewTarget === 'kota');
 
@@ -38865,8 +39708,23 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
             activeFoliageShadowsEnabled = nextFoliageShadows;
             worldPropBatchManager.setTreeFoliageShadowsEnabled(nextFoliageShadows);
             centralPark.setCanopyShadowsEnabled(nextFoliageShadows);
+            setParkBirchShadowsEnabled(nextFoliageShadows);
             renderer.shadowMap.needsUpdate = true;
           }
+        }
+
+        if (
+          !isAerialOverview &&
+          !buildingViewMode &&
+          !skyshieldViewMode &&
+          !planeViewMode &&
+          !parkViewMode &&
+          npcCameraMode !== 'city_view'
+        ) {
+          syncDirShadowCameraEnvelope(
+            isSeatedOrPortraitHorizon ? 20 : d,
+            isSeatedOrPortraitHorizon ? 88 : 122,
+          );
         }
 
         // Snap directional light target to an exact integer texel stride (6 texels = ~0.21m)
@@ -38883,7 +39741,9 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
           prevSnappedShadowZ,
           frameTickCount,
           lastShadowUpdateFrame,
-          maxStationaryIntervalFrames: LIGHTING_HYGIENE_LIMITS.shadowUpdateMaxIntervalFrames,
+          maxStationaryIntervalFrames: isSeatedOrPortraitHorizon
+            ? LIGHTING_HYGIENE_LIMITS.portraitShadowUpdateMaxIntervalFrames
+            : LIGHTING_HYGIENE_LIMITS.shadowUpdateMaxIntervalFrames,
           smoothedFrameMs,
         });
 
@@ -38892,14 +39752,16 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
           prevSnappedShadowZ = shadowDecision.snappedLookZ;
           lastShadowUpdateFrame = frameTickCount;
           const sunOffsetMult = isFullMapOverview ? 4.8 : 1.0;
+          const shadowBaseOffsetY =
+            npcCameraMode === 'hidden_forest_hollow' ? HIDDEN_FOREST_ORIGIN_Y : 0;
           dirLight.position.set(
             shadowDecision.snappedLookX + blitzSunOffset.x * sunOffsetMult,
-            shadowDecision.snappedLookY + blitzSunOffset.y * sunOffsetMult,
+            shadowBaseOffsetY + shadowDecision.snappedLookY + blitzSunOffset.y * sunOffsetMult,
             shadowDecision.snappedLookZ + blitzSunOffset.z * sunOffsetMult,
           );
           dirLight.target.position.set(
             shadowDecision.snappedLookX,
-            shadowDecision.snappedLookY,
+            shadowBaseOffsetY + shadowDecision.snappedLookY,
             shadowDecision.snappedLookZ,
           );
           dirLight.updateMatrixWorld();
@@ -38913,7 +39775,7 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
         lastShadowUpdateFrame = -999;
       }
 
-      syncDirShadowUniforms(renderer.shadowMap.enabled && !isFlatIndoorRoomMode);
+      syncDirShadowUniforms(enableDirShadowPass);
 
       if (buildingViewMode) {
         const w = renderer.domElement.clientWidth || window.innerWidth;
@@ -39323,6 +40185,19 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
           clickToWalkIndicator3D.root.visible = false;
         }
 
+        if (citySelfieCameraOpen) {
+          characterSelectionRing.visible = false;
+          citizenJobWorldGroup.visible = false;
+          if (playerUnit?.nameplate?.sprite) {
+            playerUnit.nameplate.sprite.visible = false;
+          }
+          if (playerUnit) {
+            playerUnit.root.visible = !citySelfieHidePlayer;
+          }
+        } else if (!citizenJobWorldGroup.visible) {
+          citizenJobWorldGroup.visible = true;
+        }
+
         if (isFullMapOrtho) {
           debugOrthoCam.left = -RADAR_WORLD_HALF_EXTENT;
           debugOrthoCam.right = RADAR_WORLD_HALF_EXTENT;
@@ -39385,18 +40260,26 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
           window.dispatchEvent(new CustomEvent('character-deselected'));
           window.dispatchEvent(new CustomEvent('close-character-profile-modal'));
         } else if (npcCameraMode === 'none' && !citySelfieCameraOpen) {
-          const groundY = getTerrainElevation(rootPos.x, rootPos.z);
-          characterSelectionRing.position.set(rootPos.x, groundY + 0.04, rootPos.z);
+          const groundY = footRingTerrainConformer.sampleStandingGroundY(
+            rootPos.x,
+            rootPos.z,
+            now,
+          );
+          characterSelectionRing.position.set(rootPos.x, groundY, rootPos.z);
           characterSelectionRing.rotation.z += dt * 1.5;
           characterSelectionRing.visible = true;
+          footRingTerrainConformer.conformRingMesh({
+            ringMesh: characterSelectionRing,
+            centerX: rootPos.x,
+            centerZ: rootPos.z,
+            rootWorldY: groundY,
+            ringScale: 1.0,
+            spinLocalZ: characterSelectionRing.rotation.z,
+            clearanceY: 0.038,
+            nowMs: now,
+          });
         } else {
           characterSelectionRing.visible = false;
-        }
-      }
-      if (citySelfieCameraOpen) {
-        characterSelectionRing.visible = false;
-        if (playerUnit?.nameplate?.sprite) {
-          playerUnit.nameplate.sprite.visible = false;
         }
       }
 
@@ -39541,6 +40424,8 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
         realEstateCatalogPromptBtn.style.display = 'none';
         enterModelHousePromptBtn.style.display = 'none';
         enterGrandCasinoPromptBtn.style.display = 'none';
+        enterFishingClubPromptBtn.style.display = 'none';
+        exitHiddenForestPromptBtn.style.display = 'none';
         cafeStationPromptBtn.style.display = 'none';
         casinoStationPromptBtn.style.display = 'none';
         socialSpeechBubbleEl.style.display = 'none';
@@ -39887,6 +40772,53 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
           Math.sin(gcPulseNow * 3.6 + 1.5) * 0.065;
         grandCasinoDoorChevron.chevronArrow.rotation.y = gcPulseNow * 1.65 + 1.1;
       }
+
+      // Animate Secret West Hilltop Fishing Club Lodge Entrance Marker
+      const distToFishingClubDoor = getPlanetShortestDistance(
+        actorX,
+        actorZ,
+        FISHING_CLUB_LODGE_SPEC.doorX,
+        FISHING_CLUB_LODGE_SPEC.doorZ,
+      );
+      const showFishingClubDoorChevron =
+        worldModeRef.current !== 'warzone' &&
+        npcCameraMode === 'none' &&
+        distToFishingClubDoor <= 52;
+      const isNearFishingClubDoor =
+        showFishingClubDoorChevron &&
+        !isKioskModalOpenCanvas &&
+        distToFishingClubDoor <= FISHING_CLUB_LODGE_SPEC.interactRadiusM;
+      fishingClubDoorChevron.group.visible = showFishingClubDoorChevron;
+      if (showFishingClubDoorChevron) {
+        applyPlanetCurvatureToObject(
+          fishingClubDoorChevron.group,
+          FISHING_CLUB_LODGE_SPEC.doorX,
+          FISHING_CLUB_LODGE_SPEC.doorY + 2.55,
+          FISHING_CLUB_LODGE_SPEC.doorZ,
+          camFollowPos.x,
+          camFollowPos.z,
+          0,
+          PLANET_CURVATURE_STRENGTH,
+        );
+        const fcPulseNow = performance.now() * 0.001;
+        fishingClubDoorChevron.chevronArrow.scale.setScalar(
+          isNearFishingClubDoor ? 1.18 : 1.0,
+        );
+        fishingClubDoorChevron.chevronArrow.position.y =
+          Math.sin(fcPulseNow * 3.4 + 0.7) * 0.07;
+        fishingClubDoorChevron.chevronArrow.rotation.y = fcPulseNow * 1.6;
+      }
+
+      const distToHiddenForestExit =
+        npcCameraMode === 'hidden_forest_hollow'
+          ? Math.hypot(
+              actorX - HIDDEN_FOREST_EXIT_GATE.x,
+              actorZ - HIDDEN_FOREST_EXIT_GATE.z,
+            )
+          : 999;
+      const isNearHiddenForestExit =
+        npcCameraMode === 'hidden_forest_hollow' &&
+        distToHiddenForestExit <= HIDDEN_FOREST_EXIT_GATE.interactRadiusM;
 
 
       // Animate compact ring-less 3D triangles above Outdoor Base Plot Kiosks & City Transit Kiosks
@@ -40565,6 +41497,18 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
         enterGrandCasinoPromptBtn.style.display = 'none';
       }
 
+      if (!isAlreadySeatedOutdoors && isNearFishingClubDoor) {
+        claimBottomDock(enterFishingClubPromptBtn);
+      } else {
+        enterFishingClubPromptBtn.style.display = 'none';
+      }
+
+      if (isNearHiddenForestExit) {
+        claimBottomDock(exitHiddenForestPromptBtn);
+      } else {
+        exitHiddenForestPromptBtn.style.display = 'none';
+      }
+
       if (!isAlreadySeatedOutdoors && nearClaimedHouseDoorPos && !isKioskModalOpenCanvas) {
         claimBottomDock(enterHousePromptBtn);
       } else {
@@ -40964,6 +41908,7 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
       realEstateCatalogChevron.group.visible = false;
       modelHouseDoorChevron.group.visible = false;
       grandCasinoDoorChevron.group.visible = false;
+      fishingClubDoorChevron.group.visible = false;
       if (lobbyCafeNpc?.merchantChevron?.group) lobbyCafeNpc.merchantChevron.group.visible = false;
       if (beachHouseNpc?.merchantChevron?.group) beachHouseNpc.merchantChevron.group.visible = false;
       for (const { baseObj } of basePairs) {
@@ -41323,6 +42268,28 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
             });
           }
 
+          if (!playerUnit.isSitting && showFishingClubDoorChevron && distToFishingClubDoor <= 32) {
+            pushWorldPin(
+              FISHING_CLUB_LODGE_SPEC.doorX,
+              FISHING_CLUB_LODGE_SPEC.doorY + 2.4,
+              FISHING_CLUB_LODGE_SPEC.doorZ,
+              {
+                id: 'door_fishing_club',
+                inRange: isNearFishingClubDoor,
+                distance: distToFishingClubDoor,
+                priority: 42,
+                icon: 'door_enter',
+                label: 'Hidden Forest Hollow',
+                accent: 'emerald',
+                onTrigger: () => {
+                  window.dispatchEvent(
+                    new CustomEvent('buddy-action', { detail: 'enterHiddenForestHollow' }),
+                  );
+                },
+              },
+            );
+          }
+
 
           if (!playerUnit.isSitting && visibleHouseDoorBeaconPos) {
             const dHouseDoor = getPlanetShortestDistance(
@@ -41523,17 +42490,48 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
             const kaiY = scratchLiveObjPos.y + 3.45;
             const kaiZ = scratchLiveObjPos.z;
             const dKai = getPlanetShortestDistance(actorX, actorZ, kaiX, kaiZ);
-            if (dKai <= 20) {
+            const isKaiDeliveryPickup =
+              activeCitizenJobState.kind === 'express_delivery' &&
+              activeCitizenJobState.stage === 'pickup_from_sender' &&
+              activeCitizenJobState.senderCitizenId === 'npc_kai';
+            const isKaiDeliveryRecipient =
+              activeCitizenJobState.kind === 'express_delivery' &&
+              activeCitizenJobState.stage === 'deliver_to_recipient' &&
+              activeCitizenJobState.recipientCitizenId === 'npc_kai';
+            const isKaiDeliveryTarget = isKaiDeliveryPickup || isKaiDeliveryRecipient;
+            if (dKai <= (isKaiDeliveryTarget ? 26 : 20)) {
               pushCharacterHeadPin(beachHouseNpc.npcRig, kaiX, kaiY, kaiZ, {
                 id: 'npc_merchant_kai',
-                inRange: dKai <= 3.85,
+                inRange: dKai <= (isKaiDeliveryTarget ? Math.max(3.85, EXPRESS_DELIVERY_HANDOFF_RADIUS_M) : 3.85),
                 distance: dKai,
-                priority: 50,
-                icon: 'merchant',
-                label: 'Kai',
-                accent: 'amber',
+                priority: isKaiDeliveryTarget ? 72 : 50,
+                icon: isKaiDeliveryTarget ? 'delivery_pinpoint' : 'merchant',
+                label: isKaiDeliveryPickup
+                  ? 'Pick Up Order · Kai'
+                  : isKaiDeliveryRecipient
+                    ? 'Deliver Order · Kai'
+                    : 'Kai',
+                accent: isKaiDeliveryTarget ? 'rose' : 'amber',
                 allowClickTrigger: true,
                 onTrigger: () => {
+                  if (isKaiDeliveryTarget) {
+                    soundEngine.playPickup();
+                    spawnBurstParticles(kaiX, 1.5, kaiZ, 20);
+                    window.dispatchEvent(
+                      new CustomEvent<CitizenJobActionDetail>(CITIZEN_JOB_ACTION_EVENT, {
+                        detail: isKaiDeliveryPickup
+                          ? {
+                              type: 'pickup_express_delivery',
+                              senderCitizenId: 'npc_kai',
+                            }
+                          : {
+                              type: 'complete_express_delivery',
+                              recipientCitizenId: 'npc_kai',
+                            },
+                      }),
+                    );
+                    return;
+                  }
                   selectCharacterFromRadialPin(
                     {
                       id: 'npc_kai',
@@ -41558,25 +42556,63 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
             const npc = cityAmbientNpcs[ci];
             if (!npc.root.visible) continue;
             const isNadiaMerchant = npc.preset.id === 'city_plaza_nadia';
+            const isNpcDeliveryPickup =
+              activeCitizenJobState.kind === 'express_delivery' &&
+              activeCitizenJobState.stage === 'pickup_from_sender' &&
+              activeCitizenJobState.senderCitizenId === npc.preset.id;
+            const isNpcDeliveryRecipient =
+              activeCitizenJobState.kind === 'express_delivery' &&
+              activeCitizenJobState.stage === 'deliver_to_recipient' &&
+              activeCitizenJobState.recipientCitizenId === npc.preset.id;
+            const isNpcDeliveryTarget = isNpcDeliveryPickup || isNpcDeliveryRecipient;
             const dNpc = getPlanetShortestDistance(actorX, actorZ, npc.x, npc.z);
-            if (dNpc > (isNadiaMerchant ? 20 : 14)) continue;
+            const maxVisibleDist = isNpcDeliveryTarget ? 26 : isNadiaMerchant ? 20 : 14;
+            if (dNpc > maxVisibleDist) continue;
             const ny = getTerrainElevation(npc.x, npc.z) + (npc.isSitting ? 2.38 : 3.45);
             const citizenPinId = isNadiaMerchant
               ? 'npc_merchant_nadia'
               : `npc_citizen_${npc.preset.id}`;
             pushCharacterHeadPin(npc.rig, npc.x, ny, npc.z, {
               id: citizenPinId,
-              inRange: dNpc <= 3.85,
+              inRange:
+                dNpc <=
+                (isNpcDeliveryTarget ? Math.max(3.85, EXPRESS_DELIVERY_HANDOFF_RADIUS_M) : 3.85),
               distance: dNpc,
-              priority: isNadiaMerchant ? 50 : 48,
-              icon: isNadiaMerchant ? 'merchant' : 'npc',
-              label: npc.preset.displayName,
-              accent: 'amber',
+              priority: isNpcDeliveryTarget ? 72 : isNadiaMerchant ? 50 : 48,
+              icon: isNpcDeliveryTarget
+                ? 'delivery_pinpoint'
+                : isNadiaMerchant
+                  ? 'merchant'
+                  : 'npc',
+              label: isNpcDeliveryPickup
+                ? `Pick Up Order · ${npc.preset.displayName}`
+                : isNpcDeliveryRecipient
+                  ? `Deliver Order · ${npc.preset.displayName}`
+                  : npc.preset.displayName,
+              accent: isNpcDeliveryTarget ? 'rose' : 'amber',
               allowClickTrigger: true,
               onHoldStart: () => {
                 requestNpcAttentionPause(npc.preset.id);
               },
               onTrigger: () => {
+                if (isNpcDeliveryTarget && activeCitizenJobState.kind === 'express_delivery') {
+                  soundEngine.playPickup();
+                  spawnBurstParticles(npc.x, 1.5, npc.z, 20);
+                  window.dispatchEvent(
+                    new CustomEvent<CitizenJobActionDetail>(CITIZEN_JOB_ACTION_EVENT, {
+                      detail: isNpcDeliveryPickup
+                        ? {
+                            type: 'pickup_express_delivery',
+                            senderCitizenId: activeCitizenJobState.senderCitizenId,
+                          }
+                        : {
+                            type: 'complete_express_delivery',
+                            recipientCitizenId: activeCitizenJobState.recipientCitizenId,
+                          },
+                    }),
+                  );
+                  return;
+                }
                 selectCharacterFromRadialPin(
                   {
                     id: npc.preset.id,
@@ -41743,81 +42779,7 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
               recycleBinBeaconMesh.visible = false;
             }
           } else if (activeCitizenJobState.kind === 'express_delivery') {
-            const isPickupStage = activeCitizenJobState.stage === 'pickup_from_sender';
-            const targetCid = isPickupStage
-              ? activeCitizenJobState.senderCitizenId
-              : activeCitizenJobState.recipientCitizenId;
-            const targetName = isPickupStage
-              ? activeCitizenJobState.senderName
-              : activeCitizenJobState.recipientName;
-            let targetPos: { x: number; y: number; z: number; isSitting: boolean } | null = null;
-            if (targetCid === 'npc_kai' && beachHouseNpc?.npcGrp) {
-              beachHouseNpc.npcGrp.getWorldPosition(scratchLiveObjPos);
-              targetPos = {
-                x: scratchLiveObjPos.x,
-                y: scratchLiveObjPos.y,
-                z: scratchLiveObjPos.z,
-                isSitting: false,
-              };
-            } else if (!(targetCid === 'citizen_tari' && tariInsideCafe)) {
-              const targetNpc = cityAmbientNpcs.find((n) => n.preset.id === targetCid);
-              if (targetNpc) {
-                targetPos = {
-                  x: targetNpc.x,
-                  y: getTerrainElevation(targetNpc.x, targetNpc.z),
-                  z: targetNpc.z,
-                  isSitting: targetNpc.isSitting,
-                };
-              }
-            }
-            if (targetPos) {
-              deliveryTargetMarkerMesh.visible = true;
-              deliveryTargetMarkerMesh.position.set(
-                targetPos.x,
-                targetPos.y + (targetPos.isSitting ? 2.15 : 2.55) + Math.sin(jobAnimTimeSec * 3.2) * 0.08,
-                targetPos.z,
-              );
-              deliveryTargetMarkerMesh.rotation.y = jobAnimTimeSec * 1.9;
-              const dNpc = getPlanetShortestDistance(actorX, actorZ, targetPos.x, targetPos.z);
-              if (dNpc <= EXPRESS_DELIVERY_HANDOFF_RADIUS_M + 1.5) {
-                pushWorldPin(
-                  targetPos.x,
-                  targetPos.y + (targetPos.isSitting ? 2.15 : 2.55),
-                  targetPos.z,
-                  {
-                    id: `express_delivery_${isPickupStage ? 'pickup' : 'deliver'}_${targetCid}`,
-                    inRange: dNpc <= EXPRESS_DELIVERY_HANDOFF_RADIUS_M,
-                    distance: Math.max(0.1, dNpc - 0.35),
-                    priority: 68,
-                    icon: 'work_shift',
-                    label: isPickupStage
-                      ? `Pick Up Order from ${targetName}`
-                      : `Deliver to ${targetName}`,
-                    accent: 'sky',
-                    allowClickTrigger: true,
-                    onTrigger: () => {
-                      soundEngine.playPickup();
-                      spawnBurstParticles(targetPos.x, 1.5, targetPos.z, 20);
-                      window.dispatchEvent(
-                        new CustomEvent<CitizenJobActionDetail>(CITIZEN_JOB_ACTION_EVENT, {
-                          detail: isPickupStage
-                            ? {
-                                type: 'pickup_express_delivery',
-                                senderCitizenId: targetCid,
-                              }
-                            : {
-                                type: 'complete_express_delivery',
-                                recipientCitizenId: targetCid,
-                              },
-                        }),
-                      );
-                    },
-                  },
-                );
-              }
-            } else {
-              deliveryTargetMarkerMesh.visible = false;
-            }
+            deliveryTargetMarkerMesh.visible = false;
           } else if (activeCitizenJobState.kind !== 'none') {
             const pulseBob = Math.sin(jobAnimTimeSec * 3.4) * 0.1;
             for (const entry of activeDistrictJobSpotMeshes.values()) {
@@ -42307,46 +43269,15 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
           // Cafe Mira NPC (cleanly above head top, standing or sitting together)
           if (cafeMiraNpcRoot?.visible && !cafeWorkShiftActive) {
             const dMira = Math.hypot(playerUnit.x - cafeMiraX, playerUnit.z - cafeMiraZ);
-            if (activeCitizenJobState.kind === 'express_delivery') {
-              const isPickupStage = activeCitizenJobState.stage === 'pickup_from_sender';
-              const targetCid = isPickupStage
-                ? activeCitizenJobState.senderCitizenId
-                : activeCitizenJobState.recipientCitizenId;
-              if (targetCid === 'citizen_tari' && dMira <= EXPRESS_DELIVERY_HANDOFF_RADIUS_M + 1.0) {
-                pushWorldPin(
-                  cafeMiraX,
-                  CAFE_ORIGIN_Y + (cafeMiraIsSitting ? 1.95 : 2.5),
-                  cafeMiraZ,
-                  {
-                    id: `express_delivery_cafe_tari_${isPickupStage ? 'pickup' : 'deliver'}`,
-                    inRange: dMira <= EXPRESS_DELIVERY_HANDOFF_RADIUS_M,
-                    distance: Math.max(0.1, dMira - 0.35),
-                    priority: 68,
-                    icon: 'work_shift',
-                    label: isPickupStage ? 'Pick Up Order from Tari' : 'Deliver to Tari',
-                    accent: 'sky',
-                    allowClickTrigger: true,
-                    onTrigger: () => {
-                      soundEngine.playPickup();
-                      window.dispatchEvent(
-                        new CustomEvent<CitizenJobActionDetail>(CITIZEN_JOB_ACTION_EVENT, {
-                          detail: isPickupStage
-                            ? {
-                                type: 'pickup_express_delivery',
-                                senderCitizenId: 'citizen_tari',
-                              }
-                            : {
-                                type: 'complete_express_delivery',
-                                recipientCitizenId: 'citizen_tari',
-                              },
-                        }),
-                      );
-                    },
-                  },
-                  true,
-                );
-              }
-            }
+            const isCafeTariPickup =
+              activeCitizenJobState.kind === 'express_delivery' &&
+              activeCitizenJobState.stage === 'pickup_from_sender' &&
+              activeCitizenJobState.senderCitizenId === 'citizen_tari';
+            const isCafeTariRecipient =
+              activeCitizenJobState.kind === 'express_delivery' &&
+              activeCitizenJobState.stage === 'deliver_to_recipient' &&
+              activeCitizenJobState.recipientCitizenId === 'citizen_tari';
+            const isCafeTariDeliveryTarget = isCafeTariPickup || isCafeTariRecipient;
             pushCharacterHeadPin(
               cafeMiraRig,
               cafeMiraX,
@@ -42354,17 +43285,42 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
               cafeMiraZ,
               {
                 id: 'npc_cafe_tari',
-                inRange: dMira <= 2.75,
+                inRange:
+                  dMira <=
+                  (isCafeTariDeliveryTarget
+                    ? Math.max(2.75, EXPRESS_DELIVERY_HANDOFF_RADIUS_M)
+                    : 2.75),
                 distance: dMira,
-                priority: 48,
-                icon: 'npc',
-                label: 'Tari',
-                accent: 'amber',
+                priority: isCafeTariDeliveryTarget ? 72 : 48,
+                icon: isCafeTariDeliveryTarget ? 'delivery_pinpoint' : 'npc',
+                label: isCafeTariPickup
+                  ? 'Pick Up Order · Tari'
+                  : isCafeTariRecipient
+                    ? 'Deliver Order · Tari'
+                    : 'Tari',
+                accent: isCafeTariDeliveryTarget ? 'rose' : 'amber',
                 allowClickTrigger: true,
                 onHoldStart: () => {
                   requestNpcAttentionPause('citizen_tari');
                 },
                 onTrigger: () => {
+                  if (isCafeTariDeliveryTarget) {
+                    soundEngine.playPickup();
+                    window.dispatchEvent(
+                      new CustomEvent<CitizenJobActionDetail>(CITIZEN_JOB_ACTION_EVENT, {
+                        detail: isCafeTariPickup
+                          ? {
+                              type: 'pickup_express_delivery',
+                              senderCitizenId: 'citizen_tari',
+                            }
+                          : {
+                              type: 'complete_express_delivery',
+                              recipientCitizenId: 'citizen_tari',
+                            },
+                      }),
+                    );
+                    return;
+                  }
                   selectCharacterFromRadialPin(
                     {
                       id: 'citizen_tari',
@@ -42637,6 +43593,33 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
               );
             }
           }
+        } else if (npcCameraMode === 'hidden_forest_hollow') {
+          if (distToHiddenForestExit <= 24) {
+            const gateY =
+              HIDDEN_FOREST_ORIGIN_Y +
+              getHiddenForestWalkableY(HIDDEN_FOREST_EXIT_GATE.x, HIDDEN_FOREST_EXIT_GATE.z) +
+              2.6;
+            pushWorldPin(
+              HIDDEN_FOREST_EXIT_GATE.x,
+              gateY,
+              HIDDEN_FOREST_EXIT_GATE.z,
+              {
+                id: 'hidden_forest_exit_gate',
+                inRange: isNearHiddenForestExit,
+                distance: distToHiddenForestExit,
+                priority: 46,
+                icon: 'door_exit',
+                label: 'Return to Fishing Club',
+                accent: 'emerald',
+                onTrigger: () => {
+                  window.dispatchEvent(
+                    new CustomEvent('buddy-action', { detail: 'exitHiddenForestHollow' }),
+                  );
+                },
+              },
+              true,
+            );
+          }
         } else if (npcCameraMode === 'house_visit') {
           // =====================================================================
           // H. PRIVATE HOUSE VISIT PINS (Exit Door + Beds)
@@ -42781,16 +43764,16 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
             actorX - WEST_PLAZA_HERO_CUBES_LAYOUT.worldX,
             actorZ - WEST_PLAZA_HERO_CUBES_LAYOUT.worldZ,
           );
-          if (dCubes <= 30.0) {
+          if (dCubes <= WEST_PLAZA_HERO_CUBES_LAYOUT.beaconMaxDistM) {
             pushWorldPin(
               WEST_PLAZA_HERO_CUBES_LAYOUT.worldX,
               WEST_PLAZA_HERO_CUBES_LAYOUT.worldY + 2.95,
               WEST_PLAZA_HERO_CUBES_LAYOUT.worldZ,
               {
                 id: 'west_plaza_hero_cubes',
-                inRange: dCubes <= 11.0,
+                inRange: dCubes <= WEST_PLAZA_HERO_CUBES_LAYOUT.triggerRadiusM,
                 distance: dCubes,
-                priority: 76,
+                priority: 42,
                 icon: 'hero_cubes',
                 label: 'CoinGecko × Solana',
                 accent: 'emerald',
@@ -42807,26 +43790,26 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
             );
           }
 
-          // Smart dual-anchor pin for CoinGecko RWA Pavilion (N-01): snaps to whichever entrance is closer (West Ave or South Promenade)
-          const dCgWest = Math.hypot(
-            actorX - FLAGSHIP_PAVILIONS_LAYOUT.coingeckoLot.entrancePinWorldX,
-            actorZ - FLAGSHIP_PAVILIONS_LAYOUT.coingeckoLot.entrancePinWorldZ,
-          );
-          const cgSouthX = -36.2;
-          const cgSouthZ = -61.4;
+          // Smart dual-anchor entrance pin for CoinGecko RWA Pavilion (N-01):
+          // snaps directly to whichever real double-glass entrance door is closer (West Ave mat or South Promenade door)
+          const cgWestX = FLAGSHIP_PAVILIONS_LAYOUT.coingeckoLot.entrancePinWorldX;
+          const cgWestZ = FLAGSHIP_PAVILIONS_LAYOUT.coingeckoLot.entrancePinWorldZ;
+          const cgSouthX = FLAGSHIP_PAVILIONS_LAYOUT.coingeckoLot.southEntrancePinWorldX;
+          const cgSouthZ = FLAGSHIP_PAVILIONS_LAYOUT.coingeckoLot.southEntrancePinWorldZ;
+          const dCgWest = Math.hypot(actorX - cgWestX, actorZ - cgWestZ);
           const dCgSouth = Math.hypot(actorX - cgSouthX, actorZ - cgSouthZ);
           const useCgSouth = dCgSouth < dCgWest;
           const dCgPav = useCgSouth ? dCgSouth : dCgWest;
-          if (dCgPav <= 38.0) {
+          if (dCgPav <= FLAGSHIP_PAVILIONS_LAYOUT.entranceBeaconMaxDistM) {
             pushWorldPin(
-              useCgSouth ? cgSouthX : FLAGSHIP_PAVILIONS_LAYOUT.coingeckoLot.entrancePinWorldX,
+              useCgSouth ? cgSouthX : cgWestX,
               FLAGSHIP_PAVILIONS_LAYOUT.coingeckoLot.entrancePinWorldY,
-              useCgSouth ? cgSouthZ : FLAGSHIP_PAVILIONS_LAYOUT.coingeckoLot.entrancePinWorldZ,
+              useCgSouth ? cgSouthZ : cgWestZ,
               {
                 id: 'flagship_coingecko_rwa',
-                inRange: dCgPav <= 13.5,
+                inRange: dCgPav <= FLAGSHIP_PAVILIONS_LAYOUT.entranceTriggerRadiusM,
                 distance: dCgPav,
-                priority: 72,
+                priority: 40,
                 icon: 'flagship_rwa',
                 label: 'CoinGecko RWA Pavilion',
                 accent: 'emerald',
@@ -42843,26 +43826,39 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
             );
           }
 
-          // Smart dual-anchor pin for Solana Flagship Store (N-02): snaps to whichever entrance is closer (Central Ave or South Promenade)
-          const dSolEast = Math.hypot(
-            actorX - FLAGSHIP_PAVILIONS_LAYOUT.solanaLot.entrancePinWorldX,
-            actorZ - FLAGSHIP_PAVILIONS_LAYOUT.solanaLot.entrancePinWorldZ,
-          );
-          const solSouthX = -23.8;
-          const solSouthZ = -61.4;
+          // Smart doorway-anchored pin for Solana Flagship Store (N-02):
+          // snaps directly to whichever real entrance door is closer (Central Ave mat, South doorway, or North double entrance)
+          const solEastX = FLAGSHIP_PAVILIONS_LAYOUT.solanaLot.entrancePinWorldX;
+          const solEastZ = FLAGSHIP_PAVILIONS_LAYOUT.solanaLot.entrancePinWorldZ;
+          const solSouthX = FLAGSHIP_PAVILIONS_LAYOUT.solanaLot.southEntrancePinWorldX;
+          const solSouthZ = FLAGSHIP_PAVILIONS_LAYOUT.solanaLot.southEntrancePinWorldZ;
+          const solNorthX = FLAGSHIP_PAVILIONS_LAYOUT.solanaLot.northEntrancePinWorldX;
+          const solNorthZ = FLAGSHIP_PAVILIONS_LAYOUT.solanaLot.northEntrancePinWorldZ;
+          let solPinX: number = solEastX;
+          let solPinZ: number = solEastZ;
+          let dSolPav = Math.hypot(actorX - solEastX, actorZ - solEastZ);
           const dSolSouth = Math.hypot(actorX - solSouthX, actorZ - solSouthZ);
-          const useSolSouth = dSolSouth < dSolEast;
-          const dSolPav = useSolSouth ? dSolSouth : dSolEast;
-          if (dSolPav <= 38.0) {
+          if (dSolSouth < dSolPav) {
+            dSolPav = dSolSouth;
+            solPinX = solSouthX;
+            solPinZ = solSouthZ;
+          }
+          const dSolNorth = Math.hypot(actorX - solNorthX, actorZ - solNorthZ);
+          if (dSolNorth < dSolPav) {
+            dSolPav = dSolNorth;
+            solPinX = solNorthX;
+            solPinZ = solNorthZ;
+          }
+          if (dSolPav <= FLAGSHIP_PAVILIONS_LAYOUT.entranceBeaconMaxDistM) {
             pushWorldPin(
-              useSolSouth ? solSouthX : FLAGSHIP_PAVILIONS_LAYOUT.solanaLot.entrancePinWorldX,
+              solPinX,
               FLAGSHIP_PAVILIONS_LAYOUT.solanaLot.entrancePinWorldY,
-              useSolSouth ? solSouthZ : FLAGSHIP_PAVILIONS_LAYOUT.solanaLot.entrancePinWorldZ,
+              solPinZ,
               {
                 id: 'flagship_solana_store',
-                inRange: dSolPav <= 13.5,
+                inRange: dSolPav <= FLAGSHIP_PAVILIONS_LAYOUT.entranceTriggerRadiusM,
                 distance: dSolPav,
-                priority: 72,
+                priority: 40,
                 icon: 'flagship_solana',
                 label: 'Solana Flagship Store',
                 accent: 'violet',
@@ -43674,6 +44670,7 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
       const prevRealEstateCatalogChevVis = realEstateCatalogChevron.group.visible;
       const prevModelHouseDoorChevVis = modelHouseDoorChevron.group.visible;
       const prevGrandCasinoDoorChevVis = grandCasinoDoorChevron.group.visible;
+      const prevFishingClubDoorChevVis = fishingClubDoorChevron.group.visible;
       const prevHouseExitPadVis = houseInteriorExitDoorPad.group.visible;
       const prevHanaGrpVis = Boolean(lobbyCafeNpc?.npcGrp?.visible);
       const prevHanaExclVis = Boolean(lobbyCafeNpc?.exclamationGroup?.visible);
@@ -43756,6 +44753,7 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
       realEstateCatalogChevron.group.visible = false;
       modelHouseDoorChevron.group.visible = false;
       grandCasinoDoorChevron.group.visible = false;
+      fishingClubDoorChevron.group.visible = false;
       houseInteriorExitDoorPad.group.visible = false;
       lobbySeatCoinMeshes.forEach((m) => {
         m.coinRoot.visible = false;
@@ -44110,6 +45108,7 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
         realEstateCatalogChevron.group.visible = prevRealEstateCatalogChevVis;
         modelHouseDoorChevron.group.visible = prevModelHouseDoorChevVis;
         grandCasinoDoorChevron.group.visible = prevGrandCasinoDoorChevVis;
+        fishingClubDoorChevron.group.visible = prevFishingClubDoorChevVis;
         houseInteriorExitDoorPad.group.visible = prevHouseExitPadVis;
         if (lobbyCafeNpc?.npcGrp) {
           lobbyCafeNpc.npcGrp.visible = prevHanaGrpVis;
@@ -44163,14 +45162,28 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
         ev as CustomEvent<{
           isOpen?: boolean;
           distanceScale?: number;
+          hidePlayerAvatar?: boolean;
           resetOrbit?: boolean;
           turnPlayerDeltaRad?: number;
         }>
       ).detail;
       if (!detail) return;
+      if (typeof detail.hidePlayerAvatar === 'boolean') {
+        citySelfieHidePlayer = detail.hidePlayerAvatar;
+        if (!citySelfieHidePlayer && playerUnit) {
+          playerUnit.root.visible = true;
+        }
+      }
       if (typeof detail.isOpen === 'boolean') {
         const wasOpen = citySelfieCameraOpen;
         citySelfieCameraOpen = detail.isOpen;
+        if (!detail.isOpen) {
+          citySelfieHidePlayer = false;
+          citizenJobWorldGroup.visible = true;
+          if (playerUnit) {
+            playerUnit.root.visible = true;
+          }
+        }
         if (detail.isOpen && !wasOpen) {
           if (typeof detail.distanceScale === 'number' && Number.isFinite(detail.distanceScale)) {
             citySelfieDesiredDistScale = detail.distanceScale;
@@ -44835,6 +45848,33 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
         window.dispatchEvent(new CustomEvent('exit-house-interior-ui'));
         return;
       }
+      if (cmd.type === 'teleport_to_coord' && playerUnit) {
+        if (
+          npcCameraMode === 'cafe_interior' ||
+          npcCameraMode === 'casino_interior' ||
+          npcCameraMode === 'house_interior' ||
+          npcCameraMode === 'house_visit'
+        ) {
+          npcCameraMode = 'none';
+        }
+        const standOffset = typeof cmd.standOffsetM === 'number' && Number.isFinite(cmd.standOffsetM)
+          ? Math.max(0, cmd.standOffsetM)
+          : 2.0;
+        const dx = cmd.x - playerUnit.x;
+        const dz = cmd.z - playerUnit.z;
+        const dist = Math.hypot(dx, dz);
+        const dirX = dist > 0.25 ? dx / dist : 0.707;
+        const dirZ = dist > 0.25 ? dz / dist : -0.707;
+        const px = wrapPlanetCoord(cmd.x - dirX * standOffset);
+        const pz = wrapPlanetCoord(cmd.z - dirZ * standOffset);
+        playerUnit.x = px;
+        playerUnit.z = pz;
+        playerUnit.vx = 0;
+        playerUnit.vz = 0;
+        playerUnit.yaw = Math.atan2(-(cmd.z - pz), cmd.x - px);
+        clickToWalkState.active = false;
+        return;
+      }
       if (cmd.type === 'teleport_to_lot' && playerUnit) {
         const pose = computeQaLotTeleportPose(cmd.lotId);
         if (pose) {
@@ -45114,8 +46154,11 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
       curvedPlanetEnv.dispose();
       underwaterEcology.dispose();
       centralPark.dispose();
+      parkBirchProto?.dispose();
+      parkBirchProto = null;
       cafeInterior?.dispose();
       casinoInterior?.dispose();
+      hiddenForestHollow?.dispose();
       cityTram.dispose();
       cityLightingAndTraffic.dispose();
       blitzGrassSystem.dispose();

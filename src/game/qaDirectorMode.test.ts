@@ -7,11 +7,16 @@ import {
 } from './npcClosenessEngine';
 import {
   QA_CLOSENESS_PRESETS,
+  QA_JOB_MINIGAME_LABELS,
+  advanceQaCitizenJobOneStep,
   applyQaClosenessPreset,
+  applyQaDailyMissionMutation,
   applyQaShopBillboardPreset,
   applyQaShopLotStateMutation,
   applyQaShopPlaceBuilding,
   buildQaNpcClosenessDiagnostic,
+  buildQaPreviewMinigameSession,
+  cloneDailyMissionsState,
   cloneLotRentalStore,
   cloneNpcClosenessStore,
   computeQaLotTeleportPose,
@@ -20,6 +25,7 @@ import {
   generateQaBillboardTestDataUrl,
   isQaDirectorAvailable,
   resolveQaEffectiveIds,
+  resolveQaNextJobObjectiveTarget,
   simulateQaAbsenceDecay,
 } from './qaDirectorMode';
 import {
@@ -36,6 +42,22 @@ import {
   stepCityAmbientNpcSchedule,
   type CityAmbientNpcPreset,
 } from './cerriaRules';
+import {
+  startBoutiqueInventoryRunnerJob,
+  startCityPhotojournalistJob,
+  startEcoCleanupJob,
+  startExpressDeliveryJob,
+  startHarborSeafoodSupplyJob,
+  startParkBotanistJob,
+  startResidenceInspectorJob,
+  startScooterRedistributionJob,
+} from './cerriaCitizenJobs';
+import {
+  CITY_MILESTONE_MISSIONS,
+  REPEATABLE_DAILY_MISSIONS,
+  createInitialDailyMissionsState,
+  summarizeDailyMissions,
+} from './cerriaDailyMissions';
 
 test('QA Director availability flag respects explicit override and initial state matches dev gate', () => {
   assert.equal(isQaDirectorAvailable(true), true);
@@ -342,3 +364,152 @@ test('Shop Building QA placement, lease lifecycle simulation, and billboard UV p
     ),
   );
 });
+
+test('applyQaDailyMissionMutation handles single-mission and batch QA overrides non-destructively', () => {
+  const realState = createInitialDailyMissionsState('2026-12-07');
+  const snapshot = cloneDailyMissionsState(realState);
+
+  const oneReady = applyQaDailyMissionMutation(
+    realState,
+    { type: 'complete_one', missionId: 'go_fishing' },
+    '2026-12-07',
+    '2026-12-07T12:00:00.000Z',
+  );
+  // Real state must stay untouched
+  assert.equal(realState.missions.go_fishing.progress, 0);
+  assert.equal(snapshot.missions.go_fishing.progress, 0);
+  assert.equal(oneReady.missions.go_fishing.progress, 1);
+  assert.equal(oneReady.missions.go_fishing.claimed, false);
+
+  const allDaily = applyQaDailyMissionMutation(oneReady, { type: 'complete_all_daily' }, '2026-12-07');
+  const dailySummary = summarizeDailyMissions(allDaily);
+  assert.equal(dailySummary.dailyCompletedCount, REPEATABLE_DAILY_MISSIONS.length);
+  assert.equal(dailySummary.dailyClaimableCount, REPEATABLE_DAILY_MISSIONS.length);
+  assert.equal(dailySummary.bonusReady, true);
+
+  const milestoneAlso = applyQaDailyMissionMutation(
+    allDaily,
+    { type: 'complete_one', missionId: 'buy_house' },
+    '2026-12-07',
+  );
+  assert.equal(milestoneAlso.missions.buy_house.progress, 1);
+
+  // Reset only daily missions preserves milestone
+  const resetDaily = applyQaDailyMissionMutation(milestoneAlso, { type: 'reset_all_daily' }, '2026-12-07');
+  assert.equal(summarizeDailyMissions(resetDaily).dailyCompletedCount, 0);
+  assert.equal(resetDaily.missions.buy_house.progress, 1);
+
+  // Reset one daily mission works individually
+  const resetOne = applyQaDailyMissionMutation(
+    allDaily,
+    { type: 'reset_one', missionId: 'meet_hana' },
+    '2026-12-07',
+  );
+  assert.equal(resetOne.missions.meet_hana.progress, 0);
+  assert.equal(resetOne.missions.meet_kai.progress, 1);
+
+  // Reset all clears both daily and milestones
+  const resetAll = applyQaDailyMissionMutation(milestoneAlso, { type: 'reset_all' }, '2026-12-07');
+  for (const m of [...REPEATABLE_DAILY_MISSIONS, ...CITY_MILESTONE_MISSIONS]) {
+    assert.equal(resetAll.missions[m.id].progress, 0);
+  }
+});
+
+test('resolveQaNextJobObjectiveTarget and advanceQaCitizenJobOneStep progress cleanly across all 8 field jobs', () => {
+  const now = 1_760_000_000_000;
+  assert.equal(resolveQaNextJobObjectiveTarget({ kind: 'none' }, 0, 0), null);
+
+  // 1. Eco Cleanup: 5 spots -> Recycle Bin -> open eco_waste_sorting
+  let eco = startEcoCleanupJob(now, 1);
+  for (let i = 0; i < 5; i++) {
+    const tgt = resolveQaNextJobObjectiveTarget(eco, 0, 0);
+    assert.equal(tgt?.kind, 'coord');
+    const step = advanceQaCitizenJobOneStep(eco, now);
+    eco = step.nextState as typeof eco;
+  }
+  assert.equal(eco.stage, 'ready_to_recycle');
+  const binTgt = resolveQaNextJobObjectiveTarget(eco, -90, 20);
+  assert.equal(binTgt?.kind, 'coord');
+  const ecoMinigameStep = advanceQaCitizenJobOneStep(eco, now);
+  assert.equal(ecoMinigameStep.openMinigameKind, 'eco_waste_sorting');
+
+  // 2. Express Delivery: pickup_from_sender -> deliver_to_recipient -> complete
+  const delivery = startExpressDeliveryJob(now, 'citizen_mira');
+  const pickupTgt = resolveQaNextJobObjectiveTarget(delivery, 0, 0);
+  assert.deepEqual(
+    pickupTgt?.kind === 'npc' ? pickupTgt.npcId : null,
+    delivery.senderNpcId,
+  );
+  const deliverStep = advanceQaCitizenJobOneStep(delivery, now);
+  const deliverTgt = resolveQaNextJobObjectiveTarget(deliverStep.nextState, 0, 0);
+  assert.deepEqual(
+    deliverTgt?.kind === 'npc' ? deliverTgt.npcId : null,
+    delivery.recipientNpcId,
+  );
+  const finishDelivery = advanceQaCitizenJobOneStep(deliverStep.nextState, now);
+  assert.equal(finishDelivery.completedJobKind, 'express_delivery');
+
+  // 3. Harbor Seafood Supply: 3 gathers -> delivering -> completed
+  let harbor = startHarborSeafoodSupplyJob(now, 2);
+  for (let i = 0; i < 3; i++) {
+    assert.equal(resolveQaNextJobObjectiveTarget(harbor, 0, 0)?.kind, 'coord');
+    harbor = advanceQaCitizenJobOneStep(harbor, now).nextState as typeof harbor;
+  }
+  assert.equal(harbor.stage, 'delivering');
+  assert.equal(advanceQaCitizenJobOneStep(harbor, now).completedJobKind, 'harbor_seafood_supply');
+
+  // 4. City Photojournalist: 3 landmarks -> completed
+  let photo = startCityPhotojournalistJob(now, 3);
+  for (let i = 0; i < 2; i++) {
+    assert.equal(resolveQaNextJobObjectiveTarget(photo, 0, 0)?.kind, 'coord');
+    const s = advanceQaCitizenJobOneStep(photo, now);
+    assert.equal(s.completedJobKind, undefined);
+    photo = s.nextState as typeof photo;
+  }
+  assert.equal(advanceQaCitizenJobOneStep(photo, now).completedJobKind, 'city_photojournalist');
+
+  // 5. Park Botanist: 4 spots -> completed
+  let botanist = startParkBotanistJob(now, 4);
+  for (let i = 0; i < 3; i++) {
+    assert.equal(resolveQaNextJobObjectiveTarget(botanist, 0, 0)?.kind, 'coord');
+    botanist = advanceQaCitizenJobOneStep(botanist, now).nextState as typeof botanist;
+  }
+  assert.equal(advanceQaCitizenJobOneStep(botanist, now).completedJobKind, 'park_botanist');
+
+  // 6. Scooter Redistribution: 3 retrievals -> returning_to_hub -> open scooter_tuneup
+  let scooter = startScooterRedistributionJob(now, 5);
+  for (let i = 0; i < 3; i++) {
+    assert.equal(resolveQaNextJobObjectiveTarget(scooter, 0, 0)?.kind, 'coord');
+    scooter = advanceQaCitizenJobOneStep(scooter, now).nextState as typeof scooter;
+  }
+  assert.equal(scooter.stage, 'returning_to_hub');
+  assert.equal(advanceQaCitizenJobOneStep(scooter, now).openMinigameKind, 'scooter_tuneup');
+
+  // 7. Boutique Inventory Runner: 4 stops -> report_to_boutique -> open boutique_style_match
+  let boutique = startBoutiqueInventoryRunnerJob(now, 6);
+  for (let i = 0; i < 4; i++) {
+    assert.equal(resolveQaNextJobObjectiveTarget(boutique, 0, 0)?.kind, 'coord');
+    boutique = advanceQaCitizenJobOneStep(boutique, now).nextState as typeof boutique;
+  }
+  assert.equal(boutique.stage, 'report_to_boutique');
+  assert.equal(advanceQaCitizenJobOneStep(boutique, now).openMinigameKind, 'boutique_style_match');
+
+  // 8. Residence Inspector: 4 plots -> completed
+  let residence = startResidenceInspectorJob(now, 7);
+  for (let i = 0; i < 3; i++) {
+    assert.equal(resolveQaNextJobObjectiveTarget(residence, 0, 0)?.kind, 'coord');
+    residence = advanceQaCitizenJobOneStep(residence, now).nextState as typeof residence;
+  }
+  assert.equal(advanceQaCitizenJobOneStep(residence, now).completedJobKind, 'residence_inspector');
+});
+
+test('buildQaPreviewMinigameSession generates isolated qa_preview sessions for all 6 minigames', () => {
+  assert.equal(QA_JOB_MINIGAME_LABELS.length, 6);
+  for (const item of QA_JOB_MINIGAME_LABELS) {
+    const session = buildQaPreviewMinigameSession(item.kind, 1_760_000_000_000);
+    assert.equal(session.kind, item.kind);
+    assert.ok(session.sessionId.startsWith('qa_preview_'));
+    assert.ok(session.title.includes('[QA Preview]'));
+  }
+});
+

@@ -5,11 +5,13 @@ import { soundEngine } from '../game/audio';
 export interface PinAnchoredMenuItem {
   id: string;
   label: string;
-  icon: React.ReactNode;
+  icon?: React.ReactNode;
   iconWrapClassName?: string;
   pillAccentClassName?: string;
+  selectedPillClassName?: string;
   badgeText?: string;
   badgeClassName?: string;
+  selectedBadgeClassName?: string;
   dataAttr?: Record<string, string | undefined>;
   onSelect: () => void;
 }
@@ -156,11 +158,12 @@ export const PinAnchoredInteractionMenu: React.FC<PinAnchoredInteractionMenuProp
       const currentItems = itemsRef.current;
       if (currentItems.length === 0) return;
 
-      if (e.code === 'Tab') {
+      if (e.code === 'Tab' || e.code === 'ArrowDown' || e.code === 'ArrowUp') {
         e.preventDefault();
         e.stopPropagation();
         soundEngine.playUiClick();
-        const step = e.shiftKey ? currentItems.length - 1 : 1;
+        const isReverse = e.code === 'ArrowUp' || (e.code === 'Tab' && e.shiftKey);
+        const step = isReverse ? currentItems.length - 1 : 1;
         const nextIdx = (selectedIndexRef.current + step) % currentItems.length;
         selectedIndexRef.current = nextIdx;
         setSelectedIndex(nextIdx);
@@ -242,6 +245,7 @@ export const PinAnchoredInteractionMenu: React.FC<PinAnchoredInteractionMenuProp
 
           {items.map((item, idx) => {
             const isSelected = idx === clampedSelectedIdx;
+            const hasIcon = Boolean(item.icon);
             return (
               <button
                 key={item.id}
@@ -256,26 +260,34 @@ export const PinAnchoredInteractionMenu: React.FC<PinAnchoredInteractionMenuProp
                   item.onSelect();
                 }}
                 {...(item.dataAttr ?? {})}
-                className={`h-9.5 px-3 rounded-full backdrop-blur-xl border flex items-center gap-2.5 text-slate-900 font-semibold text-[12px] tracking-tight cursor-pointer active:scale-[0.98] transition-all ${
+                className={`h-9.5 ${
+                  hasIcon ? 'px-3 gap-2.5' : 'px-4 gap-2'
+                } rounded-full backdrop-blur-xl border flex items-center text-[12px] tracking-tight cursor-pointer active:scale-[0.98] transition-all duration-150 ${
                   isSelected
-                    ? 'bg-white border-amber-400 ring-2 ring-amber-300/90 shadow-[0_8px_22px_rgba(245,158,11,0.28)] translate-x-0.5'
-                    : `bg-[#f4f6f9]/92 hover:bg-white shadow-[0_6px_20px_rgba(15,23,42,0.22)] ${
-                        item.pillAccentClassName ?? 'border-white/95'
+                    ? (item.selectedPillClassName ??
+                      'bg-gradient-to-r from-amber-200 via-amber-100 to-white text-slate-950 font-bold border-amber-400 ring-2 ring-amber-300/95 shadow-[0_0_20px_rgba(245,158,11,0.48),0_8px_20px_rgba(15,23,42,0.22)]') +
+                      ' translate-x-1'
+                    : `bg-[#f4f6f9]/88 hover:bg-white/95 text-slate-800 font-semibold shadow-[0_6px_18px_rgba(15,23,42,0.20)] ${
+                        item.pillAccentClassName ?? 'border-white/90'
                       }`
                 }`}
               >
-                <span
-                  className={`w-6 h-6 rounded-full flex items-center justify-center shrink-0 ${
-                    item.iconWrapClassName ?? 'bg-slate-200/80 text-slate-800'
-                  }`}
-                >
-                  {item.icon}
-                </span>
+                {hasIcon && (
+                  <span
+                    className={`w-6 h-6 rounded-full flex items-center justify-center shrink-0 ${
+                      item.iconWrapClassName ?? 'bg-slate-200/80 text-slate-800'
+                    }`}
+                  >
+                    {item.icon}
+                  </span>
+                )}
                 <span className="flex-1 text-left truncate">{item.label}</span>
                 {item.badgeText && (
                   <span
                     className={`px-2 py-0.5 rounded-full text-[10px] font-bold font-mono-tabular shrink-0 ${
-                      item.badgeClassName ?? 'bg-emerald-100 text-emerald-800'
+                      isSelected && item.selectedBadgeClassName
+                        ? item.selectedBadgeClassName
+                        : (item.badgeClassName ?? 'bg-emerald-100 text-emerald-800')
                     }`}
                   >
                     {item.badgeText}

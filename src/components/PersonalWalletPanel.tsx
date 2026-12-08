@@ -236,7 +236,7 @@ export const PersonalWalletPanel: React.FC<PersonalWalletPanelProps> = ({
         recipient: walletId,
         label: 'Cerria Solana Wallet',
       });
-      return buildSolanaPayQrDataUri(uri, { sizePx: 148, quietZone: 2 });
+      return buildSolanaPayQrDataUri(uri, { sizePx: 260, quietZone: 2 });
     } catch {
       return '';
     }
@@ -1201,43 +1201,12 @@ export const PersonalWalletPanel: React.FC<PersonalWalletPanelProps> = ({
             )}
 
             {/* INTERACTIVE 4-CARD EMBOSSED STACK */}
-            <div data-wallet-balances-section="true" className="space-y-1.5">
+            <div data-wallet-balances-section="true">
               <WalletCurrencyCardStack
                 balances={orderedBalances}
                 isBalanceVisible={isBalanceVisible}
                 roleSubtitles={CURRENCY_ROLE_SUBTITLE}
               />
-              <div className="grid grid-cols-2 gap-2 px-1 pt-1">
-                <button
-                  type="button"
-                  data-wallet-quick-deposit="true"
-                  onClick={() => {
-                    soundEngine.playUiClick();
-                    setIsSendDrawerOpen(false);
-                    setIsDepositDrawerOpen(true);
-                    if (activeTab !== 'wallet') onSelectTab('wallet');
-                  }}
-                  className="py-2 px-3 rounded-xl bg-gradient-to-r from-[#9945FF] via-[#3B82F6] to-[#14F195] hover:brightness-110 text-slate-950 font-extrabold text-[11px] shadow-sm transition-all cursor-pointer inline-flex items-center justify-center gap-1"
-                >
-                  <ArrowDownToLine className="w-3.5 h-3.5 stroke-[2.4]" aria-hidden="true" />
-                  <span>Deposit / Buy SOL</span>
-                </button>
-                <button
-                  type="button"
-                  data-wallet-quick-topup="true"
-                  onClick={() => {
-                    soundEngine.playUiTabSwitch(1);
-                    setIsSendDrawerOpen(false);
-                    setIsDepositDrawerOpen(false);
-                    setSwapDirection('sol_to_respite');
-                    onSelectTab('exchange');
-                  }}
-                  className="py-2 px-3 rounded-xl bg-white/[0.08] hover:bg-white/[0.14] border border-white/15 text-white font-bold text-[11px] transition-colors cursor-pointer inline-flex items-center justify-center gap-1"
-                >
-                  <ArrowLeftRight className="w-3.5 h-3.5 stroke-[2.2]" aria-hidden="true" />
-                  <span>Top-Up RESPITE</span>
-                </button>
-              </div>
             </div>
           </div>
         ) : activeBottomTab === 'deposit' ? (
@@ -1245,164 +1214,178 @@ export const PersonalWalletPanel: React.FC<PersonalWalletPanelProps> = ({
             data-wallet-deposit-panel="true"
             className="flex-1 min-h-0 flex flex-col justify-between gap-2.5 py-0.5 overflow-y-auto"
           >
-            <div className="space-y-2.5">
-              {/* RECEIVE SOL VIA QR CODE */}
-              <div className="rounded-[18px] bg-black/35 border border-white/12 p-3 flex items-center gap-3">
-                <div className="w-[88px] h-[88px] rounded-xl bg-white p-1.5 flex items-center justify-center shrink-0 shadow-md">
-                  {depositQrDataUri ? (
-                    <img
-                      src={depositQrDataUri}
-                      alt="Solana wallet receive QR"
-                      className="w-full h-full object-contain"
-                    />
-                  ) : (
-                    <QrCode className="w-8 h-8 text-slate-400" aria-hidden="true" />
-                  )}
-                </div>
-                <div className="min-w-0 flex-1 space-y-1.5">
-                  <div className="flex items-center gap-1.5 flex-wrap">
-                    <span className="text-xs font-extrabold text-white">Receive SOL</span>
-                    <span
-                      className={`text-[9.5px] font-bold px-1.5 py-0.5 rounded ${
-                        isDevnetCluster
-                          ? 'bg-amber-500/20 text-amber-300 border border-amber-400/30'
-                          : 'bg-emerald-500/20 text-emerald-300 border border-emerald-400/30'
-                      }`}
-                    >
-                      {isDevnetCluster ? 'Devnet' : 'Mainnet'}
-                    </span>
-                  </div>
-                  <p className="text-[10.5px] text-white/65 leading-snug">
-                    Scan QR or copy your address to receive SOL from any Solana wallet or exchange.
-                  </p>
-                  {walletConnected && walletId ? (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        soundEngine.playUiClick();
-                        if (typeof navigator !== 'undefined' && navigator.clipboard) {
-                          void navigator.clipboard.writeText(walletId);
-                        }
-                        setCopiedAddress(true);
-                        window.setTimeout(() => setCopiedAddress(false), 1800);
-                      }}
-                      className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-[11px] font-mono font-semibold text-white cursor-pointer transition-colors"
-                    >
-                      <span>{displayWalletLabel}</span>
-                      {copiedAddress ? (
-                        <Check className="w-3 h-3 text-emerald-300" aria-hidden="true" />
-                      ) : (
-                        <Copy className="w-3 h-3 text-white/75" aria-hidden="true" />
-                      )}
-                    </button>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        soundEngine.playUiClick();
-                        onOpenWalletSelector();
-                      }}
-                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-[11px] font-bold cursor-pointer"
-                    >
-                      Connect Wallet
-                    </button>
-                  )}
-                </div>
+            {/* HERO: CENTERED RECEIVE SOL QR CARD */}
+            <div className="rounded-[20px] bg-white/[0.06] border border-white/12 px-3.5 py-3 flex flex-col items-center text-center">
+              <div className="w-full flex items-center justify-between gap-2">
+                <span className="text-[12.5px] font-bold tracking-tight text-white">
+                  Receive SOL
+                </span>
+                <span
+                  className={`text-[9.5px] font-semibold px-2 py-0.5 rounded-md ${
+                    isDevnetCluster
+                      ? 'bg-amber-500/20 text-amber-300 border border-amber-400/30'
+                      : 'bg-emerald-500/18 text-emerald-300 border border-emerald-400/28'
+                  }`}
+                >
+                  {isDevnetCluster ? 'Solana Devnet' : 'Solana Mainnet'}
+                </span>
               </div>
 
-              {/* OFFICIAL BUY SOL / FAUCET PROVIDERS */}
-              <div className="space-y-1.5">
-                <div className="flex items-center justify-between px-1 text-[10.5px]">
-                  <span className="font-bold text-white/80">
-                    {isDevnetCluster ? 'Get Free Test SOL' : 'Buy SOL via Official Providers'}
-                  </span>
-                  <span className="font-mono text-emerald-300">
-                    1 SOL ≈ ${effectiveSolUsdPrice.toFixed(2)}
-                  </span>
-                </div>
+              <div className="my-2.5 w-[168px] h-[168px] rounded-2xl bg-white p-2.5 flex items-center justify-center shadow-[0_12px_30px_rgba(0,0,0,0.36)]">
+                {depositQrDataUri ? (
+                  <img
+                    src={depositQrDataUri}
+                    alt="Solana wallet receive QR"
+                    draggable={false}
+                    className="w-full h-full object-contain"
+                  />
+                ) : (
+                  <QrCode className="w-12 h-12 text-slate-400" aria-hidden="true" />
+                )}
+              </div>
 
-                {isDevnetCluster ? (
-                  <div className="space-y-1.5">
-                    <button
-                      type="button"
-                      disabled={fundingBusy}
-                      data-wallet-devnet-airdrop-btn="true"
-                      onClick={() => void handleRequestDevnetAirdrop()}
-                      className="w-full p-2.5 rounded-xl bg-gradient-to-r from-[#9945FF] via-[#3B82F6] to-[#14F195] hover:brightness-110 disabled:opacity-60 text-slate-950 flex items-center justify-between gap-2 text-left cursor-pointer shadow-md transition-all"
-                    >
-                      <div className="min-w-0">
-                        <div className="text-xs font-extrabold">
-                          {fundingBusy ? 'Sending Devnet SOL...' : 'Get Free Devnet SOL'}
-                        </div>
-                        <div className="text-[10px] font-semibold opacity-85 truncate">
-                          1-click Solana Devnet airdrop directly to your wallet
-                        </div>
-                      </div>
-                      <span className="text-[10px] font-extrabold bg-black/15 px-2 py-0.5 rounded-lg shrink-0">
-                        Free
-                      </span>
-                    </button>
-                    {fundingNotice && (
-                      <div
-                        className={`px-2.5 py-1.5 rounded-lg border text-[10px] ${
-                          fundingNotice.startsWith('✓')
-                            ? 'bg-emerald-500/15 border-emerald-400/35 text-emerald-200'
-                            : 'bg-amber-500/15 border-amber-400/30 text-amber-200'
-                        }`}
-                      >
-                        {fundingNotice}
-                      </div>
+              {walletConnected && walletId ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    soundEngine.playUiClick();
+                    if (typeof navigator !== 'undefined' && navigator.clipboard) {
+                      void navigator.clipboard.writeText(walletId);
+                    }
+                    setCopiedAddress(true);
+                    window.setTimeout(() => setCopiedAddress(false), 1800);
+                  }}
+                  className="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-black/35 hover:bg-black/50 border border-white/12 text-white cursor-pointer transition-colors"
+                >
+                  <span className="text-[11.5px] font-mono font-semibold tracking-tight truncate">
+                    {displayWalletLabel}
+                  </span>
+                  <span
+                    className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[10px] font-bold shrink-0 ${
+                      copiedAddress
+                        ? 'bg-emerald-500/25 text-emerald-200'
+                        : 'bg-white/12 text-white/90'
+                    }`}
+                  >
+                    {copiedAddress ? (
+                      <>
+                        <Check className="w-3 h-3" aria-hidden="true" />
+                        <span>Copied</span>
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="w-3 h-3" aria-hidden="true" />
+                        <span>Copy</span>
+                      </>
                     )}
+                  </span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => {
+                    soundEngine.playUiClick();
+                    onOpenWalletSelector();
+                  }}
+                  className="w-full py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-[11.5px] font-bold cursor-pointer transition-colors"
+                >
+                  Connect Wallet
+                </button>
+              )}
+
+              <p className="text-[9.5px] text-white/50 mt-2 leading-tight">
+                Only send SOL or SPL tokens on Solana to this address
+              </p>
+            </div>
+
+            {/* COMPACT BUY SOL / FAUCET SECTION */}
+            <div className="rounded-[18px] bg-white/[0.04] border border-white/10 p-2.5 space-y-2 shrink-0">
+              <div className="flex items-center justify-between px-0.5 text-[10.5px]">
+                <span className="font-semibold text-white/75">
+                  {isDevnetCluster ? 'Get Free Test SOL' : 'Buy SOL'}
+                </span>
+                <span className="font-mono text-emerald-300 font-medium">
+                  1 SOL ≈ ${effectiveSolUsdPrice.toFixed(2)}
+                </span>
+              </div>
+
+              {isDevnetCluster ? (
+                <div className="space-y-1.5">
+                  <button
+                    type="button"
+                    disabled={fundingBusy}
+                    data-wallet-devnet-airdrop-btn="true"
+                    onClick={() => void handleRequestDevnetAirdrop()}
+                    className="w-full py-2 px-3 rounded-xl bg-white hover:bg-slate-100 disabled:opacity-60 text-slate-950 flex items-center justify-between gap-2 text-left cursor-pointer shadow-sm transition-all"
+                  >
+                    <div className="min-w-0">
+                      <div className="text-[11.5px] font-bold">
+                        {fundingBusy ? 'Sending Devnet SOL...' : 'Get Free Devnet SOL'}
+                      </div>
+                      <div className="text-[9.5px] text-slate-600 truncate">
+                        1-click Solana Devnet airdrop to your wallet
+                      </div>
+                    </div>
+                    <span className="text-[9.5px] font-bold bg-slate-900/10 text-slate-800 px-2 py-0.5 rounded-md shrink-0">
+                      Free
+                    </span>
+                  </button>
+                  {fundingNotice && (
+                    <div
+                      className={`px-2.5 py-1.5 rounded-lg border text-[10px] ${
+                        fundingNotice.startsWith('✓')
+                          ? 'bg-emerald-500/15 border-emerald-400/35 text-emerald-200'
+                          : 'bg-amber-500/15 border-amber-400/30 text-amber-200'
+                      }`}
+                    >
+                      {fundingNotice}
+                    </div>
+                  )}
+                  <div className="flex items-center justify-between px-0.5 pt-0.5 text-[10px] text-white/55">
+                    <span>Backup faucet:</span>
                     <a
                       href="https://faucet.solana.com"
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="w-full p-2 rounded-xl bg-amber-500/12 hover:bg-amber-500/20 border border-amber-400/35 flex items-center justify-between gap-2 transition-colors"
+                      className="inline-flex items-center gap-1 text-amber-200 hover:text-amber-100 font-semibold"
                     >
-                      <div className="min-w-0">
-                        <div className="text-[11px] font-bold text-amber-200">
-                          Solana Official Devnet Faucet
-                        </div>
-                        <div className="text-[9.5px] text-amber-200/70 truncate">
-                          Backup faucet if RPC is rate-limited · faucet.solana.com
-                        </div>
-                      </div>
-                      <ExternalLink className="w-3.5 h-3.5 text-amber-300 shrink-0" aria-hidden="true" />
+                      <span>faucet.solana.com</span>
+                      <ExternalLink className="w-2.5 h-2.5" aria-hidden="true" />
                     </a>
                   </div>
-                ) : (
-                  <>
-                    <button
-                      type="button"
-                      disabled={fundingBusy}
-                      onClick={() => void handleOpenPrivyFunding()}
-                      className="w-full p-2.5 rounded-xl bg-gradient-to-r from-[#9945FF] via-[#3B82F6] to-[#14F195] hover:brightness-110 disabled:opacity-60 text-slate-950 flex items-center justify-between gap-2 text-left cursor-pointer shadow-md transition-all"
-                    >
-                      <div className="min-w-0">
-                        <div className="text-xs font-extrabold">
-                          {fundingBusy ? 'Opening Funding...' : 'Buy SOL with Card / Apple Pay'}
-                        </div>
-                        <div className="text-[10px] font-semibold opacity-85 truncate">
-                          Privy Official Funding · MoonPay &amp; Coinbase Pay
-                        </div>
+                </div>
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    disabled={fundingBusy}
+                    onClick={() => void handleOpenPrivyFunding()}
+                    className="w-full py-2 px-3 rounded-xl bg-white hover:bg-slate-100 disabled:opacity-60 text-slate-950 flex items-center justify-between gap-2 text-left cursor-pointer shadow-sm transition-all"
+                  >
+                    <div className="min-w-0">
+                      <div className="text-[11.5px] font-bold">
+                        {fundingBusy ? 'Opening Funding...' : 'Buy with Card / Apple Pay'}
                       </div>
-                      <span className="text-[10px] font-extrabold bg-black/15 px-2 py-0.5 rounded-lg shrink-0">
-                        Instant
-                      </span>
-                    </button>
+                      <div className="text-[9.5px] text-slate-600 truncate">
+                        Privy Funding · MoonPay &amp; Coinbase Pay
+                      </div>
+                    </div>
+                    <span className="text-[9.5px] font-bold bg-slate-900/10 text-slate-800 px-2 py-0.5 rounded-md shrink-0">
+                      Instant
+                    </span>
+                  </button>
 
-                    <div className="grid grid-cols-2 gap-1.5">
+                  <div className="flex items-center justify-between gap-2 px-0.5 pt-0.5 text-[10px]">
+                    <span className="text-white/45">Or buy via</span>
+                    <div className="flex items-center gap-1.5">
                       <a
                         href="https://jup.ag/onboard/onramp"
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="p-2 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/12 transition-colors"
+                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-white/[0.07] hover:bg-white/[0.15] border border-white/10 text-white/85 hover:text-white font-semibold transition-colors"
                       >
-                        <div className="text-[11px] font-bold text-white flex items-center justify-between">
-                          <span>Jupiter On-Ramp</span>
-                          <ExternalLink className="w-3 h-3 text-emerald-300" aria-hidden="true" />
-                        </div>
-                        <div className="text-[9.5px] text-white/55 mt-0.5">Official Solana DEX</div>
+                        <span>Jupiter</span>
+                        <ExternalLink className="w-2.5 h-2.5 text-emerald-300" aria-hidden="true" />
                       </a>
                       <a
                         href={
@@ -1412,30 +1395,21 @@ export const PersonalWalletPanel: React.FC<PersonalWalletPanelProps> = ({
                         }
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="p-2 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/12 transition-colors"
+                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-white/[0.07] hover:bg-white/[0.15] border border-white/10 text-white/85 hover:text-white font-semibold transition-colors"
                       >
-                        <div className="text-[11px] font-bold text-white flex items-center justify-between">
-                          <span>MoonPay Direct</span>
-                          <ExternalLink className="w-3 h-3 text-purple-300" aria-hidden="true" />
-                        </div>
-                        <div className="text-[9.5px] text-white/55 mt-0.5">Address pre-filled</div>
+                        <span>MoonPay</span>
+                        <ExternalLink className="w-2.5 h-2.5 text-purple-300" aria-hidden="true" />
                       </a>
                     </div>
-                  </>
-                )}
-
-                {!isDevnetCluster && fundingNotice && (
-                  <div className="px-2.5 py-1.5 rounded-lg bg-amber-500/15 border border-amber-400/30 text-[10px] text-amber-200">
-                    {fundingNotice}
                   </div>
-                )}
-              </div>
-            </div>
+                </>
+              )}
 
-            <div className="flex items-center justify-center px-1 pt-1.5 border-t border-white/10">
-              <span className="text-[9.5px] text-white/55 truncate">
-                Only send SOL / SPL on Solana
-              </span>
+              {!isDevnetCluster && fundingNotice && (
+                <div className="px-2.5 py-1.5 rounded-lg bg-amber-500/15 border border-amber-400/30 text-[10px] text-amber-200">
+                  {fundingNotice}
+                </div>
+              )}
             </div>
           </div>
         ) : activeBottomTab === 'send' ? (
@@ -2168,7 +2142,7 @@ export const PersonalWalletPanel: React.FC<PersonalWalletPanelProps> = ({
             }`}
           >
             <ArrowLeftRight className="w-4 h-4 stroke-[2]" aria-hidden="true" />
-            <span className="text-[9.5px] font-bold leading-none">Top-Up</span>
+            <span className="text-[9.5px] font-bold leading-none">Swap</span>
           </button>
 
           <button

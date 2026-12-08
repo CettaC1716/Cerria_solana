@@ -44,6 +44,13 @@ import {
 } from './myThingsRules';
 import { soundEngine } from '../game/audio';
 import { CERRIA_CITY_NAME } from '../lib/cerriaBrand';
+import { checkUsernameAvailabilityInSupabase } from '../lib/supabaseClient';
+import {
+  MIN_USERNAME_LENGTH,
+  MAX_USERNAME_LENGTH,
+  sanitizeUsernameDraft,
+  validateUsernameFormat,
+} from '../lib/usernameRules';
 import {
   DEFAULT_PLAYER_ROLE_BADGE,
   PLAYER_ROLE_BADGES,
@@ -555,6 +562,8 @@ export const CharacterProfileModal: React.FC<CharacterProfileModalProps> = ({
 
   const [isEditingName, setIsEditingName] = useState<boolean>(false);
   const [draftPlayerName, setDraftPlayerName] = useState<string>('');
+  const [renameError, setRenameError] = useState<string | null>(null);
+  const [isCheckingRename, setIsCheckingRename] = useState<boolean>(false);
   const [isEditingCaption, setIsEditingCaption] = useState<boolean>(false);
   const [draftCaption, setDraftCaption] = useState<string>(statusCaption);
   const [draftRoleBadge, setDraftRoleBadge] = useState<PlayerRoleBadgeId>(
@@ -591,9 +600,14 @@ export const CharacterProfileModal: React.FC<CharacterProfileModalProps> = ({
   useEffect(() => {
     if (targetUser) {
       setDraftPlayerName(
-        targetUser.name.replace(/\s*\((ANDA|YOU|KAMU)\)/gi, '').trim(),
+        targetUser.name
+          .replace(/\s*\((ANDA|YOU|KAMU)\)/gi, '')
+          .trim()
+          .slice(0, MAX_USERNAME_LENGTH),
       );
       setIsEditingName(false);
+      setRenameError(null);
+      setIsCheckingRename(false);
       setIsEditingCaption(false);
       setActivePhotoPicker('none');
       setFriendRequestNotice(null);
@@ -980,13 +994,41 @@ export const CharacterProfileModal: React.FC<CharacterProfileModalProps> = ({
     e.target.value = '';
   };
 
-  const handleSaveUsername = () => {
+  const handleSaveUsername = async () => {
     soundEngine.playUiClick();
-    const cleaned = draftPlayerName.trim().slice(0, 24);
-    if (cleaned && onChangePlayerName) {
-      onChangePlayerName(cleaned);
+    setRenameError(null);
+    const formatCheck = validateUsernameFormat(draftPlayerName);
+    if (!formatCheck.valid) {
+      soundEngine.playHit();
+      setRenameError(
+        formatCheck.reason ||
+          `Username harus ${MIN_USERNAME_LENGTH}–${MAX_USERNAME_LENGTH} karakter.`,
+      );
+      return;
     }
-    setIsEditingName(false);
+
+    setIsCheckingRename(true);
+    try {
+      const availability = await checkUsernameAvailabilityInSupabase(
+        formatCheck.cleaned,
+        playerUid,
+      );
+      if (!availability.available) {
+        soundEngine.playHit();
+        setRenameError(
+          availability.reason || 'Username sudah dipakai pemain lain. Pilih nama lain.',
+        );
+        return;
+      }
+
+      if (availability.cleaned && onChangePlayerName) {
+        onChangePlayerName(availability.cleaned);
+      }
+      setRenameError(null);
+      setIsEditingName(false);
+    } finally {
+      setIsCheckingRename(false);
+    }
   };
 
   const selfCityActorId =
@@ -1231,23 +1273,15 @@ export const CharacterProfileModal: React.FC<CharacterProfileModalProps> = ({
             data-profile-emblem-badge="true"
             className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-[10.5px] font-semibold bg-white/10 text-white/95 border-white/20"
           >
-            {isNpcProfile && !isMerchantNpc ? (
-              <>
-                <Sparkles className="w-3 h-3 text-sky-300 stroke-[2.2]" aria-hidden="true" />
-                <span className="truncate max-w-[110px]">{npcDisplay.headerRoleLabel}</span>
-              </>
-            ) : (
-              <>
-                <RoleBadgeCircle
-                  roleId={effectiveRoleBadgeId}
-                  isNpcMerchant={isMerchantNpc}
-                  size="xs"
-                />
-                <span className="truncate max-w-[110px]">
-                  {isNpcProfile ? npcDisplay.headerRoleLabel : effectiveRoleSpec.label}
-                </span>
-              </>
-            )}
+            <RoleBadgeCircle
+              roleId={effectiveRoleBadgeId}
+              isNpcMerchant={isMerchantNpc}
+              isNpcCitizen={isNpcProfile && !isMerchantNpc}
+              size="xs"
+            />
+            <span className="truncate max-w-[110px]">
+              {isNpcProfile ? npcDisplay.headerRoleLabel : effectiveRoleSpec.label}
+            </span>
           </div>
 
           {/* Level Badge (Shown for Players only; NPCs already show NPC Profile & role) */}
@@ -1355,18 +1389,19 @@ export const CharacterProfileModal: React.FC<CharacterProfileModalProps> = ({
                     </div>
                   </div>
                   {/* Top-left Role Badge Circle */}
-                  {(!isNpcProfile || isMerchantNpc) && (
-                    <div
-                      data-profile-avatar-role-badge={effectiveRoleSpec.id}
-                      className="absolute -top-1 -left-1 z-10"
-                    >
-                      <RoleBadgeCircle
-                        roleId={effectiveRoleBadgeId}
-                        isNpcMerchant={isMerchantNpc}
-                        size="md"
-                      />
-                    </div>
-                  )}
+                  <div
+                    data-profile-avatar-role-badge={
+                      isNpcProfile && !isMerchantNpc ? 'npc_citizen' : effectiveRoleSpec.id
+                    }
+                    className="absolute -top-1 -left-1 z-10"
+                  >
+                    <RoleBadgeCircle
+                      roleId={effectiveRoleBadgeId}
+                      isNpcMerchant={isMerchantNpc}
+                      isNpcCitizen={isNpcProfile && !isMerchantNpc}
+                      size="md"
+                    />
+                  </div>
                   {isSelfProfile && (
                     <button
                       type="button"
@@ -1401,7 +1436,8 @@ export const CharacterProfileModal: React.FC<CharacterProfileModalProps> = ({
                     data-profile-edit-username-btn="true"
                     onClick={() => {
                       soundEngine.playUiClick();
-                      setDraftPlayerName(cleanTargetName);
+                      setRenameError(null);
+                      setDraftPlayerName(cleanTargetName.slice(0, MAX_USERNAME_LENGTH));
                       setIsEditingName(true);
                     }}
                     className="px-2.5 py-1 rounded-full bg-white hover:bg-slate-50 text-slate-800 border border-slate-200/90 shadow-xs text-[10.5px] font-semibold cursor-pointer transition-colors"
@@ -1418,28 +1454,46 @@ export const CharacterProfileModal: React.FC<CharacterProfileModalProps> = ({
             {/* Name + Online Indicator + Project Line + Handle + Links */}
             <div className="space-y-1.5">
               {isSelfProfile && onChangePlayerName && isEditingName ? (
-                <div className="flex items-center gap-1.5">
-                  <input
-                    type="text"
-                    value={draftPlayerName}
-                    maxLength={24}
-                    onChange={(e) => setDraftPlayerName(e.target.value)}
-                    onKeyDown={(e) => {
-                      e.stopPropagation();
-                      if (e.key === 'Enter') {
-                        e.preventDefault();
-                        handleSaveUsername();
-                      }
-                    }}
-                    className="flex-1 min-w-0 px-3 py-1.5 rounded-xl bg-white text-slate-900 font-semibold text-xs border border-slate-300 focus:outline-none focus:ring-2 focus:ring-slate-400"
-                  />
-                  <button
-                    type="button"
-                    onClick={handleSaveUsername}
-                    className="px-3 py-1.5 rounded-full bg-slate-900 hover:bg-slate-800 text-white font-semibold text-[11px] cursor-pointer shrink-0 transition-colors"
-                  >
-                    <span>Save</span>
-                  </button>
+                <div className="space-y-1">
+                  <div className="flex items-center gap-1.5">
+                    <input
+                      type="text"
+                      value={draftPlayerName}
+                      maxLength={MAX_USERNAME_LENGTH}
+                      placeholder="4–8 chars"
+                      onChange={(e) => {
+                        setRenameError(null);
+                        setDraftPlayerName(sanitizeUsernameDraft(e.target.value));
+                      }}
+                      onKeyDown={(e) => {
+                        e.stopPropagation();
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          void handleSaveUsername();
+                        }
+                      }}
+                      className="flex-1 min-w-0 px-3 py-1.5 rounded-xl bg-white text-slate-900 font-semibold text-xs border border-slate-300 focus:outline-none focus:ring-2 focus:ring-slate-400"
+                    />
+                    <span className="font-mono text-[10.5px] font-semibold tabular-nums text-slate-500 shrink-0">
+                      {draftPlayerName.trim().length}/{MAX_USERNAME_LENGTH}
+                    </span>
+                    <button
+                      type="button"
+                      disabled={isCheckingRename}
+                      onClick={() => void handleSaveUsername()}
+                      className="px-3 py-1.5 rounded-full bg-slate-900 hover:bg-slate-800 disabled:opacity-50 text-white font-semibold text-[11px] cursor-pointer shrink-0 transition-colors"
+                    >
+                      <span>{isCheckingRename ? '...' : 'Save'}</span>
+                    </button>
+                  </div>
+                  {renameError && (
+                    <div
+                      data-profile-rename-error="true"
+                      className="text-[11px] font-semibold text-rose-600"
+                    >
+                      {renameError}
+                    </div>
+                  )}
                 </div>
               ) : (
                 <div className="flex items-center gap-2 flex-wrap min-w-0">

@@ -40,6 +40,8 @@ export interface CreateScooterModelOptions {
   steerAngleRad?: number;
   /** Include soft ground contact shadow disc at `y = 0.008` (default `true`). */
   includeContactShadow?: boolean;
+  /** Allow directional shadow-map depth casts on scooter meshes (default `false` so live riding scooters have 0 shadow-map stutter/cost). */
+  castShadow?: boolean;
   /** Custom primary body color override (defaults to model-sheet Pearl White / Satin Silver). */
   bodyColorHex?: string;
   /** Custom pinstripe accent color override (defaults to model-sheet Cyan/Teal `#14b8a6`). */
@@ -64,6 +66,11 @@ export interface ElectricScooterBike3DHandle {
   setSteerAngle: (angleRad: number) => void;
   setBraking: (braking: boolean) => void;
   setNightIllumination: (headlightStrength01: number) => void;
+  syncGroundShadow?: (
+    scooterRootYawRad: number,
+    lightDir: { x: number; y: number; z: number } | undefined,
+    nightFactor01: number,
+  ) => void;
   spinWheels: (forwardDistanceM: number, worldScale?: number) => void;
 }
 
@@ -82,6 +89,11 @@ export interface PushKickScooter3DHandle {
   setFolded: (folded: boolean) => void;
   setSteerAngle: (angleRad: number) => void;
   setNightIllumination: (headlightStrength01: number) => void;
+  syncGroundShadow?: (
+    scooterRootYawRad: number,
+    lightDir: { x: number; y: number; z: number } | undefined,
+    nightFactor01: number,
+  ) => void;
   spinWheels: (forwardDistanceM: number, worldScale?: number) => void;
 }
 
@@ -192,17 +204,32 @@ function finalizeCanvasTex(
 
 function getSoftContactShadowTexture(): THREE.Texture {
   if (cachedContactShadowTex) return cachedContactShadowTex;
-  const { canvas, ctx } = makeCanvas2d(128, 128);
+  const { canvas, ctx } = makeCanvas2d(128, 256);
   if (!canvas || !ctx) {
-    cachedContactShadowTex = makeFallbackDataTex(0, 0, 0, 110);
+    cachedContactShadowTex = makeFallbackDataTex(10, 16, 28, 160);
     return cachedContactShadowTex;
   }
-  const grad = ctx.createRadialGradient(64, 64, 8, 64, 64, 62);
-  grad.addColorStop(0.0, 'rgba(15, 23, 42, 0.56)');
-  grad.addColorStop(0.55, 'rgba(15, 23, 42, 0.24)');
-  grad.addColorStop(1.0, 'rgba(15, 23, 42, 0.0)');
-  ctx.fillStyle = grad;
-  ctx.fillRect(0, 0, 128, 128);
+  const w = 128;
+  const h = 256;
+  const img = ctx.createImageData(w, h);
+  const px = img.data;
+  const spineHalfZ = 0.34; // straight central tire-to-tire shadow spine in [-1, 1] UV Y
+  for (let y = 0; y < h; y++) {
+    const ny = (y / (h - 1)) * 2 - 1;
+    const sz = Math.max(0, Math.abs(ny) - spineHalfZ) / (1 - spineHalfZ);
+    for (let x = 0; x < w; x++) {
+      const nx = (x / (w - 1)) * 2 - 1;
+      const dist = Math.hypot(nx, sz);
+      const t = Math.max(0, 1 - dist);
+      const alpha = Math.pow(t, 1.8) * 0.86;
+      const idx = (y * w + x) * 4;
+      px[idx] = 10;
+      px[idx + 1] = 16;
+      px[idx + 2] = 28;
+      px[idx + 3] = Math.round(Math.max(0, Math.min(255, alpha * 255)));
+    }
+  }
+  ctx.putImageData(img, 0, 0);
   cachedContactShadowTex = finalizeCanvasTex(canvas);
   return cachedContactShadowTex;
 }
@@ -972,7 +999,7 @@ export function getShowroomBackwallGraphicTexture(): THREE.Texture {
   return cachedShowroomBackwallTex;
 }
 
-function makeStandardFallbackHelper(): ScooterToonPartHelper {
+function makeStandardFallbackHelper(allowCastShadow = false): ScooterToonPartHelper {
   return {
     addPart(
       parent,
@@ -999,7 +1026,7 @@ function makeStandardFallbackHelper(): ScooterToonPartHelper {
       const mesh = new THREE.Mesh(geo, mat);
       mesh.position.set(pos[0], pos[1], pos[2]);
       mesh.rotation.set(rot[0], rot[1], rot[2]);
-      mesh.castShadow = castShad;
+      mesh.castShadow = allowCastShadow && castShad;
       mesh.receiveShadow = true;
       parent.add(mesh);
       return mesh;
@@ -2050,7 +2077,7 @@ export function buildSpokeWheelAssembly(
 export function createElectricScooterBike3D(
   options: CreateScooterModelOptions = {},
 ): ElectricScooterBike3DHandle {
-  const helper = options.partHelper ?? makeStandardFallbackHelper();
+  const helper = options.partHelper ?? makeStandardFallbackHelper(Boolean(options.castShadow));
   const pal = ELECTRIC_SCOOTER_BIKE_SPEC.palette;
   const bodyHex = options.bodyColorHex ?? '#ffffff';
   const solidPearlHex = options.bodyColorHex ?? SCOOTER_PEARL_HEX;
@@ -2060,7 +2087,10 @@ export function createElectricScooterBike3D(
   const root = new THREE.Group();
   root.name = 'ModernUrbanElectricScooterBike3D';
 
-  // Soft ground contact shadow (`y = 0.006`)
+  let bikeShadowMesh: THREE.Mesh | null = null;
+  let bikeShadowMat: THREE.MeshBasicMaterial | null = null;
+
+  // Soft 60fps ground contact shadow (`y = 0.010`)
   if (options.includeContactShadow !== false) {
     if (options.partHelper) {
       helper.addPart(
@@ -2076,17 +2106,24 @@ export function createElectricScooterBike3D(
         FINISH_MATTE_TRIM,
       );
     } else {
-      const shadGeo = new THREE.PlaneGeometry(0.92, 2.08);
+      const shadGeo = new THREE.PlaneGeometry(0.90, 2.06);
       shadGeo.rotateX(-Math.PI / 2);
-      const shadMat = new THREE.MeshBasicMaterial({
+      bikeShadowMat = new THREE.MeshBasicMaterial({
         map: getSoftContactShadowTexture(),
         transparent: true,
         depthWrite: false,
-        opacity: 0.68,
+        polygonOffset: true,
+        polygonOffsetFactor: -1,
+        polygonOffsetUnits: -1,
+        opacity: 0.72,
       });
-      const shadMesh = new THREE.Mesh(shadGeo, shadMat);
-      shadMesh.position.set(0, 0.008, -0.02);
-      root.add(shadMesh);
+      bikeShadowMesh = new THREE.Mesh(shadGeo, bikeShadowMat);
+      bikeShadowMesh.name = 'ScooterGroundContactShadow';
+      bikeShadowMesh.position.set(0, 0.010, -0.02);
+      bikeShadowMesh.castShadow = false;
+      bikeShadowMesh.receiveShadow = false;
+      bikeShadowMesh.renderOrder = 1;
+      root.add(bikeShadowMesh);
     }
   }
 
@@ -3545,6 +3582,26 @@ export function createElectricScooterBike3D(
     }
     setBraking(currentBraking);
   };
+  const syncGroundShadow = (
+    scooterRootYawRad: number,
+    lightDir: { x: number; y: number; z: number } | undefined,
+    nightFactor01: number,
+  ) => {
+    if (!bikeShadowMesh || !bikeShadowMat) return;
+    const nightClamped = Math.max(0, Math.min(1, nightFactor01));
+    const sunCastDist = (1 - nightClamped * 0.80) * 0.15;
+    const invSunY = lightDir ? 1 / Math.max(0.45, lightDir.y) : 1;
+    const worldDx = lightDir ? -lightDir.x * invSunY * sunCastDist : -0.07 * (1 - nightClamped * 0.80);
+    const worldDz = lightDir ? -lightDir.z * invSunY * sunCastDist : 0.07 * (1 - nightClamped * 0.80);
+    const cosY = Math.cos(scooterRootYawRad);
+    const sinY = Math.sin(scooterRootYawRad);
+    bikeShadowMesh.position.set(
+      worldDx * cosY - worldDz * sinY,
+      0.010,
+      -0.02 + worldDx * sinY + worldDz * cosY,
+    );
+    bikeShadowMat.opacity = 0.72 * (1 - nightClamped) + 0.36 * nightClamped;
+  };
   const spinWheels = (forwardDistanceM: number, worldScale = 1.0) => {
     const dRad = computeScooterWheelSpinDeltaRad('electric_scooter_bike', forwardDistanceM, worldScale);
     frontWheelGroup.rotation.x += dRad;
@@ -3567,6 +3624,7 @@ export function createElectricScooterBike3D(
     setSteerAngle,
     setBraking,
     setNightIllumination,
+    syncGroundShadow,
     spinWheels,
   };
 }
@@ -3579,7 +3637,7 @@ export function createElectricScooterBike3D(
 export function createPushKickScooter3D(
   options: CreatePushKickScooterOptions = {},
 ): PushKickScooter3DHandle {
-  const helper = options.partHelper ?? makeStandardFallbackHelper();
+  const helper = options.partHelper ?? makeStandardFallbackHelper(Boolean(options.castShadow));
   const pal = PUSH_KICK_SCOOTER_SPEC.palette;
   const frameHex = options.bodyColorHex ?? '#eef1f5';
   const frameTex = options.bodyColorHex ? undefined : getBrushedAluminumTexture();
@@ -3591,6 +3649,9 @@ export function createPushKickScooter3D(
 
   const root = new THREE.Group();
   root.name = 'ModernUrbanPushKickScooter3D';
+
+  let kickShadowMesh: THREE.Mesh | null = null;
+  let kickShadowMat: THREE.MeshBasicMaterial | null = null;
 
   if (options.includeContactShadow !== false) {
     if (options.partHelper) {
@@ -3607,17 +3668,24 @@ export function createPushKickScooter3D(
         FINISH_MATTE_TRIM,
       );
     } else {
-      const shadGeo = new THREE.PlaneGeometry(0.42, 1.08);
+      const shadGeo = new THREE.PlaneGeometry(0.46, 1.12);
       shadGeo.rotateX(-Math.PI / 2);
-      const shadMat = new THREE.MeshBasicMaterial({
+      kickShadowMat = new THREE.MeshBasicMaterial({
         map: getSoftContactShadowTexture(),
         transparent: true,
         depthWrite: false,
-        opacity: 0.66,
+        polygonOffset: true,
+        polygonOffsetFactor: -1,
+        polygonOffsetUnits: -1,
+        opacity: 0.68,
       });
-      const shadMesh = new THREE.Mesh(shadGeo, shadMat);
-      shadMesh.position.set(0, 0.007, 0);
-      root.add(shadMesh);
+      kickShadowMesh = new THREE.Mesh(shadGeo, kickShadowMat);
+      kickShadowMesh.name = 'ScooterGroundContactShadow';
+      kickShadowMesh.position.set(0, 0.009, 0);
+      kickShadowMesh.castShadow = false;
+      kickShadowMesh.receiveShadow = false;
+      kickShadowMesh.renderOrder = 1;
+      root.add(kickShadowMesh);
     }
   }
 
@@ -4593,6 +4661,26 @@ export function createPushKickScooter3D(
       badgeMat.emissiveIntensity = 0.45 + s * 1.45;
     }
   };
+  const syncGroundShadow = (
+    scooterRootYawRad: number,
+    lightDir: { x: number; y: number; z: number } | undefined,
+    nightFactor01: number,
+  ) => {
+    if (!kickShadowMesh || !kickShadowMat) return;
+    const nightClamped = Math.max(0, Math.min(1, nightFactor01));
+    const sunCastDist = (1 - nightClamped * 0.80) * 0.10;
+    const invSunY = lightDir ? 1 / Math.max(0.45, lightDir.y) : 1;
+    const worldDx = lightDir ? -lightDir.x * invSunY * sunCastDist : -0.05 * (1 - nightClamped * 0.80);
+    const worldDz = lightDir ? -lightDir.z * invSunY * sunCastDist : 0.05 * (1 - nightClamped * 0.80);
+    const cosY = Math.cos(scooterRootYawRad);
+    const sinY = Math.sin(scooterRootYawRad);
+    kickShadowMesh.position.set(
+      worldDx * cosY - worldDz * sinY,
+      0.009,
+      worldDx * sinY + worldDz * cosY,
+    );
+    kickShadowMat.opacity = 0.68 * (1 - nightClamped) + 0.34 * nightClamped;
+  };
   const spinWheels = (forwardDistanceM: number, worldScale = 1.0) => {
     const dRad = computeScooterWheelSpinDeltaRad('push_kick_scooter', forwardDistanceM, worldScale);
     frontWheelGroup.rotation.x += dRad;
@@ -4617,6 +4705,7 @@ export function createPushKickScooter3D(
     setFolded,
     setSteerAngle,
     setNightIllumination,
+    syncGroundShadow,
     spinWheels,
   };
 }

@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import {
   DEFAULT_COMMERCIAL_CONFIG,
+  FLAGSHIP_RESERVED_LOT_IDS,
   type CityRentalLotStatus,
   type CommercialSystemConfig,
   type ShopBuildingFormId,
@@ -188,6 +189,13 @@ export function startLotRentalWithQuote(params: {
 }): { ok: true; store: LotRentalStore; record: LotRentalRecord } | { ok: false; error: string } {
   const nowMs = params.nowMs ?? Date.now();
   const cfg = params.config ?? DEFAULT_COMMERCIAL_CONFIG;
+
+  if (FLAGSHIP_RESERVED_LOT_IDS.has(params.quote.lotId)) {
+    return {
+      ok: false,
+      error: 'This lot is permanently occupied by a Flagship Pavilion and cannot be rented.',
+    };
+  }
 
   const existing = params.store.rentalsByLotId[params.quote.lotId];
   const existingStatus = resolveLotLifecycleStatus(existing, nowMs);

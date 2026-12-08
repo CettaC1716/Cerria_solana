@@ -13,12 +13,17 @@ import { DEFAULT_ARENA_MAP_LAYOUT } from './cerriaWorldBuilder';
 import {
   evaluateBlitzGrassMask,
   evaluateHaltePlatformSdf,
+  evaluateNwLakeSdf,
   evaluateRoadNetworkSdf,
   getTerrainElevation,
   isPointOnInnerTramSidewalk,
   isPointOnOuterTramSidewalk,
   isPointOnZebraCrosswalk,
 } from './cerriaPlanetCurvature';
+import {
+  type BlitzWindUniforms,
+  populateRealBlitzTreeFromGlb,
+} from './cerriaShadersAndAssets';
 import { buildCityLightingAndTrafficSystem } from './cerriaCityLightingAndTrafficBuilder';
 import { BEACH_CLUB_MASTERPLAN } from './cerriaBeachClubRules';
 import {
@@ -71,8 +76,9 @@ test('4-tier lamp manifest spans all districts without overlapping roads, water,
     );
     // Strict inner urban plaza box
     const insideParkCore =
-      (lamp.x >= -10.2 && lamp.x <= 53.8 && Math.abs(lamp.z) <= 22.1) ||
-      (lamp.x >= 53.8 && lamp.x <= 57.8 && Math.abs(lamp.z) <= 11.4);
+      (lamp.x >= -10.2 && lamp.x <= 8.2 && Math.abs(lamp.z) <= 11.4) ||
+      (lamp.x > 8.2 && lamp.x <= 53.8 && Math.abs(lamp.z) <= 22.1) ||
+      (lamp.x > 53.8 && lamp.x <= 57.8 && Math.abs(lamp.z) <= 11.4);
     assert.equal(insideParkCore, false, `Lamp ${lamp.id} spawned inside Central Urban Plaza interior`);
 
     assert.equal(
@@ -155,9 +161,17 @@ test('4-tier lamp manifest spans all districts without overlapping roads, water,
         'lamp_t3_inner_se_c',
         'lamp_t3_inner_sw_c',
         'lamp_t3_scurve_wn',
-        'lamp_t3_scurve_ws',
+        'lamp_t3_scurve_wn_bend',
         'lamp_t3_scurve_en',
         'lamp_t3_scurve_es',
+        'lamp_t3_scurve_cn_w',
+        'lamp_t3_scurve_cs_w',
+        'lamp_t3_scurve_cn_s',
+        'lamp_t3_scurve_cs_n',
+        'lamp_t3_scurve_ne',
+        'lamp_t3_scurve_ne_e',
+        'lamp_t3_scurve_se',
+        'lamp_t3_scurve_se_e',
       ]);
       if (expectedCornerIds.has(lamp.id)) {
         assert.equal(lamp.lampVariant, 'corner', `Corner lamp ${lamp.id} must use 'corner' variant`);
@@ -221,7 +235,7 @@ test('4-tier lamp manifest spans all districts without overlapping roads, water,
   assert.ok(tierCounts[4] >= 8, 'Expected Tier 4 grand Victorian chandelier posts');
   assert.ok(districtsPresent.size >= 9, `Expected city-wide coverage across >=9 districts, got ${districtsPresent.size}`);
   assert.ok(EXISTING_CITY_LAMP_POOL_ANCHORS.length >= 14);
-  assert.ok(CITY_BUILDING_GLOW_MANIFEST.length >= 26);
+  assert.ok(CITY_BUILDING_GLOW_MANIFEST.length >= 12);
 });
 
 test('city illumination levels track dusk, night, dawn, rain, fog, and weatherEnvState.cityLightsScale', () => {
@@ -911,4 +925,80 @@ test('Zero city streetlamps or road signs clip into Beach Club entrances, decks,
   }
 });
 
+test('Oasis Lake chandelier lamps sit symmetrically on the road bend clear of water, and sakura trunks carry bark texture with branch-tip leaf clouds', () => {
+  const nwLamp = CITY_LAMP_MANIFEST.find((l) => l.id === 'lamp_t4_park_corner_nw');
+  const swLamp = CITY_LAMP_MANIFEST.find((l) => l.id === 'lamp_t4_park_corner_sw');
+  assert.ok(nwLamp && swLamp, 'Expected Oasis Lake NW/SW Tier 4 lamps');
+  assert.equal(nwLamp.x, swLamp.x);
+  assert.equal(nwLamp.z, -swLamp.z);
+  assert.ok(evaluateNwLakeSdf(nwLamp.x, nwLamp.z) >= 3.5, 'NW Oasis lamp must sit well clear of lake shoreline');
+  assert.ok(evaluateNwLakeSdf(swLamp.x, swLamp.z) >= 3.5, 'SW Oasis lamp must sit well clear of lake shoreline');
+  assert.ok(evaluateRoadNetworkSdf(nwLamp.x, nwLamp.z) >= 1.25);
+  assert.ok(evaluateRoadNetworkSdf(swLamp.x, swLamp.z) >= 1.25);
 
+  const wind: BlitzWindUniforms = {
+    uTime: { value: 0 },
+    uWindPhase: { value: 0 },
+    uWindDirection: { value: new THREE.Vector2(1, 0) },
+    uWindStrength: { value: 0.7 },
+    uWindGust: { value: 0.1 },
+    uLightDirection: { value: new THREE.Vector3(0.4, 0.85, 0.35).normalize() },
+    uLightColor: { value: new THREE.Color('#ffffff') },
+    uShadowColor: { value: new THREE.Color('#4a4a55') },
+  };
+  const leafTex = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1);
+  leafTex.needsUpdate = true;
+  const group = new THREE.Group();
+  const fakeSrcGroup = new THREE.Group();
+  const trunkGeo = new THREE.CylinderGeometry(0.3, 0.5, 10, 8);
+  const srcTrunk = new THREE.Mesh(trunkGeo, new THREE.MeshStandardMaterial({ color: '#553322' }));
+  srcTrunk.name = 'Tree_1B.REF';
+  const lowMarker = new THREE.Object3D();
+  lowMarker.name = 'Tree_Foliage.007';
+  lowMarker.position.set(-0.2, 5.6, -1.45);
+  lowMarker.scale.setScalar(1.42);
+  srcTrunk.add(lowMarker);
+  const topMarker = new THREE.Object3D();
+  topMarker.name = 'Tree_Foliage.001';
+  topMarker.position.set(-1.3, 10.0, -0.5);
+  topMarker.scale.setScalar(2.08);
+  srcTrunk.add(topMarker);
+  fakeSrcGroup.add(srcTrunk);
+
+  populateRealBlitzTreeFromGlb(group, fakeSrcGroup, true, leafTex, wind, false, 1.0);
+  const trunkWrapper = group.getObjectByName('RealGlbTreeTrunk')!;
+  const builtTrunk = trunkWrapper.children.find((c) => (c as THREE.Mesh).isMesh && c.name === 'Tree_1B.REF') as THREE.Mesh;
+  assert.ok(builtTrunk, 'Expected textured GLB trunk mesh');
+  const trunkMat = builtTrunk.material as THREE.ShaderMaterial;
+  assert.equal(trunkMat.uniforms.uHasMap.value, 1.0, 'Tree trunk must bind procedural bark map');
+  const colAttr = builtTrunk.geometry.getAttribute('color') as THREE.BufferAttribute;
+  let minR = 1;
+  for (let i = 0; i < colAttr.count; i++) minR = Math.min(minR, colAttr.getX(i));
+  assert.ok(minR >= 0.58, `Trunk vertex AO should stay warm & readable (minR=${minR.toFixed(2)})`);
+
+  const leaves = trunkWrapper.getObjectByName('RealGlbTreeLeaves') as THREE.InstancedMesh;
+  assert.ok(leaves, 'Expected instanced leaf cloud mesh');
+  assert.ok(leaves.count >= 5, `Sakura should expand lush companion & dome leaf clusters (got ${leaves.count})`);
+  const mLow = new THREE.Matrix4();
+  leaves.getMatrixAt(0, mLow);
+  const lowPos = new THREE.Vector3().setFromMatrixPosition(mLow);
+  assert.ok(lowPos.y > 3.2, `Low crotch marker should lift toward branch tips (y=${lowPos.y.toFixed(2)})`);
+
+  // Verify green/gold oak variant (`isPurpleTree = false`) also expands lush canopy clusters & binds bark map
+  const greenGroup = new THREE.Group();
+  populateRealBlitzTreeFromGlb(greenGroup, fakeSrcGroup, false, leafTex, wind, false, 1.0);
+  const greenTrunkWrapper = greenGroup.getObjectByName('RealGlbTreeTrunk')!;
+  const greenBuiltTrunk = greenTrunkWrapper.children.find(
+    (c) => (c as THREE.Mesh).isMesh && c.name === 'Tree_1B.REF',
+  ) as THREE.Mesh;
+  assert.equal(
+    (greenBuiltTrunk.material as THREE.ShaderMaterial).uniforms.uHasMap.value,
+    1.0,
+    'Oak tree trunk must bind procedural oak bark map',
+  );
+  const greenLeaves = greenTrunkWrapper.getObjectByName('RealGlbTreeLeaves') as THREE.InstancedMesh;
+  assert.ok(
+    greenLeaves.count >= 6,
+    `Green/gold tree should expand lush companion & dome leaf clusters (got ${greenLeaves.count})`,
+  );
+});

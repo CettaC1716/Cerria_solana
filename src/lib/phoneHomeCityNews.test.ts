@@ -3,8 +3,12 @@ import assert from 'node:assert/strict';
 import {
   buildCityNewsCardSummary,
   buildOrderedWalletBalances,
+  buildPhoneHomeBannerAlert,
   CANONICAL_BALANCE_ORDER,
+  pickLatestFollowedCityFeedPost,
 } from './phoneHomeCityNews';
+import type { CityFeedPost } from './cityFeedService';
+import type { PlayerSocialGraph } from '../game/cerriaSocialGraph';
 
 describe('phoneHomeCityNews & Solana balance ordering', () => {
   it('orders wallet balances as RESPITE first, then SOL (with CoinGecko USD & USDC sub-balance), then CERBUCK & CERCOIN', () => {
@@ -76,5 +80,111 @@ describe('phoneHomeCityNews & Solana balance ordering', () => {
 
     const emptySummary = buildCityNewsCardSummary({ onlinePeersCount: 0 });
     assert.equal(emptySummary.headline, 'Cerria City Pulse');
+  });
+
+  it('filters City News posts strictly to followed accounts and respects lastSeenAtMs', () => {
+    const socialGraph: PlayerSocialGraph = {
+      friends: [],
+      following: [{ id: 'hana.cerria.sol', name: 'Hana' }],
+      pendingOutgoingFriendRequests: [],
+    };
+    const posts: CityFeedPost[] = [
+      {
+        id: 'p-stranger',
+        authorId: 'stranger.cerria.sol',
+        authorNearAccount: 'stranger.cerria.sol',
+        authorName: 'Stranger',
+        authorTeam: 'blue',
+        authorGender: 'male',
+        text: 'Random city shoutout',
+        createdAtMs: 2_000,
+        likedByIds: [],
+        comments: [],
+      },
+      {
+        id: 'p-hana',
+        authorId: 'hana.cerria.sol',
+        authorNearAccount: 'hana.cerria.sol',
+        authorName: 'Hana',
+        authorTeam: 'blue',
+        authorGender: 'female',
+        text: 'Coffee meetup at Central Plaza!',
+        location: 'Central Plaza',
+        createdAtMs: 1_500,
+        likedByIds: [],
+        comments: [],
+      },
+    ];
+
+    const picked = pickLatestFollowedCityFeedPost({
+      posts,
+      socialGraph,
+      selfAccountId: 'me.cerria.sol',
+      selfDisplayName: 'Me',
+    });
+    assert.equal(picked?.id, 'p-hana');
+
+    const afterSeen = pickLatestFollowedCityFeedPost({
+      posts,
+      socialGraph,
+      selfAccountId: 'me.cerria.sol',
+      selfDisplayName: 'Me',
+      lastSeenAtMs: 1_600,
+    });
+    assert.equal(afterSeen, null);
+  });
+
+  it('prioritizes unread letter > active/claimable mission > followed post > default live price (null)', () => {
+    const letterAlert = buildPhoneHomeBannerAlert({
+      latestUnreadLetter: {
+        title: 'Property Deed Ready',
+        createdAt: new Date(1_700_000_000_000).toISOString(),
+        isRead: false,
+      },
+      unreadLettersCount: 1,
+      activeMissionTitle: 'Visit Central Plaza',
+      latestFollowedPost: {
+        text: 'Hey everyone!',
+        authorName: 'Hana',
+        location: 'West Plaza',
+        createdAtMs: 1_700_000_000_000,
+      },
+    });
+    assert.equal(letterAlert?.kind, 'letter');
+    assert.equal(letterAlert?.targetApp, 'letters');
+
+    const missionAlert = buildPhoneHomeBannerAlert({
+      unreadLettersCount: 0,
+      actionableMissionsCount: 2,
+      latestFollowedPost: {
+        text: 'Hey everyone!',
+        authorName: 'Hana',
+        location: 'West Plaza',
+        createdAtMs: 1_700_000_000_000,
+      },
+    });
+    assert.equal(missionAlert?.kind, 'mission');
+    assert.equal(missionAlert?.targetApp, 'missions');
+
+    const followingAlert = buildPhoneHomeBannerAlert({
+      unreadLettersCount: 0,
+      actionableMissionsCount: 0,
+      latestFollowedPost: {
+        text: 'Sunset hangout at East Beach',
+        authorName: 'Hana',
+        location: 'East Beach',
+        createdAtMs: 1_700_000_000_000,
+      },
+    });
+    assert.equal(followingAlert?.kind, 'following_news');
+    assert.equal(followingAlert?.targetApp, 'city_feed');
+
+    const defaultLivePrice = buildPhoneHomeBannerAlert({
+      unreadLettersCount: 0,
+      actionableMissionsCount: 0,
+      activeMissionTitle: null,
+      latestFollowedPost: null,
+    });
+    assert.equal(defaultLivePrice, null);
   });
 });

@@ -1,5 +1,5 @@
 import React from 'react';
-import { Cog, Crown, Paintbrush, Shield, Smile, Store } from 'lucide-react';
+import { Cog, Crown, Paintbrush, Shield, Smile, Sparkles, Store } from 'lucide-react';
 import {
   getAnyRoleBadgeSpec,
   type AnyRoleBadgeId,
@@ -23,6 +23,8 @@ export function renderRoleBadgeIcon(
       return <Shield className={className} aria-hidden="true" />;
     case 'merchant':
       return <Store className={className} aria-hidden="true" />;
+    case 'citizen':
+      return <Sparkles className={className} aria-hidden="true" />;
     default:
       return <Cog className={className} aria-hidden="true" />;
   }
@@ -31,6 +33,7 @@ export function renderRoleBadgeIcon(
 export interface RoleBadgeCircleProps {
   roleId?: AnyRoleBadgeId | string | null;
   isNpcMerchant?: boolean;
+  isNpcCitizen?: boolean;
   size?: 'xs' | 'sm' | 'md';
   className?: string;
   title?: string;
@@ -49,11 +52,12 @@ const SIZE_CLASSES: Record<NonNullable<RoleBadgeCircleProps['size']>, { box: str
 export const RoleBadgeCircle: React.FC<RoleBadgeCircleProps> = ({
   roleId,
   isNpcMerchant = false,
+  isNpcCitizen = false,
   size = 'sm',
   className = '',
   title,
 }) => {
-  const spec = getAnyRoleBadgeSpec(roleId, isNpcMerchant);
+  const spec = getAnyRoleBadgeSpec(roleId, isNpcMerchant, isNpcCitizen);
   const dims = SIZE_CLASSES[size];
 
   return (

@@ -23,6 +23,12 @@ import {
   createUnifiedPlazaAndConservatoryGlassMaterial,
 } from './cerriaLShapedCafeAssets';
 import { CITY_BUILDING_GLOW_MANIFEST } from './cerriaCityLightingAndTrafficRules';
+import {
+  attachHalteStorefrontGlassShader,
+  attachShowroomInteriorNightGlowShader,
+  isShopShowroomInteriorName,
+} from './cerriaCityRentalLotsBuilder';
+import { CITY_RENTAL_LOTS } from './cerriaCityRentalLotsRules';
 
 function makeStripGeo(pts: [number, number][], width: number): THREE.BufferGeometry {
   return new THREE.BoxGeometry(Math.max(0.1, pts.length * 0.2), 0.1, width);
@@ -315,7 +321,7 @@ describe('Dynamic Night Window & Storefront Lighting Rules (Workstream 2)', () =
   });
 
   it('eliminates misaligned/floating/blocking/duplicate glow panes in CITY_BUILDING_GLOW_MANIFEST', () => {
-    assert.ok(CITY_BUILDING_GLOW_MANIFEST.length >= 26);
+    assert.ok(CITY_BUILDING_GLOW_MANIFEST.length >= 12);
     const ids = new Set<string>();
     const forbiddenBuildings = new Set([
       'glasshouse_cafe',
@@ -325,6 +331,7 @@ describe('Dynamic Night Window & Storefront Lighting Rules (Workstream 2)', () =
       'urban_plaza_boutique',
       'grand_casino',
       'halte_shelters',
+      'model_estate_house',
     ]);
 
     for (const pane of CITY_BUILDING_GLOW_MANIFEST) {
@@ -338,12 +345,15 @@ describe('Dynamic Night Window & Storefront Lighting Rules (Workstream 2)', () =
       );
       assert.ok(pane.phaseOffset >= 0 && pane.phaseOffset < Math.PI * 2);
 
-      // Model Estate House rear panes must sit proud of outer wall faces
-      if (pane.id.startsWith('glow_model_house_rear_clerestory_')) {
-        assert.ok(pane.z > 94.502, `${pane.id} must clear rear clerestory glass 94.502`);
-      }
-      if (pane.id.startsWith('glow_model_house_rear_transom_')) {
-        assert.ok(pane.z > 94.767, `${pane.id} must clear rear transom glass 94.767`);
+      // Zero floating glow panes inside any commercial rental lot footprint
+      for (const lot of CITY_RENTAL_LOTS) {
+        const overlapsLot =
+          pane.x >= lot.minX && pane.x <= lot.maxX && pane.z >= lot.minZ && pane.z <= lot.maxZ;
+        assert.equal(
+          overlapsLot,
+          false,
+          `Orphaned glow pane ${pane.id} (${pane.x}, ${pane.z}) overlaps rental lot ${lot.slotId}`,
+        );
       }
     }
 
@@ -423,23 +433,163 @@ describe('Dynamic Night Window & Storefront Lighting Rules (Workstream 2)', () =
     const redWall = makeWallMesh('GF_Red_Wall_Storefront_Vintage_Red', '#9e2a24');
     const frameMullion = makeWallMesh('Arch_Mullion_Window_Frame_Charcoal', '#2d2b29');
     const colSlide = makeWallMesh('Col_MainSlide_Glass', '#ffffff');
-    const apronGlow = makeWallMesh('ShopStorefrontApronGlow_lot1', '#ffb86b');
+    const apronGlow = makeWallMesh('ShopStorefrontApronGlow_glass_corner_3story', '#e59a34');
+    const shopHousings = makeWallMesh('ShopPerimeterHousings_glass_corner_3story', '#1e2430');
+    const shopLamps = makeWallMesh('ShopPerimeterLamps_glass_corner_3story', '#e2e8f0');
 
-    group.add(redWall, frameMullion, colSlide, apronGlow);
+    const makeBlitzShaderMesh = (name: string, hex: string) => {
+      const m = new THREE.Mesh(
+        new THREE.BoxGeometry(2, 2, 0.2),
+        new THREE.ShaderMaterial({
+          uniforms: {
+            uBaseColor: { value: new THREE.Color(hex) },
+            uEmissive: { value: new THREE.Color('#000000') },
+            uHasEmissiveMap: { value: 0 },
+            uEmissiveIntensity: { value: 1 },
+          },
+        }),
+      );
+      m.name = name;
+      return m;
+    };
+    const shopOpaqueSolid = makeBlitzShaderMesh('ShopOpaqueSolid_glass_corner_3story', '#ffffff');
+    const shopOpaqueTex = makeBlitzShaderMesh('ShopOpaqueTex_glass_corner_3story_0', '#d8d4cc');
+    const flagshipPaving = makeBlitzShaderMesh('PermanentFlagshipPaving_glass_corner_3story', '#d8cfc0');
+
+    group.add(
+      redWall,
+      frameMullion,
+      colSlide,
+      apronGlow,
+      shopHousings,
+      shopLamps,
+      shopOpaqueSolid,
+      shopOpaqueTex,
+      flagshipPaving,
+    );
     const registeredCount = updateCityWindowNightLighting(group, 1.0, 4.0);
-    assert.equal(registeredCount, 0, 'None of the untagged wall/frame/collider meshes should register as windows');
+    assert.equal(registeredCount, 0, 'None of the untagged wall/frame/collider/glass_corner_3story opaque meshes should register as windows');
 
     for (const [mesh, expectedHex] of [
       [redWall, '9e2a24'],
       [frameMullion, '2d2b29'],
       [colSlide, 'ffffff'],
-      [apronGlow, 'ffb86b'],
+      [apronGlow, 'e59a34'],
+      [shopHousings, '1e2430'],
+      [shopLamps, 'e2e8f0'],
     ] as const) {
       const mat = mesh.material as THREE.MeshStandardMaterial;
       assert.equal(mat.color.getHexString(), expectedHex, `${mesh.name} base color must remain untouched`);
       assert.equal(mat.emissive.getHex(), 0x000000, `${mesh.name} emissive must stay black`);
     }
 
+    for (const [mesh, expectedHex] of [
+      [shopOpaqueSolid, 'ffffff'],
+      [shopOpaqueTex, 'd8d4cc'],
+      [flagshipPaving, 'd8cfc0'],
+    ] as const) {
+      const mat = mesh.material as THREE.ShaderMaterial;
+      assert.equal(
+        (mat.uniforms.uBaseColor.value as THREE.Color).getHexString(),
+        expectedHex,
+        `${mesh.name} uBaseColor must remain untouched at night`,
+      );
+      assert.equal(
+        (mat.uniforms.uEmissive.value as THREE.Color).getHex(),
+        0x000000,
+        `${mesh.name} uEmissive must stay strictly black at night (no bright milky wash)`,
+      );
+    }
+
     invalidateCityWindowNightLightingCache(group);
+  });
+
+  it('classifies GLB showroom interiors and equips Halte-style clear storefront glass + 0-PointLight interior glow shaders', () => {
+    for (const interiorName of [
+      'shop_glass_corner_3story Interior_Floor',
+      'shop_glass_corner_3story Interior_Ceiling',
+      'shop_glass_corner_3story Interior_Plaster',
+      'shop_glass_corner_3story Interior_Oak_Wood',
+      'shop_glass_corner_3story Display_Table_Top',
+      'shop_glass_corner_3story Wood_Slat_Accent',
+      'Showroom_Floor_Showroom_Floor_Mesh Showroom_Floor',
+      'Showroom_Ceiling_Showroom_Ceiling_Mesh Showroom_Ceiling',
+      'Showroom_Walls_Showroom_Interior_Wall_Mesh Showroom_Interior_Wall',
+      'Display_Pedestals_Display_Pedestal_White_Mesh Display_Pedestal_White',
+      'Display_Interior_Empty Interior_Plaster',
+    ]) {
+      assert.equal(
+        isShopShowroomInteriorName(interiorName),
+        true,
+        `${interiorName} should classify as showroom interior`,
+      );
+    }
+
+    for (const exteriorName of [
+      'shop_glass_corner_3story Concrete_Wall',
+      'shop_glass_corner_3story Dark_Steel',
+      'shop_glass_corner_3story Bronze_Mullion',
+      'shop_glass_corner_3story Clear_Glass',
+      'Brick_Terracotta_Facade Brick_Terracotta',
+    ]) {
+      assert.equal(
+        isShopShowroomInteriorName(exteriorName),
+        false,
+        `${exteriorName} must stay outside showroom interior bucket`,
+      );
+    }
+
+    const nightUni = { value: 0.0 };
+    const glassMat = attachHalteStorefrontGlassShader(
+      new THREE.MeshStandardMaterial({
+        color: '#cde4f0',
+        transparent: true,
+        opacity: 0.22,
+        depthWrite: false,
+      }),
+      nightUni,
+    );
+    assert.equal(glassMat.userData.preserveSharedMaterial, true);
+    assert.equal(glassMat.userData.cityGlassNightUniform, nightUni);
+    assert.equal(glassMat.customProgramCacheKey(), 'cerria-halte-storefront-glass-v1');
+
+    const glassShader = {
+      uniforms: {} as Record<string, { value: unknown }>,
+      vertexShader: '#include <common>\nvoid main() {\n#include <begin_vertex>\n}',
+      fragmentShader: '#include <common>\nvoid main() {\n#include <opaque_fragment>\n}',
+    };
+    glassMat.onBeforeCompile(
+      glassShader as unknown as THREE.WebGLProgramParametersWithUniforms,
+      {} as THREE.WebGLRenderer,
+    );
+    assert.equal(glassShader.uniforms.uNightFactor01, nightUni);
+    assert.ok(glassShader.vertexShader.includes('vShopGlassLocalPos'));
+    assert.ok(glassShader.fragmentShader.includes('sgReflectBand'));
+    assert.ok(glassShader.fragmentShader.includes('sgTopCurtain'));
+    assert.ok(glassShader.fragmentShader.includes('0.18, 0.42'));
+
+    const interiorMat = attachShowroomInteriorNightGlowShader(
+      new THREE.MeshLambertMaterial({ vertexColors: true }),
+      nightUni,
+    );
+    assert.equal(interiorMat.userData.preserveSharedMaterial, true);
+    assert.equal(interiorMat.customProgramCacheKey(), 'cerria-showroom-interior-night-v1');
+
+    const interiorShader = {
+      uniforms: {} as Record<string, { value: unknown }>,
+      vertexShader: '#include <common>\nvoid main() {\n#include <begin_vertex>\n}',
+      fragmentShader: '#include <common>\nvoid main() {\n#include <emissivemap_fragment>\n}',
+    };
+    interiorMat.onBeforeCompile(
+      interiorShader as unknown as THREE.WebGLProgramParametersWithUniforms,
+      {} as THREE.WebGLRenderer,
+    );
+    assert.equal(interiorShader.uniforms.uShowroomNight01, nightUni);
+    assert.ok(interiorShader.vertexShader.includes('vShowroomLocalNormal'));
+    assert.ok(interiorShader.fragmentShader.includes('srWallWash'));
+    assert.ok(interiorShader.fragmentShader.includes('totalEmissiveRadiance'));
+
+    glassMat.dispose();
+    interiorMat.dispose();
   });
 });

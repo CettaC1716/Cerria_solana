@@ -23,7 +23,39 @@ import {
   LEGACY_FISH_SPECIES_ALIASES,
 } from './cerriaFishKitCatalog';
 
-export type FishingWaterZoneId = 'central_oasis' | 'east_beach';
+export type FishingWaterZoneId =
+  | 'central_oasis'
+  | 'east_beach'
+  | 'east_harbor'
+  | 'forest_river'
+  | 'forest_lake';
+
+/**
+ * Geographic Z bounds along the East Ocean shoreline separating the Beach Club
+ * shallow coral reef (`east_beach`: z in [-102.5 .. +45.2]) from Kai's Harbor Pier
+ * & deepwater concrete seawalls (`east_harbor`: z > 45.2 or z < -102.5).
+ */
+export const EAST_BEACH_REEF_MIN_Z = -102.5;
+export const EAST_BEACH_REEF_MAX_Z = 45.2;
+
+export function isEastBeachReefCoastZ(worldZ: number): boolean {
+  return worldZ >= EAST_BEACH_REEF_MIN_Z && worldZ <= EAST_BEACH_REEF_MAX_Z;
+}
+
+export function formatFishingWaterZoneLabel(zoneId: FishingWaterZoneId): string {
+  switch (zoneId) {
+    case 'central_oasis':
+      return 'Central Oasis Lake';
+    case 'east_beach':
+      return 'East Beach Reef';
+    case 'east_harbor':
+      return 'East Harbor Pier';
+    case 'forest_river':
+      return 'Hidden Forest River';
+    case 'forest_lake':
+      return 'Hidden Forest Lake';
+  }
+}
 export type FishRarityTier = 'Common' | 'Uncommon' | 'Rare' | 'Mythic';
 export type FishTimePreference = 'day' | 'dawnDusk' | 'night' | 'any';
 export type FishingPhaseState =
@@ -133,7 +165,14 @@ export function evaluateShorelineWaveHeight(
   timeSec: number,
   zoneId: FishingWaterZoneId = 'east_beach',
 ): ShorelineWaveSample {
-  const ampScale = zoneId === 'east_beach' ? 1.0 : 0.45;
+  const ampScale =
+    zoneId === 'east_beach' || zoneId === 'east_harbor'
+      ? 1.0
+      : zoneId === 'forest_lake'
+        ? 0.28
+        : zoneId === 'forest_river'
+          ? 0.42
+          : 0.45;
   // Cascade 0: 73.3m primary swell
   const k0 = (2.0 * Math.PI) / 73.3;
   const p0 = worldX * k0 * 0.88 + worldZ * k0 * 0.47 + timeSec * 1.45;
@@ -277,12 +316,15 @@ export function detectNearbyFishingWaterZone(
     };
   }
 
-  // 2. East Beach & Harbor shoreline (within 8.5m of ocean edge)
+  // 2. East Beach Reef (`z in [-102.5..+45.2]`) vs East Harbor Pier & deepwater seawall (`z > 45.2` or `z < -102.5`)
   if (waterSdf <= 8.5) {
+    const zoneId: FishingWaterZoneId = isEastBeachReefCoastZ(worldZ)
+      ? 'east_beach'
+      : 'east_harbor';
     return {
       canFish: true,
-      zoneId: 'east_beach',
-      zoneLabel: 'East Beach Shoreline',
+      zoneId,
+      zoneLabel: formatFishingWaterZoneLabel(zoneId),
       distanceToWaterM: Number(Math.max(0, waterSdf).toFixed(1)),
     };
   }
@@ -307,14 +349,25 @@ export function pickShorelineFishSpecies(params: {
   const rand = params.rng ?? Math.random;
   const castPower = Math.max(0, Math.min(1, params.castPower ?? 0.65));
   const simulatedDepthM = 2.5 + castPower * 22.0;
-  const pool = FISH_SPECIES_CATALOG.filter((s) => s.waterZone === params.waterZone);
+  const isHiddenForestZone =
+    params.waterZone === 'forest_river' || params.waterZone === 'forest_lake';
+  const filteredPool = FISH_SPECIES_CATALOG.filter((s) => s.waterZone === params.waterZone);
+  const pool = filteredPool.length > 0 ? filteredPool : FISH_SPECIES_CATALOG;
 
   const weights = pool.map((spec) => {
     const todFactor = evaluateTimeOfDayFactor(spec.timePreference, params.lightingPreset ?? 'day');
     // Longer casts into deeper water favor deeper-habitat Rare & Mythic species
     const depthDiff = Math.abs(simulatedDepthM - spec.optimalDepthM);
     const depthFactor = 0.55 + 0.75 * Math.exp(-(depthDiff * depthDiff) / 140);
-    return Math.max(0.2, spec.dropWeight * todFactor * depthFactor);
+    // Secret sanctuary bonus: slightly richer Rare & Mythic presence in Hidden Forest Hollow
+    const sanctuaryBoost = isHiddenForestZone
+      ? spec.rarity === 'Mythic'
+        ? 1.38
+        : spec.rarity === 'Rare'
+          ? 1.24
+          : 1.0
+      : 1.0;
+    return Math.max(0.2, spec.dropWeight * todFactor * depthFactor * sanctuaryBoost);
   });
 
   const totalWeight = weights.reduce((acc, w) => acc + w, 0);
@@ -351,8 +404,11 @@ export function rollRandomCaughtFish(params: {
       rng: rand,
     });
 
-  // Shoreline skewed weight roll (`t = Math.pow(rng(), 2.2)` shifted slightly by cast power)
-  const skewExp = Math.max(1.45, 2.2 - castPower * 0.45);
+  // Shoreline skewed weight roll (`t = Math.pow(rng(), 2.2)` shifted slightly by cast power & Hidden Forest sanctuary bounty)
+  const isHiddenForestZone =
+    params.waterZone === 'forest_river' || params.waterZone === 'forest_lake';
+  const baseSkew = isHiddenForestZone ? 1.92 : 2.2;
+  const skewExp = Math.max(1.38, baseSkew - castPower * 0.45);
   const weightRatio = Math.max(0, Math.min(1, Math.pow(rand(), skewExp)));
   const weightSpan = chosen.maxWeightKg - chosen.minWeightKg;
   const rawWeight = chosen.minWeightKg + weightRatio * weightSpan;
@@ -384,14 +440,14 @@ export function rollRandomCaughtFish(params: {
   );
   const castDistanceM = Number((8.0 + castPower * 20.0).toFixed(1));
   const uniqueSuffix = Math.floor(100000 + rand() * 900000);
+  const resolvedWaterZone: FishingWaterZoneId = chosen.waterZone;
 
   return {
     id: `fish-${Date.now()}-${uniqueSuffix}`,
     speciesId: chosen.speciesId,
     speciesName: chosen.speciesName,
-    waterZone: chosen.waterZone,
-    waterZoneLabel:
-      chosen.waterZone === 'central_oasis' ? 'Central Oasis Lake' : 'East Beach Shoreline',
+    waterZone: resolvedWaterZone,
+    waterZoneLabel: formatFishingWaterZoneLabel(resolvedWaterZone),
     rarity: chosen.rarity,
     weightKg,
     lengthCm,

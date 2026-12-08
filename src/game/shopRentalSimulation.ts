@@ -1,5 +1,6 @@
 import {
   DEFAULT_COMMERCIAL_CONFIG,
+  FLAGSHIP_RESERVED_LOT_IDS,
   SHOP_BUILDING_FORMS,
   type ShopBuildingFormId,
 } from './cerriaCityRentalLotsRules';
@@ -41,6 +42,12 @@ export function startSimulatedLotRental(params: {
   accountId: string;
   nowMs?: number;
 }): { ok: true; store: LotRentalStore; record: LotRentalRecord } | { ok: false; error: string } {
+  if (FLAGSHIP_RESERVED_LOT_IDS.has(params.lotId)) {
+    return {
+      ok: false,
+      error: 'This lot is permanently occupied by a Flagship Pavilion and cannot be rented.',
+    };
+  }
   const nowMs = params.nowMs ?? Date.now();
   const accountId = params.accountId.trim();
   if (!accountId) {

@@ -34,16 +34,18 @@ import {
   evaluateWestPowerPlantSdf,
 } from './cerriaPlanetCurvature';
 
-test('Lossless tree relocation preserves all 51 map trees with zero central-island overlap and valid SDF & pairwise clearances', () => {
+test('Tree relocation preserves all 40 sakura & green/gold map trees with zero birch park trees, zero central-island overlap, and valid SDF & pairwise clearances', () => {
   const trees = DEFAULT_ARENA_MAP_LAYOUT.props.filter(
-    (p) => p.kind === 'tree_purple' || p.kind === 'tree_gold',
+    (p) => p.kind === 'tree_purple' || p.kind === 'tree_gold' || p.kind === 'tree_birch',
   );
   const purpleTrees = trees.filter((p) => p.kind === 'tree_purple');
   const goldTrees = trees.filter((p) => p.kind === 'tree_gold');
+  const birchTrees = trees.filter((p) => p.kind === 'tree_birch');
 
-  assert.equal(trees.length, 51, 'Zero trees may be deleted from DEFAULT_ARENA_MAP_LAYOUT');
-  assert.equal(purpleTrees.length, 24, 'All 24 pink/purple sakura trees must remain intact');
-  assert.equal(goldTrees.length, 27, 'All 27 golden trees must remain intact');
+  assert.equal(trees.length, 40, 'Expected 40 sakura and green/gold park trees in DEFAULT_ARENA_MAP_LAYOUT');
+  assert.equal(purpleTrees.length, 22, 'All 22 pink/purple sakura trees must remain intact');
+  assert.equal(goldTrees.length, 18, 'All 18 green/gold trees must remain intact');
+  assert.equal(birchTrees.length, 0, 'All white-bark birch trees must be removed from city parks & Oasis Lake');
 
   const byId = new Map(DEFAULT_ARENA_MAP_LAYOUT.props.map((p) => [p.id, p]));
   for (const entry of CENTRAL_PARK_TREE_RELOCATION_MANIFEST) {
@@ -171,12 +173,23 @@ test('Central Urban Plaza masterplan geometry, buildings, fountain, pergola pond
   assert.equal(CENTRAL_PARK_LAMPPOSTS.length, 10, 'Expected 10 dual-basket bronze lampposts');
   for (const lamp of CENTRAL_PARK_LAMPPOSTS) {
     checkInsideAndClear(lamp.id, lamp.x, lamp.z, 1.5);
+    if (lamp.id.includes('_west_') || lamp.id.includes('_east_')) {
+      for (const tree of CENTRAL_PARK_CANOPY_TREES) {
+        const treeDist = Math.hypot(lamp.x - tree.x, lamp.z - tree.z);
+        assert.ok(
+          treeDist >= 4.5,
+          `Corner lamppost ${lamp.id} too close to tree ${tree.id} (${treeDist.toFixed(2)}m)`,
+        );
+      }
+    }
   }
 
   const sakuraTrees = CENTRAL_PARK_CANOPY_TREES.filter((t) => t.species === 'pink_sakura');
   const oakTrees = CENTRAL_PARK_CANOPY_TREES.filter((t) => t.species === 'mature_oak');
-  assert.ok(sakuraTrees.length >= 6, `Expected >= 6 pink_sakura trees, got ${sakuraTrees.length}`);
+  const birchTrees = CENTRAL_PARK_CANOPY_TREES.filter((t) => t.species === 'riverside_birch');
+  assert.equal(sakuraTrees.length, 6, `Expected 6 pink_sakura trees, got ${sakuraTrees.length}`);
   assert.equal(oakTrees.length, 3, `Expected 3 mature_oak trees, got ${oakTrees.length}`);
+  assert.equal(birchTrees.length, 0, `Expected 0 riverside_birch trees in Central Park, got ${birchTrees.length}`);
   for (const tree of CENTRAL_PARK_CANOPY_TREES) {
     checkInsideAndClear(tree.id, tree.x, tree.z, 2.5);
   }
@@ -487,6 +500,23 @@ test('buildCentralBotanicalPark3D constructs Terrazzo plaza, Cascade Fountain, W
         const mat = obj.material as THREE.ShaderMaterial;
         if (mat.isShaderMaterial) {
           assert.equal(mat.fog, true, `ShaderMaterial on ${obj.name} must support linear scene.fog`);
+          if (mat.uniforms.uWindPhase) {
+            assert.equal(
+              mat.uniforms.uWindPhase,
+              windUniforms.uWindPhase,
+              `${obj.name} uWindPhase must share live reference with windUniforms (never cloned by UniformsUtils.merge)`,
+            );
+            assert.equal(
+              mat.uniforms.uWindStrength,
+              windUniforms.uWindStrength,
+              `${obj.name} uWindStrength must share live reference with windUniforms`,
+            );
+            assert.equal(
+              mat.uniforms.uWindGust,
+              windUniforms.uWindGust,
+              `${obj.name} uWindGust must share live reference with windUniforms`,
+            );
+          }
         }
         if (
           obj.name === 'CentralParkEnglishRosesInstanced' ||
@@ -502,6 +532,8 @@ test('buildCentralBotanicalPark3D constructs Terrazzo plaza, Cascade Fountain, W
 
     assert.ok(meshCount >= 10, `Expected baked static + animated + instanced meshes, got ${meshCount}`);
     assert.equal(instancedNames.includes('CentralParkIronPicketsInstanced'), false, 'Open Urban Plaza must have zero iron perimeter fences');
+    assert.equal(instancedNames.includes('CentralParkBirchBarkInstanced'), false, 'Central Park must have zero birch bark instances');
+    assert.equal(instancedNames.includes('CentralParkBirchLeafInstanced'), false, 'Central Park must have zero birch foliage instances');
     for (const expectedName of [
       'CentralParkSakuraCanopyInstanced',
       'CentralParkOakCanopyInstanced',
@@ -519,6 +551,53 @@ test('buildCentralBotanicalPark3D constructs Terrazzo plaza, Cascade Fountain, W
     // Beauty Salon exterior is the owner Glow Studio GLB mount (the procedural
     // glass host only appears if the GLB fails to load and the fallback runs).
     assert.ok(park.group.getObjectByName('UrbanPlazaBeautySalonGlb3D'), 'Missing Beauty Salon GLB mount');
+    assert.ok(
+      park.group.getObjectByName('CentralParkGlasshousePottedFlora'),
+      'Missing CentralParkGlasshousePottedFlora host group',
+    );
+
+    // Verify Glasshouse Cafe potted Monstera & Fiddle-Leaf Fig leaves (-1.25) and stems (-0.75) are baked into
+    // staticGroup's shared vertex-color world shader with live windUniforms references (+0 extra draw calls)
+    let foundBotanicalLeafVerts = 0;
+    let foundBotanicalStemVerts = 0;
+    park.group.traverse((obj) => {
+      if (obj instanceof THREE.Mesh && !(obj instanceof THREE.InstancedMesh)) {
+        const cb = obj.geometry.getAttribute('aColorAndBounce');
+        if (cb) {
+          for (let i = 0; i < cb.count; i++) {
+            const w = cb.getW(i);
+            if (Math.abs(w - -1.25) < 0.05) foundBotanicalLeafVerts++;
+            if (Math.abs(w - -0.75) < 0.05) foundBotanicalStemVerts++;
+          }
+          const mat = obj.material as THREE.ShaderMaterial;
+          if (mat.isShaderMaterial && mat.uniforms?.uWindPhase) {
+            assert.equal(
+              mat.uniforms.uWindPhase,
+              windUniforms.uWindPhase,
+              'Baked Glasshouse potted flora material must share live uWindPhase uniform reference',
+            );
+            assert.equal(
+              mat.uniforms.uWindStrength,
+              windUniforms.uWindStrength,
+              'Baked Glasshouse potted flora material must share live uWindStrength uniform reference',
+            );
+            assert.equal(
+              mat.uniforms.uWindGust,
+              windUniforms.uWindGust,
+              'Baked Glasshouse potted flora material must share live uWindGust uniform reference',
+            );
+          }
+        }
+      }
+    });
+    assert.ok(
+      foundBotanicalLeafVerts >= 1000,
+      `Expected >= 1000 baked Glasshouse V-fold leaf vertices across plaza pots, got ${foundBotanicalLeafVerts}`,
+    );
+    assert.ok(
+      foundBotanicalStemVerts >= 500,
+      `Expected >= 500 baked Glasshouse tapered petiole stem vertices across plaza pots, got ${foundBotanicalStemVerts}`,
+    );
 
     // Verify flanking tree canopies clear Beauty Salon 1F podium and 2F upper story with zero clipping
     const bs = CENTRAL_PARK_MASTERPLAN.beautySalon;

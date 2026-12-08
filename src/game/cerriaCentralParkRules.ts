@@ -27,7 +27,7 @@ export interface CentralParkLamppostSpec {
 
 export interface CentralParkTreeRelocationEntry {
   id: number;
-  kind: 'tree_purple' | 'tree_gold';
+  kind: 'tree_purple' | 'tree_gold' | 'tree_birch';
   fromX: number;
   fromZ: number;
   toX: number;
@@ -77,7 +77,7 @@ export interface CentralParkBotanicalClusterSpec {
 
 export interface CentralParkCanopyTreeSpec {
   id: string;
-  species: 'pink_sakura' | 'mature_oak' | 'weeping_willow';
+  species: 'pink_sakura' | 'mature_oak' | 'riverside_birch' | 'weeping_willow';
   x: number;
   z: number;
   rotY: number;
@@ -227,16 +227,16 @@ export const CENTRAL_PARK_BENCHES: readonly CentralParkBenchSpec[] = [
  * (`media_1795017982455_f313bc74.jpg`) illuminating the perimeter sidewalks & plaza entrances.
  */
 export const CENTRAL_PARK_LAMPPOSTS: readonly CentralParkLamppostSpec[] = [
-  { id: 'central_park_lamp_west_nw', x: -6.5, z: -8.2, rotY: Math.PI / 2 },
-  { id: 'central_park_lamp_west_sw', x: -6.5, z: 8.2, rotY: Math.PI / 2 },
+  { id: 'central_park_lamp_west_nw', x: -8.0, z: -9.4, rotY: Math.PI / 2 },
+  { id: 'central_park_lamp_west_sw', x: -8.0, z: 9.4, rotY: Math.PI / 2 },
   { id: 'central_park_lamp_espl_n', x: 5.5, z: -8.2, rotY: Math.PI / 2 },
   { id: 'central_park_lamp_espl_s', x: 5.5, z: 8.2, rotY: Math.PI / 2 },
   { id: 'central_park_lamp_north_w', x: 19.6, z: -19.2, rotY: 0 },
   { id: 'central_park_lamp_north_e', x: 39.4, z: -19.2, rotY: 0 },
   { id: 'central_park_lamp_south_w', x: 19.6, z: 19.2, rotY: 0 },
   { id: 'central_park_lamp_south_e', x: 39.4, z: 19.2, rotY: 0 },
-  { id: 'central_park_lamp_east_ne', x: 52.6, z: -8.4, rotY: Math.PI / 2 },
-  { id: 'central_park_lamp_east_se', x: 52.6, z: 8.4, rotY: Math.PI / 2 },
+  { id: 'central_park_lamp_east_ne', x: 55.9, z: -8.9, rotY: Math.PI / 2 },
+  { id: 'central_park_lamp_east_se', x: 55.9, z: 8.9, rotY: Math.PI / 2 },
 ];
 
 export const CENTRAL_PARK_LANTERN_GLOW_SPEC = {
@@ -253,14 +253,14 @@ export const CENTRAL_PARK_LANTERN_GLOW_SPEC = {
  */
 export const CENTRAL_PARK_CANOPY_TREES: readonly CentralParkCanopyTreeSpec[] = [
   { id: 'urban_sakura_west_nw', species: 'pink_sakura', x: -3.2, z: -7.8, rotY: 0.35, scale: 1.06 },
-  { id: 'urban_sakura_west_sw', species: 'pink_sakura', x: -3.2, z: 7.8, rotY: -0.35, scale: 1.06 },
-  { id: 'urban_sakura_pergola_nw', species: 'pink_sakura', x: 20.6, z: -15.8, rotY: 0.55, scale: 1.08 },
-  { id: 'urban_sakura_south_sw', species: 'pink_sakura', x: 17.6, z: 11.0, rotY: -0.52, scale: 1.04 },
-  { id: 'urban_sakura_east_ne', species: 'pink_sakura', x: 51.2, z: -7.2, rotY: 0.25, scale: 1.05 },
-  { id: 'urban_sakura_east_se', species: 'pink_sakura', x: 51.2, z: 7.2, rotY: -0.25, scale: 1.05 },
-  { id: 'urban_oak_pergola_ne', species: 'mature_oak', x: 38.4, z: -15.8, rotY: -0.4, scale: 1.08 },
-  { id: 'urban_oak_lawn_sw', species: 'mature_oak', x: 43.5, z: -9.2, rotY: 0.65, scale: 0.98 },
-  { id: 'urban_oak_southeast', species: 'mature_oak', x: 41.4, z: 11.0, rotY: 0.85, scale: 1.02 },
+  { id: 'urban_sakura_west_sw', species: 'pink_sakura', x: -3.2, z: 7.8, rotY: -2.15, scale: 1.04 },
+  { id: 'urban_sakura_pergola_nw', species: 'pink_sakura', x: 20.6, z: -15.8, rotY: 1.95, scale: 1.08 },
+  { id: 'urban_sakura_south_sw', species: 'pink_sakura', x: 17.6, z: 11.0, rotY: -1.15, scale: 1.04 },
+  { id: 'urban_sakura_east_ne', species: 'pink_sakura', x: 51.2, z: -7.2, rotY: 2.65, scale: 1.04 },
+  { id: 'urban_sakura_east_se', species: 'pink_sakura', x: 51.2, z: 7.2, rotY: -0.65, scale: 1.05 },
+  { id: 'urban_oak_pergola_ne', species: 'mature_oak', x: 38.4, z: -15.8, rotY: -2.45, scale: 1.06 },
+  { id: 'urban_oak_lawn_sw', species: 'mature_oak', x: 43.5, z: -9.2, rotY: 1.35, scale: 0.98 },
+  { id: 'urban_oak_southeast', species: 'mature_oak', x: 41.4, z: 11.0, rotY: -1.45, scale: 1.02 },
 ];
 
 /**
@@ -318,7 +318,7 @@ export const CENTRAL_PARK_BOTANICAL_BEDS: readonly CentralParkBotanicalClusterSp
 })();
 
 /**
- * 100% Lossless Tree Relocation Manifest (retained intact off-island so all 51 base map trees remain untouched!).
+ * Tree Relocation Manifest (retaining all 40 sakura/green map trees intact off-island; white-bark birch trees removed from city parks).
  */
 export const CENTRAL_PARK_TREE_RELOCATION_MANIFEST: readonly CentralParkTreeRelocationEntry[] = [
   { id: 506, kind: 'tree_purple', fromX: -4.5, fromZ: -7.2, toX: -52.0, toZ: -28.0, reason: 'Cleared central island for Urban Plaza; placed on NW Oasis grass lawn' },
@@ -327,10 +327,7 @@ export const CENTRAL_PARK_TREE_RELOCATION_MANIFEST: readonly CentralParkTreeRelo
   { id: 509, kind: 'tree_gold', fromX: 3.2, fromZ: 7.2, toX: -40.0, toZ: 35.0, reason: 'Cleared central island for Urban Plaza; placed on S-West grass corridor' },
   { id: 510, kind: 'tree_purple', fromX: 12.5, fromZ: -5.5, toX: -51.0, toZ: -8.0, reason: 'Cleared central island for Urban Plaza; placed on West Oasis meadow' },
   { id: 511, kind: 'tree_purple', fromX: 12.5, fromZ: 5.5, toX: -51.0, toZ: 7.5, reason: 'Cleared central island for Urban Plaza; placed on West Oasis meadow' },
-  { id: 512, kind: 'tree_gold', fromX: 16.5, fromZ: 0.0, toX: -39.5, toZ: -16.5, reason: 'Cleared central island for Urban Plaza; placed on N Oasis lakeside lawn' },
-  { id: 570, kind: 'tree_gold', fromX: 28.5, fromZ: 0.0, toX: -39.5, toZ: 16.5, reason: 'Cleared central island for Urban Plaza; placed on S Oasis lakeside lawn' },
-  { id: 571, kind: 'tree_purple', fromX: 25.5, fromZ: -8.5, toX: 72.5, toZ: -60.0, reason: 'Cleared central island for Urban Plaza; placed on NE outer parkway lawn' },
-  { id: 572, kind: 'tree_purple', fromX: 25.5, fromZ: 8.5, toX: 72.5, toZ: 62.5, reason: 'Cleared central island for Urban Plaza; placed on SE outer parkway lawn' },
+  { id: 512, kind: 'tree_gold', fromX: 16.5, fromZ: 0.0, toX: -39.5, toZ: -15.5, reason: 'Cleared central island for Urban Plaza; green tree placed on N Oasis lakeside lawn' },
   { id: 573, kind: 'tree_gold', fromX: 28.0, fromZ: -14.5, toX: 72.5, toZ: -83.0, reason: 'Cleared central island for Urban Plaza; placed on NE outer parkway lawn' },
   { id: 574, kind: 'tree_gold', fromX: 28.0, fromZ: 14.5, toX: 72.5, toZ: 83.0, reason: 'Cleared central island for Urban Plaza; placed on SE outer parkway lawn' },
   { id: 577, kind: 'tree_purple', fromX: 38.5, fromZ: -6.5, toX: -79.5, toZ: 70.5, reason: 'Cleared central island for Urban Plaza; placed on Far SW lawn south of Tennis Club' },

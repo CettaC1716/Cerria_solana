@@ -208,9 +208,32 @@ test('computeCityRentalLotFrontCameraPose positions camera on building front wit
 });
 
 test('buildCityRentalLotMapCardInfo builds real shop and empty lot card contents without fake metrics', () => {
-  const lot = CITY_RENTAL_LOTS[0];
+  const lot = CITY_RENTAL_LOTS.find((entry) => entry.slotId === 'lot-n-03')!;
 
-  // 1. Empty lot stop
+  // 0. Flagship showcase buildings (CoinGecko Hub on N-01 & Solana Store on N-02) are occupied and never rentable
+  const lotN01 = CITY_RENTAL_LOTS.find((entry) => entry.slotId === 'lot-n-01')!;
+  const lotN02 = CITY_RENTAL_LOTS.find((entry) => entry.slotId === 'lot-n-02')!;
+  const cgInfo = buildCityRentalLotMapCardInfo({
+    lot: lotN01,
+    rentalRecord: null,
+    storefrontConfig: null,
+  });
+  assert.equal(cgInfo.shopName, 'CoinGecko Live Data Hub');
+  assert.equal(cgInfo.badgeText, 'Occupied · Flagship');
+  assert.equal(cgInfo.isAvailableForRent, false);
+  assert.equal(cgInfo.flagshipPavilionId, 'coingecko_rwa');
+
+  const solInfo = buildCityRentalLotMapCardInfo({
+    lot: lotN02,
+    rentalRecord: null,
+    storefrontConfig: null,
+  });
+  assert.equal(solInfo.shopName, 'Solana Flagship Store');
+  assert.equal(solInfo.badgeText, 'Occupied · Flagship');
+  assert.equal(solInfo.isAvailableForRent, false);
+  assert.equal(solInfo.flagshipPavilionId, 'solana_store');
+
+  // 1. Empty lot stop (open lot such as N-03)
   const emptyInfo = buildCityRentalLotMapCardInfo({
     lot,
     rentalRecord: null,

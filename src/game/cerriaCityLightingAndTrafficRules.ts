@@ -238,8 +238,9 @@ export interface CityLampPoolAnchor {
  * Ensures ZERO outer city streetlamps spawn inside the enlarged Central Urban Plaza island.
  */
 export function isInsideCentralParkExclusionZone(x: number, z: number): boolean {
-  if (x >= -10.2 && x <= 53.8 && Math.abs(z) <= 22.1) return true;
-  if (x >= 53.8 && x <= 57.8 && Math.abs(z) <= 11.4) return true;
+  if (x >= -10.2 && x <= 8.2 && Math.abs(z) <= 11.4) return true;
+  if (x > 8.2 && x <= 53.8 && Math.abs(z) <= 22.1) return true;
+  if (x > 53.8 && x <= 57.8 && Math.abs(z) <= 11.4) return true;
   return false;
 }
 
@@ -403,14 +404,14 @@ const RAW_CITY_LAMPS: readonly RawLampEntry[] = [
   { id: 'lamp_t1_park_ws_7', tier: 1, district: 'inner_boulevard', x: -44.2, z: 28.4, rotY: 0 },
   { id: 'lamp_t1_park_ws_8', tier: 1, district: 'inner_boulevard', x: -51.6, z: 32.0, rotY: 0 },
   // Center-North City Park Lawn (framing seating & flowerbeds)
-  { id: 'lamp_t1_park_cn_1', tier: 1, district: 'inner_boulevard', x: -14.2, z: -27.0, rotY: 0 },
+  { id: 'lamp_t1_park_cn_1', tier: 1, district: 'inner_boulevard', x: -13.5, z: -29.8, rotY: 0 },
   { id: 'lamp_t1_park_cn_2', tier: 1, district: 'inner_boulevard', x: -8.1, z: -30.2, rotY: 0 },
   { id: 'lamp_t1_park_cn_3', tier: 1, district: 'inner_boulevard', x: -1.4, z: -27.4, rotY: 0 },
   { id: 'lamp_t1_park_cn_4', tier: 1, district: 'inner_boulevard', x: 7.4, z: -34.6, rotY: 0 },
   { id: 'lamp_t1_park_cn_5', tier: 1, district: 'inner_boulevard', x: 12.6, z: -32.2, rotY: 0 },
   { id: 'lamp_t1_park_cn_6', tier: 1, district: 'inner_boulevard', x: 11.4, z: -27.2, rotY: 0 },
   // Center-South City Park Lawn (framing seating & flowerbeds)
-  { id: 'lamp_t1_park_cs_1', tier: 1, district: 'inner_boulevard', x: -14.2, z: 28.6, rotY: 0 },
+  { id: 'lamp_t1_park_cs_1', tier: 1, district: 'inner_boulevard', x: -13.5, z: 29.8, rotY: 0 },
   { id: 'lamp_t1_park_cs_2', tier: 1, district: 'inner_boulevard', x: -8.2, z: 34.0, rotY: 0 },
   { id: 'lamp_t1_park_cs_3', tier: 1, district: 'inner_boulevard', x: -5.4, z: 25.4, rotY: 0 },
   { id: 'lamp_t1_park_cs_4', tier: 1, district: 'inner_boulevard', x: 2.0, z: 28.2, rotY: 0 },
@@ -418,7 +419,7 @@ const RAW_CITY_LAMPS: readonly RawLampEntry[] = [
   { id: 'lamp_t1_park_cs_6', tier: 1, district: 'inner_boulevard', x: 13.0, z: 30.8, rotY: 0 },
   { id: 'lamp_t1_park_cs_7', tier: 1, district: 'inner_boulevard', x: 10.2, z: 25.4, rotY: 0 },
   // East-North & East-South Pocket Parks
-  { id: 'lamp_t1_park_en_1', tier: 1, district: 'inner_boulevard', x: 34.6, z: -31.8, rotY: 0 },
+  { id: 'lamp_t1_park_en_1', tier: 1, district: 'inner_boulevard', x: 33.2, z: -35.2, rotY: 0 },
   { id: 'lamp_t1_park_en_2', tier: 1, district: 'inner_boulevard', x: 48.2, z: -34.2, rotY: 0 },
   { id: 'lamp_t1_park_en_3', tier: 1, district: 'inner_boulevard', x: 55.2, z: -32.2, rotY: 0 },
   { id: 'lamp_t1_park_es_1', tier: 1, district: 'inner_boulevard', x: 31.6, z: 32.0, rotY: 0 },
@@ -453,7 +454,7 @@ const RAW_CITY_LAMPS: readonly RawLampEntry[] = [
   // so commercial plot sidewalks stay clean beside claim kiosks.
 
   // =========================================================================
-  // TIER 3: MODERN NAVY-CHARCOAL LED STREETLAMPS (~4.62m) — 54 lamps
+  // TIER 3: MODERN NAVY-CHARCOAL LED STREETLAMPS (~4.62m)
   //         Strictly OFF paved sidewalks (inside grass/apron verges):
   //         - 'corner' (90 deg Y-arm) strictly at road corners/junctions
   //         - 'single' (unbranched cantilever) strictly along straight roads
@@ -480,9 +481,10 @@ const RAW_CITY_LAMPS: readonly RawLampEntry[] = [
   { id: 'lamp_t3_inner_ne_c', tier: 3, lampVariant: 'corner', district: 'inner_boulevard', x: 56.6, z: -38.6, rotY: Math.PI / 2 },
   { id: 'lamp_t3_inner_se_c', tier: 3, lampVariant: 'corner', district: 'inner_boulevard', x: 54.5, z: 39.0, rotY: 0 },
   { id: 'lamp_t3_inner_sw_c', tier: 3, lampVariant: 'corner', district: 'inner_boulevard', x: -56.6, z: 38.6, rotY: -Math.PI / 2 },
-  // Inner S-Curve Entrance Grass Corners ('corner' framing W/E S-curve intersections)
+  // Inner S-Curve Entrance & Island Grass Corners ('corner' framing W/E S-curve intersections, 'single' on straight SW lake verge)
   { id: 'lamp_t3_scurve_wn', tier: 3, lampVariant: 'corner', district: 'inner_boulevard', x: -57.1, z: -20.0, rotY: -Math.PI / 2 },
-  { id: 'lamp_t3_scurve_ws', tier: 3, lampVariant: 'corner', district: 'inner_boulevard', x: -57.1, z: 20.0, rotY: Math.PI },
+  { id: 'lamp_t3_scurve_wn_bend', tier: 3, lampVariant: 'corner', district: 'inner_boulevard', x: -39.5, z: -20.6, rotY: Math.PI },
+  { id: 'lamp_t3_scurve_ws', tier: 3, lampVariant: 'single', district: 'inner_boulevard', x: -57.1, z: 20.0, rotY: -Math.PI / 2 },
   { id: 'lamp_t3_scurve_en', tier: 3, lampVariant: 'corner', district: 'inner_boulevard', x: 57.1, z: -20.0, rotY: 0 },
   { id: 'lamp_t3_scurve_es', tier: 3, lampVariant: 'corner', district: 'inner_boulevard', x: 53.6, z: 23.4, rotY: Math.PI / 2 },
   // Inner Tram Straight Grass Verges ('single', spacious spacing, clear of Halte & Central Park)
@@ -490,11 +492,17 @@ const RAW_CITY_LAMPS: readonly RawLampEntry[] = [
   { id: 'lamp_t3_inner_nme', tier: 3, lampVariant: 'single', district: 'inner_boulevard', x: 27.5, z: -39.2, rotY: Math.PI },
   { id: 'lamp_t3_inner_smw', tier: 3, lampVariant: 'single', district: 'inner_boulevard', x: 5.5, z: 39.2, rotY: 0 },
   { id: 'lamp_t3_inner_sme', tier: 3, lampVariant: 'single', district: 'inner_boulevard', x: 27.5, z: 39.2, rotY: 0 },
-  // Inner S-Curve Straight Boulevards ('single' in grass facing directly across S-curve asphalt)
+  // Inner S-Curve Boulevards & Island Corners
   { id: 'lamp_t3_scurve_nc', tier: 3, lampVariant: 'single', district: 'inner_boulevard', x: -13.0, z: -35.0, rotY: -Math.PI / 2 },
   { id: 'lamp_t3_scurve_sc', tier: 3, lampVariant: 'single', district: 'inner_boulevard', x: -13.0, z: 35.0, rotY: -Math.PI / 2 },
-  { id: 'lamp_t3_scurve_ne', tier: 3, lampVariant: 'single', district: 'inner_boulevard', x: 26.2, z: -33.6, rotY: -Math.PI / 2 },
-  { id: 'lamp_t3_scurve_se', tier: 3, lampVariant: 'single', district: 'inner_boulevard', x: 26.2, z: 33.6, rotY: -Math.PI / 2 },
+  { id: 'lamp_t3_scurve_cn_w', tier: 3, lampVariant: 'corner', district: 'inner_boulevard', x: -17.2, z: -26.0, rotY: (3 * Math.PI) / 4 },
+  { id: 'lamp_t3_scurve_cs_w', tier: 3, lampVariant: 'corner', district: 'inner_boulevard', x: -17.2, z: 26.0, rotY: (3 * Math.PI) / 4 },
+  { id: 'lamp_t3_scurve_cn_s', tier: 3, lampVariant: 'corner', district: 'inner_boulevard', x: 6.2, z: -21.0, rotY: 0 },
+  { id: 'lamp_t3_scurve_cs_n', tier: 3, lampVariant: 'corner', district: 'inner_boulevard', x: 6.2, z: 21.0, rotY: -Math.PI / 2 },
+  { id: 'lamp_t3_scurve_ne', tier: 3, lampVariant: 'corner', district: 'inner_boulevard', x: 24.6, z: -31.8, rotY: Math.PI / 2 },
+  { id: 'lamp_t3_scurve_ne_e', tier: 3, lampVariant: 'corner', district: 'inner_boulevard', x: 36.6, z: -31.8, rotY: 0 },
+  { id: 'lamp_t3_scurve_se', tier: 3, lampVariant: 'corner', district: 'inner_boulevard', x: 24.6, z: 31.8, rotY: Math.PI },
+  { id: 'lamp_t3_scurve_se_e', tier: 3, lampVariant: 'corner', district: 'inner_boulevard', x: 36.6, z: 31.8, rotY: -Math.PI / 2 },
   // Residential Collector Avenues ('single', 100% N-S symmetric on green grass verges clear of commercial lots & widened Ave 1/5)
   { id: 'lamp_t3_res_s_w30', tier: 3, lampVariant: 'single', district: 'residential', x: -66.25, z: 91.5, rotY: Math.PI / 2 },
   { id: 'lamp_t3_res_s_0w', tier: 3, lampVariant: 'single', district: 'residential', x: -5.4, z: 113.5, rotY: Math.PI / 2 },
@@ -537,9 +545,10 @@ const RAW_CITY_LAMPS: readonly RawLampEntry[] = [
   // Beach Club Promenade Architectural Gateway Chandeliers (centered in palm bays)
   { id: 'lamp_t4_beach_club_gate_n', tier: 4, district: 'beach_club', x: 78.85, z: -47.0, rotY: 0 },
   { id: 'lamp_t4_beach_club_gate_s', tier: 4, district: 'beach_club', x: 78.85, z: -5.0, rotY: 0 },
-  // Four Outer Corners Outside the Central Urban Plaza Island (strictly outside Central Urban Plaza interior!)
-  { id: 'lamp_t4_park_corner_nw', tier: 4, district: 'central_park_edge', x: -20.8, z: -10.5, rotY: Math.PI / 4 },
-  { id: 'lamp_t4_park_corner_sw', tier: 4, district: 'central_park_edge', x: -20.8, z: 10.5, rotY: -Math.PI / 4 },
+  // Four Outer Corners Outside the Central Urban Plaza Island (strictly outside Central Urban Plaza interior!
+  // NW/SW Oasis Lake edge lamps sit symmetrically on the grass lawn equidistant 1.40m/1.41m from the road bend)
+  { id: 'lamp_t4_park_corner_nw', tier: 4, district: 'central_park_edge', x: -19.8, z: -13.2, rotY: Math.PI / 4 },
+  { id: 'lamp_t4_park_corner_sw', tier: 4, district: 'central_park_edge', x: -19.8, z: 13.2, rotY: -Math.PI / 4 },
   { id: 'lamp_t4_park_corner_ne', tier: 4, district: 'central_park_edge', x: 52.2, z: -28.0, rotY: -Math.PI / 4 },
   { id: 'lamp_t4_park_corner_se', tier: 4, district: 'central_park_edge', x: 52.2, z: 28.0, rotY: Math.PI / 4 },
 ];
@@ -853,84 +862,8 @@ export const CITY_BUILDING_GLOW_MANIFEST: readonly BuildingGlowPaneSpec[] = (() 
     // (Grand Casino windows & doors use 3D `cityWindowSpec` staggered lighting in `cerriaGrandCasinoBuilder.ts`
     //  so flat manifest panes never mask `'off'` rooms or cast always-on daytime/night quads.)
 
-    // 3. Model Estate House (`(-45.0, 90.8)`, Japanese Pavilion Lv.1 facing North -Z)
-    // Split cleanly into individual sliding shoji, front/rear clerestory bays, and rear transom panes flush with glazing.
-    withSeededTiming(
-      {
-        id: 'glow_model_house_front_shoji_w',
-        building: 'model_estate_house',
-        x: -47.357,
-        y: 2.59,
-        z: 87.015,
-        rotY: Math.PI,
-        width: 1.80,
-        height: 3.22,
-        colorHex: '#ffdf88',
-      },
-      0.92,
-    ),
-    withSeededTiming(
-      {
-        id: 'glow_model_house_front_shoji_e',
-        building: 'model_estate_house',
-        x: -45.299,
-        y: 2.59,
-        z: 86.982,
-        rotY: Math.PI,
-        width: 1.80,
-        height: 3.22,
-        colorHex: '#ffdf88',
-      },
-      0.92,
-    ),
-    ...[-47.756, -46.328, -44.900].map((wx, idx) =>
-      withSeededTiming(
-        {
-          id: `glow_model_house_clerestory_${idx}`,
-          building: 'model_estate_house',
-          x: wx,
-          y: 5.445,
-          z: 87.273,
-          rotY: Math.PI,
-          width: 1.26,
-          height: 0.60,
-          colorHex: '#ffe59c',
-        },
-        0.88,
-      ),
-    ),
-    ...[-1.76, -0.88, 0, 0.88, 1.76].map((offset, idx) =>
-      withSeededTiming(
-        {
-          id: `glow_model_house_rear_clerestory_${idx}`,
-          building: 'model_estate_house',
-          x: Number((-45.0 + 1.66 * offset).toFixed(3)),
-          y: 5.445,
-          z: 94.510,
-          rotY: 0,
-          width: 1.26,
-          height: 0.58,
-          colorHex: '#ffe092',
-        },
-        0.88,
-      ),
-    ),
-    ...[-48.452, -46.294, -43.706, -41.548].map((wx, idx) =>
-      withSeededTiming(
-        {
-          id: `glow_model_house_rear_transom_${idx}`,
-          building: 'model_estate_house',
-          x: wx,
-          y: 3.967,
-          z: 94.775,
-          rotY: 0,
-          width: 1.92,
-          height: 0.44,
-          colorHex: '#ffd778',
-        },
-        0.86,
-      ),
-    ),
+    // (Legacy Model Estate House at `(-45.0, 90.8)` was removed from City/Safezone mode in favor of
+    //  South commercial rental lots `lot-s-*`; rented buildings generate their own night window glow.)
 
     // (Halte shelters use their own clean translucent route-map windbreak glass without extra window-glow overlay panes.)
 

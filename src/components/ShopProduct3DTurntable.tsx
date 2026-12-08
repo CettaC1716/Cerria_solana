@@ -47,11 +47,16 @@ import {
   loadAndAttachExternalStyleAnimationClip,
   loadModularApparelGltf,
   parseModularAssetSlotFragment,
+  runWithStylizedCharShowcaseLighting,
   setBlitzStylizedCharViewportSize,
   setBuddyRigModularOutfitUrls,
   upgradeBuddyRigWithCharCerriaGlb,
   type BuddyCharacterRig,
 } from '../game/cerriaShadersAndAssets';
+import {
+  cloneStylizedApparelMaterial,
+  computeRobustOutfitsWorldBounds,
+} from './wardrobe3dThumbnailRasterizer';
 import {
   applyBuddyRigFaceCustomization,
   drawStylizedEyeOnCanvas,
@@ -1303,7 +1308,13 @@ function fitObjectIntoTurntableStage(obj: THREE.Object3D, maxExtent = 1.62): THR
 function buildNormalizedOutfitTurntableGroup(
   gltfScene: THREE.Group,
   glbPath: string,
-): { group: THREE.Group; disposables: Array<{ dispose: () => void }> } | null {
+): {
+  group: THREE.Group;
+  disposables: Array<{ dispose: () => void }>;
+  shadowY: number;
+  shadowScale: number;
+  cameraY: number;
+} | null {
   const slotFilter = parseModularAssetSlotFragment(glbPath);
   const cloned = SkeletonUtils.clone(gltfScene) as THREE.Group;
   const visibleMeshes: THREE.Mesh[] = [];
@@ -1340,14 +1351,12 @@ function buildNormalizedOutfitTurntableGroup(
       }
       if (Array.isArray(m.material)) {
         m.material = m.material.map((mat) => {
-          const matClone = mat.clone();
-          matClone.side = THREE.DoubleSide;
+          const matClone = cloneStylizedApparelMaterial(mat);
           disposables.push(matClone);
           return matClone;
         });
       } else if (m.material) {
-        const matClone = m.material.clone();
-        matClone.side = THREE.DoubleSide;
+        const matClone = cloneStylizedApparelMaterial(m.material);
         disposables.push(matClone);
         m.material = matClone;
       }
@@ -1362,23 +1371,7 @@ function buildNormalizedOutfitTurntableGroup(
   }
 
   cloned.updateMatrixWorld(true);
-  const box = new THREE.Box3();
-  const meshBox = new THREE.Box3();
-  for (const vm of visibleMeshes) {
-    const skinned = vm as THREE.SkinnedMesh;
-    if (skinned.isSkinnedMesh && skinned.skeleton) {
-      skinned.skeleton.update();
-    }
-    if (!vm.geometry.boundingBox) {
-      vm.geometry.computeBoundingBox();
-    }
-    if (vm.geometry.boundingBox) {
-      meshBox.copy(vm.geometry.boundingBox).applyMatrix4(vm.matrixWorld);
-      box.union(meshBox);
-    } else {
-      box.expandByObject(vm);
-    }
-  }
+  const box = computeRobustOutfitsWorldBounds(visibleMeshes);
 
   if (box.isEmpty()) {
     for (const d of disposables) d.dispose();
@@ -1390,19 +1383,25 @@ function buildNormalizedOutfitTurntableGroup(
   box.getSize(size);
   box.getCenter(center);
 
-  const maxDim = Math.max(size.x * 1.02, size.y, size.z, 0.08);
-  const scale = 1.52 / maxDim;
+  const horizSpan = Math.hypot(size.x, size.z);
+  const scale = 1 / Math.max(size.y / 1.54, horizSpan / 1.82, 0.08 / 1.54);
   const scaledHeight = size.y * scale;
   const offsetY =
     scaledHeight >= 1.18
       ? -box.min.y * scale - 0.78
-      : -center.y * scale - 0.05;
+      : -center.y * scale + 0.02;
+  const shadowY =
+    scaledHeight >= 1.18
+      ? -0.87
+      : Math.max(-0.87, Math.min(-0.34, offsetY + box.min.y * scale - 0.16));
+  const shadowScale = Math.max(0.48, Math.min(1.05, (horizSpan * scale) / 1.48));
+  const cameraY = size.y < 0.16 && size.x < 0.8 ? 0.72 : 0.38;
 
   const wrapper = new THREE.Group();
   cloned.scale.multiplyScalar(scale);
   cloned.position.set(-center.x * scale, offsetY, -center.z * scale);
   wrapper.add(cloned);
-  return { group: wrapper, disposables };
+  return { group: wrapper, disposables, shadowY, shadowScale, cameraY };
 }
 
 /**
@@ -1892,12 +1891,18 @@ export const ShopProduct3DTurntable: React.FC<ShopProduct3DTurntableProps> = ({
 
     const meshDisposables: Array<{ dispose: () => void }> = [];
     let activeMotionHandle: LiveMotionSilhouetteHandle | null = null;
+    let isShowingOutfitGlb = false;
     let loadSeq = 0;
     const clearMeshes = () => {
       if (activeMotionHandle) {
         activeMotionHandle.dispose();
         activeMotionHandle = null;
       }
+      isShowingOutfitGlb = false;
+      shadowMesh.position.y = -0.87;
+      shadowMesh.scale.setScalar(1);
+      camera.position.set(0, 0.38, 3.35);
+      camera.lookAt(0, -0.06, 0);
       turntableGroup.clear();
       for (const d of meshDisposables) d.dispose();
       meshDisposables.length = 0;
@@ -2017,6 +2022,16 @@ export const ShopProduct3DTurntable: React.FC<ShopProduct3DTurntableProps> = ({
               populateArchetypeMesh(turntableGroup, opts.archetype, mats, meshDisposables);
               return;
             }
+            isShowingOutfitGlb = true;
+            shadowMesh.position.y = built.shadowY;
+            shadowMesh.scale.setScalar(built.shadowScale);
+            camera.position.set(0, built.cameraY, 3.35);
+            camera.lookAt(0, -0.04, 0);
+            if (!isDragging) {
+              targetYaw = -0.24;
+              currentYaw = -0.24;
+              lastInteractMs = performance.now();
+            }
             for (const d of built.disposables) meshDisposables.push(d);
             turntableGroup.add(built.group);
           });
@@ -2131,7 +2146,16 @@ export const ShopProduct3DTurntable: React.FC<ShopProduct3DTurntableProps> = ({
         turntableGroup.position.y = Math.sin(now * 0.0022) * 0.025;
       }
 
-      renderer.render(scene, camera);
+      if (isShowingOutfitGlb || activeMotionHandle) {
+        const vw = Math.max(200, container.clientWidth || 320);
+        const vh = Math.max(200, container.clientHeight || 300);
+        runWithStylizedCharShowcaseLighting(() => {
+          setBlitzStylizedCharViewportSize(vw, vh);
+          renderer.render(scene, camera);
+        });
+      } else {
+        renderer.render(scene, camera);
+      }
       if (isSoftwareGl) {
         frameId = window.setTimeout(tick, 75);
       } else {

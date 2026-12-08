@@ -1,6 +1,18 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { fetchSolanaEcosystemMarkets, type CoinGeckoMarketToken } from '../lib/coingecko';
 import { soundEngine } from '../game/audio';
+
+const TOKEN_BADGE_GRADIENTS: Record<string, string> = {
+  solana: 'from-violet-500 to-teal-400',
+  'jupiter-exchange-solana': 'from-emerald-400 to-cyan-500',
+  bonk: 'from-amber-400 to-orange-500',
+  dogwifcoin: 'from-rose-400 to-amber-500',
+  'jito-governance-token': 'from-sky-400 to-indigo-500',
+  raydium: 'from-cyan-400 to-violet-500',
+  ethereum: 'from-indigo-400 to-blue-500',
+  bitcoin: 'from-amber-400 to-yellow-500',
+};
 
 export const ALERT_WATCHLIST_IDS = [
   'solana',
@@ -107,14 +119,19 @@ const CompactAlertSparkline: React.FC<{ prices?: number[]; up: boolean }> = ({ p
 
 export interface RotatingCoinGeckoPriceAlertCardProps {
   seedTokens?: CoinGeckoMarketToken[];
+  variant?: 'card' | 'banner';
+  onOpenDex?: () => void;
 }
 
 export const RotatingCoinGeckoPriceAlertCard: React.FC<RotatingCoinGeckoPriceAlertCardProps> = ({
   seedTokens = [],
+  variant = 'card',
+  onOpenDex,
 }) => {
   const [alertTokens, setAlertTokens] = useState<CoinGeckoMarketToken[]>([]);
   const [activeIndex, setActiveIndex] = useState(0);
   const [isPaused, setIsPaused] = useState(false);
+  const [failedImages, setFailedImages] = useState<Record<string, boolean>>({});
 
   useEffect(() => {
     let cancelled = false;
@@ -158,6 +175,153 @@ export const RotatingCoinGeckoPriceAlertCard: React.FC<RotatingCoinGeckoPriceAle
       : alertMeta.severity === 'surge'
         ? 'from-emerald-500 to-lime-500'
         : 'from-emerald-500 to-teal-500';
+
+  if (variant === 'banner') {
+    const goPrevToken = (e: React.MouseEvent) => {
+      e.stopPropagation();
+      soundEngine.playUiTabSwitch(-1);
+      setActiveIndex(
+        (prev) => (prev - 1 + Math.max(1, orderedTokens.length)) % Math.max(1, orderedTokens.length),
+      );
+    };
+    const goNextToken = (e: React.MouseEvent) => {
+      e.stopPropagation();
+      soundEngine.playUiTabSwitch(1);
+      setActiveIndex((prev) => (prev + 1) % Math.max(1, orderedTokens.length));
+    };
+    const showTokenImage = Boolean(current.image && !failedImages[current.id]);
+    const badgeGradient = TOKEN_BADGE_GRADIENTS[current.id] ?? 'from-emerald-400 to-teal-500';
+
+    return (
+      <div
+        role="button"
+        tabIndex={0}
+        data-smartphone-price-alert-card="true"
+        data-smartphone-dynamic-banner="live_price"
+        onMouseEnter={() => setIsPaused(true)}
+        onMouseLeave={() => setIsPaused(false)}
+        onClick={() => {
+          soundEngine.playUiClick();
+          if (onOpenDex) {
+            onOpenDex();
+          } else {
+            setActiveIndex((prev) => (prev + 1) % Math.max(1, orderedTokens.length));
+          }
+        }}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            soundEngine.playUiClick();
+            if (onOpenDex) {
+              onOpenDex();
+            } else {
+              setActiveIndex((prev) => (prev + 1) % Math.max(1, orderedTokens.length));
+            }
+          }
+        }}
+        title={
+          onOpenDex
+            ? `${current.name} Live Price · Tap to open Cerria DEX`
+            : `${current.name} Live Price · Tap for next token`
+        }
+        className="group w-full rounded-2xl bg-white/[0.09] hover:bg-white/[0.13] border border-white/15 px-3.5 py-3 flex flex-col gap-2.5 text-left cursor-pointer transition-all active:scale-[0.99] shadow-[0_10px_24px_rgba(0,0,0,0.22)]"
+      >
+        {/* Top Row: Token Identity + Price */}
+        <div className="flex items-center justify-between gap-2.5">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div
+              className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 overflow-hidden shadow-sm ${
+                showTokenImage
+                  ? 'bg-white/12 border border-white/15'
+                  : `bg-gradient-to-br ${badgeGradient}`
+              }`}
+            >
+              {showTokenImage ? (
+                <img
+                  src={current.image}
+                  alt={current.symbol.toUpperCase()}
+                  onError={() =>
+                    setFailedImages((prev) => ({
+                      ...prev,
+                      [current.id]: true,
+                    }))
+                  }
+                  className="w-6 h-6 rounded-full object-contain"
+                />
+              ) : (
+                <span className="text-[11px] font-extrabold uppercase tracking-tight text-white drop-shadow-xs">
+                  {current.symbol.slice(0, 3)}
+                </span>
+              )}
+            </div>
+            <div className="min-w-0">
+              <div className="flex items-center gap-1.5">
+                <span className="text-[13.5px] font-bold uppercase tracking-tight text-white leading-none">
+                  {current.symbol}
+                </span>
+                <span
+                  className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                    up ? 'bg-emerald-400' : 'bg-rose-400'
+                  }`}
+                  aria-hidden="true"
+                />
+              </div>
+              <div className="text-[11px] text-white/60 leading-tight mt-0.5 truncate">
+                {current.name}
+              </div>
+            </div>
+          </div>
+
+          <div className="text-right shrink-0">
+            <div className="text-[14px] font-mono font-bold tabular-nums text-white leading-tight">
+              {formatAlertUsdPrice(current.current_price)}
+            </div>
+            <div
+              className={`text-[11px] font-mono font-semibold tabular-nums leading-tight mt-0.5 ${
+                hasLivePrice
+                  ? up
+                    ? 'text-emerald-300'
+                    : 'text-rose-300'
+                  : 'text-white/55'
+              }`}
+            >
+              {hasLivePrice ? `${up ? '+' : ''}${chg.toFixed(1)}%` : alertMeta.tag}
+            </div>
+          </div>
+        </div>
+
+        {/* Bottom Row: Sparkline + Prev/Next Token Switcher */}
+        <div className="flex items-center justify-between gap-3 pt-1 border-t border-white/10">
+          <div className="flex-1 min-w-0">
+            <CompactAlertSparkline prices={current.sparkline_in_7d?.price} up={up} />
+          </div>
+          <div className="flex items-center gap-1 shrink-0">
+            <button
+              type="button"
+              onClick={goPrevToken}
+              aria-label="Previous token"
+              title="Previous token"
+              className="w-5 h-5 rounded-md bg-white/8 hover:bg-white/20 border border-white/12 flex items-center justify-center text-white/75 hover:text-white cursor-pointer transition-colors"
+            >
+              <ChevronLeft className="w-3 h-3" aria-hidden="true" />
+            </button>
+            <span className="text-[10px] font-mono tabular-nums text-white/55 min-w-[24px] text-center">
+              {safeIndex + 1}/{orderedTokens.length}
+            </span>
+            <button
+              type="button"
+              onClick={goNextToken}
+              aria-label="Next token"
+              title="Next token"
+              className="w-5 h-5 rounded-md bg-white/8 hover:bg-white/20 border border-white/12 flex items-center justify-center text-white/75 hover:text-white cursor-pointer transition-colors"
+            >
+              <ChevronRight className="w-3 h-3" aria-hidden="true" />
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <button

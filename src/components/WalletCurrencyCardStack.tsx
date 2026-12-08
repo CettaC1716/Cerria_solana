@@ -398,15 +398,15 @@ export const WalletCurrencyCardStack: React.FC<WalletCurrencyCardStackProps> = (
     return [...back, active];
   }, [balances, frontId]);
 
-  const stepOffsetPx = 35;
-  const cardHeightPx = 136;
+  const stepOffsetPx = 48;
+  const cardHeightPx = 148;
   const stackHeightPx =
     stackedOrder.length > 0
       ? (stackedOrder.length - 1) * stepOffsetPx + cardHeightPx
       : cardHeightPx;
 
   return (
-    <div className="space-y-2 select-none">
+    <div className="space-y-3 select-none">
       <div
         data-wallet-card-stack="true"
         className="relative w-full"
@@ -454,15 +454,19 @@ export const WalletCurrencyCardStack: React.FC<WalletCurrencyCardStackProps> = (
                 }}
               />
 
-              <div className="relative z-10 flex flex-col justify-between h-full min-w-0 pr-2">
+              <div className="relative z-10 flex-1 flex flex-col justify-between h-full min-w-0 pr-2">
                 <div className="flex items-center gap-2 min-w-0">
-                  <span className="text-[11px] font-extrabold uppercase tracking-[0.14em] text-white/90 truncate">
+                  <span className="text-[11px] font-extrabold uppercase tracking-[0.14em] text-white/95 truncate">
                     {row.label}
                   </span>
                   {!isFront && (
                     <span
                       data-wallet-balance-amount={row.id}
-                      className="text-[11px] font-mono font-bold tabular-nums text-white/95 truncate"
+                      className={`text-[11px] font-bold text-white/90 shrink-0 ${
+                        isBalanceVisible
+                          ? 'font-mono tabular-nums'
+                          : 'tracking-[0.18em]'
+                      }`}
                     >
                       {displayAmount}
                     </span>
@@ -474,7 +478,11 @@ export const WalletCurrencyCardStack: React.FC<WalletCurrencyCardStackProps> = (
                     <div className="flex items-baseline gap-2 min-w-0">
                       <div
                         data-wallet-balance-amount={row.id}
-                        className="text-[30px] font-black font-mono tabular-nums tracking-tight text-white leading-none drop-shadow-sm truncate"
+                        className={
+                          isBalanceVisible
+                            ? 'text-[28px] font-black font-mono tabular-nums tracking-tight text-white leading-none drop-shadow-sm truncate'
+                            : 'text-[24px] font-bold tracking-[0.22em] text-white/95 leading-none drop-shadow-sm whitespace-nowrap'
+                        }
                       >
                         {displayAmount}
                       </div>
@@ -485,7 +493,7 @@ export const WalletCurrencyCardStack: React.FC<WalletCurrencyCardStackProps> = (
                       )}
                     </div>
                     <div
-                      className={`text-[11px] font-semibold ${theme.subTone} mt-1.5 truncate`}
+                      className={`text-[11px] font-semibold ${theme.subTone} mt-2 truncate`}
                     >
                       {isBalanceVisible && row.subBalanceText
                         ? `${row.subBalanceText} · ${roleSubtitles[row.id]}`
@@ -496,10 +504,10 @@ export const WalletCurrencyCardStack: React.FC<WalletCurrencyCardStackProps> = (
               </div>
 
               <div
-                className={`relative z-10 transition-all duration-300 ${
+                className={`relative z-10 shrink-0 transition-all duration-300 ${
                   isFront
                     ? 'opacity-100 translate-x-0.5 scale-100'
-                    : 'opacity-45 -translate-y-4 scale-75'
+                    : 'opacity-40 -translate-y-5 scale-[0.72]'
                 }`}
               >
                 <CurrencyEmbossedEmblem
@@ -512,7 +520,7 @@ export const WalletCurrencyCardStack: React.FC<WalletCurrencyCardStackProps> = (
         })}
       </div>
 
-      <div className="text-center text-[10px] font-medium text-white/45">
+      <div className="text-center text-[10.5px] font-medium text-white/45">
         Tap any card to bring it forward
       </div>
     </div>

@@ -21,7 +21,8 @@ export type RadialPinIconKind =
   | 'casino_game'
   | 'hero_cubes'
   | 'flagship_rwa'
-  | 'flagship_solana';
+  | 'flagship_solana'
+  | 'delivery_pinpoint';
 
 export type RadialPinAccentKind = 'amber' | 'rose' | 'emerald' | 'sky' | 'violet';
 
@@ -175,6 +176,8 @@ function getCenterIconSvgInner(icon: RadialPinIconKind): string {
       return `<path d="M12 3.8 19 8v8l-7 4.2L5 16V8Z" stroke-width="2.1"/><path d="M12 8.2v7.6M8.5 10.5l3.5-2.3 3.5 2.3" stroke-width="2"/>`;
     case 'flagship_solana':
       return `<path d="M6 8.5h10.5l1.8-2H7.8Z" fill="currentColor" stroke="none"/><path d="M18 13H7.5l-1.8-2h10.5Z" fill="currentColor" stroke="none"/><path d="M6 17.5h10.5l1.8-2H7.8Z" fill="currentColor" stroke="none"/>`;
+    case 'delivery_pinpoint':
+      return `<path d="M12 3.2 20 7.6v8.8L12 20.8 4 16.4V7.6L12 3.2Z" fill="#fde68a" stroke="#b45309" stroke-width="1.9"/><path d="M4 7.6 12 12 20 7.6M12 12v8.8" stroke="#b45309" stroke-width="1.9"/><path d="M8 5.4 16 9.8" stroke="#e11d48" stroke-width="2.1"/>`;
   }
 }
 
@@ -183,6 +186,7 @@ interface PooledPinNode {
   ringTrack: SVGCircleElement;
   ringProgress: SVGCircleElement;
   orbDisc: SVGCircleElement;
+  pinpointGroup: SVGGElement;
   iconSvg: SVGSVGElement;
   stemEl: HTMLSpanElement;
   labelEl: HTMLSpanElement;
@@ -418,9 +422,36 @@ export class RadialInteractPinManager {
     orbDisc.setAttribute('cy', '23');
     orbDisc.setAttribute('r', '13.4');
 
+    const pinpointGroup = document.createElementNS(svgNs, 'g');
+    pinpointGroup.style.display = 'none';
+    const pinpointBaseRing = document.createElementNS(svgNs, 'path');
+    pinpointBaseRing.setAttribute('d', 'M 14.2 38.8 A 12 3.7 0 1 0 31.8 38.8');
+    pinpointBaseRing.setAttribute('fill', 'none');
+    pinpointBaseRing.setAttribute('stroke', '#e11d48');
+    pinpointBaseRing.setAttribute('stroke-width', '2.8');
+    pinpointBaseRing.setAttribute('stroke-linecap', 'round');
+    const pinpointBody = document.createElementNS(svgNs, 'path');
+    pinpointBody.setAttribute(
+      'd',
+      'M 23 3.2 C 14.4 3.2 7.4 10.1 7.4 18.6 C 7.4 28.4 23 40.2 23 40.2 C 23 40.2 38.6 28.4 38.6 18.6 C 38.6 10.1 31.6 3.2 23 3.2 Z',
+    );
+    pinpointBody.setAttribute('fill', '#e11d48');
+    pinpointBody.setAttribute('stroke', '#ffffff');
+    pinpointBody.setAttribute('stroke-width', '1.5');
+    pinpointBody.setAttribute('stroke-linejoin', 'round');
+    const pinpointInnerWell = document.createElementNS(svgNs, 'circle');
+    pinpointInnerWell.setAttribute('cx', '23');
+    pinpointInnerWell.setAttribute('cy', '18.2');
+    pinpointInnerWell.setAttribute('r', '10.1');
+    pinpointInnerWell.setAttribute('fill', '#ffffff');
+    pinpointGroup.appendChild(pinpointBaseRing);
+    pinpointGroup.appendChild(pinpointBody);
+    pinpointGroup.appendChild(pinpointInnerWell);
+
     ringSvg.appendChild(ringTrack);
     ringSvg.appendChild(ringProgress);
     ringSvg.appendChild(orbDisc);
+    ringSvg.appendChild(pinpointGroup);
 
     const iconSvg = document.createElementNS(svgNs, 'svg');
     iconSvg.setAttribute('viewBox', '0 0 24 24');
@@ -475,6 +506,7 @@ export class RadialInteractPinManager {
       ringTrack,
       ringProgress,
       orbDisc,
+      pinpointGroup,
       iconSvg,
       stemEl,
       labelEl,
@@ -661,11 +693,13 @@ export class RadialInteractPinManager {
         node.root.style.zIndex = zIdx;
       }
 
+      const isPinpoint = pin.icon === 'delivery_pinpoint';
       if (
         node.lastInRange !== pin.inRange ||
         node.lastAccent !== accent ||
         node.lastHolding !== isHoldingThis ||
-        node.lastBurst !== isBursting
+        node.lastBurst !== isBursting ||
+        node.lastIcon !== pin.icon
       ) {
         node.lastInRange = pin.inRange;
         node.lastAccent = accent;
@@ -673,46 +707,66 @@ export class RadialInteractPinManager {
         node.lastBurst = isBursting;
 
         node.root.style.pointerEvents = pin.inRange ? 'auto' : 'none';
-        node.root.style.opacity = pin.inRange ? '1' : '0.62';
+        node.root.style.opacity = isPinpoint ? (pin.inRange ? '1' : '0.88') : pin.inRange ? '1' : '0.62';
         node.root.setAttribute('data-in-range', pin.inRange ? 'true' : 'false');
 
-        if (pin.inRange) {
-          node.orbDisc.setAttribute('fill', palette.orbBg);
-          node.orbDisc.setAttribute('stroke', 'rgba(255,255,255,0.28)');
-          node.orbDisc.setAttribute('stroke-width', '1');
-          node.ringTrack.setAttribute('stroke', palette.ringColor);
-          node.ringTrack.setAttribute(
-            'stroke-opacity',
-            isHoldingThis ? '0.45' : '0.92',
-          );
-          // Slight stylish arc gap on idle ring (matching inZOI radial ring silhouette)
-          node.ringTrack.setAttribute(
-            'stroke-dasharray',
-            isHoldingThis ? 'none' : `${(RING_CIRCUMFERENCE * 0.86).toFixed(1)} ${(RING_CIRCUMFERENCE * 0.14).toFixed(1)}`,
-          );
-          node.ringTrack.setAttribute('transform', 'rotate(-70 23 23)');
-          node.iconSvg.style.color = palette.iconInk;
-          node.stemEl.style.height = '24px';
-          node.stemEl.style.background = `linear-gradient(to bottom, ${palette.stemColor}, ${palette.stemColor}dd 75%, transparent)`;
+        if (isPinpoint) {
+          node.pinpointGroup.style.display = 'inline';
+          node.orbDisc.style.display = 'none';
+          node.ringTrack.style.display = 'none';
+          node.iconSvg.setAttribute('width', '17');
+          node.iconSvg.setAttribute('height', '17');
+          node.iconSvg.style.transform = 'translateY(-4.8px)';
+          node.stemEl.style.height = '4px';
+          node.stemEl.style.background = 'transparent';
           node.root.style.filter = isHoldingThis || isBursting
-            ? `drop-shadow(0 0 10px ${palette.glowRgba})`
-            : `drop-shadow(0 3px 8px rgba(0,0,0,0.42))`;
+            ? 'drop-shadow(0 0 12px rgba(225, 29, 72, 0.72))'
+            : 'drop-shadow(0 4px 10px rgba(0, 0, 0, 0.45))';
         } else {
-          node.orbDisc.setAttribute('fill', 'rgba(18, 24, 38, 0.72)');
-          node.orbDisc.setAttribute('stroke', 'rgba(255, 255, 255, 0.45)');
-          node.orbDisc.setAttribute('stroke-width', '1.2');
-          node.ringTrack.setAttribute('stroke', 'rgba(255, 255, 255, 0.55)');
-          node.ringTrack.setAttribute('stroke-opacity', '0.6');
-          node.ringTrack.setAttribute(
-            'stroke-dasharray',
-            `${(RING_CIRCUMFERENCE * 0.78).toFixed(1)} ${(RING_CIRCUMFERENCE * 0.22).toFixed(1)}`,
-          );
-          node.ringTrack.setAttribute('transform', 'rotate(-65 23 23)');
-          node.iconSvg.style.color = 'rgba(255, 255, 255, 0.92)';
-          node.stemEl.style.height = '18px';
-          node.stemEl.style.background =
-            'linear-gradient(to bottom, rgba(255,255,255,0.68), rgba(255,255,255,0.22) 78%, transparent)';
-          node.root.style.filter = 'drop-shadow(0 2px 5px rgba(0,0,0,0.32))';
+          node.pinpointGroup.style.display = 'none';
+          node.orbDisc.style.display = 'inline';
+          node.ringTrack.style.display = 'inline';
+          node.iconSvg.setAttribute('width', '15');
+          node.iconSvg.setAttribute('height', '15');
+          node.iconSvg.style.transform = '';
+          if (pin.inRange) {
+            node.orbDisc.setAttribute('fill', palette.orbBg);
+            node.orbDisc.setAttribute('stroke', 'rgba(255,255,255,0.28)');
+            node.orbDisc.setAttribute('stroke-width', '1');
+            node.ringTrack.setAttribute('stroke', palette.ringColor);
+            node.ringTrack.setAttribute(
+              'stroke-opacity',
+              isHoldingThis ? '0.45' : '0.92',
+            );
+            // Slight stylish arc gap on idle ring (matching inZOI radial ring silhouette)
+            node.ringTrack.setAttribute(
+              'stroke-dasharray',
+              isHoldingThis ? 'none' : `${(RING_CIRCUMFERENCE * 0.86).toFixed(1)} ${(RING_CIRCUMFERENCE * 0.14).toFixed(1)}`,
+            );
+            node.ringTrack.setAttribute('transform', 'rotate(-70 23 23)');
+            node.iconSvg.style.color = palette.iconInk;
+            node.stemEl.style.height = '24px';
+            node.stemEl.style.background = `linear-gradient(to bottom, ${palette.stemColor}, ${palette.stemColor}dd 75%, transparent)`;
+            node.root.style.filter = isHoldingThis || isBursting
+              ? `drop-shadow(0 0 10px ${palette.glowRgba})`
+              : `drop-shadow(0 3px 8px rgba(0,0,0,0.42))`;
+          } else {
+            node.orbDisc.setAttribute('fill', 'rgba(18, 24, 38, 0.72)');
+            node.orbDisc.setAttribute('stroke', 'rgba(255, 255, 255, 0.45)');
+            node.orbDisc.setAttribute('stroke-width', '1.2');
+            node.ringTrack.setAttribute('stroke', 'rgba(255, 255, 255, 0.55)');
+            node.ringTrack.setAttribute('stroke-opacity', '0.6');
+            node.ringTrack.setAttribute(
+              'stroke-dasharray',
+              `${(RING_CIRCUMFERENCE * 0.78).toFixed(1)} ${(RING_CIRCUMFERENCE * 0.22).toFixed(1)}`,
+            );
+            node.ringTrack.setAttribute('transform', 'rotate(-65 23 23)');
+            node.iconSvg.style.color = 'rgba(255, 255, 255, 0.92)';
+            node.stemEl.style.height = '18px';
+            node.stemEl.style.background =
+              'linear-gradient(to bottom, rgba(255,255,255,0.68), rgba(255,255,255,0.22) 78%, transparent)';
+            node.root.style.filter = 'drop-shadow(0 2px 5px rgba(0,0,0,0.32))';
+          }
         }
       }
 

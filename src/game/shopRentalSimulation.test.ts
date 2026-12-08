@@ -15,13 +15,13 @@ const NOW = Date.UTC(2026, 10, 27, 9, 0, 0);
 test('simulation start: free record with config term/grace on an available lot', () => {
   const res = startSimulatedLotRental({
     store: createEmptyLotRentalStore(),
-    lotId: 'lot-n-01',
+    lotId: 'lot-n-03',
     accountId: 'FjTwb92GSFnikFHogRtU22tnbvHoJo1XdrrT9gX1Auru',
     nowMs: NOW,
   });
   assert.equal(res.ok, true);
   if (!res.ok) return;
-  const rec = res.store.rentalsByLotId['lot-n-01'];
+  const rec = res.store.rentalsByLotId['lot-n-03'];
   assert.equal(rec.renterAccountId, 'FjTwb92GSFnikFHogRtU22tnbvHoJo1XdrrT9gX1Auru');
   assert.equal(rec.lockedRentRespite, 0);
   assert.equal(rec.termDays, 30);
@@ -30,6 +30,18 @@ test('simulation start: free record with config term/grace on an available lot',
   assert.equal(rec.expiresAtMs, NOW + 30 * MS_PER_DAY);
   assert.equal(rec.placedBuildingFormId, null);
   assert.equal(rec.billboardLogoUrl, null);
+});
+
+test('simulation start: permanent flagship lots N-01 and N-02 are always rejected', () => {
+  for (const reservedLotId of ['lot-n-01', 'lot-n-02']) {
+    const res = startSimulatedLotRental({
+      store: createEmptyLotRentalStore(),
+      lotId: reservedLotId,
+      accountId: 'FjTwb92GSFnikFHogRtU22tnbvHoJo1XdrrT9gX1Auru',
+      nowMs: NOW,
+    });
+    assert.equal(res.ok, false);
+  }
 });
 
 test('simulation start: rejected while the lot is actively rented', () => {
@@ -93,7 +105,7 @@ test('simulation start: replaces a past-grace (freeing) record', () => {
 test('simulation start: guest without an account is rejected', () => {
   const res = startSimulatedLotRental({
     store: createEmptyLotRentalStore(),
-    lotId: 'lot-n-02',
+    lotId: 'lot-n-08',
     accountId: '   ',
     nowMs: NOW,
   });

@@ -29,6 +29,10 @@ export const WEST_PLAZA_HERO_CUBES_LAYOUT = {
   cubeCornerRadiusM: 0.056,
   /** Center elevation of the hovering cube pair above the plaza deck */
   cubesHoverCenterY: 1.92,
+  /** Close-range radial interaction radius (just around the 1.95m glowing floor ring) */
+  triggerRadiusM: 3.4,
+  /** Distant beacon visibility range (meters) */
+  beaconMaxDistM: 20.0,
 } as const;
 
 export function computeWestPlazaHeroCubesColliders(): StaticWorldStructureObb[] {

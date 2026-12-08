@@ -62,6 +62,7 @@ import {
   computeInstancedBoundingVolumes,
 } from './cerriaHubRenderOptimizer';
 import { buildGrandCasino3D } from './cerriaGrandCasinoBuilder';
+import { buildFishingClubLodge3D } from './cerriaFishingClubLodgeBuilder';
 import { buildSouthEastCoastalBeachfront3D } from './cerriaCoastalBeachBuilder';
 import {
   createElectricScooterBike3D,
@@ -4024,22 +4025,245 @@ export function applyTreeTrunkCanopyAoVertexColors(
     const t = Math.max(0, Math.min(1, (y - minY) / spanY));
     const theta = Math.atan2(z, x);
 
-    const rootAo = 0.88 + 0.12 * smooth01(0.0, 0.10, t);
+    const rootAo = 0.90 + 0.10 * smooth01(0.0, 0.10, t);
     const midWindow = Math.max(0, Math.min(1, (t - 0.05) / 0.58));
-    const midSun = Math.sin(midWindow * Math.PI) * 0.13;
-    const canopyT = smooth01(0.52, 0.95, t);
+    const midSun = Math.sin(midWindow * Math.PI) * 0.11;
+    const canopyT = smooth01(0.55, 0.96, t);
     const barkGrain =
-      Math.sin(theta * 5.0 + t * 14.0) * 0.04 + Math.cos(t * 24.0 + theta * 2.0) * 0.035;
+      Math.sin(theta * 5.0 + t * 14.0) * 0.035 + Math.cos(t * 24.0 + theta * 2.0) * 0.03;
 
     const shadeBase = rootAo * (1.0 + midSun + barkGrain);
-    colors[i * 3] = Math.max(0.32, shadeBase * (1.04 - canopyT * 0.48));
-    colors[i * 3 + 1] = Math.max(0.28, shadeBase * (1.00 - canopyT * 0.52));
-    colors[i * 3 + 2] = Math.max(0.25, shadeBase * (0.94 - canopyT * 0.55));
+    colors[i * 3] = Math.max(0.66, shadeBase * (1.03 - canopyT * 0.24));
+    colors[i * 3 + 1] = Math.max(0.62, shadeBase * (1.00 - canopyT * 0.26));
+    colors[i * 3 + 2] = Math.max(0.58, shadeBase * (0.96 - canopyT * 0.28));
   }
 
   geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
   geo.userData.__hasCanopyAoVCol = true;
   return geo;
+}
+
+const cachedBlitzBarkTextures: { cherry?: THREE.Texture; oak?: THREE.Texture } = {};
+const cachedTexturedTrunkGeoMap = new WeakMap<
+  THREE.BufferGeometry,
+  { cherry?: THREE.BufferGeometry; oak?: THREE.BufferGeometry }
+>();
+
+function getOrCreateBlitzBarkTexture(isPurpleTree: boolean): THREE.Texture {
+  const key = isPurpleTree ? 'cherry' : 'oak';
+  const existing = cachedBlitzBarkTextures[key];
+  if (existing) return existing;
+
+  if (typeof document === 'undefined') {
+    const data = new Uint8Array(isPurpleTree ? [152, 102, 84, 255] : [148, 110, 78, 255]);
+    const fallbackTex = new THREE.DataTexture(data, 1, 1);
+    fallbackTex.colorSpace = THREE.SRGBColorSpace;
+    fallbackTex.needsUpdate = true;
+    cachedBlitzBarkTextures[key] = fallbackTex;
+    return fallbackTex;
+  }
+
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 256;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) {
+    const data = new Uint8Array(isPurpleTree ? [152, 102, 84, 255] : [148, 110, 78, 255]);
+    const fallbackTex = new THREE.DataTexture(data, 1, 1);
+    fallbackTex.colorSpace = THREE.SRGBColorSpace;
+    fallbackTex.needsUpdate = true;
+    cachedBlitzBarkTextures[key] = fallbackTex;
+    return fallbackTex;
+  }
+
+  if (isPurpleTree) {
+    // Deep rich dark cherry-umber bark with subtle wood grain & muted satin lenticels (not pale tan)
+    ctx.fillStyle = '#4e3229';
+    ctx.fillRect(0, 0, 256, 256);
+    const streaks = ['#5c3c31', '#422921', '#654438', '#4a2f26'];
+    for (let i = 0; i < 38; i++) {
+      const sx = (i / 38) * 256;
+      const sw = 5.2 + (i % 3) * 2.3;
+      ctx.fillStyle = streaks[i % streaks.length];
+      ctx.fillRect(sx, 0, sw, 256);
+      if (i % 3 === 0) {
+        ctx.fillStyle = 'rgba(148, 106, 90, 0.16)';
+        ctx.fillRect(sx + 1, 0, 1.8, 256);
+      }
+      ctx.fillStyle = 'rgba(26, 15, 12, 0.34)';
+      ctx.fillRect(sx + sw - 1.2, 0, 1.5, 256);
+    }
+    for (let l = 0; l < 56; l++) {
+      const lx = (l * 47) % 256;
+      const ly = (l * 31) % 256;
+      const lw = 11 + (l % 4) * 7;
+      ctx.fillStyle = l % 2 === 0 ? 'rgba(136, 96, 82, 0.36)' : 'rgba(28, 16, 13, 0.36)';
+      ctx.fillRect(lx, ly, lw, 2.2);
+    }
+  } else {
+    // Rich natural warm oak-umber layered bark (restrained warmth without light tan washout)
+    ctx.fillStyle = '#735338';
+    ctx.fillRect(0, 0, 256, 256);
+    const ridgeTones = ['#866446', '#78583c', '#916d4d', '#62452d', '#7e5c3f'];
+    for (let i = 0; i < 38; i++) {
+      const bx = (i / 38) * 256;
+      const bw = 6 + (i % 4) * 2.6;
+      const wobble = (((i * 7) % 5) - 2) * 3.2;
+      ctx.fillStyle = ridgeTones[i % ridgeTones.length];
+      ctx.beginPath();
+      ctx.moveTo(bx, 0);
+      ctx.lineTo(bx + bw, 0);
+      ctx.lineTo(bx + bw + wobble, 256 * 0.45);
+      ctx.lineTo(bx + bw - wobble * 0.6, 256 * 0.78);
+      ctx.lineTo(bx + bw, 256);
+      ctx.lineTo(bx, 256);
+      ctx.lineTo(bx - wobble * 0.5, 256 * 0.62);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.fillStyle = 'rgba(182, 146, 110, 0.16)';
+      ctx.fillRect(bx + 1, (i * 29) % 256, Math.max(1.5, bw * 0.32), 24 + (i % 3) * 14);
+      ctx.fillStyle = 'rgba(42, 26, 16, 0.30)';
+      ctx.fillRect(bx + bw - 1.4, 0, 1.8, 256);
+    }
+    for (let k = 0; k < 42; k++) {
+      const lx = (k * 53) % 256;
+      const ly = (k * 37) % 256;
+      const lw = 10 + (k % 4) * 6;
+      ctx.fillStyle = k % 2 === 0 ? 'rgba(42, 26, 16, 0.28)' : 'rgba(176, 138, 102, 0.18)';
+      ctx.fillRect(lx, ly, lw, 2.2);
+    }
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  tex.needsUpdate = true;
+  cachedBlitzBarkTextures[key] = tex;
+  return tex;
+}
+
+function prepareTexturedBlitzTreeTrunkGeometry(
+  rawGeo: THREE.BufferGeometry,
+  isPurpleTree: boolean,
+  stripCollar: boolean,
+  minHeightOverride?: number,
+  maxHeightOverride?: number,
+): THREE.BufferGeometry {
+  const key = isPurpleTree ? 'cherry' : 'oak';
+  let entry = cachedTexturedTrunkGeoMap.get(rawGeo);
+  if (entry && entry[key]) return entry[key]!;
+
+  const baseGeo = stripCollar ? stripDetachedTreeBaseCollarGeometry(rawGeo) : rawGeo;
+  const g = baseGeo.clone();
+  const pos = g.getAttribute('position') as THREE.BufferAttribute | undefined;
+  if (pos && pos.count > 0) {
+    const uvs = new Float32Array(pos.count * 2);
+    for (let i = 0; i < pos.count; i++) {
+      const x = pos.getX(i);
+      const y = pos.getY(i);
+      const z = pos.getZ(i);
+      const r = Math.hypot(x, z);
+      // Mirror-continuous cylindrical + branch-reach UVs so there is zero texture seam and crisp bark along limbs
+      uvs[i * 2] = Math.abs(Math.atan2(z, x) / Math.PI) * 1.45 + (x * 0.16 - z * 0.12);
+      uvs[i * 2 + 1] = y * 0.42 + r * 0.14;
+    }
+    g.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+  }
+  applyTreeTrunkCanopyAoVertexColors(g, minHeightOverride, maxHeightOverride);
+
+  if (!entry) {
+    entry = {};
+    cachedTexturedTrunkGeoMap.set(rawGeo, entry);
+  }
+  entry[key] = g;
+  return g;
+}
+
+function refineBranchTipFoliageMarker(
+  rawPos: THREE.Vector3,
+  rawScale: THREE.Vector3,
+  isPurpleTree = false,
+): { pos: THREE.Vector3; scale: THREE.Vector3 } {
+  const pos = rawPos.clone();
+  const scale = rawScale.clone();
+  const horizR = Math.hypot(pos.x, pos.z);
+  const lowCut = isPurpleTree ? 6.8 : 7.0;
+  if (pos.y < lowCut) {
+    if (horizR >= 1.25) {
+      // Preserve lower outer branch-tip markers directly on the extended limbs so lower forks are never left bare
+      pos.x *= 1.04;
+      pos.z *= 1.04;
+      pos.y = Math.max(pos.y + 0.42, 6.02);
+      scale.multiplyScalar(1.08);
+    } else {
+      // Lift low interior markers out of the trunk crotch onto the outer/upper branch tips
+      const targetR = horizR > 0.05 ? Math.max(horizR * 1.28, 2.52) : 0;
+      if (horizR > 0.05) {
+        const mul = targetR / horizR;
+        pos.x *= mul;
+        pos.z *= mul;
+      }
+      pos.y = pos.y < 6.2 ? 7.25 + (pos.y - 5.0) * 0.45 : Math.max(pos.y + 0.95, 7.65);
+      scale.multiplyScalar(1.03);
+    }
+  } else {
+    pos.x *= 1.09;
+    pos.z *= 1.09;
+    pos.y += 0.25;
+    scale.multiplyScalar(1.08);
+  }
+  return { pos, scale };
+}
+
+function appendTreeLushSubClusters(
+  baseMarkers: { pos: THREE.Vector3; scale: THREE.Vector3; quat: THREE.Quaternion }[],
+  refScale: number,
+  outMatrices: THREE.Matrix4[],
+  isPurpleTree: boolean,
+) {
+  // Add an airy overlapping companion puff beside each branch-tip cluster + upper dome clouds
+  // so both sakura and green/gold tree crowns read lush & full while keeping lower trunks & forks cleanly visible.
+  const subMul = isPurpleTree ? 0.54 : 0.56;
+  for (let i = 0; i < baseMarkers.length; i++) {
+    const bm = baseMarkers[i];
+    const isLowerTip = bm.pos.y < 6.8;
+    const ang = Math.atan2(bm.pos.z, bm.pos.x) + (i % 2 === 0 ? 0.44 : -0.44);
+    const radialKick = isLowerTip ? 0.34 : (isPurpleTree ? 0.62 : 0.58) + (i % 3) * 0.14;
+    const dy = isLowerTip ? (i % 2 === 0 ? 0.24 : -0.06) : (i % 2 === 0 ? 0.56 : -0.22);
+    const subPos = new THREE.Vector3(
+      bm.pos.x + Math.cos(ang) * radialKick,
+      bm.pos.y + dy,
+      bm.pos.z + Math.sin(ang) * radialKick,
+    ).multiplyScalar(refScale);
+    const subScl = bm.scale.clone().multiplyScalar(refScale * subMul);
+    const subMat = new THREE.Matrix4();
+    subMat.compose(subPos, bm.quat, subScl);
+    outMatrices.push(subMat);
+  }
+
+  const dummyQ = new THREE.Quaternion();
+  const domeClouds = isPurpleTree
+    ? ([
+        [-0.18, 10.65, 0.52, 1.92],
+        [1.42, 9.75, -0.88, 1.84],
+        [-2.18, 9.15, -1.22, 1.76],
+      ] as const)
+    : ([
+        [0.35, 10.05, 0.25, 1.88],
+        [-1.55, 9.15, 0.95, 1.78],
+        [1.80, 8.75, -0.95, 1.78],
+        [-0.45, 8.20, 1.55, 1.66],
+      ] as const);
+  for (const [dx, dy, dz, ds] of domeClouds) {
+    const dPos = new THREE.Vector3(dx, dy, dz).multiplyScalar(refScale);
+    const dScl = new THREE.Vector3(ds, ds, ds).multiplyScalar(refScale * 0.60);
+    const dMat = new THREE.Matrix4();
+    dMat.compose(dPos, dummyQ, dScl);
+    outMatrices.push(dMat);
+  }
 }
 
 /**
@@ -4059,6 +4283,7 @@ export function populateRealBlitzTreeFromGlb(
   userScale = 1.0,
 ) {
   const effectiveLeafMask = leafMaskTexture || getSharedFallbackFoliageMaskTexture();
+  const barkTex = getOrCreateBlitzBarkTexture(isPurpleTree);
   for (let i = targetGroup.children.length - 1; i >= 0; i--) {
     const ch = targetGroup.children[i];
     if (ch.name !== 'ContactShadowDisc') {
@@ -4086,54 +4311,88 @@ export function populateRealBlitzTreeFromGlb(
     const sourceRoot = (refRoot || treeGltfScene.children[0] || treeGltfScene) as THREE.Object3D;
 
     const baseRefScale = sourceRoot.scale.x > 0.01 ? sourceRoot.scale.x : 0.4362676;
-    const refScale = baseRefScale * 1.06 * userScale;
+    const heightScaleBoost = isPurpleTree ? 1.24 : 1.15;
+    const refScale = baseRefScale * heightScaleBoost * userScale;
 
     if ((sourceRoot as THREE.Mesh).isMesh) {
       const srcTrunk = sourceRoot as THREE.Mesh;
-      const cleanTrunkGeo = applyTreeTrunkCanopyAoVertexColors(
-        stripDetachedTreeBaseCollarGeometry(srcTrunk.geometry),
+      const cleanTrunkGeo = prepareTexturedBlitzTreeTrunkGeometry(
+        srcTrunk.geometry,
+        isPurpleTree,
+        true,
       );
-      const trunkMesh = new THREE.Mesh(cleanTrunkGeo, srcTrunk.material);
+      const trunkMat = new THREE.MeshStandardMaterial({
+        color: '#ffffff',
+        map: barkTex,
+        vertexColors: true,
+        roughness: 0.82,
+        metalness: 0.04,
+      });
+      const trunkMesh = new THREE.Mesh(cleanTrunkGeo, trunkMat);
       trunkMesh.name = srcTrunk.name;
       trunkMesh.scale.setScalar(refScale);
       trunkMesh.frustumCulled = true;
       trunkMesh.castShadow = !isSoftwareGl;
       trunkMesh.receiveShadow = !isSoftwareGl;
-      upgradeMeshToBlitzWorldMaterial(trunkMesh, windUniforms, '#8c6446');
+      upgradeMeshToBlitzWorldMaterial(trunkMesh, windUniforms, '#ffffff', 0.18);
+      trunkMat.dispose();
       trunkGroup.add(trunkMesh);
     }
 
+    const treeRawMarkers: { pos: THREE.Vector3; scale: THREE.Vector3; quat: THREE.Quaternion }[] = [];
+    const markerMul = 0.66;
     sourceRoot.traverse((child) => {
       if (child === sourceRoot) return;
       const lower = (child.name || '').toLowerCase();
       if (lower.startsWith('tree_foliage') || lower.includes('foliage')) {
+        const refined = refineBranchTipFoliageMarker(child.position, child.scale, isPurpleTree);
+        treeRawMarkers.push({
+          pos: refined.pos.clone(),
+          scale: refined.scale.clone(),
+          quat: child.quaternion.clone(),
+        });
         const m = new THREE.Matrix4();
-        const pos = child.position.clone().multiplyScalar(refScale);
-        const scl = child.scale.clone().multiplyScalar(refScale * 0.65);
+        const pos = refined.pos.multiplyScalar(refScale);
+        const scl = refined.scale.multiplyScalar(refScale * markerMul);
         m.compose(pos, child.quaternion, scl);
         foliageMarkerMatrices.push(m);
       }
     });
+    if (treeRawMarkers.length > 0) {
+      appendTreeLushSubClusters(treeRawMarkers, refScale, foliageMarkerMatrices, isPurpleTree);
+    }
   } else {
-    const fallbackTreeRatio = 1.06 / 1.75;
-    const refScale = 0.4362676 * 1.06 * userScale;
+    const heightScaleBoost = isPurpleTree ? 1.24 : 1.15;
+    const fallbackTreeRatio = heightScaleBoost / 1.75;
+    const refScale = 0.4362676 * heightScaleBoost * userScale;
     const fallbackTrunkScale = userScale * fallbackTreeRatio;
     const addTrunkLimb = (
       geo: THREE.BufferGeometry,
       pos: [number, number, number],
       rot: [number, number, number] = [0, 0, 0],
     ) => {
-      applyTreeTrunkCanopyAoVertexColors(geo, -0.18, 6.10);
-      const m = new THREE.Mesh(
+      const texturedGeo = prepareTexturedBlitzTreeTrunkGeometry(
         geo,
-        new THREE.MeshStandardMaterial({ color: '#8c6446', vertexColors: true }),
+        isPurpleTree,
+        false,
+        -0.18,
+        6.10,
       );
+      const trunkMat = new THREE.MeshStandardMaterial({
+        color: '#ffffff',
+        map: barkTex,
+        vertexColors: true,
+        roughness: 0.82,
+        metalness: 0.04,
+      });
+      const m = new THREE.Mesh(texturedGeo, trunkMat);
       m.position.set(pos[0] * fallbackTrunkScale, pos[1] * fallbackTrunkScale, pos[2] * fallbackTrunkScale);
       m.rotation.set(rot[0], rot[1], rot[2]);
       m.scale.setScalar(fallbackTrunkScale);
       m.castShadow = !isSoftwareGl;
       m.receiveShadow = !isSoftwareGl;
-      upgradeMeshToBlitzWorldMaterial(m, windUniforms, '#8c6446');
+      upgradeMeshToBlitzWorldMaterial(m, windUniforms, '#ffffff', 0.18);
+      trunkMat.dispose();
       trunkGroup.add(m);
     };
     // Flared root-buttress Lathe trunk + 3 curved TubeGeometry primary boughs seated deeply into canopy cores
@@ -4174,12 +4433,27 @@ export function populateRealBlitzTreeFromGlb(
 
     const fallbackMarkers = isPurpleTree ? DEFAULT_TREE_1B_MARKERS : DEFAULT_TREE_1A_MARKERS;
     const dummyQ = new THREE.Quaternion();
+    const treeRawMarkers: { pos: THREE.Vector3; scale: THREE.Vector3; quat: THREE.Quaternion }[] = [];
+    const markerMul = 0.66;
     for (const mk of fallbackMarkers) {
+      const refined = refineBranchTipFoliageMarker(
+        new THREE.Vector3(mk.pos[0], mk.pos[1], mk.pos[2]),
+        new THREE.Vector3(mk.scale, mk.scale, mk.scale),
+        isPurpleTree,
+      );
+      treeRawMarkers.push({
+        pos: refined.pos.clone(),
+        scale: refined.scale.clone(),
+        quat: dummyQ,
+      });
       const m = new THREE.Matrix4();
-      const pos = new THREE.Vector3(mk.pos[0], mk.pos[1], mk.pos[2]).multiplyScalar(refScale);
-      const scl = new THREE.Vector3(mk.scale, mk.scale, mk.scale).multiplyScalar(refScale * 0.65);
+      const pos = refined.pos.multiplyScalar(refScale);
+      const scl = refined.scale.multiplyScalar(refScale * markerMul);
       m.compose(pos, dummyQ, scl);
       foliageMarkerMatrices.push(m);
+    }
+    if (treeRawMarkers.length > 0) {
+      appendTreeLushSubClusters(treeRawMarkers, refScale, foliageMarkerMatrices, isPurpleTree);
     }
   }
 
@@ -4200,9 +4474,12 @@ export function populateRealBlitzTreeFromGlb(
 
   let foliageMaterial = isPurpleTree ? matCache.purpleMat : matCache.greenMat;
   if (!foliageMaterial) {
-    // Warm sunlit painterly foliage palette: Purple/Pink (#a369ff -> #ff75d8) & Warm Meadow Green (#3e9c3c -> #c4da52)
-    const colorA = new THREE.Color(isPurpleTree ? '#a369ff' : '#3e9c3c');
-    const colorB = new THREE.Color(isPurpleTree ? '#ff75d8' : '#c4da52');
+    // Rich natural painterly palette with restrained upper sunlight rim (zero harsh glare washout)
+    const colorA = new THREE.Color(isPurpleTree ? '#cf6e9a' : '#2e7c32');
+    const colorB = new THREE.Color(isPurpleTree ? '#e49ab9' : '#6ca038');
+    const shadowTint = isPurpleTree
+      ? new THREE.Vector3(0.64, 0.48, 0.56)
+      : new THREE.Vector3(0.54, 0.60, 0.52);
 
     foliageMaterial = new THREE.ShaderMaterial({
       uniforms: {
@@ -4210,7 +4487,8 @@ export function populateRealBlitzTreeFromGlb(
         uLeafTex: { value: effectiveLeafMask },
         uColorA: { value: colorA },
         uColorB: { value: colorB },
-        uLeafScale: { value: 1.56 },
+        uShadowTint: { value: shadowTint },
+        uLeafScale: { value: 1.50 },
         uAlphaThreshold: { value: 0.28 },
         uLightDirection: windUniforms.uLightDirection,
         uLightColor: windUniforms.uLightColor,
@@ -4233,10 +4511,12 @@ export function populateRealBlitzTreeFromGlb(
 
         varying vec2 vUv;
         varying vec3 vSphereNormal;
+        varying float vLeafDepthTint;
         #include <fog_pars_vertex>
 
         void main() {
           vUv = uv;
+          vLeafDepthTint = 0.85 + 0.12 * fract(aLeafPlaneSeed * 13.37);
           vec3 treeWorldOrigin = (modelMatrix * instanceMatrix)[3].xyz;
           float windAmp = max(0.62, uWindStrength);
           float spatialPhase =
@@ -4279,7 +4559,7 @@ export function populateRealBlitzTreeFromGlb(
           );
 
           vec3 localPos = aLeafCenter + camRight * rotX + camUp * rotY + camFwd * ((aLeafPlaneSeed - 0.5) * 0.02) + windDisp;
-          vSphereNormal = normalize(mat3(modelMatrix * instanceMatrix) * normalize(aLeafCenter + vec3(0.0, 0.35, 0.0)));
+          vSphereNormal = normalize(mat3(modelMatrix * instanceMatrix) * normalize(aLeafCenter + vec3(0.0, 0.14, 0.0)));
 
           vec4 mvPosition = viewMatrix * modelMatrix * instanceMatrix * vec4(localPos, 1.0);
           gl_Position = projectionMatrix * mvPosition;
@@ -4290,23 +4570,27 @@ export function populateRealBlitzTreeFromGlb(
         uniform sampler2D uLeafTex;
         uniform vec3 uColorA;
         uniform vec3 uColorB;
+        uniform vec3 uShadowTint;
         uniform float uAlphaThreshold;
         uniform vec3 uLightDirection;
         uniform vec3 uLightColor;
 
         varying vec2 vUv;
         varying vec3 vSphereNormal;
+        varying float vLeafDepthTint;
         #include <fog_pars_fragment>
 
         void main() {
           float mask = texture2D(uLeafTex, vUv).r;
           if (mask < uAlphaThreshold) discard;
 
-          float ndl = smoothstep(-0.18, 0.86, dot(normalize(vSphereNormal), normalize(uLightDirection)));
-          vec3 baseCol = mix(uColorA, uColorB, ndl);
-          vec3 shadowCol = uColorA * vec3(0.68, 0.74, 0.64);
-          vec3 finalCol = mix(shadowCol, baseCol, smoothstep(0.0, 0.48, ndl));
-          finalCol *= mix(vec3(1.0), uLightColor, 0.45);
+          float rawDot = dot(normalize(vSphereNormal), normalize(uLightDirection));
+          float shadowMask = smoothstep(-0.54, 0.32, rawDot);
+          float sunKiss = smoothstep(0.38, 0.98, rawDot) * 0.30;
+          vec3 shadowCol = uColorA * uShadowTint;
+          vec3 midCol = mix(shadowCol, uColorA, shadowMask);
+          vec3 baseCol = mix(midCol, uColorB, sunKiss);
+          vec3 finalCol = baseCol * vLeafDepthTint * mix(vec3(0.90), uLightColor, 0.16);
 
           gl_FragColor = vec4(finalCol, 1.0);
           #include <tonemapping_fragment>
@@ -4980,7 +5264,7 @@ export function populateRealBlitzTankFromGlb(
     m.position.set(pos[0], pos[1], pos[2]);
     m.rotation.set(rot[0], rot[1], rot[2]);
     m.scale.set(scale[0], scale[1], scale[2]);
-    m.castShadow = !isSoftwareGl && !unlit;
+    m.castShadow = false;
     m.receiveShadow = !isSoftwareGl;
     if (!unlit) {
       upgradeMeshToBlitzWorldMaterial(m, windUniforms, tex ? undefined : colorHex, 0.0);
@@ -5942,7 +6226,7 @@ export function populateRealBlitzTankFromGlb(
           colliderNodesToDetach.push(m);
           return;
         }
-        m.castShadow = true;
+        m.castShadow = false;
         m.receiveShadow = true;
         upgradeMeshToBlitzWorldMaterial(m, windUniforms, tint);
         if (!m.children.some((c) => c.userData?.isModelStroke)) {
@@ -6072,6 +6356,9 @@ export interface LoadedBlitzAssets {
   jumpIdleClip: THREE.AnimationClip | null;
   idleClip: THREE.AnimationClip | null;
   kaiIdleClip: THREE.AnimationClip | null;
+  kaiWalkClip?: THREE.AnimationClip | null;
+  kaiRunClip?: THREE.AnimationClip | null;
+  kaiSitClip?: THREE.AnimationClip | null;
   hanaIdleClip: THREE.AnimationClip | null;
   hanaWalkClip: THREE.AnimationClip | null;
   hanaRunClip: THREE.AnimationClip | null;
@@ -6721,15 +7008,19 @@ export async function loadAllRealBlitzAssets(
     })
     .catch(() => {});
 
-  // Kai & Hana personal idles (only their rigs carry the override name selecting them)
-  const kaiIdleClipPromise = loadAnimationOnlyGlbClip(
-    '/assets/kai-idle-anim.glb',
-    'kai_idle.001',
-    'Kai idle clip',
+  // Kai personal 4-state set: Blitz Calm Arms Crossed (Men) #2 (F35A6BF5)
+  const kaiAnimPackPromise = loadSplitFourStateNpcAnimPack(
+    'F35A6BF5',
+    'kai',
+    'Kai animation set (Calm Arms Crossed #2)',
   );
-  kaiIdleClipPromise
-    .then((c) => {
-      loadedKaiIdleClip = c;
+  const kaiIdleClipPromise = kaiAnimPackPromise.then((pack) => pack['kai_idle.001']);
+  kaiAnimPackPromise
+    .then((pack) => {
+      loadedKaiIdleClip = pack['kai_idle.001'];
+      loadedKaiWalkClip = pack['kai_walk.001'];
+      loadedKaiRunClip = pack['kai_run.001'];
+      loadedKaiSitClip = pack['kai_sit.001'];
     })
     .catch(() => {});
 
@@ -6954,6 +7245,7 @@ export async function loadAllRealBlitzAssets(
       jumpIdleClipPromise,
       idleClipPromise,
       kaiIdleClipPromise,
+      kaiAnimPackPromise,
       hanaIdleClipPromise,
       hanaAnimPackPromise,
       nadiaAnimPackPromise,
@@ -7024,6 +7316,7 @@ export async function loadAllRealBlitzAssets(
     jumpIdleClipPromise,
     idleClipPromise,
     kaiIdleClipPromise,
+    kaiAnimPackPromise,
     hanaIdleClipPromise,
     hanaAnimPackPromise,
     nadiaAnimPackPromise,
@@ -7067,6 +7360,7 @@ export async function loadAllRealBlitzAssets(
       jumpIdleClip,
       idleClip,
       kaiIdleClip,
+      kaiAnimPack,
       hanaIdleClip,
       hanaAnimPack,
       nadiaAnimPack,
@@ -7139,6 +7433,9 @@ export async function loadAllRealBlitzAssets(
         jumpIdleClip,
         idleClip,
         kaiIdleClip,
+        kaiWalkClip: kaiAnimPack['kai_walk.001'],
+        kaiRunClip: kaiAnimPack['kai_run.001'],
+        kaiSitClip: kaiAnimPack['kai_sit.001'],
         hanaIdleClip,
         hanaWalkClip: hanaAnimPack['hana_walk.001'],
         hanaRunClip: hanaAnimPack['hana_run.001'],
@@ -7293,6 +7590,9 @@ let loadedScooterBikeClip: THREE.AnimationClip | null = null;
 let loadedJumpIdleClip: THREE.AnimationClip | null = null;
 let loadedIdleClip: THREE.AnimationClip | null = null;
 let loadedKaiIdleClip: THREE.AnimationClip | null = null;
+let loadedKaiWalkClip: THREE.AnimationClip | null = null;
+let loadedKaiRunClip: THREE.AnimationClip | null = null;
+let loadedKaiSitClip: THREE.AnimationClip | null = null;
 let loadedHanaIdleClip: THREE.AnimationClip | null = null;
 let loadedHanaWalkClip: THREE.AnimationClip | null = null;
 let loadedHanaRunClip: THREE.AnimationClip | null = null;
@@ -7309,9 +7609,13 @@ export function registerMixamoLocomotionSuiteGltf(gltf: GLTF | null): void {
 export function registerCustomPelvisAnimationClip(
   clipName: string,
   clip: THREE.AnimationClip | null,
+  sourceScene?: THREE.Object3D | null,
 ): void {
   if (clip) {
     registeredCustomPelvisClips.set(clipName, clip);
+    if (sourceScene) {
+      personalClipSourceSceneMap.set(clip, sourceScene);
+    }
   } else {
     registeredCustomPelvisClips.delete(clipName);
     loadedCustomPelvisClips.delete(clipName);
@@ -9071,7 +9375,7 @@ export function buildProceduralBlitzPlane(
     m.position.set(pos[0], pos[1], pos[2]);
     m.rotation.set(rot[0], rot[1], rot[2]);
     m.scale.set(scale[0], scale[1], scale[2]);
-    m.castShadow = !isSoftwareGl;
+    m.castShadow = false;
     m.receiveShadow = !isSoftwareGl;
     // Pass bounceStrength = 0.0 so downward-facing belly & under-wing surfaces keep their true dark-slate/lime colors!
     upgradeMeshToBlitzWorldMaterial(m, windUniforms, customMap ? '#ffffff' : colorHex, 0.0);
@@ -10360,6 +10664,11 @@ export interface CharCerriaGlbRigController {
   scooterFistQuats?: Map<string, THREE.Quaternion>;
   fishingCarryLeftArmQuats?: Map<string, THREE.Quaternion>;
   fishingCarryRightArmQuats?: Map<string, THREE.Quaternion>;
+  fishingRightArmPreIkQuats?: Map<string, THREE.Quaternion>;
+  fishingRightArmPreIkReady?: boolean;
+  fishingCarryDirSmooth?: THREE.Vector3;
+  fishingCarrySmoothMode?: string;
+  fishingCarrySmoothTimeMs?: number;
   fireUpperFrames: Map<string, Float32Array>;
   fireFrameCount: number;
   fireDuration: number;
@@ -12765,6 +13074,26 @@ export function syncBlitzStylizedCharLighting(
   blitzStylizedCharUniforms.uLightColor.value.copy(lightColor);
 }
 
+export function runWithStylizedCharShowcaseLighting<T>(fn: () => T): T {
+  const prevDirX = blitzStylizedCharUniforms.uLightDirection.value.x;
+  const prevDirY = blitzStylizedCharUniforms.uLightDirection.value.y;
+  const prevDirZ = blitzStylizedCharUniforms.uLightDirection.value.z;
+  const prevR = blitzStylizedCharUniforms.uLightColor.value.r;
+  const prevG = blitzStylizedCharUniforms.uLightColor.value.g;
+  const prevB = blitzStylizedCharUniforms.uLightColor.value.b;
+  const prevVpX = blitzStylizedCharUniforms.uViewportSize.value.x;
+  const prevVpY = blitzStylizedCharUniforms.uViewportSize.value.y;
+  blitzStylizedCharUniforms.uLightDirection.value.copy(getBlitzDefaultLightDirection()).normalize();
+  blitzStylizedCharUniforms.uLightColor.value.set('#fff4c8');
+  try {
+    return fn();
+  } finally {
+    blitzStylizedCharUniforms.uLightDirection.value.set(prevDirX, prevDirY, prevDirZ);
+    blitzStylizedCharUniforms.uLightColor.value.setRGB(prevR, prevG, prevB);
+    blitzStylizedCharUniforms.uViewportSize.value.set(prevVpX, prevVpY);
+  }
+}
+
 function injectScreenSpaceOutlineClipExpansion(
   shader: { uniforms: Record<string, { value: unknown }>; vertexShader: string },
   profile: AvatarOutlineScreenSpaceProfile,
@@ -14401,6 +14730,10 @@ function syncLoadedPersonalClipsIntoTemplate(
   }
   const hasDirectClip = (clipName: string): boolean => Map.prototype.has.call(clips, clipName);
   const personalClips: Array<[string, THREE.AnimationClip | null | undefined]> = [
+    ['kai_idle.001', loadedKaiIdleClip ?? cachedLoadedBlitzAssets?.kaiIdleClip],
+    ['kai_walk.001', loadedKaiWalkClip ?? cachedLoadedBlitzAssets?.kaiWalkClip],
+    ['kai_run.001', loadedKaiRunClip ?? cachedLoadedBlitzAssets?.kaiRunClip],
+    ['kai_sit.001', loadedKaiSitClip ?? cachedLoadedBlitzAssets?.kaiSitClip],
     ['nadia_idle.001', cachedLoadedBlitzAssets?.nadiaIdleClip],
     ['nadia_walk.001', cachedLoadedBlitzAssets?.nadiaWalkClip],
     ['nadia_run.001', cachedLoadedBlitzAssets?.nadiaRunClip],
@@ -15053,12 +15386,27 @@ function getSanitizedCharCerriaTemplate(gltf: GLTF): SanitizedCharCerriaTemplate
       return Boolean(targetNodeName && validNodeNames.has(targetNodeName));
     });
     if (isCustomSkeleton) {
+      const isKaiEmbeddedFallbackIdle = /^Blitz_Anim_Male_Outfit03_Idle$/i.test(rawClip.name);
       for (const track of rawClip.tracks) {
         if (/^PelvisRoot\.position$/i.test(track.name)) {
           const vals = track.values;
           for (let i = 0; i < vals.length; i += 3) {
             vals[i] = 0;
             vals[i + 2] = 0;
+          }
+        } else if (
+          isKaiEmbeddedFallbackIdle &&
+          /^(?:Hip|Spine)\.position$/i.test(track.name) &&
+          track.values.length >= 3
+        ) {
+          const vals = track.values;
+          const baseX = vals[0];
+          const baseY = vals[1];
+          const baseZ = vals[2];
+          for (let i = 0; i < vals.length; i += 3) {
+            if (vals[i] < baseX - 0.01) vals[i] = baseX - 0.01;
+            vals[i + 1] = baseY;
+            vals[i + 2] = baseZ;
           }
         }
       }
@@ -16943,6 +17291,50 @@ function applyFishingCarryArmOverlay(
       }
     }
   }
+}
+
+const FISHING_RIGHT_ARM_IK_BONES = [
+  'RightShoulder',
+  'RightArm',
+  'RightForeArm',
+  'RightHand',
+] as const;
+
+function captureFishingRightArmPreIkQuats(ctrl: CharCerriaGlbRigController): void {
+  const map =
+    ctrl.fishingRightArmPreIkQuats ??
+    (ctrl.fishingRightArmPreIkQuats = new Map<string, THREE.Quaternion>());
+  let savedCount = 0;
+  for (let i = 0; i < FISHING_RIGHT_ARM_IK_BONES.length; i++) {
+    const boneName = FISHING_RIGHT_ARM_IK_BONES[i];
+    const bone = ctrl.bones.get(boneName);
+    if (!bone) continue;
+    let q = map.get(boneName);
+    if (!q) {
+      q = new THREE.Quaternion();
+      map.set(boneName, q);
+    }
+    q.copy(bone.quaternion);
+    savedCount++;
+  }
+  ctrl.fishingRightArmPreIkReady = savedCount > 0;
+}
+
+function restoreFishingRightArmPreIkQuats(ctrl: CharCerriaGlbRigController): boolean {
+  if (!ctrl.fishingRightArmPreIkReady || !ctrl.fishingRightArmPreIkQuats) {
+    return false;
+  }
+  let restored = false;
+  for (let i = 0; i < FISHING_RIGHT_ARM_IK_BONES.length; i++) {
+    const boneName = FISHING_RIGHT_ARM_IK_BONES[i];
+    const q = ctrl.fishingRightArmPreIkQuats.get(boneName);
+    const bone = q ? ctrl.bones.get(boneName) : undefined;
+    if (bone && q) {
+      bone.quaternion.copy(q);
+      restored = true;
+    }
+  }
+  return restored;
 }
 
 const CAFE_PASTRY_ITEM_IDS = new Set<CafeMenuItemId>([
@@ -22248,6 +22640,7 @@ function stepCharCerriaGlbRigController(
   const isActiveFishingAction =
     weaponId === 'fishing_rod' &&
     Boolean(rig.fishingPoseState && rig.fishingPoseState.phase !== 'idle');
+  const isHoldingFishingRod = weaponId === 'fishing_rod' && !carryingCrate;
   const hasScooterPose = Boolean(scooterRidePose && scooterRidePose.blend > 0.001);
   const isCafeWorkPose =
     !isMoving &&
@@ -22299,6 +22692,7 @@ function stepCharCerriaGlbRigController(
     ctrl.turnInPlaceTimer > 0 ||
     jumpOffset > 0.05 ||
     isActiveFishingAction ||
+    isHoldingFishingRod ||
     hasScooterPose ||
     isCafeWorkPose ||
     isCafeEatingPose ||
@@ -22313,14 +22707,15 @@ function stepCharCerriaGlbRigController(
     punchTimer > 0 ||
     kickTimer > 0 ||
     isActiveFishingAction ||
+    isHoldingFishingRod ||
     hasScooterPose ||
     isCafeWorkPose ||
     isCafeEatingPose ||
     isPlayingSocialClip ||
     isPlayingCustomIdleOverride;
-  if (shouldStepMixer && rawDt >= 0.002) {
+  if (shouldStepMixer && (rawDt >= 0.002 || clipChanged)) {
     ctrl.lastStepTimeMs = nowMs;
-    ctrl.mixer.update(stepDt);
+    ctrl.mixer.update(rawDt >= 0.002 ? stepDt : 0);
     const headBone = ctrl.bones.get('Head');
     if (headBone) {
       const rawHeadScale =
@@ -22333,11 +22728,12 @@ function stepCharCerriaGlbRigController(
           : 1.0;
       headBone.scale.setScalar(targetHeadScale);
     }
-  } else if (!shouldStepMixer) {
+  } else {
     return;
   }
 
   if (!isAlive) {
+    ctrl.fishingRightArmPreIkReady = false;
     ctrl.glbRoot.position.y = ctrl.baseRootY;
     return;
   }
@@ -22465,7 +22861,12 @@ function stepCharCerriaGlbRigController(
           ctrl.scooterFistQuats && ctrl.scooterFistQuats.size > 0
             ? ctrl.scooterFistQuats
             : ctrl.fireUpperQuats;
-        const gripBlend = rodCarryState.mode === 'reel' ? 0.88 : 0.84;
+        const gripBlend =
+          rodCarryState.mode === 'reel'
+            ? 0.88
+            : rodCarryState.mode === 'carry'
+              ? 0.94
+              : 0.84;
         for (const [shortName, fistQuat] of gripFingerQuats.entries()) {
           const isLeftFinger =
             (shortName.startsWith('LeftHand') && shortName !== 'LeftHand') ||
@@ -22578,19 +22979,24 @@ function stepCharCerriaGlbRigController(
     !hasScooterPose && ((isSleeping && targetClip === 'sleeping.001') || isSitting)
       ? CUSTOM_POSE_SURFACE_ANCHOR[targetClip]
       : undefined;
+  const isKaiGroundedIdle =
+    targetClip === 'kai_idle.001' && !isActuallySeatedOrSpecial && !carryingCrate;
   const didFloorPass = Boolean(
     bodyGroup &&
       (!isSeatedOrPiloting ||
+        isKaiGroundedIdle ||
         surfaceAnchorSpec ||
         needHandSampling ||
         (isSitting && !hasScooterPose)),
   );
   if (didFloorPass && bodyGroup) {
     ctrl.glbRoot.updateWorldMatrix(true, true);
-    if (!isSeatedOrPiloting) {
+    if (!isSeatedOrPiloting || isKaiGroundedIdle) {
       const minFootY = measureLowestFootBoneLocalY(ctrl.bones, ctrl.glbRoot);
       if (Number.isFinite(minFootY)) {
-        footGroundShiftY = (minFootY - ctrl.standingSoleOffsetY) * ctrl.glbRoot.scale.y;
+        const soleFlushBiasY = isKaiGroundedIdle ? 0.008 : 0;
+        footGroundShiftY =
+          (minFootY - ctrl.standingSoleOffsetY) * ctrl.glbRoot.scale.y - soleFlushBiasY;
         if (Math.abs(footGroundShiftY) > 1e-4) {
           ctrl.glbRoot.position.y = ctrl.baseRootY - footGroundShiftY;
           ctrl.glbRoot.updateWorldMatrix(false, true);
@@ -22777,6 +23183,12 @@ function stepCharCerriaGlbRigController(
     }
   } else {
     ctrl.hasHandBonePositions = false;
+  }
+
+  if (weaponId === 'fishing_rod' && !carryingCrate && isAlive) {
+    captureFishingRightArmPreIkQuats(ctrl);
+  } else {
+    ctrl.fishingRightArmPreIkReady = false;
   }
 
   if (ctrl.secondaryPhysics) {
@@ -23126,7 +23538,34 @@ export function updateCharacterWeaponStance(
         _rodTargetDir.y = THREE.MathUtils.clamp(_rodTargetDir.y, 0.42, 0.72);
         _rodTargetDir.z = Math.min(-0.62, _rodTargetDir.z);
         _rodTargetDir.normalize();
+
+        // Filter out sub-degree finger-keyframe micro-jitter across the narrow fist span so the 2.25m rod tip stays rock-steady
+        const rodSmoothNowMs =
+          typeof performance !== 'undefined'
+            ? performance.now()
+            : (glbCtrl.fishingCarrySmoothTimeMs ?? 0) + 16;
+        const rodSmoothDt =
+          glbCtrl.fishingCarrySmoothTimeMs !== undefined
+            ? (rodSmoothNowMs - glbCtrl.fishingCarrySmoothTimeMs) * 0.001
+            : 0;
+        glbCtrl.fishingCarrySmoothTimeMs = rodSmoothNowMs;
+        if (
+          !glbCtrl.fishingCarryDirSmooth ||
+          glbCtrl.fishingCarrySmoothMode !== 'carry' ||
+          rodSmoothDt < 0 ||
+          rodSmoothDt > 0.25
+        ) {
+          glbCtrl.fishingCarryDirSmooth = (
+            glbCtrl.fishingCarryDirSmooth ?? new THREE.Vector3()
+          ).copy(_rodTargetDir);
+          glbCtrl.fishingCarrySmoothMode = 'carry';
+        } else if (rodSmoothDt > 1e-4) {
+          const carrySmoothAlpha = 1 - Math.exp(-rodSmoothDt * 14.0);
+          glbCtrl.fishingCarryDirSmooth.lerp(_rodTargetDir, carrySmoothAlpha).normalize();
+        }
+        _rodTargetDir.copy(glbCtrl.fishingCarryDirSmooth);
       } else if (isCastingPose) {
+        glbCtrl.fishingCarrySmoothMode = rodState.mode;
         // Two-handed overhead backswing & forward whip cast: anchor dead-center in Left Palm
         // and steer shaft through the actual Left->Right grip vector blended with LeftHand's grip axis!
         rig.weaponRigGroup.position.copy(glbCtrl.leftHandLocalPos);
@@ -23152,6 +23591,7 @@ export function updateCharacterWeaponStance(
           _rodTargetDir.set(0, 0.75, 0.66);
         }
       } else if (isReelingOrFightingPose) {
+        glbCtrl.fishingCarrySmoothMode = rodState.mode;
         // Left Hand anchors the handle firmly while Right Hand turns the live 3D reel crank
         rig.weaponRigGroup.position.copy(glbCtrl.leftHandLocalPos);
         const pumpLift = fp?.isReeling ? Math.sin(fp.reelAngle * 0.36) * 0.12 : 0;
@@ -23168,6 +23608,7 @@ export function updateCharacterWeaponStance(
             .normalize();
         }
       } else {
+        glbCtrl.fishingCarrySmoothMode = rodState.mode;
         // Active Fishing Waiting Idle (`fishing_idle.001` — charging / waiting for fish / nibble):
         // Anchor dead-center inside Left Palm (`z=0`), aiming cleanly straight forward-up toward the water!
         rig.weaponRigGroup.position.copy(glbCtrl.leftHandLocalPos);
@@ -23196,7 +23637,13 @@ export function updateCharacterWeaponStance(
       }
       _rodTrueUpAxis.crossVectors(_rodTargetDir, _rodRightAxis).normalize();
       _rodBasisMat.makeBasis(_rodRightAxis, _rodTrueUpAxis, _rodTargetDir);
-      rig.weaponRigGroup.quaternion.setFromRotationMatrix(_rodBasisMat);
+      if (isCarryPose && rig.weaponRigGroup.userData.hasCarryQuatInit) {
+        const _targetRodQuat = new THREE.Quaternion().setFromRotationMatrix(_rodBasisMat);
+        rig.weaponRigGroup.quaternion.slerp(_targetRodQuat, 0.25);
+      } else {
+        rig.weaponRigGroup.quaternion.setFromRotationMatrix(_rodBasisMat);
+        rig.weaponRigGroup.userData.hasCarryQuatInit = isCarryPose;
+      }
 
       // Sync spinning reel crank & bail rotor angle and solve EXACT same-frame Analytic 2-Bone Right-Hand IK:
       //  (a) during upright shoulder-carry (idle / walk / run / jump / landing), anchor Right Palm
@@ -23208,6 +23655,9 @@ export function updateCharacterWeaponStance(
       const bodyGroupForRodIk = rig.bodyGroupRef;
       const rodGrpForIk = rig.fishingRodGroup;
       if (bodyGroupForRodIk && rodState.anchorRightHandToHandle) {
+        if (restoreFishingRightArmPreIkQuats(glbCtrl)) {
+          glbCtrl.glbRoot.updateWorldMatrix(false, true);
+        }
         rig.weaponRigGroup.updateMatrixWorld(true);
         solveTwoBoneArmPalmIkLocal(
           glbCtrl,
@@ -23220,6 +23670,9 @@ export function updateCharacterWeaponStance(
         );
         sampleMixamoHandPalmLocal(glbCtrl, bodyGroupForRodIk, true, glbCtrl.rightHandLocalPos);
       } else if (bodyGroupForRodIk && !isCarryPose) {
+        if (restoreFishingRightArmPreIkQuats(glbCtrl)) {
+          glbCtrl.glbRoot.updateWorldMatrix(false, true);
+        }
         if (rodGrpForIk) {
           const crankMesh = rodGrpForIk.userData.reelCrankMesh as THREE.Object3D | undefined;
           const rotorMesh = rodGrpForIk.userData.reelRotorMesh as THREE.Object3D | undefined;
@@ -34058,6 +34511,11 @@ export function createCurvedPlanetEnvironment(
   });
   roadsGroup.add(grandCasino.group);
 
+  const fishingClubLodge = buildFishingClubLodge3D({
+    enableShadows: !isSoftwareGl,
+  });
+  roadsGroup.add(fishingClubLodge.group);
+
   // =========================================================================
   // 2A-TRAM-SIDEWALK. 4.40m URBAN PEDESTRIAN SIDEWALK RINGS (OUTER & INNER TRAM LOOP)
   //                   Matches exact zebra crosswalk width (2 * 2.20m = 4.40m),
@@ -34908,10 +35366,20 @@ export function createCurvedPlanetEnvironment(
       const dxCasino = Math.max(-105 - pivotX, 0, pivotX - -62);
       const dzCasino = Math.max(-97 - pivotZ, 0, pivotZ - -38);
       grandCasino.group.visible = !cullActive || dxCasino * dxCasino + dzCasino * dzCasino <= rSq;
+
+      // 7. Secret West Hilltop Fishing Club Lodge (x in [-155, -126], z in [-35, -9])
+      const dxLodge = Math.max(-155 - pivotX, 0, pivotX - -126);
+      const dzLodge = Math.max(-35 - pivotZ, 0, pivotZ - -9);
+      const lodgeVis = !cullActive || dxLodge * dxLodge + dzLodge * dzLodge <= rSq;
+      fishingClubLodge.group.visible = lodgeVis;
+      if (lodgeVis) {
+        fishingClubLodge.updateVisuals(timeSec, plazaIllum.nightFactor01);
+      }
     },
     dispose() {
       coastalBeachClub.dispose();
       grandCasino.dispose();
+      fishingClubLodge.dispose();
       tennisFloodlightHaloTex.dispose();
       tennisFloodlightLensMat.dispose();
       tennisFloodlightHaloMat.dispose();
@@ -36534,7 +37002,7 @@ export function populateRealBlitzDumpTruckFromGlb(
     m.position.set(pos[0], pos[1], pos[2]);
     m.rotation.set(rot[0], rot[1], rot[2]);
     m.scale.set(scale[0], scale[1], scale[2]);
-    m.castShadow = !isSoftwareGl && !unlit;
+    m.castShadow = false;
     m.receiveShadow = !isSoftwareGl;
     if (!unlit) {
       upgradeMeshToBlitzWorldMaterial(m, windUniforms, tex ? undefined : colorHex, 0.0);
@@ -42678,7 +43146,13 @@ function getFullTramCrossSectionLoop(): [number, number][] {
 /**
  * Generates a soft radial Corona Halo CanvasTexture for the 3D front headlight lens flares.
  */
-function createTramHeadlightCoronaTexture(): THREE.CanvasTexture {
+function createTramHeadlightCoronaTexture(): THREE.Texture {
+  if (typeof document === 'undefined') {
+    const tex = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1, THREE.RGBAFormat);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.needsUpdate = true;
+    return tex;
+  }
   const S = 256;
   const canvas = document.createElement('canvas');
   canvas.width = S;
@@ -42715,7 +43189,13 @@ function createTramHeadlightCoronaTexture(): THREE.CanvasTexture {
  * Generates a dual-beam forward headlight road illumination pool CanvasTexture
  * cast onto the asphalt ahead of Car 1.
  */
-function createTramHeadlightGroundPoolTexture(): THREE.CanvasTexture {
+function createTramHeadlightGroundPoolTexture(): THREE.Texture {
+  if (typeof document === 'undefined') {
+    const tex = new THREE.DataTexture(new Uint8Array([224, 242, 254, 180]), 1, 1, THREE.RGBAFormat);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.needsUpdate = true;
+    return tex;
+  }
   const W = 512;
   const H = 512;
   const canvas = document.createElement('canvas');
@@ -42758,7 +43238,13 @@ function createTramHeadlightGroundPoolTexture(): THREE.CanvasTexture {
  * Generates a warm golden ground light spill pool CanvasTexture cast onto the road
  * alongside the tram's illuminated panoramic side windows.
  */
-function createTramWindowSideGroundPoolTexture(): THREE.CanvasTexture {
+function createTramWindowSideGroundPoolTexture(): THREE.Texture {
+  if (typeof document === 'undefined') {
+    const tex = new THREE.DataTexture(new Uint8Array([240, 249, 255, 160]), 1, 1, THREE.RGBAFormat);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.needsUpdate = true;
+    return tex;
+  }
   const W = 512;
   const H = 256;
   const canvas = document.createElement('canvas');
@@ -43601,10 +44087,73 @@ function getOrCreateTramRubberBellowsTexture(): THREE.CanvasTexture | null {
   return tex;
 }
 
+let cachedTramContactShadowTex: THREE.Texture | null = null;
+
+function getOrCreateTramContactShadowTexture(): THREE.Texture {
+  if (cachedTramContactShadowTex) return cachedTramContactShadowTex;
+  if (typeof document === 'undefined') {
+    const data = new Uint8Array([11, 17, 30, 180]);
+    const tex = new THREE.DataTexture(data, 1, 1, THREE.RGBAFormat);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.needsUpdate = true;
+    cachedTramContactShadowTex = tex;
+    return tex;
+  }
+  const w = 256;
+  const h = 128;
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) {
+    const data = new Uint8Array([11, 17, 30, 180]);
+    const tex = new THREE.DataTexture(data, 1, 1, THREE.RGBAFormat);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.needsUpdate = true;
+    cachedTramContactShadowTex = tex;
+    return tex;
+  }
+  const img = ctx.createImageData(w, h);
+  const px = img.data;
+  // Crisp rounded-rectangle plateau SDF matching an LRV car body with soft PCF-style penumbra
+  const boxHalfX = 0.68;
+  const boxHalfY = 0.56;
+  const cornerR = 0.16;
+  const feather = 0.24;
+  for (let y = 0; y < h; y++) {
+    const ny = Math.abs((y / (h - 1)) * 2 - 1);
+    for (let x = 0; x < w; x++) {
+      const nx = Math.abs((x / (w - 1)) * 2 - 1);
+      const qx = nx - (boxHalfX - cornerR);
+      const qy = ny - (boxHalfY - cornerR);
+      const sd =
+        Math.hypot(Math.max(qx, 0), Math.max(qy, 0)) +
+        Math.min(Math.max(qx, qy), 0) -
+        cornerR;
+      const t = Math.max(0, Math.min(1, 1 - Math.max(0, sd) / feather));
+      const smooth = t * t * (3 - 2 * t);
+      const alpha = smooth * 0.88;
+      const idx = (y * w + x) * 4;
+      px[idx] = 11;
+      px[idx + 1] = 17;
+      px[idx + 2] = 30;
+      px[idx + 3] = Math.round(Math.max(0, Math.min(255, alpha * 255)));
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.ClampToEdgeWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
+  tex.needsUpdate = true;
+  cachedTramContactShadowTex = tex;
+  return tex;
+}
+
 export function createProceduralCityTramConsist(
   scene: THREE.Scene,
   windUniforms: BlitzWindUniforms,
-  isSoftwareGl = false,
+  _isSoftwareGl = false,
 ): ProceduralCityTramController {
   const rootGroup = new THREE.Group();
   rootGroup.name = 'ModernUrbanStreetTramConsist';
@@ -43618,9 +44167,46 @@ export function createProceduralCityTramConsist(
   const headlightCoronaTex = createTramHeadlightCoronaTexture();
   const headlightGroundPoolTex = createTramHeadlightGroundPoolTexture();
   const windowSideGroundPoolTex = createTramWindowSideGroundPoolTexture();
+  const tramContactShadowTex = getOrCreateTramContactShadowTexture();
 
   const disposableExtraGeos: THREE.BufferGeometry[] = [];
   const disposableExtraMats: THREE.Material[] = [];
+
+  const tramCastShadowMat = new THREE.MeshBasicMaterial({
+    map: tramContactShadowTex,
+    transparent: true,
+    opacity: 0.62,
+    depthWrite: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -1,
+    polygonOffsetUnits: -1,
+  });
+  const tramUnderbodyAoMat = new THREE.MeshBasicMaterial({
+    map: tramContactShadowTex,
+    transparent: true,
+    opacity: 0.56,
+    depthWrite: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -1,
+    polygonOffsetUnits: -1,
+  });
+  disposableExtraMats.push(tramCastShadowMat, tramUnderbodyAoMat);
+
+  const carShadowGeo = new THREE.PlaneGeometry(
+    CITY_TRAM_SPEC.carLength * 1.12,
+    CITY_TRAM_SPEC.carWidth * 1.24,
+    4,
+    2,
+  );
+  carShadowGeo.rotateX(-Math.PI / 2);
+  const carAoGeo = new THREE.PlaneGeometry(
+    CITY_TRAM_SPEC.carLength * 1.06,
+    CITY_TRAM_SPEC.carWidth * 1.14,
+    4,
+    2,
+  );
+  carAoGeo.rotateX(-Math.PI / 2);
+  disposableExtraGeos.push(carShadowGeo, carAoGeo);
 
   const halfCarLen = CITY_TRAM_SPEC.carLength * 0.5;
   const halfWid = CITY_TRAM_SPEC.carWidth * 0.5;
@@ -43665,6 +44251,20 @@ export function createProceduralCityTramConsist(
   const car1Group = new THREE.Group();
   car1Group.name = 'CityTramCar1_Front';
   rootGroup.add(car1Group);
+  const car1AoMesh = new THREE.Mesh(carAoGeo, tramUnderbodyAoMat);
+  car1AoMesh.name = 'CityTramCar1_GroundShadowAO';
+  car1AoMesh.position.set(0, 0.044, 0);
+  car1AoMesh.castShadow = false;
+  car1AoMesh.receiveShadow = false;
+  car1AoMesh.renderOrder = 0;
+  car1Group.add(car1AoMesh);
+  const car1ShadowMesh = new THREE.Mesh(carShadowGeo, tramCastShadowMat);
+  car1ShadowMesh.name = 'CityTramCar1_GroundShadow';
+  car1ShadowMesh.position.set(0, 0.040, 0);
+  car1ShadowMesh.castShadow = false;
+  car1ShadowMesh.receiveShadow = false;
+  car1ShadowMesh.renderOrder = 0;
+  car1Group.add(car1ShadowMesh);
   addSideGroundPools(car1Group, true);
 
   // Night-gated 3D Front Headlight Corona Flares & Forward Road Light Pool aligned to the sculpted teardrop LEDs
@@ -43727,6 +44327,20 @@ export function createProceduralCityTramConsist(
   const car2Group = new THREE.Group();
   car2Group.name = 'CityTramCar2_Rear';
   rootGroup.add(car2Group);
+  const car2AoMesh = new THREE.Mesh(carAoGeo, tramUnderbodyAoMat);
+  car2AoMesh.name = 'CityTramCar2_GroundShadowAO';
+  car2AoMesh.position.set(0, 0.044, 0);
+  car2AoMesh.castShadow = false;
+  car2AoMesh.receiveShadow = false;
+  car2AoMesh.renderOrder = 0;
+  car2Group.add(car2AoMesh);
+  const car2ShadowMesh = new THREE.Mesh(carShadowGeo, tramCastShadowMat);
+  car2ShadowMesh.name = 'CityTramCar2_GroundShadow';
+  car2ShadowMesh.position.set(0, 0.040, 0);
+  car2ShadowMesh.castShadow = false;
+  car2ShadowMesh.receiveShadow = false;
+  car2ShadowMesh.renderOrder = 0;
+  car2Group.add(car2ShadowMesh);
   addSideGroundPools(car2Group, false);
 
   const rearPoolGeo = new THREE.PlaneGeometry(3.4, 4.4);
@@ -43773,9 +44387,9 @@ export function createProceduralCityTramConsist(
           const hasBodyMap = Boolean(srcMat?.map);
           const isHvacPearl = /HvacPearl/i.test(matName);
 
-          // Main car shell casts clean street shadow; disable receiveShadow on moving tram meshes
-          // and castShadow on thin 2cm roof hardware to eliminate throttled self-shadow lag & roof shadow acne.
-          mesh.castShadow = !isSoftwareGl && hasBodyMap;
+          // Zero real-time shadow-map depth passes on moving tram meshes: the 60fps curved
+          // capsule contact shadow planes eliminate throttled shadow lag & GLB depth draws.
+          mesh.castShadow = false;
           mesh.receiveShadow = false;
 
           // Replace the smudgy baked WebP body & garbled LED emissive textures with crisp 2048x1024 vectors!
@@ -43854,7 +44468,7 @@ export function createProceduralCityTramConsist(
   });
 
   // -------------------------------------------------------------------------
-  // 3. ARTICULATION JOINT — ONE CONTINUOUS FLEXIBLE TEXTURED EPDM RUBBER ACCORDION BELLOWS
+  // 3. ARTICULATION JOINT — CONTINUOUS ELASTIC HERMITE EPDM RUBBER ACCORDION BELLOWS
   // -------------------------------------------------------------------------
   const jointGroup = new THREE.Group();
   jointGroup.name = 'CityTramArticulationJoint';
@@ -43862,11 +44476,31 @@ export function createProceduralCityTramConsist(
 
   const bellowsProfileLoop = getFullTramCrossSectionLoop();
   const BELLOWS_PROF_COUNT = bellowsProfileLoop.length;
-  const BELLOWS_RINGS = 44; // 45 lengthwise rings -> smooth 9-fold accordion corrugation that bends organically around turns
+  const BELLOWS_RINGS = 72; // 73 lengthwise rings -> smooth 8 rings/fold across 9 elastic pleats
   const BELLOWS_NUM_FOLDS = 9;
   const BELLOWS_BOT_Y = 0.28;
-  // Tucks 0.24m cleanly inside both Car 1 rear bulkhead & Car 2 front bulkhead (zero gaps even on sharp turns!)
+  const BELLOWS_TOP_Y = 4.86;
+  const BELLOWS_HEIGHT_SPAN = BELLOWS_TOP_Y - BELLOWS_BOT_Y;
+  const BELLOWS_BASE_HALF_W = halfWid * 0.895;
+  const BELLOWS_PORTAL_INSET = 0.06;
+  const BELLOWS_SLEEVE_TUCK = 0.22;
+  const BELLOWS_REST_CHORD = CITY_TRAM_SPEC.jointLength + BELLOWS_PORTAL_INSET * 2;
+  // Used for joint ground-shadow footprint sizing (unchanged physical joint envelope)
   const BELLOWS_TOTAL_SPAN = CITY_TRAM_SPEC.jointLength + 0.48;
+
+  // Precompute normalized outward contour normals in cross-section (Z, Y) plane once (zero GC per frame)
+  const profNz = new Float32Array(BELLOWS_PROF_COUNT);
+  const profNy = new Float32Array(BELLOWS_PROF_COUNT);
+  for (let p = 0; p < BELLOWS_PROF_COUNT; p++) {
+    const [znP, ynP] = bellowsProfileLoop[(p - 1 + BELLOWS_PROF_COUNT) % BELLOWS_PROF_COUNT];
+    const [znN, ynN] = bellowsProfileLoop[(p + 1) % BELLOWS_PROF_COUNT];
+    const tx = (znN - znP) * BELLOWS_BASE_HALF_W;
+    const ty = (ynN - ynP) * BELLOWS_HEIGHT_SPAN;
+    const tl = Math.max(1e-5, Math.hypot(tx, ty));
+    profNz[p] = ty / tl;
+    const yn = bellowsProfileLoop[p][1];
+    profNy[p] = yn <= 0.005 ? 0 : Math.max(0, -tx / tl);
+  }
 
   const ringCount = BELLOWS_RINGS + 1;
   const vertCount = ringCount * (BELLOWS_PROF_COUNT + 1);
@@ -43880,7 +44514,7 @@ export function createProceduralCityTramConsist(
   for (let p = 1; p <= BELLOWS_PROF_COUNT; p++) {
     const [z0, y0] = bellowsProfileLoop[(p - 1) % BELLOWS_PROF_COUNT];
     const [z1, y1] = bellowsProfileLoop[p % BELLOWS_PROF_COUNT];
-    totalArc += Math.hypot((z1 - z0) * halfWid, (y1 - y0) * CITY_TRAM_SPEC.carHeight);
+    totalArc += Math.hypot((z1 - z0) * BELLOWS_BASE_HALF_W, (y1 - y0) * BELLOWS_HEIGHT_SPAN);
     profArcV[p] = totalArc;
   }
   const invArc = totalArc > 1e-4 ? 1 / totalArc : 1;
@@ -43918,7 +44552,7 @@ export function createProceduralCityTramConsist(
   });
   const continuousBellowsMesh = new THREE.Mesh(continuousBellowsGeo, continuousBellowsSrcMat);
   continuousBellowsMesh.name = 'CityTramContinuousRubberBellows';
-  continuousBellowsMesh.castShadow = !isSoftwareGl;
+  continuousBellowsMesh.castShadow = false;
   continuousBellowsMesh.receiveShadow = false;
   continuousBellowsMesh.frustumCulled = false;
   upgradeMeshToBlitzWorldMaterial(
@@ -43932,7 +44566,28 @@ export function createProceduralCityTramConsist(
   continuousBellowsSrcMat.dispose();
   jointGroup.add(continuousBellowsMesh);
 
-  const pleatGeos: THREE.BufferGeometry[] = [];
+  const jointShadowGeo = new THREE.PlaneGeometry(
+    BELLOWS_TOTAL_SPAN * 1.48,
+    CITY_TRAM_SPEC.carWidth * 1.20,
+    2,
+    2,
+  );
+  jointShadowGeo.rotateX(-Math.PI / 2);
+  disposableExtraGeos.push(jointShadowGeo);
+  const jointAoMesh = new THREE.Mesh(jointShadowGeo, tramUnderbodyAoMat);
+  jointAoMesh.name = 'CityTramJoint_GroundShadowAO';
+  jointAoMesh.position.set(0, 0.042, 0);
+  jointAoMesh.castShadow = false;
+  jointAoMesh.receiveShadow = false;
+  jointAoMesh.renderOrder = 0;
+  jointGroup.add(jointAoMesh);
+  const jointShadowMesh = new THREE.Mesh(jointShadowGeo, tramCastShadowMat);
+  jointShadowMesh.name = 'CityTramJoint_GroundShadow';
+  jointShadowMesh.position.set(0, 0.038, 0);
+  jointShadowMesh.castShadow = false;
+  jointShadowMesh.receiveShadow = false;
+  jointShadowMesh.renderOrder = 0;
+  jointGroup.add(jointShadowMesh);
 
   let currentState = evaluateCityTramConsistState(0);
 
@@ -43973,7 +44628,7 @@ export function createProceduralCityTramConsist(
       kCurve,
     );
 
-    // 3. Flex the single continuous pleated EPDM rubber accordion seamlessly along the curved track
+    // 3. Flex the elastic Hermite EPDM rubber accordion seamlessly between Car 2 front portal & Car 1 rear portal
     const halfCar = CITY_TRAM_SPEC.carLength * 0.5;
     const halfJoint = CITY_TRAM_SPEC.jointLength * 0.5;
     const jointCenterDist = leadDistanceMeters - halfCar - halfJoint;
@@ -43993,47 +44648,142 @@ export function createProceduralCityTramConsist(
 
     const cosJ = Math.cos(jCenter.yaw);
     const sinJ = Math.sin(jCenter.yaw);
-    const halfSpan = BELLOWS_TOTAL_SPAN * 0.5;
+    const f1x = c1.forwardX;
+    const f1z = c1.forwardZ;
+    const r1x = -f1z;
+    const r1z = f1x;
+    const f2x = c2.forwardX;
+    const f2z = c2.forwardZ;
+    const r2x = -f2z;
+    const r2z = f2x;
+    const fAvgXRaw = f1x + f2x;
+    const fAvgZRaw = f1z + f2z;
+    const fAvgLen = Math.max(1e-5, Math.hypot(fAvgXRaw, fAvgZRaw));
+    const ax = fAvgXRaw / fAvgLen;
+    const az = fAvgZRaw / fAvgLen;
+    const dyElevDelta = c1Elev - c2Elev;
 
-    for (let r = 0; r < ringCount; r++) {
-      const u = r / BELLOWS_RINGS;
-      const dist = jointCenterDist - halfSpan + u * BELLOWS_TOTAL_SPAN;
-      const sample = sampleCityTramTrackAtDistance(dist);
-      const sElev = getTerrainElevation(sample.x, sample.z);
+    for (let p = 0; p <= BELLOWS_PROF_COUNT; p++) {
+      const pIdx = p % BELLOWS_PROF_COUNT;
+      const [zn, yn] = bellowsProfileLoop[pIdx];
+      const nz = profNz[pIdx];
+      const ny = profNy[pIdx];
+      const latBase = zn * BELLOWS_BASE_HALF_W;
 
-      const dx = sample.x - jCenter.x;
-      const dz = sample.z - jCenter.z;
-      const dy = sElev - jElev;
-      // Transform world delta into jointGroup's local XZ frame (rotation.y = jCenter.yaw)
-      const localX = dx * cosJ - dz * sinJ;
-      const localZ = dx * sinJ + dz * cosJ;
-      const relYaw = sample.yaw - jCenter.yaw;
-      const sinRel = Math.sin(relYaw);
-      const cosRel = Math.cos(relYaw);
+      // Exact car-portal anchor endpoints flush inside Car 2 front rim (u=0.05) and Car 1 rear rim (u=0.95)
+      const rawP0x = c2.frontCouplerX - f2x * BELLOWS_PORTAL_INSET + r2x * latBase;
+      const rawP0z = c2.frontCouplerZ - f2z * BELLOWS_PORTAL_INSET + r2z * latBase;
+      const rawP1x = c1.rearCouplerX + f1x * BELLOWS_PORTAL_INSET + r1x * latBase;
+      const rawP1z = c1.rearCouplerZ + f1z * BELLOWS_PORTAL_INSET + r1z * latBase;
 
-      // Deep realistic 9-fold accordion corrugation + slight steel swivel center ridge + flush end collars
-      const wave = Math.sin(u * Math.PI * 2 * BELLOWS_NUM_FOLDS);
-      const isCenter = Math.abs(u - 0.5) < 0.025;
-      const isFlange = u < 0.04 || u > 0.96;
-      const widthScale = isFlange ? 0.890 : isCenter ? 0.916 : 0.885 + wave * 0.032;
-      const heightScale = isFlange ? 0.905 : isCenter ? 0.928 : 0.904 + wave * 0.024;
-      const ringHalfW = halfWid * widthScale;
-      const ringTopY = CITY_TRAM_SPEC.carHeight * heightScale;
-      const ringHeightSpan = ringTopY - BELLOWS_BOT_Y;
+      const rawGap = (rawP1x - rawP0x) * ax + (rawP1z - rawP0z) * az;
+      const rawChord = Math.hypot(rawP1x - rawP0x, rawP1z - rawP0z);
+      const deficit = Math.max(0, 0.22 - rawGap) * 0.5;
+      const p0x = rawP0x - ax * deficit;
+      const p0z = rawP0z - az * deficit;
+      const p1x = rawP1x + ax * deficit;
+      const p1z = rawP1z + az * deficit;
 
-      for (let p = 0; p <= BELLOWS_PROF_COUNT; p++) {
-        const [zn, yn] = bellowsProfileLoop[p % BELLOWS_PROF_COUNT];
-        const lat = zn * ringHalfW;
+      // Clamped rubber mounting sleeves anchored strictly along Car 2 & Car 1 frames (zero turn gaps)
+      const a2x = p0x - f2x * BELLOWS_SLEEVE_TUCK;
+      const a2z = p0z - f2z * BELLOWS_SLEEVE_TUCK;
+      const a1x = p1x + f1x * BELLOWS_SLEEVE_TUCK;
+      const a1z = p1z + f1z * BELLOWS_SLEEVE_TUCK;
+
+      const chord = Math.hypot(p1x - p0x, p1z - p0z);
+      const longGap = Math.max(0.22, rawGap);
+      const stretchRatio = Math.max(0.15, rawChord / BELLOWS_REST_CHORD);
+      const handle = Math.max(0.05, Math.min(chord * 0.42, longGap * 0.44));
+      const m0x = f2x * handle;
+      const m0z = f2z * handle;
+      const m1x = f1x * handle;
+      const m1z = f1z * handle;
+
+      // Stretch flattens outer pleats gently while compression stacks inner pleats compactly without kinking
+      const ampScale =
+        stretchRatio >= 1.0
+          ? Math.pow(stretchRatio, -0.55)
+          : 0.12 + 0.88 * Math.pow(stretchRatio, 1.35);
+      const neckPeak = -0.025 * Math.max(0, stretchRatio - 1.0);
+      const centerRidgeScale = Math.min(1, stretchRatio);
+      const baseLocalY = BELLOWS_BOT_Y + yn * BELLOWS_HEIGHT_SPAN - jElev;
+
+      for (let r = 0; r < ringCount; r++) {
+        const u = r / BELLOWS_RINGS;
+        let qx = 0;
+        let qz = 0;
+        let qyOffset = 0;
+        let txW = ax;
+        let tzW = az;
+
+        if (u <= 0.05) {
+          const k = u / 0.05;
+          qx = a2x + (p0x - a2x) * k;
+          qz = a2z + (p0z - a2z) * k;
+          qyOffset = c2Elev;
+          txW = f2x;
+          tzW = f2z;
+        } else if (u >= 0.95) {
+          const k = (u - 0.95) / 0.05;
+          qx = p1x + (a1x - p1x) * k;
+          qz = p1z + (a1z - p1z) * k;
+          qyOffset = c1Elev;
+          txW = f1x;
+          tzW = f1z;
+        } else {
+          const t = (u - 0.05) / 0.90;
+          const t2 = t * t;
+          const t3 = t2 * t;
+          const h00 = 2 * t3 - 3 * t2 + 1;
+          const h10 = t3 - 2 * t2 + t;
+          const h01 = -2 * t3 + 3 * t2;
+          const h11 = t3 - t2;
+          qx = h00 * p0x + h10 * m0x + h01 * p1x + h11 * m1x;
+          qz = h00 * p0z + h10 * m0z + h01 * p1z + h11 * m1z;
+          qyOffset = c2Elev + dyElevDelta * t;
+
+          const dh00 = 6 * t2 - 6 * t;
+          const dh10 = 3 * t2 - 4 * t + 1;
+          const dh01 = -6 * t2 + 6 * t;
+          const dh11 = 3 * t2 - 2 * t;
+          const dqx = dh00 * p0x + dh10 * m0x + dh01 * p1x + dh11 * m1x;
+          const dqz = dh00 * p0z + dh10 * m0z + dh01 * p1z + dh11 * m1z;
+          const dql = Math.max(1e-5, Math.hypot(dqx, dqz));
+          txW = dqx / dql;
+          tzW = dqz / dql;
+        }
+
+        const rxW = -tzW;
+        const rzW = txW;
+
+        const endTaper =
+          Math.min(1, Math.max(0, (u - 0.05) / 0.08)) *
+          Math.min(1, Math.max(0, (0.95 - u) / 0.08));
+        const smoothTaper = endTaper * endTaper * (3 - 2 * endTaper);
+        const centerDist = (u - 0.5) / 0.020;
+        const isCenterFrame = Math.exp(-(centerDist * centerDist));
+        const foldWave = Math.sin(u * Math.PI * 2 * BELLOWS_NUM_FOLDS);
+        const amp = 0.054 * ampScale * smoothTaper;
+        const waistNeck = neckPeak * Math.sin(u * Math.PI) * smoothTaper;
+        const radialDisp =
+          amp * foldWave + isCenterFrame * 0.030 * centerRidgeScale * smoothTaper + waistNeck;
+
+        const vx = qx + rxW * (nz * radialDisp);
+        const vz = qz + rzW * (nz * radialDisp);
+        const vy = baseLocalY + qyOffset + ny * radialDisp;
+
+        const dx = vx - jCenter.x;
+        const dz = vz - jCenter.z;
         const vi = (r * (BELLOWS_PROF_COUNT + 1) + p) * 3;
-        bellowsPositions[vi] = localX + sinRel * lat;
-        bellowsPositions[vi + 1] = dy + BELLOWS_BOT_Y + yn * ringHeightSpan;
-        bellowsPositions[vi + 2] = localZ + cosRel * lat;
+        bellowsPositions[vi] = dx * cosJ - dz * sinJ;
+        bellowsPositions[vi + 1] = vy;
+        bellowsPositions[vi + 2] = dx * sinJ + dz * cosJ;
       }
     }
     bellowsPosAttr.needsUpdate = true;
     continuousBellowsGeo.computeVertexNormals();
 
-    // 4. Night-gated headlight corona, road spill pools, and smooth LED/headlight/taillight emissive boost
+    // 4. Night-gated headlight corona, road spill pools, 60fps sun-projected ground shadows, and LED boost
     const nightFactor01 = Math.max(
       0,
       Math.min(
@@ -44042,6 +44792,26 @@ export function createProceduralCityTramConsist(
           ?.nightFactor01 ?? 0,
       ),
     );
+    const lightDir = windUniforms?.uLightDirection?.value;
+    const sunHorizScale = (1 - nightFactor01 * 0.90) * 2.15;
+    const invSunY = lightDir ? 1 / Math.max(0.50, lightDir.y) : 1;
+    const worldCastDx = lightDir ? -lightDir.x * invSunY * sunHorizScale : -1.04 * (1 - nightFactor01 * 0.90);
+    const worldCastDz = lightDir ? -lightDir.z * invSunY * sunHorizScale : -1.18 * (1 - nightFactor01 * 0.90);
+    const projectShadowOffset = (targetMesh: THREE.Mesh, baseX: number, baseY: number, yaw: number) => {
+      const cosY = Math.cos(yaw);
+      const sinY = Math.sin(yaw);
+      targetMesh.position.set(
+        baseX + worldCastDx * cosY - worldCastDz * sinY,
+        baseY,
+        worldCastDx * sinY + worldCastDz * cosY,
+      );
+    };
+    projectShadowOffset(car1ShadowMesh, 0, 0.040, c1.yaw);
+    projectShadowOffset(car2ShadowMesh, 0, 0.040, c2.yaw);
+    projectShadowOffset(jointShadowMesh, 0, 0.038, jCenter.yaw);
+    tramCastShadowMat.opacity = 0.62 * (1 - nightFactor01) + 0.10 * nightFactor01;
+    tramUnderbodyAoMat.opacity = 0.56 * (1 - nightFactor01) + 0.40 * nightFactor01;
+
     car1LightingGroup.visible = nightFactor01 > 0.02;
     coronaMat.opacity = 0.92 * nightFactor01;
     frontPoolMat.opacity = 0.72 * nightFactor01;
@@ -44079,7 +44849,6 @@ export function createProceduralCityTramConsist(
       headlightCoronaTex.dispose();
       headlightGroundPoolTex.dispose();
       windowSideGroundPoolTex.dispose();
-      for (const g of pleatGeos) g.dispose();
       for (const g of disposableExtraGeos) g.dispose();
       for (const m of disposableExtraMats) m.dispose();
     },

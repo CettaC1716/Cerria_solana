@@ -3,10 +3,15 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import {
   createUnifiedWaterSurfaceMaterial,
+  createZeroDrawCallPlazaCafeStyler,
   getSharedFallbackFoliageMaskTexture,
   registerPendingLeafMaskMaterial,
   type BlitzWindUniforms,
 } from './cerriaShadersAndAssets';
+import {
+  buildCeramicFloralPotBase,
+  buildPottedMonsteraOnStand,
+} from './cerriaLShapedCafeAssets';
 import { computeInstancedBoundingVolumes } from './cerriaHubRenderOptimizer';
 import { createHorizontalPolygonSlabGeometry } from './cerriaPlanetCurvature';
 import {
@@ -33,6 +38,10 @@ import {
 } from './cerriaUrbanPlazaBuildingsBuilder';
 import { buildBeautySalonStudioGlb3D } from './cerriaBeautySalonBuilder';
 import { createPlazaBuildingGlowUniforms } from './cerriaCentralPlazaGlbOptimizer';
+import {
+  createProceduralTreePrototype,
+  type ProceduralTreePrototype,
+} from './cerriaProceduralTreeEngine';
 
 export interface BuildCentralBotanicalParkOptions {
   windUniforms: BlitzWindUniforms;
@@ -1142,22 +1151,20 @@ function createBotanicalAlphaCutoutWindMaterial(
   flutterAmp = 0.024,
 ): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
-    uniforms: THREE.UniformsUtils.merge([
-      THREE.UniformsLib.fog,
-      {
-        uLeafTex: { value: leafAlphaTex },
-        uPetalTex: { value: petalAlphaTex },
-        uAlphaThreshold: { value: 0.34 },
-        uLightDirection: windUniforms.uLightDirection,
-        uLightColor: windUniforms.uLightColor,
-        uWindPhase: windUniforms.uWindPhase,
-        uWindDirection: windUniforms.uWindDirection,
-        uWindStrength: windUniforms.uWindStrength,
-        uWindGust: windUniforms.uWindGust,
-        uWindAmp: { value: windAmp },
-        uFlutterAmp: { value: flutterAmp },
-      },
-    ]),
+    uniforms: {
+      ...THREE.UniformsUtils.clone(THREE.UniformsLib.fog),
+      uLeafTex: { value: leafAlphaTex },
+      uPetalTex: { value: petalAlphaTex },
+      uAlphaThreshold: { value: 0.34 },
+      uLightDirection: windUniforms.uLightDirection,
+      uLightColor: windUniforms.uLightColor,
+      uWindPhase: windUniforms.uWindPhase,
+      uWindDirection: windUniforms.uWindDirection,
+      uWindStrength: windUniforms.uWindStrength,
+      uWindGust: windUniforms.uWindGust,
+      uWindAmp: { value: windAmp },
+      uFlutterAmp: { value: flutterAmp },
+    },
     fog: true,
     vertexShader: /* glsl */ `
       #include <fog_pars_vertex>
@@ -1331,23 +1338,21 @@ function createCanopyBillboardWindMaterial(
   leafScale = 1.48,
 ): THREE.ShaderMaterial {
   const mat = new THREE.ShaderMaterial({
-    uniforms: THREE.UniformsUtils.merge([
-      THREE.UniformsLib.fog,
-      {
-        uLeafTex: { value: leafMaskTex },
-        uColorShadow: { value: new THREE.Color(colorShadowHex) },
-        uColorMid: { value: new THREE.Color(colorMidHex) },
-        uColorSun: { value: new THREE.Color(colorSunHex) },
-        uLeafScale: { value: leafScale },
-        uAlphaThreshold: { value: 0.30 },
-        uLightDirection: windUniforms.uLightDirection,
-        uLightColor: windUniforms.uLightColor,
-        uWindPhase: windUniforms.uWindPhase,
-        uWindDirection: windUniforms.uWindDirection,
-        uWindStrength: windUniforms.uWindStrength,
-        uWindGust: windUniforms.uWindGust,
-      },
-    ]),
+    uniforms: {
+      ...THREE.UniformsUtils.clone(THREE.UniformsLib.fog),
+      uLeafTex: { value: leafMaskTex },
+      uColorShadow: { value: new THREE.Color(colorShadowHex) },
+      uColorMid: { value: new THREE.Color(colorMidHex) },
+      uColorSun: { value: new THREE.Color(colorSunHex) },
+      uLeafScale: { value: leafScale },
+      uAlphaThreshold: { value: 0.34 },
+      uLightDirection: windUniforms.uLightDirection,
+      uLightColor: windUniforms.uLightColor,
+      uWindPhase: windUniforms.uWindPhase,
+      uWindDirection: windUniforms.uWindDirection,
+      uWindStrength: windUniforms.uWindStrength,
+      uWindGust: windUniforms.uWindGust,
+    },
     fog: true,
     vertexShader: /* glsl */ `
       #include <fog_pars_vertex>
@@ -1379,11 +1384,11 @@ function createCanopyBillboardWindMaterial(
         float windAmp = max(0.62, uWindStrength);
         float spatialPhase =
           dot(treeWorldOrigin.xz, vec2(0.14, 0.11)) + dot(aLeafCenter.xz, vec2(0.28, 0.22));
-        float swayFactor = smoothstep(-0.75, 1.0, aLeafCenter.y);
+        float swayFactor = mix(0.22, 1.0, smoothstep(-0.95, 0.90, aLeafCenter.y));
 
         float angle =
           aLeafPlaneSeed * 6.2831853 +
-          sin(uWindPhase * 0.95 + aLeafPlaneSeed * 19.3 + spatialPhase) * 0.22 * windAmp * swayFactor;
+          sin(uWindPhase * 0.95 + aLeafPlaneSeed * 19.3 + spatialPhase) * 0.24 * windAmp * swayFactor;
         float s = sin(angle);
         float c = cos(angle);
         vec3 scaledLocal = aLeafLocalPos * uLeafScale;
@@ -1420,7 +1425,7 @@ function createCanopyBillboardWindMaterial(
         vec4 mvPosition = viewMatrix * modelMatrix * instanceMatrix * vec4(localPos, 1.0);
         vSphereNormal = normalize(mat3(modelMatrix * instanceMatrix) * normalize(aLeafCenter + vec3(0.0, 0.38, 0.0)));
         vCrownHeight = smoothstep(-0.35, 0.88, aLeafCenter.y);
-        vCrownAO = mix(0.76, 1.04, smoothstep(-0.75, 0.72, aLeafCenter.y));
+        vCrownAO = mix(0.74, 0.96, smoothstep(-0.75, 0.72, aLeafCenter.y));
 
         gl_Position = projectionMatrix * mvPosition;
         #include <fog_vertex>
@@ -1446,11 +1451,11 @@ function createCanopyBillboardWindMaterial(
         float mask = texture2D(uLeafTex, vUv).r;
         if (mask < uAlphaThreshold) discard;
         float rawNdl = dot(normalize(vSphereNormal), normalize(uLightDirection));
-        float ndl = smoothstep(-0.20, 0.88, rawNdl);
-        vec3 midLit = mix(uColorShadow, uColorMid, smoothstep(0.04, 0.58, ndl * 0.82 + vCrownHeight * 0.24));
-        float tipSunMask = smoothstep(0.46, 0.94, ndl * 0.70 + vCrownHeight * 0.42);
+        float ndl = smoothstep(-0.24, 0.90, rawNdl);
+        vec3 midLit = mix(uColorShadow, uColorMid, smoothstep(0.02, 0.56, ndl * 0.80 + vCrownHeight * 0.22));
+        float tipSunMask = smoothstep(0.46, 0.98, ndl * 0.66 + vCrownHeight * 0.34) * 0.32;
         vec3 baseCol = mix(midLit, uColorSun, tipSunMask) * vInstTint * vCrownAO;
-        vec3 sunMod = mix(vec3(0.86, 0.88, 0.90), uLightColor, 0.74);
+        vec3 sunMod = mix(vec3(0.88, 0.89, 0.91), uLightColor, 0.18);
         vec3 finalCol = baseCol * sunMod;
         gl_FragColor = vec4(finalCol, 1.0);
         #include <tonemapping_fragment>
@@ -2982,6 +2987,13 @@ export function buildCentralBotanicalPark3D(
   const wisteriaCollectors = { matrices: [] as THREE.Matrix4[], colors: [] as THREE.Color[] };
   const pondReedCollectors = { matrices: [] as THREE.Matrix4[], colors: [] as THREE.Color[] };
   const shrubCollectors = { matrices: [] as THREE.Matrix4[], colors: [] as THREE.Color[] };
+  const roseCollectors = { matrices: [] as THREE.Matrix4[], colors: [] as THREE.Color[] };
+  const lavenderCollectors = { matrices: [] as THREE.Matrix4[], colors: [] as THREE.Color[] };
+  const glasshousePotCollectors = {
+    monsteraMatrices: [] as THREE.Matrix4[],
+    fiddleMatrices: [] as THREE.Matrix4[],
+    floralPotMatrices: [] as THREE.Matrix4[],
+  };
   const plazaBuildingGlowUniforms = createPlazaBuildingGlowUniforms();
 
   const buildingsCtx: UrbanPlazaBuildingsContext = {
@@ -3007,6 +3019,9 @@ export function buildCentralBotanicalPark3D(
     wisteriaCollectors,
     pondReedCollectors,
     shrubCollectors,
+    roseCollectors,
+    lavenderCollectors,
+    glasshousePotCollectors,
     plazaBuildingGlowUniforms,
     onAsyncGlbMounted,
   };
@@ -3022,6 +3037,34 @@ export function buildCentralBotanicalPark3D(
   // Glow Studio Salon exterior is the owner-supplied GLB; the procedural
   // builder remains as its load-failure fallback (cerriaBeautySalonBuilder).
   buildBeautySalonStudioGlb3D(buildingsCtx);
+
+  // Mount dynamic wind-swayed Glasshouse Cafe potted Monsteras, Fiddle-Leaf Figs & stoneware floral pots
+  // directly into `staticGroup` via `createZeroDrawCallPlazaCafeStyler` so `bakeStaticGroupMeshes` merges
+  // all ceramic pots, oak stands, stems & GPU wind-animated V-fold leaves into 1 shared draw call (+0 extra!).
+  const dummyPotGlassMat = registerMat(new THREE.MeshBasicMaterial());
+  const plazaCafePotStyler = createZeroDrawCallPlazaCafeStyler(
+    dummyPotGlassMat,
+    windUniforms,
+    isSoftwareGl,
+  );
+  const glasshousePotHost = new THREE.Group();
+  glasshousePotHost.name = 'CentralParkGlasshousePottedFlora';
+  staticGroup.add(glasshousePotHost);
+  for (const mat4 of glasshousePotCollectors.monsteraMatrices) {
+    const potGrp = buildPottedMonsteraOnStand(plazaCafePotStyler, 1.0, 'monstera');
+    potGrp.applyMatrix4(mat4);
+    glasshousePotHost.add(potGrp);
+  }
+  for (const mat4 of glasshousePotCollectors.fiddleMatrices) {
+    const potGrp = buildPottedMonsteraOnStand(plazaCafePotStyler, 1.0, 'fiddle');
+    potGrp.applyMatrix4(mat4);
+    glasshousePotHost.add(potGrp);
+  }
+  for (const mat4 of glasshousePotCollectors.floralPotMatrices) {
+    const potGrp = buildCeramicFloralPotBase(plazaCafePotStyler, 1.0);
+    potGrp.applyMatrix4(mat4);
+    glasshousePotHost.add(potGrp);
+  }
 
   // Collect all `isAnimatedWater` meshes added by buildings + fountain so `update()` animates every texture & shader cleanly
   const animatedWaterTextures = new Set<THREE.Texture>([pondWaterTex, fountainBasinTex]);
@@ -3607,12 +3650,20 @@ export function buildCentralBotanicalPark3D(
   animatedGroup.add(lanternHaloInst);
 
   // =========================================================================
-  // 7. 6 BLOOMING PINK SAKURA TREES + 3 MATURE OAKS (`CENTRAL_PARK_CANOPY_TREES`)
+  // 7. CANOPY TREES (`CENTRAL_PARK_CANOPY_TREES`: PINK SAKURA, SILVER BIRCH, MATURE OAK)
   // =========================================================================
   const sakuraCrownClusterMatrices: THREE.Matrix4[] = [];
   const sakuraCrownClusterColors: THREE.Color[] = [];
   const oakCrownClusterMatrices: THREE.Matrix4[] = [];
   const oakCrownClusterColors: THREE.Color[] = [];
+  const birchTreeSpots: Array<{
+    x: number;
+    y: number;
+    z: number;
+    rotY: number;
+    scale: number;
+    tint: number;
+  }> = [];
 
   for (const tree of CENTRAL_PARK_CANOPY_TREES) {
     const baseY = 0.03;
@@ -3626,6 +3677,18 @@ export function buildCentralBotanicalPark3D(
       map: gardenSoilTex,
       receiveShadow: true,
     });
+
+    if (tree.species === 'riverside_birch') {
+      birchTreeSpots.push({
+        x: tree.x,
+        y: baseY,
+        z: tree.z,
+        rotY: tree.rotY,
+        scale: tree.scale,
+        tint: 0.94 + ((birchTreeSpots.length % 3) * 0.03),
+      });
+      continue;
+    }
 
     const tGrp = new THREE.Group();
     tGrp.position.set(tree.x, baseY, tree.z);
@@ -3718,22 +3781,22 @@ export function buildCentralBotanicalPark3D(
           bounce: 0.14,
         });
 
-        const wC = new THREE.Vector3(bx * 0.92, 4.95, bz * 0.92)
+        const wC = new THREE.Vector3(bx * 0.96, 4.95, bz * 0.96)
           .multiplyScalar(tree.scale)
           .applyAxisAngle(upVec, tree.rotY)
           .add(new THREE.Vector3(tree.x, baseY, tree.z));
         sakuraCrownClusterMatrices.push(
-          new THREE.Matrix4().compose(wC, new THREE.Quaternion(), new THREE.Vector3(1.62 * tree.scale, 1.25 * tree.scale, 1.62 * tree.scale)),
+          new THREE.Matrix4().compose(wC, new THREE.Quaternion(), new THREE.Vector3(1.38 * tree.scale, 1.08 * tree.scale, 1.38 * tree.scale)),
         );
         sakuraCrownClusterColors.push(new THREE.Color(bi % 2 === 0 ? '#ffffff' : '#ffe6f0'));
       });
 
       for (const [cx, cy, cz, cs, tint] of [
-        [0, 6.15, 0, 1.98, '#ffffff'],
-        [0.95, 5.55, 0.80, 1.55, '#ffe0ec'],
-        [-0.95, 5.65, -0.82, 1.55, '#ffecf4'],
-        [-0.85, 5.35, 0.92, 1.45, '#f9d4e6'],
-        [0.88, 5.42, -0.86, 1.45, '#ffe8f2'],
+        [0, 6.22, 0, 1.62, '#ffffff'],
+        [1.18, 5.58, 0.96, 1.24, '#ffe0ec'],
+        [-1.18, 5.68, -0.98, 1.24, '#ffecf4'],
+        [-1.08, 5.38, 1.12, 1.18, '#f9d4e6'],
+        [1.10, 5.45, -1.06, 1.18, '#ffe8f2'],
       ] as const) {
         const wTop = new THREE.Vector3(cx, cy, cz)
           .multiplyScalar(tree.scale)
@@ -3832,20 +3895,20 @@ export function buildCentralBotanicalPark3D(
           bounce: 0.14,
         });
 
-        const wC = new THREE.Vector3(bx * 0.92, 5.85, bz * 0.92)
+        const wC = new THREE.Vector3(bx * 0.96, 5.85, bz * 0.96)
           .multiplyScalar(tree.scale)
           .applyAxisAngle(upVec, tree.rotY)
           .add(new THREE.Vector3(tree.x, baseY, tree.z));
         oakCrownClusterMatrices.push(
-          new THREE.Matrix4().compose(wC, new THREE.Quaternion(), new THREE.Vector3(1.85 * tree.scale, 1.55 * tree.scale, 1.85 * tree.scale)),
+          new THREE.Matrix4().compose(wC, new THREE.Quaternion(), new THREE.Vector3(1.54 * tree.scale, 1.30 * tree.scale, 1.54 * tree.scale)),
         );
         oakCrownClusterColors.push(new THREE.Color(bi % 2 === 0 ? '#dbe8a4' : '#c9dc8e'));
       });
       for (const [cx, cy, cz, cs, tint] of [
-        [0, 7.25, 0, 2.25, '#f2f1be'],
-        [1.1, 6.45, 0.85, 1.65, '#e7eaab'],
-        [-1.05, 6.55, -0.9, 1.65, '#dfE59e'],
-        [-0.9, 6.3, 1.0, 1.55, '#d6e39a'],
+        [0, 7.28, 0, 1.82, '#f2f1be'],
+        [1.32, 6.48, 1.02, 1.34, '#e7eaab'],
+        [-1.28, 6.58, -1.08, 1.34, '#dfE59e'],
+        [-1.12, 6.32, 1.18, 1.26, '#d6e39a'],
       ] as const) {
         const wTop = new THREE.Vector3(cx, cy, cz)
           .multiplyScalar(tree.scale)
@@ -3979,11 +4042,22 @@ export function buildCentralBotanicalPark3D(
     roseColors.push(new THREE.Color(petuniaPalette[i % petuniaPalette.length]));
   }
 
-  // Ground-anchored `shrubCollectors` from Boutique / Cozy Bites / Pergola buildings (lavender/sage/cream palette)
+  // Ground-anchored `shrubCollectors`, `roseCollectors` & `lavenderCollectors` from Vintage Cafe / Cozy Bites / Glow Studio / Pergola
   for (let i = 0; i < shrubCollectors.matrices.length; i++) {
     hydrangeaMatrices.push(shrubCollectors.matrices[i]);
     hydrangeaColors.push(shrubCollectors.colors[i] ?? new THREE.Color('#c4b5fd'));
   }
+  for (let i = 0; i < roseCollectors.matrices.length; i++) {
+    roseMatrices.push(roseCollectors.matrices[i]);
+    roseColors.push(roseCollectors.colors[i] ?? new THREE.Color('#f48fb1'));
+  }
+  for (let i = 0; i < lavenderCollectors.matrices.length; i++) {
+    lavenderMatrices.push(lavenderCollectors.matrices[i]);
+    lavenderColors.push(lavenderCollectors.colors[i] ?? new THREE.Color('#8b5cf6'));
+  }
+  totalBotanicalInstances +=
+    glasshousePotCollectors.monsteraMatrices.length +
+    glasshousePotCollectors.fiddleMatrices.length;
 
   spawnAlphaCutoutFloraBatch('CentralParkEnglishRosesInstanced', buildEnglishRoseBushGeometry(), roseMatrices, roseColors, roseLeafAlphaTex, rosePetalAlphaTex, 0.065, 0.024);
   spawnAlphaCutoutFloraBatch('CentralParkHydrangeasInstanced', buildHydrangeaBushGeometry(), hydrangeaMatrices, hydrangeaColors, hydrangeaLeafAlphaTex, hydrangeaFloretAlphaTex, 0.058, 0.02);
@@ -4010,10 +4084,10 @@ export function buildCentralBotanicalPark3D(
   );
 
   // Billboard wind-swayed canopy clusters for Pink Sakura, Mature Oaks & Organic Boxwood Hedges
-  // Calibrated 34 quads/cluster (down from 52, -35% overdraw) with slightly fuller leafScale for identical lush volume.
+  // Airy 24 quads/cluster with crisp cutouts so individual petals/leaves breathe and sway visibly without piling solid.
   const effectiveLeafMask = leafMaskTexture || getSharedFallbackFoliageMaskTexture();
-  const clusterGeo = registerGeo(createCanopyLeafClusterGeometry(isSoftwareGl ? 24 : 34));
-  const canopyShadowProxyGeo = registerGeo(new THREE.IcosahedronGeometry(1.16, 0));
+  const clusterGeo = registerGeo(createCanopyLeafClusterGeometry(isSoftwareGl ? 18 : 24));
+  const canopyShadowProxyGeo = registerGeo(new THREE.IcosahedronGeometry(1.10, 0));
   const canopyShadowProxyMat = registerMat(
     new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false }),
   );
@@ -4064,9 +4138,47 @@ export function buildCentralBotanicalPark3D(
     }
   };
 
-  spawnCrownClusters('CentralParkSakuraCanopyInstanced', sakuraCrownClusterMatrices, sakuraCrownClusterColors, '#a34873', '#e67fad', '#ffe0ee', 1.60, true);
-  spawnCrownClusters('CentralParkOakCanopyInstanced', oakCrownClusterMatrices, oakCrownClusterColors, '#335d2e', '#5c943f', '#a6cf52', 1.70, true);
-  spawnCrownClusters('CentralParkHedgeShrubsInstanced', hedgeShrubMatrices, hedgeShrubColors, '#285229', '#4b823c', '#86b84e', 1.62, false);
+  spawnCrownClusters('CentralParkSakuraCanopyInstanced', sakuraCrownClusterMatrices, sakuraCrownClusterColors, '#8c3d64', '#c46290', '#de8eb2', 1.36, true);
+  spawnCrownClusters('CentralParkOakCanopyInstanced', oakCrownClusterMatrices, oakCrownClusterColors, '#2d5428', '#4f8636', '#78a23e', 1.44, true);
+  spawnCrownClusters('CentralParkHedgeShrubsInstanced', hedgeShrubMatrices, hedgeShrubColors, '#244a25', '#427634', '#69963c', 1.38, false);
+
+  let birchProto: ProceduralTreePrototype | null = null;
+  let birchBarkInst: THREE.InstancedMesh | null = null;
+  let birchLeafInst: THREE.InstancedMesh | null = null;
+  if (birchTreeSpots.length > 0) {
+    birchProto = createProceduralTreePrototype('riverside_birch', 427913);
+    birchBarkInst = new THREE.InstancedMesh(birchProto.barkGeometry, birchProto.barkMaterial, birchTreeSpots.length);
+    birchLeafInst = new THREE.InstancedMesh(birchProto.leafGeometry, birchProto.leafMaterial, birchTreeSpots.length);
+    birchBarkInst.name = 'CentralParkBirchBarkInstanced';
+    birchLeafInst.name = 'CentralParkBirchLeafInstanced';
+    birchBarkInst.castShadow = canopyShadowsEnabled;
+    birchBarkInst.receiveShadow = !isSoftwareGl;
+    birchLeafInst.castShadow = canopyShadowsEnabled;
+    birchLeafInst.receiveShadow = !isSoftwareGl;
+    birchLeafInst.customDepthMaterial = birchProto.leafDepthMaterial;
+
+    const birchDummy = new THREE.Object3D();
+    const birchTint = new THREE.Color();
+    for (let i = 0; i < birchTreeSpots.length; i++) {
+      const b = birchTreeSpots[i];
+      birchDummy.position.set(b.x, b.y, b.z);
+      birchDummy.rotation.set(0, b.rotY, 0);
+      birchDummy.scale.setScalar(b.scale);
+      birchDummy.updateMatrix();
+      birchBarkInst.setMatrixAt(i, birchDummy.matrix);
+      birchLeafInst.setMatrixAt(i, birchDummy.matrix);
+      birchTint.setRGB(b.tint * 0.98, b.tint * 1.01, b.tint * 0.96);
+      birchLeafInst.setColorAt(i, birchTint);
+    }
+    birchBarkInst.instanceMatrix.needsUpdate = true;
+    birchLeafInst.instanceMatrix.needsUpdate = true;
+    if (birchLeafInst.instanceColor) birchLeafInst.instanceColor.needsUpdate = true;
+    computeInstancedBoundingVolumes(birchBarkInst, { padding: 1.4, frustumCulled: true });
+    computeInstancedBoundingVolumes(birchLeafInst, { padding: 1.4, frustumCulled: true });
+    foliageGroup.add(birchBarkInst, birchLeafInst);
+    instancedMeshesCount += 2;
+    totalBotanicalInstances += birchTreeSpots.length;
+  }
 
   // Bake ALL static architecture, terrazzo, gold ribbons, stone curbs, fountain, benches, lamps & tree trunks
   bakeStaticGroupMeshes(staticGroup, { minShadowCasterSpan: 0.45 });
@@ -4085,10 +4197,18 @@ export function buildCentralBotanicalPark3D(
         canopyShadowProxies[i].castShadow = next;
         canopyShadowProxies[i].visible = next;
       }
+      if (birchBarkInst) birchBarkInst.castShadow = next;
+      if (birchLeafInst) birchLeafInst.castShadow = next;
     },
     update(timeSec: number, nightFactor01 = 0) {
       const safeTime = Number.isFinite(timeSec) ? timeSec : 0;
       const clampedNight = Math.max(0, Math.min(1, Number.isFinite(nightFactor01) ? nightFactor01 : 0));
+
+      if (birchProto) {
+        birchProto.windUniform.value = safeTime;
+        birchProto.nightLiftUniform.value = clampedNight;
+        birchProto.barkMaterial.emissiveIntensity = clampedNight * 0.22;
+      }
 
       // Scroll Fountain Water Cascades & Frothy Splash Ripple Rings
       fountainCascadeTex.offset.y = -((safeTime * 1.15) % 1.0);
@@ -4144,6 +4264,7 @@ export function buildCentralBotanicalPark3D(
           obj.geometry.dispose();
         }
       });
+      birchProto?.dispose();
       for (const g of disposableGeos) g.dispose();
       for (const m of disposableMats) m.dispose();
       for (const t of disposableTextures) t.dispose();

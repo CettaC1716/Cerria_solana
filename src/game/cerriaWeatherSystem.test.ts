@@ -227,6 +227,35 @@ test('nightFactor01 curve hits dusk/night/dawn targets and boosts during heavy r
   });
   assert.ok(foggyCityViewFog.near < 60 && foggyCityViewFog.far < 210);
 
+  // Seated/portrait tight baseline stays exact in clear weather and compresses even tighter in rain/mist
+  const clearSeatedFog = evaluateLinearFogParams({
+    baseNear: 30,
+    baseFar: 82,
+    rainFactor01: 0,
+    fogFactor01: 0,
+    isCityView: false,
+  });
+  assert.equal(clearSeatedFog.near, 30);
+  assert.equal(clearSeatedFog.far, 82);
+
+  const rainySeatedFog = evaluateLinearFogParams({
+    baseNear: 30,
+    baseFar: 82,
+    rainFactor01: 1,
+    fogFactor01: 0.25,
+    isCityView: false,
+  });
+  assert.ok(rainySeatedFog.near < 30 && rainySeatedFog.far < 70);
+
+  const mistySeatedFog = evaluateLinearFogParams({
+    baseNear: 30,
+    baseFar: 82,
+    rainFactor01: 0,
+    fogFactor01: 1,
+    isCityView: false,
+  });
+  assert.ok(mistySeatedFog.near <= 14.5 && mistySeatedFog.far <= 60);
+
   // City lights scale clamping [0.5, 2.5]
   const lowScale = evaluateWeatherAndTimeState({
     timeOfDayHours: 23,

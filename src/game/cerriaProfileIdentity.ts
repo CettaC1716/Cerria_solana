@@ -1,8 +1,15 @@
 export type PlayerRoleBadgeId = 'builder' | 'founder' | 'artist' | 'community' | 'investor';
-export type NpcRoleBadgeId = 'merchant';
+export type NpcRoleBadgeId = 'merchant' | 'npc_citizen';
 export type AnyRoleBadgeId = PlayerRoleBadgeId | NpcRoleBadgeId;
 
-export type RoleBadgeIconKind = 'gear' | 'crown' | 'paintbrush' | 'smiley' | 'shield' | 'merchant';
+export type RoleBadgeIconKind =
+  | 'gear'
+  | 'crown'
+  | 'paintbrush'
+  | 'smiley'
+  | 'shield'
+  | 'merchant'
+  | 'citizen';
 
 export interface RoleBadgeSpec {
   id: AnyRoleBadgeId;
@@ -25,6 +32,14 @@ export const MERCHANT_ROLE_BADGE: RoleBadgeSpec & { id: NpcRoleBadgeId } = {
   label: 'Merchant',
   color: '#EAB308',
   icon: 'merchant',
+  isNpcOnly: true,
+};
+
+export const CITIZEN_NPC_ROLE_BADGE: RoleBadgeSpec & { id: NpcRoleBadgeId } = {
+  id: 'npc_citizen',
+  label: 'Cerria Citizen NPC',
+  color: '#0EA5E9',
+  icon: 'citizen',
   isNpcOnly: true,
 };
 
@@ -69,9 +84,16 @@ export function getPlayerRoleBadgeSpec(id: unknown): RoleBadgeSpec & { id: Playe
   return PLAYER_ROLE_BADGES[0];
 }
 
-export function getAnyRoleBadgeSpec(id: unknown, isNpcMerchant = false): RoleBadgeSpec {
+export function getAnyRoleBadgeSpec(
+  id: unknown,
+  isNpcMerchant = false,
+  isNpcCitizen = false,
+): RoleBadgeSpec {
   if (isNpcMerchant || id === 'merchant') {
     return MERCHANT_ROLE_BADGE;
+  }
+  if (isNpcCitizen || id === 'npc_citizen') {
+    return CITIZEN_NPC_ROLE_BADGE;
   }
   return getPlayerRoleBadgeSpec(id);
 }

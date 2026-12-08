@@ -420,7 +420,8 @@ function buildBillboardOverheadSpotlightRig(
   const lampCount = 4;
   const span = Math.max(2.0, bbWidth * 0.78);
   const armLen = 0.72;
-  const lampY = bbTopY + 0.24;
+  const armBackEmbed = 0.14;
+  const lampY = bbTopY + 0.14;
   const lampZ = bbFrontZ + armLen;
 
   for (let i = 0; i < lampCount; i++) {
@@ -428,9 +429,10 @@ function buildBillboardOverheadSpotlightRig(
     const lx = bbCenterX + (t - 0.5) * span;
 
     if (includeArms) {
-      // Horizontal gooseneck arm extending out over the front of the billboard
-      const armBox = new THREE.BoxGeometry(0.08, 0.08, armLen);
-      p.set(lx, lampY, bbFrontZ + armLen * 0.5);
+      // Horizontal gooseneck arm anchored solidly into the billboard frame and extending forward
+      const totalArmLen = armLen + armBackEmbed;
+      const armBox = new THREE.BoxGeometry(0.08, 0.08, totalArmLen);
+      p.set(lx, lampY, bbFrontZ + (armLen - armBackEmbed) * 0.5);
       q.identity();
       mat4.compose(p, q, s);
       const normArm = normalizeGeometryForMerge(armBox, mat4, { includeUv: false });
@@ -470,6 +472,7 @@ function buildBillboardOverheadSpotlightRig(
   if (mergedArms) {
     const armsMesh = new THREE.Mesh(mergedArms, sharedMats.lampHousingMat);
     armsMesh.name = 'BillboardSpotlightArms';
+    armsMesh.userData.excludeFromNightWindowLighting = true;
     rig.add(armsMesh);
   }
 
@@ -477,6 +480,7 @@ function buildBillboardOverheadSpotlightRig(
   if (mergedBulbs) {
     const bulbsMesh = new THREE.Mesh(mergedBulbs, sharedMats.lampBulbMat);
     bulbsMesh.name = 'BillboardSpotlightBulbs';
+    bulbsMesh.userData.excludeFromNightWindowLighting = true;
     rig.add(bulbsMesh);
   }
 
@@ -485,6 +489,7 @@ function buildBillboardOverheadSpotlightRig(
     const halosMesh = new THREE.Mesh(mergedHalos, sharedMats.billboardHaloMat);
     halosMesh.name = 'BillboardSpotlightHalos';
     halosMesh.renderOrder = 4;
+    halosMesh.userData.excludeFromNightWindowLighting = true;
     rig.add(halosMesh);
   }
 
@@ -495,15 +500,18 @@ function buildBillboardOverheadSpotlightRig(
   washMesh.name = 'BillboardSpotlightWash';
   washMesh.position.set(bbCenterX, bbCenterY, bbFrontZ + 0.045);
   washMesh.renderOrder = 3;
+  washMesh.userData.excludeFromNightWindowLighting = true;
   rig.add(washMesh);
 
   return rig;
 }
 
 /**
- * Builds merged perimeter architectural lighting (under-canopy soffit LED bars, upper cornice trim,
- * corner wall sconces) + a single shared additive storefront apron light-spill quad for a shop form.
- * Built once per GLB template (0 extra PointLights, 0 shadow casters, 0 daytime overdraw).
+ * Builds the grounded warm storefront paving apron light-spill quad for a shop form.
+ * Built once per GLB template (1 draw call, 0 extra PointLights, 0 shadow casters, 0 daytime overdraw).
+ * Note: Generic procedural wall bars/sconces are intentionally omitted because each shop GLB
+ * already supplies its own flush built-in architectural lighting and glass facades sit recessed
+ * inside `wallColliderLocal`.
  */
 function buildShopPerimeterAccentRig(
   spec: ShopBuildingFormSpec,
@@ -513,94 +521,14 @@ function buildShopPerimeterAccentRig(
   const rig = new THREE.Group();
   rig.name = `ShopPerimeterAccentRig_${spec.id}`;
 
-  const housingGeos: THREE.BufferGeometry[] = [];
-  const lampGeos: THREE.BufferGeometry[] = [];
   const mat4 = new THREE.Matrix4();
   const q = new THREE.Quaternion();
   const s = new THREE.Vector3(1, 1, 1);
   const p = new THREE.Vector3();
 
-  const pushBox = (
-    bucket: THREE.BufferGeometry[],
-    w: number,
-    h: number,
-    d: number,
-    x: number,
-    y: number,
-    z: number,
-  ) => {
-    const geo = new THREE.BoxGeometry(w, h, d);
-    p.set(x, y, z);
-    q.identity();
-    mat4.compose(p, q, s);
-    const norm = normalizeGeometryForMerge(geo, mat4, { includeUv: false });
-    geo.dispose();
-    if (norm) bucket.push(norm);
-  };
-
   const { centerX: cx, centerZ: cz, halfX: hx, halfZ: hz } = spec.wallColliderLocal;
-  const soffitY = 3.58;
-  // Calibrated to each GLB's actual architectural roof-slab cornice (never using billboard heightY)
-  const corniceYByForm: Record<ShopBuildingFormId, number> = {
-    glass_corner_3story: 14.82,
-    canopy_storefront_2story: 11.42,
-    brick_rooftop_deck: 10.55,
-  };
-  const corniceY = corniceYByForm[spec.id];
-  const frontZ = cz + hz + 0.045; // +0.025m proud of wall face with >=0.04m depth -> zero Z-fighting
-  const rearZ = cz - hz - 0.045;
-  const leftX = cx - hx - 0.045;
-  const rightX = cx + hx + 0.045;
-  const frontSpan = Math.max(4.0, hx * 2 - 0.6);
-  const sideSpan = Math.max(4.0, hz * 2 - 0.8);
 
-  // 1. Front & Flank Under-Canopy Architectural Soffit LED Channels
-  pushBox(housingGeos, frontSpan + 0.12, 0.08, 0.08, cx, soffitY + 0.05, frontZ);
-  pushBox(lampGeos, frontSpan, 0.055, 0.06, cx, soffitY, frontZ + 0.01);
-
-  for (const sx of [leftX, rightX]) {
-    const outward = sx < cx ? -0.01 : 0.01;
-    pushBox(housingGeos, 0.08, 0.08, sideSpan + 0.12, sx, soffitY + 0.05, cz);
-    pushBox(lampGeos, 0.06, 0.055, sideSpan, sx + outward, soffitY, cz);
-  }
-
-  // 2. Upper Parapet / Cornice Warm Accent Strip (front + flanks)
-  pushBox(housingGeos, frontSpan + 0.12, 0.07, 0.07, cx, corniceY + 0.045, frontZ);
-  pushBox(lampGeos, frontSpan, 0.05, 0.055, cx, corniceY, frontZ + 0.01);
-  for (const sx of [leftX, rightX]) {
-    const outward = sx < cx ? -0.01 : 0.01;
-    pushBox(housingGeos, 0.07, 0.07, sideSpan * 0.72, sx, corniceY + 0.045, cz);
-    pushBox(lampGeos, 0.055, 0.05, sideSpan * 0.68, sx + outward, corniceY, cz);
-  }
-
-  // 3. Architectural Corner & Rear Facade Vertical Wall Sconces (4 front/rear flanking accents)
-  const sconceY = 2.48;
-  const frontSconceXs = [cx - hx + 0.55, cx + hx - 0.55];
-  for (const sx of frontSconceXs) {
-    pushBox(housingGeos, 0.16, 0.62, 0.09, sx, sconceY, frontZ);
-    pushBox(lampGeos, 0.10, 0.46, 0.06, sx, sconceY, frontZ + 0.04);
-  }
-  const rearSconceXs = [cx - hx * 0.55, cx + hx * 0.55];
-  for (const sx of rearSconceXs) {
-    pushBox(housingGeos, 0.16, 0.54, 0.09, sx, sconceY + 0.2, rearZ);
-    pushBox(lampGeos, 0.10, 0.38, 0.06, sx, sconceY + 0.2, rearZ - 0.04);
-  }
-
-  const mergedHousings = mergeBucketOrNull(housingGeos, disposables);
-  if (mergedHousings) {
-    const mesh = new THREE.Mesh(mergedHousings, sharedMats.lampHousingMat);
-    mesh.name = `ShopPerimeterHousings_${spec.id}`;
-    rig.add(mesh);
-  }
-
-  const mergedLamps = mergeBucketOrNull(lampGeos, disposables);
-  if (mergedLamps) {
-    const mesh = new THREE.Mesh(mergedLamps, sharedMats.fixtureLampMat);
-    mesh.name = `ShopPerimeterLamps_${spec.id}`;
-    rig.add(mesh);
-  }
-
-  // 4. Merged Warm Ground & Sidewalk Bounce Light Pools (front under-canopy/benches + flanks/trees + rear walkway)
+  // Merged Warm Ground & Sidewalk Bounce Light Pools (front under-canopy/benches + flanks/trees + rear walkway)
   // Built as 1 single merged draw call with safe Y offsets (+0.024..+0.026m, below highlightRing at +0.032m, zero Z-fighting).
   const groundPoolGeos: THREE.BufferGeometry[] = [];
   const pushGlowQuad = (
@@ -670,6 +598,7 @@ function buildShopPerimeterAccentRig(
     const apronMesh = new THREE.Mesh(mergedGroundPools, sharedMats.perimeterWashMat);
     apronMesh.name = `ShopStorefrontApronGlow_${spec.id}`;
     apronMesh.renderOrder = 1;
+    apronMesh.userData.excludeFromNightWindowLighting = true;
     rig.add(apronMesh);
   }
 
@@ -689,6 +618,165 @@ interface SharedShopLightingMaterials {
   stonePlinthMat: THREE.MeshLambertMaterial;
   darkFrameMat: THREE.MeshLambertMaterial;
   woodDeckMat: THREE.MeshLambertMaterial;
+  showroomNightUniform: { value: number };
+}
+
+const SHOP_SHOWROOM_INTERIOR_REGEX =
+  /interior_floor|interior_ceiling|interior_plaster|interior_oak_wood|display_table_top|wood_slat_accent|showroom_ceiling|showroom_interior_wall|showroom_floor|showroom_niche|showroom_shelves|shelf_niche_accent|display_pedestal|display_interior/i;
+
+/**
+ * Classifies GLB showroom interior surfaces (floors, ceilings, plaster walls, oak slats,
+ * display tables, shelves & pedestals) so they can be warmly self-illuminated behind clear
+ * storefront glass at dusk/night with 0 PointLights.
+ */
+export function isShopShowroomInteriorName(combinedName: string): boolean {
+  return SHOP_SHOWROOM_INTERIOR_REGEX.test(combinedName);
+}
+
+/**
+ * Equips the shared commercial storefront glass material with a lightweight Halte-style
+ * architectural glass shader (0 extra PointLights, 0 extra draw calls, UV-independent):
+ * - Stays crystal-clear (alpha ~0.22..0.42) both day & night so real 3D showroom interiors
+ *   remain crisply visible behind the glass like the tram shelter glass.
+ * - Adds subtle architectural diagonal skylight reflection streaks + Fresnel rim.
+ * - Adds a delicate per-floor warm top-soffit sheen at night without turning opaque.
+ */
+export function attachHalteStorefrontGlassShader(
+  mat: THREE.MeshStandardMaterial,
+  nightUniform: { value: number },
+): THREE.MeshStandardMaterial {
+  if (!mat.userData) {
+    mat.userData = {};
+  }
+  mat.userData.cityGlassNightUniform = nightUniform;
+  mat.userData.preserveSharedMaterial = true;
+  if (mat.userData.halteStorefrontGlassHooked) {
+    return mat;
+  }
+  mat.userData.halteStorefrontGlassHooked = true;
+
+  const prevCompile = mat.onBeforeCompile;
+  mat.customProgramCacheKey = () => 'cerria-halte-storefront-glass-v1';
+  mat.onBeforeCompile = (shader, renderer) => {
+    if (typeof prevCompile === 'function') {
+      prevCompile(shader, renderer);
+    }
+    shader.uniforms.uNightFactor01 = nightUniform;
+
+    shader.vertexShader = shader.vertexShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+varying vec3 vShopGlassLocalPos;`,
+      )
+      .replace(
+        '#include <begin_vertex>',
+        `#include <begin_vertex>
+vShopGlassLocalPos = transformed;`,
+      );
+
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+uniform float uNightFactor01;
+varying vec3 vShopGlassLocalPos;`,
+      )
+      .replace(
+        '#include <opaque_fragment>',
+        `vec3 sgViewDir = normalize( vViewPosition );
+vec3 sgNorm = normalize( normal );
+float sgNdotV = abs( dot( sgNorm, sgViewDir ) );
+float sgFresnel = pow( clamp( 1.0 - sgNdotV, 0.0, 1.0 ), 1.75 );
+float sgDiagCoord = ( vShopGlassLocalPos.x + vShopGlassLocalPos.z ) * 0.42 + vShopGlassLocalPos.y * 0.68;
+float sgStripeA = smoothstep( 0.72, 0.96, sin( sgDiagCoord * 1.45 ) * 0.5 + 0.5 );
+float sgStripeB = smoothstep( 0.84, 0.99, sin( sgDiagCoord * 3.10 + 1.2 ) * 0.5 + 0.5 );
+float sgReflectBand = sgStripeA * 0.14 + sgStripeB * 0.10;
+float sgFloorY = fract( max( 0.0, vShopGlassLocalPos.y - 0.25 ) / 3.65 );
+float sgTopCurtain = smoothstep( 0.66, 1.0, sgFloorY );
+float sgBottomEdge = ( 1.0 - smoothstep( 0.0, 0.10, sgFloorY ) ) * 0.35;
+float sgNightFade = smoothstep( 0.05, 0.58, clamp( uNightFactor01, 0.0, 1.0 ) );
+vec3 sgDayTint = vec3( 0.84, 0.94, 1.0 );
+outgoingLight += sgDayTint * ( ( sgReflectBand + sgFresnel * 0.28 ) * ( 1.0 - sgNightFade * 0.55 ) * 0.55 );
+if ( sgNightFade > 0.001 ) {
+  vec3 sgNightWarm = mix( vec3( 1.0, 0.86, 0.60 ), vec3( 1.0, 0.95, 0.82 ), sgTopCurtain * 0.65 + sgFresnel * 0.35 );
+  float sgNightSheen = clamp( sgTopCurtain * 0.34 + sgFresnel * 0.30 + sgBottomEdge * 0.12 + sgReflectBand * 0.42, 0.0, 0.58 );
+  outgoingLight += sgNightWarm * ( sgNightSheen * sgNightFade * 0.58 );
+}
+diffuseColor.a = clamp( diffuseColor.a + sgReflectBand * 0.12 + sgFresnel * 0.16 + sgTopCurtain * sgNightFade * 0.09, 0.18, 0.42 );
+#include <opaque_fragment>`,
+      );
+  };
+
+  return mat;
+}
+
+/**
+ * Equips merged GLB showroom interior materials with a zero-PointLight architectural
+ * warm night-illumination shader that preserves ceiling/wall/table/wood shading contrast.
+ */
+export function attachShowroomInteriorNightGlowShader(
+  mat: THREE.MeshLambertMaterial,
+  nightUniform: { value: number },
+): THREE.MeshLambertMaterial {
+  if (!mat.userData) {
+    mat.userData = {};
+  }
+  mat.userData.showroomNightUniform = nightUniform;
+  mat.userData.preserveSharedMaterial = true;
+  if (mat.userData.showroomInteriorGlowHooked) {
+    return mat;
+  }
+  mat.userData.showroomInteriorGlowHooked = true;
+
+  const prevCompile = mat.onBeforeCompile;
+  mat.customProgramCacheKey = () => 'cerria-showroom-interior-night-v1';
+  mat.onBeforeCompile = (shader, renderer) => {
+    if (typeof prevCompile === 'function') {
+      prevCompile(shader, renderer);
+    }
+    shader.uniforms.uShowroomNight01 = nightUniform;
+
+    shader.vertexShader = shader.vertexShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+varying vec3 vShowroomLocalPos;
+varying vec3 vShowroomLocalNormal;`,
+      )
+      .replace(
+        '#include <begin_vertex>',
+        `#include <begin_vertex>
+vShowroomLocalPos = transformed;
+vShowroomLocalNormal = normalize( objectNormal );`,
+      );
+
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+uniform float uShowroomNight01;
+varying vec3 vShowroomLocalPos;
+varying vec3 vShowroomLocalNormal;`,
+      )
+      .replace(
+        '#include <emissivemap_fragment>',
+        `#include <emissivemap_fragment>
+float srNight = smoothstep( 0.05, 0.65, clamp( uShowroomNight01, 0.0, 1.0 ) );
+if ( srNight > 0.001 ) {
+  float srFloorY = fract( max( 0.0, vShowroomLocalPos.y - 0.15 ) / 3.65 );
+  float srUpFace = smoothstep( 0.35, 0.85, vShowroomLocalNormal.y );
+  float srDownFace = smoothstep( 0.35, 0.85, -vShowroomLocalNormal.y );
+  float srWallWash = mix( 0.64, 1.08, smoothstep( 0.0, 0.92, srFloorY ) );
+  float srShade = mix( srWallWash, 1.04, srUpFace );
+  srShade = mix( srShade, 1.24, srDownFace );
+  vec3 srWarmLight = mix( vec3( 1.0, 0.84, 0.62 ), vec3( 1.0, 0.93, 0.78 ), srDownFace * 0.7 + srFloorY * 0.3 );
+  totalEmissiveRadiance += clamp( diffuseColor.rgb, 0.06, 1.0 ) * srWarmLight * ( srShade * srNight * 0.86 );
+}`,
+      );
+  };
+
+  return mat;
 }
 
 interface AxisAlignedTrimBox {
@@ -706,15 +794,150 @@ interface AxisAlignedTrimBox {
  * cleanly sparing the adjacent sidewalk kiosk (z <= 7.54) and all perimeter bollards.
  */
 const GLASS_CORNER_EXCLUDED_LAMP_BOXES: readonly AxisAlignedTrimBox[] = [
-  // Front-left corner pole shaft & base pedestal
-  { minX: -8.75, maxX: -8.38, minY: 0.2, maxY: 5.7, minZ: 8.38, maxZ: 8.75 },
+  // Front-left corner pole shaft & full ground base pedestal (down to Y=0.05 so zero stray base ring remains)
+  { minX: -8.84, maxX: -8.3, minY: 0.05, maxY: 5.7, minZ: 8.3, maxZ: 8.84 },
   // Front-left corner pole angled arm, luminaire head & LED lens
-  { minX: -8.75, maxX: -6.8, minY: 5.15, maxY: 5.7, minZ: 7.62, maxZ: 8.75 },
-  // Right-side corner pole shaft & base pedestal
-  { minX: 8.38, maxX: 8.75, minY: 0.2, maxY: 5.7, minZ: 6.08, maxZ: 6.45 },
+  { minX: -8.84, maxX: -6.8, minY: 5.15, maxY: 5.7, minZ: 7.62, maxZ: 8.84 },
+  // Right-side corner pole shaft & full ground base pedestal (down to Y=0.05 so zero stray base ring remains)
+  { minX: 8.3, maxX: 8.84, minY: 0.05, maxY: 5.7, minZ: 6.0, maxZ: 6.54 },
   // Right-side corner pole angled arm, luminaire head & LED lens
-  { minX: 7.62, maxX: 8.75, minY: 5.15, maxY: 5.7, minZ: 4.52, maxZ: 6.45 },
+  { minX: 7.62, maxX: 8.84, minY: 5.15, maxY: 5.7, minZ: 4.52, maxZ: 6.54 },
 ];
+
+/**
+ * Wide scaled bounding box of the small built-in North-facade bench inside
+ * `shop_canopy_storefront_2story.glb` that overlaps the double glass entrance doors
+ * (sparing the separate East front-facade bench at local Z > +6.0).
+ * Starts well below Y=0.121 (Sidewalk_Granite top) so zero steel leg/foot triangles remain.
+ */
+const CANOPY_STOREFRONT_EXCLUDED_NORTH_BENCH_BOXES: readonly AxisAlignedTrimBox[] = [
+  { minX: 5.5, maxX: 9.0, minY: -1.0, maxY: 3.0, minZ: -4.0, maxZ: 2.0 },
+];
+
+/**
+ * Appends an enlarged, avatar-proportioned architectural hardwood-slat & anthracite-steel
+ * bench (2.90m wide x 0.90m deep, seat +0.76m, backrest +1.60m above granite sidewalk)
+ * against the blank West courtyard stucco wall of `canopy_storefront_2story` (local X=+3.95,
+ * Z=-7.36, facing local -Z / World West -X into the courtyard). Baked into the shared
+ * vertex-colored opaque mesh for 0 extra draw calls.
+ */
+function appendEnlargedCanopyCourtyardBench(untexturedOpaqueGeos: THREE.BufferGeometry[]): void {
+  const cx = 3.95;
+  const baseY = 0.121; // Exact Sidewalk_Granite top inside canopy_storefront_2story
+  const cz = -7.36; // Backrest clears the Z=-6.716 stucco wall by ~17cm; front leaves ~1.9m walkway
+  const benchWidth = 2.9;
+
+  const steelColor = new THREE.Color('#252a34');
+  const steelDarkColor = new THREE.Color('#1c2028');
+  const teakSlatColor = new THREE.Color('#bd783e');
+  const teakTrimColor = new THREE.Color('#a4612c');
+
+  const mat4 = new THREE.Matrix4();
+  const quat = new THREE.Quaternion();
+  const scaleVec = new THREE.Vector3(1, 1, 1);
+  const posVec = new THREE.Vector3();
+
+  const pushPart = (
+    w: number,
+    h: number,
+    d: number,
+    lx: number,
+    ly: number,
+    lz: number,
+    color: THREE.Color,
+    rotX = 0,
+  ) => {
+    const geo = new THREE.BoxGeometry(w, h, d);
+    posVec.set(cx + lx, baseY + ly, cz + lz);
+    quat.setFromEuler(new THREE.Euler(rotX, 0, 0));
+    mat4.compose(posVec, quat, scaleVec);
+    const norm = normalizeGeometryForMerge(geo, mat4, {
+      includeUv: false,
+      vertexColor: color,
+    });
+    geo.dispose();
+    if (norm) untexturedOpaqueGeos.push(norm);
+  };
+
+  // Positive rotX leans local +Y backward toward +Z (the stucco wall), keeping backrest reclined ergonomically.
+  const backTilt = 0.2;
+  const cosT = Math.cos(backTilt);
+  const sinT = Math.sin(backTilt);
+  const spineOriginY = 0.7;
+  const spineOriginZ = 0.26;
+  const spineY = (u: number, n: number) => spineOriginY + u * cosT - n * sinT;
+  const spineZ = (u: number, n: number) => spineOriginZ + u * sinT + n * cosT;
+
+  // 1. Three sturdy anthracite steel support frames (left, center, right) + flush anchor feet
+  for (const fx of [-1.32, 0.0, 1.32]) {
+    // Ground foot pads sitting flush on Sidewalk_Granite (baseY = 0.121)
+    pushPart(0.14, 0.036, 0.18, fx, 0.018, -0.32, steelDarkColor);
+    pushPart(0.14, 0.036, 0.18, fx, 0.018, 0.26, steelDarkColor);
+    // Front & rear vertical steel legs
+    pushPart(0.08, 0.68, 0.08, fx, 0.36, -0.32, steelColor);
+    pushPart(0.08, 0.68, 0.08, fx, 0.36, 0.26, steelColor);
+    // Under-seat steel cradle rail (top at ly = 0.72) connecting front & rear legs cleanly
+    pushPart(0.08, 0.08, 0.68, fx, 0.68, -0.03, steelColor);
+    // Reclined steel backrest upright positioned cleanly behind the wood slats (n = +0.03)
+    const uprightLen = 0.92;
+    pushPart(
+      0.075,
+      uprightLen,
+      0.06,
+      fx,
+      spineY(uprightLen * 0.5, 0.03),
+      spineZ(uprightLen * 0.5, 0.03),
+      steelColor,
+      backTilt,
+    );
+
+    // Side armrests on outer end frames joining front post straight into reclined rear upright
+    if (fx !== 0.0) {
+      const armY = 1.04;
+      const armU = (armY - spineOriginY) / cosT;
+      const armRearZ = spineZ(armU, 0.03);
+      const armFrontZ = -0.35;
+      const armDepth = armRearZ - armFrontZ;
+      pushPart(0.085, 0.06, armDepth, fx, armY, (armFrontZ + armRearZ) * 0.5, steelDarkColor);
+      pushPart(0.07, 0.34, 0.07, fx, 0.87, -0.32, steelColor);
+    }
+  }
+
+  // Longitudinal steel tie-beam bracing all three frames beneath the seat
+  pushPart(benchWidth - 0.18, 0.075, 0.085, 0, 0.52, -0.03, steelDarkColor);
+
+  // 2. Five thick contoured hardwood teak seat slats resting strictly ON TOP of steel cradles (ly >= 0.72)
+  const seatSlats: ReadonlyArray<{ z: number; y: number; d: number; tilt: number; trim?: boolean }> = [
+    { z: -0.365, y: 0.752, d: 0.125, tilt: -0.06, trim: true },
+    { z: -0.22, y: 0.756, d: 0.118, tilt: 0.0 },
+    { z: -0.078, y: 0.754, d: 0.118, tilt: 0.02 },
+    { z: 0.064, y: 0.75, d: 0.118, tilt: 0.03 },
+    { z: 0.205, y: 0.748, d: 0.115, tilt: 0.04 },
+  ];
+  for (const s of seatSlats) {
+    pushPart(benchWidth, 0.052, s.d, 0, s.y, s.z, s.trim ? teakTrimColor : teakSlatColor, s.tilt);
+  }
+
+  // 3. Four tall reclined hardwood teak backrest slats mounted strictly IN FRONT of steel uprights (n = -0.026)
+  const backSlats: ReadonlyArray<{ u: number; h: number; trim?: boolean }> = [
+    { u: 0.24, h: 0.138 },
+    { u: 0.43, h: 0.138 },
+    { u: 0.62, h: 0.138 },
+    { u: 0.82, h: 0.152, trim: true },
+  ];
+  for (const b of backSlats) {
+    pushPart(
+      benchWidth,
+      b.h,
+      0.05,
+      0,
+      spineY(b.u, -0.026),
+      spineZ(b.u, -0.026),
+      b.trim ? teakTrimColor : teakSlatColor,
+      backTilt,
+    );
+  }
+}
 
 function stripTrianglesInBoxes(
   geo: THREE.BufferGeometry,
@@ -814,6 +1037,11 @@ function optimizeShopGlbTemplate(
     THREE.Texture,
     { geos: THREE.BufferGeometry[]; color: THREE.Color }
   >();
+  const interiorUntexturedGeos: THREE.BufferGeometry[] = [];
+  const interiorTexturedBuckets = new Map<
+    THREE.Texture,
+    { geos: THREE.BufferGeometry[]; color: THREE.Color }
+  >();
   const showcaseGlassGeos: THREE.BufferGeometry[] = [];
   const upperWindowGeos: THREE.BufferGeometry[] = [];
   const canopyGlassGeos: THREE.BufferGeometry[] = [];
@@ -869,7 +1097,7 @@ function optimizeShopGlbTemplate(
       return;
     }
 
-    // 4. Storefront & Upper Showcase Windows (glow warm at dusk/night)
+    // 4. Storefront & Upper Showcase Windows (Halte-style clear storefront glass + warm upper windows)
     if (/upper_window_interior|glass_upper_window|glass_window_upper/i.test(combinedName)) {
       const norm = normalizeGeometryForMerge(mesh.geometry, bakedMatrix, { includeUv: false });
       if (norm) upperWindowGeos.push(norm);
@@ -881,12 +1109,35 @@ function optimizeShopGlbTemplate(
       return;
     }
 
-    // 5. Opaque Structural / Architectural Meshes (merged by texture or single vertex-color batch)
+    // 5. Real 3D Showroom Interior Surfaces (warmly illuminated at dusk/night behind clear glass, 0 PointLights)
     const stdMat = rawMat as THREE.MeshStandardMaterial;
     const mapTex = stdMat.map ?? null;
     const baseColor = stdMat.color ? stdMat.color.clone() : fallbackColor.clone();
+
+    if (isShopShowroomInteriorName(combinedName)) {
+      if (mapTex) {
+        let bucket = interiorTexturedBuckets.get(mapTex);
+        if (!bucket) {
+          bucket = { geos: [], color: baseColor };
+          interiorTexturedBuckets.set(mapTex, bucket);
+        }
+        const norm = normalizeGeometryForMerge(mesh.geometry, bakedMatrix, { includeUv: true });
+        if (norm) bucket.geos.push(norm);
+      } else {
+        const norm = normalizeGeometryForMerge(mesh.geometry, bakedMatrix, {
+          includeUv: false,
+          vertexColor: baseColor,
+        });
+        if (norm) interiorUntexturedGeos.push(norm);
+      }
+      return;
+    }
+
+    // 6. Opaque Structural / Architectural Meshes (merged by texture or single vertex-color batch)
     const shouldStripCornerLamps =
       formId === 'glass_corner_3story' && /dark_steel/i.test(combinedName);
+    const shouldStripCanopyNorthBench =
+      formId === 'canopy_storefront_2story' && /benches_/i.test(combinedName);
 
     if (mapTex) {
       let bucket = texturedOpaqueBuckets.get(mapTex);
@@ -898,6 +1149,9 @@ function optimizeShopGlbTemplate(
       if (norm && shouldStripCornerLamps) {
         norm = stripTrianglesInBoxes(norm, GLASS_CORNER_EXCLUDED_LAMP_BOXES);
       }
+      if (norm && shouldStripCanopyNorthBench) {
+        norm = stripTrianglesInBoxes(norm, CANOPY_STOREFRONT_EXCLUDED_NORTH_BENCH_BOXES);
+      }
       if (norm) bucket.geos.push(norm);
     } else {
       let norm = normalizeGeometryForMerge(mesh.geometry, bakedMatrix, {
@@ -907,9 +1161,16 @@ function optimizeShopGlbTemplate(
       if (norm && shouldStripCornerLamps) {
         norm = stripTrianglesInBoxes(norm, GLASS_CORNER_EXCLUDED_LAMP_BOXES);
       }
+      if (norm && shouldStripCanopyNorthBench) {
+        norm = stripTrianglesInBoxes(norm, CANOPY_STOREFRONT_EXCLUDED_NORTH_BENCH_BOXES);
+      }
       if (norm) untexturedOpaqueGeos.push(norm);
     }
   });
+
+  if (formId === 'canopy_storefront_2story') {
+    appendEnlargedCanopyCourtyardBench(untexturedOpaqueGeos);
+  }
 
   const optimized = new THREE.Group();
   optimized.name = `OptimizedShopGlb_${formId}`;
@@ -922,6 +1183,7 @@ function optimizeShopGlbTemplate(
     mesh.name = `ShopOpaqueSolid_${formId}`;
     mesh.castShadow = true;
     mesh.receiveShadow = true;
+    mesh.userData.excludeFromNightWindowLighting = true;
     if (windUniforms) {
       upgradeMeshToBlitzWorldMaterial(mesh, windUniforms, '#ffffff', 0.14);
       mat.dispose();
@@ -945,6 +1207,7 @@ function optimizeShopGlbTemplate(
     mesh.name = `ShopOpaqueTex_${formId}_${texIdx++}`;
     mesh.castShadow = true;
     mesh.receiveShadow = true;
+    mesh.userData.excludeFromNightWindowLighting = true;
     if (windUniforms) {
       upgradeMeshToBlitzWorldMaterial(mesh, windUniforms, undefined, 0.14);
       mat.dispose();
@@ -954,20 +1217,59 @@ function optimizeShopGlbTemplate(
     optimized.add(mesh);
   }
 
+  // 2B) Warm Night-Lit 3D Showroom Interior (visible right through clear Halte-style storefront glass, 0 PointLights)
+  const mergedInteriorSolid = mergeBucketOrNull(interiorUntexturedGeos, disposables);
+  if (mergedInteriorSolid) {
+    const interiorSolidMat = attachShowroomInteriorNightGlowShader(
+      new THREE.MeshLambertMaterial({ vertexColors: true }),
+      sharedMats.showroomNightUniform,
+    );
+    disposables.push(interiorSolidMat);
+    const mesh = new THREE.Mesh(mergedInteriorSolid, interiorSolidMat);
+    mesh.name = `ShopShowroomInteriorSolid_${formId}`;
+    mesh.castShadow = false;
+    mesh.receiveShadow = false;
+    mesh.userData.excludeFromNightWindowLighting = true;
+    optimized.add(mesh);
+  }
+
+  let interiorTexIdx = 0;
+  for (const [tex, bucket] of interiorTexturedBuckets.entries()) {
+    const mergedInteriorTexGeo = mergeBucketOrNull(bucket.geos, disposables);
+    if (!mergedInteriorTexGeo) continue;
+    tex.colorSpace = THREE.SRGBColorSpace;
+    const interiorTexMat = attachShowroomInteriorNightGlowShader(
+      new THREE.MeshLambertMaterial({
+        map: tex,
+        color: bucket.color,
+      }),
+      sharedMats.showroomNightUniform,
+    );
+    disposables.push(interiorTexMat);
+    const mesh = new THREE.Mesh(mergedInteriorTexGeo, interiorTexMat);
+    mesh.name = `ShopShowroomInteriorTex_${formId}_${interiorTexIdx++}`;
+    mesh.castShadow = false;
+    mesh.receiveShadow = false;
+    mesh.userData.excludeFromNightWindowLighting = true;
+    optimized.add(mesh);
+  }
+
   // 3) Frosted canopy glass (1 draw call if present)
   const mergedCanopyGlass = mergeBucketOrNull(canopyGlassGeos, disposables);
   if (mergedCanopyGlass) {
     const mesh = new THREE.Mesh(mergedCanopyGlass, sharedMats.canopyGlassMat);
     mesh.name = `ShopCanopyGlass_${formId}`;
+    mesh.userData.excludeFromNightWindowLighting = true;
     optimized.add(mesh);
   }
 
-  // 4) Storefront showcase windows (1 draw call, glows warm at dusk/night)
+  // 4) Storefront showcase windows (1 draw call, crisp Halte-style clear architectural glass)
   const mergedShowcaseGlass = mergeBucketOrNull(showcaseGlassGeos, disposables);
   if (mergedShowcaseGlass) {
     const mesh = new THREE.Mesh(mergedShowcaseGlass, sharedMats.showcaseGlassMat);
     mesh.name = `ShopShowcaseGlass_${formId}`;
     mesh.renderOrder = 2;
+    mesh.userData.excludeFromNightWindowLighting = true;
     optimized.add(mesh);
   }
 
@@ -976,6 +1278,7 @@ function optimizeShopGlbTemplate(
   if (mergedUpperWindows) {
     const mesh = new THREE.Mesh(mergedUpperWindows, sharedMats.upperWindowMat);
     mesh.name = `ShopUpperWindows_${formId}`;
+    mesh.userData.excludeFromNightWindowLighting = true;
     optimized.add(mesh);
   }
 
@@ -984,6 +1287,7 @@ function optimizeShopGlbTemplate(
   if (mergedLamps) {
     const mesh = new THREE.Mesh(mergedLamps, sharedMats.fixtureLampMat);
     mesh.name = `ShopFixtureLamps_${formId}`;
+    mesh.userData.excludeFromNightWindowLighting = true;
     optimized.add(mesh);
   }
 
@@ -1030,6 +1334,7 @@ function optimizeShopGlbTemplate(
 
     const bbMesh = new THREE.Mesh(fittedBillboard, bbMat);
     bbMesh.name = SHOP_BILLBOARD_MESH_SPEC.meshName;
+    bbMesh.userData.excludeFromNightWindowLighting = true;
     optimized.add(bbMesh);
 
     if (fittedBillboard.boundingBox) {
@@ -1540,18 +1845,23 @@ export function buildCityRentalLotsVisuals(options?: {
   // Shared Night-Reactive Showcase Glass, Lamps, Billboard Spotlight Wash & Perimeter Glow Materials
   const billboardWashTex = createBillboardSpotlightWashTexture(disposables);
   const softWarmGlowTex = createSoftWarmGlowTexture(disposables);
+  const showroomNightUniform = { value: 0.0 };
   const sharedShopMats: SharedShopLightingMaterials = {
     showcaseGlassMat: regMat(
-      new THREE.MeshStandardMaterial({
-        color: new THREE.Color('#c8e4f4'),
-        emissive: new THREE.Color('#d97706'),
-        emissiveIntensity: 0.0,
-        roughness: 0.16,
-        metalness: 0.12,
-        transparent: true,
-        opacity: 0.44,
-        side: THREE.DoubleSide,
-      }),
+      attachHalteStorefrontGlassShader(
+        new THREE.MeshStandardMaterial({
+          color: new THREE.Color('#cde4f0'),
+          emissive: new THREE.Color('#ffdca0'),
+          emissiveIntensity: 0.0,
+          roughness: 0.14,
+          metalness: 0.10,
+          transparent: true,
+          opacity: 0.22,
+          depthWrite: false,
+          side: THREE.DoubleSide,
+        }),
+        showroomNightUniform,
+      ),
     ),
     upperWindowMat: regMat(
       new THREE.MeshStandardMaterial({
@@ -1634,6 +1944,7 @@ export function buildCityRentalLotsVisuals(options?: {
     stonePlinthMat: regMat(new THREE.MeshLambertMaterial({ color: '#94a3b8' })),
     darkFrameMat: regMat(new THREE.MeshLambertMaterial({ color: '#1e293b' })),
     woodDeckMat: regMat(new THREE.MeshLambertMaterial({ color: '#8b5a2b' })),
+    showroomNightUniform,
   };
   sharedShopMats.billboardWashMat.visible = false;
   sharedShopMats.billboardHaloMat.visible = false;
@@ -1761,8 +2072,8 @@ export function buildCityRentalLotsVisuals(options?: {
   const tmpShowcaseColor = new THREE.Color();
   const tmpUpperColor = new THREE.Color();
   const tmpLampColor = new THREE.Color();
-  const DAY_SHOWCASE_COLOR = new THREE.Color('#c8e4f4');
-  const NIGHT_SHOWCASE_COLOR = new THREE.Color('#fbbf24');
+  const DAY_SHOWCASE_COLOR = new THREE.Color('#cde4f0');
+  const NIGHT_SHOWCASE_COLOR = new THREE.Color('#dce9f2');
   const DAY_UPPER_COLOR = new THREE.Color('#3b4c63');
   const NIGHT_UPPER_COLOR = new THREE.Color('#f59e0b');
   const DAY_LAMP_COLOR = new THREE.Color('#d8e0ea');
@@ -1859,6 +2170,7 @@ export function buildCityRentalLotsVisuals(options?: {
     lotPavingMesh.position.set(0, BUILDING_PAVING_TOP_Y - 0.022, 0);
     lotPavingMesh.receiveShadow = true;
     lotPavingMesh.visible = false;
+    lotPavingMesh.userData.excludeFromNightWindowLighting = true;
     lotRoot.add(lotPavingMesh);
 
     // 4. Interactive 3D Selection / Hover Highlight Border Ring
@@ -2082,11 +2394,12 @@ export function buildCityRentalLotsVisuals(options?: {
     const n = rawN > 0.05 ? rawN : 0;
     lastNightFactor01 = n;
 
-    // 1. Storefront & Showcase Display Windows (clean daytime glass -> bright warm interior glow at night)
+    // 1. Halte-Style Clear Storefront Glass + Warm Night-Lit 3D Showroom Interior (0 PointLights)
+    sharedShopMats.showroomNightUniform.value = n;
     tmpShowcaseColor.copy(DAY_SHOWCASE_COLOR).lerp(NIGHT_SHOWCASE_COLOR, n);
     sharedShopMats.showcaseGlassMat.color.copy(tmpShowcaseColor);
-    sharedShopMats.showcaseGlassMat.emissiveIntensity = n * 1.18;
-    sharedShopMats.showcaseGlassMat.opacity = 0.44 + n * 0.36;
+    sharedShopMats.showcaseGlassMat.emissiveIntensity = n * 0.08;
+    sharedShopMats.showcaseGlassMat.opacity = 0.22 + n * 0.04;
 
     // 2. Upper Floor Showcase Windows
     tmpUpperColor.copy(DAY_UPPER_COLOR).lerp(NIGHT_UPPER_COLOR, n);
@@ -2131,6 +2444,7 @@ export function buildCityRentalLotsVisuals(options?: {
     pavingMesh.name = `PermanentFlagshipPaving_${formId}`;
     pavingMesh.position.set(0, BUILDING_PAVING_TOP_Y - 0.022, 0);
     pavingMesh.receiveShadow = true;
+    pavingMesh.userData.excludeFromNightWindowLighting = true;
     targetGroup.add(pavingMesh);
 
     const attachClone = (template: THREE.Group) => {

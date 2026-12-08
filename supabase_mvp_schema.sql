@@ -10,7 +10,7 @@ CREATE TABLE IF NOT EXISTS public.cerria_profiles (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   wallet_address text UNIQUE NOT NULL CHECK (char_length(wallet_address) BETWEEN 2 AND 64),
   auth_mode text NOT NULL DEFAULT 'solana_wallet' CHECK (auth_mode IN ('privy_google_solana', 'solana_wallet', 'guest')),
-  display_name text NOT NULL DEFAULT 'CITIZEN' CHECK (char_length(display_name) BETWEEN 1 AND 48),
+  display_name text NOT NULL DEFAULT 'CITIZEN' CHECK (char_length(display_name) BETWEEN 4 AND 8),
   email text,
   cerbuck_balance numeric NOT NULL DEFAULT 0 CHECK (cerbuck_balance >= 0 AND cerbuck_balance <= 1000000),
   cercoin_balance numeric NOT NULL DEFAULT 0 CHECK (cercoin_balance >= 0 AND cercoin_balance <= 1000000),
@@ -18,8 +18,21 @@ CREATE TABLE IF NOT EXISTS public.cerria_profiles (
   warzone_gold numeric NOT NULL DEFAULT 0 CHECK (warzone_gold >= 0 AND warzone_gold <= 1000000),
   owned_token_ids jsonb NOT NULL DEFAULT '[]'::jsonb,
   unlocked_skins jsonb NOT NULL DEFAULT '["default"]'::jsonb,
+  avatar_url text,
+  status_photo_url text,
+  status_caption text NOT NULL DEFAULT '',
+  role_badge text,
+  building_project text,
+  social_links jsonb NOT NULL DEFAULT '{}'::jsonb,
+  privacy_settings jsonb NOT NULL DEFAULT '{}'::jsonb,
+  total_xp integer NOT NULL DEFAULT 0 CHECK (total_xp >= 0 AND total_xp <= 100000000),
+  progression_json jsonb NOT NULL DEFAULT '{}'::jsonb,
+  loadout_prefs jsonb NOT NULL DEFAULT '{}'::jsonb,
   updated_at timestamptz NOT NULL DEFAULT now()
 );
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_cerria_profiles_unique_display_name_lower
+  ON public.cerria_profiles (lower(display_name));
 
 ALTER TABLE public.cerria_profiles
   ALTER COLUMN auth_mode SET DEFAULT 'solana_wallet',
@@ -47,7 +60,16 @@ SELECT
   warzone_gold,
   owned_token_ids,
   unlocked_skins,
-  updated_at
+  updated_at,
+  avatar_url,
+  status_photo_url,
+  status_caption,
+  role_badge,
+  building_project,
+  social_links,
+  privacy_settings,
+  total_xp,
+  loadout_prefs
 FROM public.cerria_profiles;
 
 GRANT SELECT ON public.cerria_public_profiles TO anon, authenticated;
@@ -461,6 +483,88 @@ BEGIN
   END LOOP;
 END;
 $$;
+
+-- 11. P0 Friendships, Following & Block Graph (`cerria_friendships`)
+CREATE TABLE IF NOT EXISTS public.cerria_friendships (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  requester_wallet text NOT NULL CHECK (char_length(requester_wallet) BETWEEN 2 AND 64),
+  addressee_wallet text NOT NULL CHECK (char_length(addressee_wallet) BETWEEN 2 AND 64),
+  addressee_display_name text NOT NULL DEFAULT '',
+  relation_type text NOT NULL DEFAULT 'friend' CHECK (relation_type IN ('friend', 'follow', 'block')),
+  status text NOT NULL DEFAULT 'accepted' CHECK (status IN ('pending', 'accepted', 'blocked')),
+  metadata_json jsonb NOT NULL DEFAULT '{}'::jsonb,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT cerria_friendships_no_self CHECK (requester_wallet <> addressee_wallet),
+  CONSTRAINT cerria_friendships_unique_edge UNIQUE (requester_wallet, addressee_wallet, relation_type)
+);
+
+CREATE INDEX IF NOT EXISTS idx_cerria_friendships_requester
+  ON public.cerria_friendships (requester_wallet, relation_type, status);
+
+CREATE INDEX IF NOT EXISTS idx_cerria_friendships_addressee
+  ON public.cerria_friendships (addressee_wallet, relation_type, status);
+
+ALTER TABLE public.cerria_friendships ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS "cerria_friendships_public_read_non_blocked" ON public.cerria_friendships;
+CREATE POLICY "cerria_friendships_public_read_non_blocked"
+  ON public.cerria_friendships
+  FOR SELECT
+  TO anon, authenticated
+  USING (status <> 'blocked' AND relation_type <> 'block');
+
+REVOKE INSERT, UPDATE, DELETE ON public.cerria_friendships FROM anon, authenticated;
+
+-- 12. P0 Commercial Lot Rentals & Player Storefront Catalogs (`cerria_commercial_lot_rentals`)
+CREATE TABLE IF NOT EXISTS public.cerria_commercial_lot_rentals (
+  lot_id text PRIMARY KEY CHECK (
+    lot_id ~ '^lot-[ns]-0[1-8]$'
+    AND lot_id NOT IN ('lot-n-01', 'lot-n-02')
+  ),
+  tenant_wallet text NOT NULL CHECK (char_length(tenant_wallet) BETWEEN 2 AND 64),
+  tenant_display_name text NOT NULL DEFAULT 'CITIZEN',
+  shop_name text NOT NULL DEFAULT 'Cerria Shop' CHECK (char_length(shop_name) BETWEEN 1 AND 64),
+  billboard_tagline text NOT NULL DEFAULT '' CHECK (char_length(billboard_tagline) <= 140),
+  billboard_image_url text,
+  rented_at timestamptz NOT NULL DEFAULT now(),
+  expires_at timestamptz NOT NULL,
+  storefront_catalog jsonb NOT NULL DEFAULT '[]'::jsonb,
+  sales_counts jsonb NOT NULL DEFAULT '{}'::jsonb,
+  tx_signature text,
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS idx_cerria_lot_rentals_tenant
+  ON public.cerria_commercial_lot_rentals (tenant_wallet);
+
+CREATE INDEX IF NOT EXISTS idx_cerria_lot_rentals_expires
+  ON public.cerria_commercial_lot_rentals (expires_at DESC);
+
+ALTER TABLE public.cerria_commercial_lot_rentals ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS "cerria_lot_rentals_public_read" ON public.cerria_commercial_lot_rentals;
+CREATE POLICY "cerria_lot_rentals_public_read"
+  ON public.cerria_commercial_lot_rentals
+  FOR SELECT
+  TO anon, authenticated
+  USING (true);
+
+REVOKE INSERT, UPDATE, DELETE ON public.cerria_commercial_lot_rentals FROM anon, authenticated;
+
+-- 13. P0 Anti-Farming Daily Economy Claims Ledger (`cerria_daily_economy_claims`)
+CREATE TABLE IF NOT EXISTS public.cerria_daily_economy_claims (
+  wallet_address text NOT NULL CHECK (char_length(wallet_address) BETWEEN 2 AND 64),
+  claim_type text NOT NULL CHECK (char_length(claim_type) BETWEEN 2 AND 48),
+  utc_date date NOT NULL DEFAULT (now() AT TIME ZONE 'utc')::date,
+  claimed_amount numeric NOT NULL DEFAULT 0 CHECK (claimed_amount >= 0),
+  claim_count integer NOT NULL DEFAULT 1 CHECK (claim_count >= 1),
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (wallet_address, claim_type, utc_date)
+);
+
+ALTER TABLE public.cerria_daily_economy_claims ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.cerria_daily_economy_claims FROM anon, authenticated;
 
 DROP TABLE IF EXISTS public.cerria_relayer_spawn_log;
 

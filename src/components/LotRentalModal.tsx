@@ -21,6 +21,7 @@ import {
   CITY_RENTAL_LOTS,
   DEFAULT_COMMERCIAL_CONFIG,
   SHOP_BUILDING_FORMS,
+  getFlagshipShowcaseLotMeta,
   type CommercialSystemConfig,
   type ShopBuildingFormId,
   type ShopBuildingFormSpec,
@@ -214,14 +215,16 @@ export const LotRentalModal: React.FC<LotRentalModalProps> = ({
     [lotId],
   );
 
+  const flagshipMeta = useMemo(() => getFlagshipShowcaseLotMeta(lotId), [lotId]);
   const record = lotId ? store.rentalsByLotId[lotId] ?? null : null;
   const nowMs = Date.now();
   const lifecycle = resolveLotLifecycleStatus(record, nowMs);
-  const isAvailable = !record || lifecycle === 'freeing';
+  const isAvailable = !flagshipMeta && (!record || lifecycle === 'freeing');
   const normalizedOwnerId = record?.renterAccountId.trim().toLowerCase() ?? '';
   const normalizedAccountId = accountId.trim().toLowerCase();
   const allowQaOwnership = Boolean(qaAllowLocalTesterOwnership || qaFreeSimActive);
   const isMine =
+    !flagshipMeta &&
     Boolean(record) &&
     ((Boolean(normalizedAccountId) && normalizedOwnerId === normalizedAccountId) ||
       (!normalizedAccountId && allowQaOwnership && normalizedOwnerId === 'qa_tester'));
@@ -237,7 +240,7 @@ export const LotRentalModal: React.FC<LotRentalModalProps> = ({
     return ALL_SHOP_FORMS.filter((form) => ownedSet.has(form.catalogItemId));
   }, [ownedMerchantItemIds]);
 
-  const canScanAndBuild = open && Boolean(spec) && Boolean(record) && isMine && !isAvailable && !placedForm;
+  const canScanAndBuild = open && !flagshipMeta && Boolean(spec) && Boolean(record) && isMine && !isAvailable && !placedForm;
 
   // Trigger NFT ownership scan whenever an owned unbuilt lot opens, finishes renting, or user rescans
   useEffect(() => {
@@ -657,7 +660,7 @@ export const LotRentalModal: React.FC<LotRentalModalProps> = ({
   };
 
   // When a Shop Building is standing on this lot, open the Landscape Editorial Tablet Storefront!
-  if (record && !isAvailable && placedForm) {
+  if (!flagshipMeta && record && !isAvailable && placedForm) {
     const activeStoreConfig = resolveLotStorefrontConfig(
       storefrontMap,
       lotId,
@@ -771,13 +774,15 @@ export const LotRentalModal: React.FC<LotRentalModalProps> = ({
       ? ownedShopForms.find((f) => f.id === selectedFormId) ?? null
       : null;
 
-  const statusMeta = isAvailable
-    ? { label: 'Available to rent', dotClass: 'bg-emerald-400', textClass: 'text-emerald-300' }
-    : isGrace
-      ? { label: 'Grace period', dotClass: 'bg-amber-400', textClass: 'text-amber-300' }
-      : isMine
-        ? { label: 'Your active lease', dotClass: 'bg-cyan-400', textClass: 'text-cyan-300' }
-        : { label: 'Leased by another player', dotClass: 'bg-rose-400', textClass: 'text-rose-300' };
+  const statusMeta = flagshipMeta
+    ? { label: 'Flagship occupied', dotClass: 'bg-sky-400', textClass: 'text-sky-300' }
+    : isAvailable
+      ? { label: 'Available to rent', dotClass: 'bg-emerald-400', textClass: 'text-emerald-300' }
+      : isGrace
+        ? { label: 'Grace period', dotClass: 'bg-amber-400', textClass: 'text-amber-300' }
+        : isMine
+          ? { label: 'Your active lease', dotClass: 'bg-cyan-400', textClass: 'text-cyan-300' }
+          : { label: 'Leased by another player', dotClass: 'bg-rose-400', textClass: 'text-rose-300' };
 
   const handleClose = () => {
     soundEngine.playUiCancel();
@@ -825,7 +830,7 @@ export const LotRentalModal: React.FC<LotRentalModalProps> = ({
             </div>
             <div className="min-w-0">
               <h2 className="text-[15px] font-bold tracking-tight text-white truncate">
-                Commercial Lot {spec.shortCode}
+                {flagshipMeta ? flagshipMeta.name : `Commercial Lot ${spec.shortCode}`}
               </h2>
               <div className="mt-0.5 flex items-center gap-1.5 text-[11.5px] text-white/60 truncate">
                 <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${statusMeta.dotClass}`} />
@@ -851,8 +856,49 @@ export const LotRentalModal: React.FC<LotRentalModalProps> = ({
 
         {/* Scrollable Sheet Body */}
         <div className="px-5 py-4 space-y-4 overflow-y-auto">
+          {flagshipMeta && (
+            <div className="space-y-4" data-lot-rental-flagship={flagshipMeta.pavilionId}>
+              <div className="rounded-2xl bg-sky-500/10 border border-sky-400/30 p-4 space-y-2.5 text-xs">
+                <div className="flex items-center justify-between">
+                  <span className="text-white/60">Lot Status</span>
+                  <span className="font-semibold text-sky-300">{flagshipMeta.badgeText}</span>
+                </div>
+                <div className="h-px bg-white/10" />
+                <div className="flex items-center justify-between">
+                  <span className="text-white/60">Plot Footprint</span>
+                  <span className="font-semibold text-white">
+                    {spec.width}m × {spec.depth}m Flagship Site
+                  </span>
+                </div>
+                <div className="h-px bg-white/10" />
+                <div className="flex items-center justify-between">
+                  <span className="text-white/60">Rental Eligibility</span>
+                  <span className="font-semibold text-amber-300">Not Rentable</span>
+                </div>
+              </div>
+              <p className="text-xs leading-relaxed text-white/70">{flagshipMeta.description}</p>
+              <button
+                type="button"
+                data-lot-rental-open-flagship={flagshipMeta.pavilionId}
+                onClick={() => {
+                  soundEngine.playUiConfirm();
+                  const pavilion = flagshipMeta.pavilionId;
+                  onPreviewBuildingForm(null);
+                  onClose();
+                  window.dispatchEvent(
+                    new CustomEvent('open-flagship-pavilion-modal', {
+                      detail: { pavilion },
+                    }),
+                  );
+                }}
+                className="w-full py-3 rounded-2xl bg-gradient-to-r from-sky-400 to-cyan-300 hover:brightness-110 active:scale-[0.99] text-slate-950 text-sm font-extrabold tracking-tight shadow-[0_10px_28px_rgba(56,189,248,0.28)] transition-all cursor-pointer"
+              >
+                Open {flagshipMeta.shortLabel} →
+              </button>
+            </div>
+          )}
           {/* Available Lot Flow */}
-          {isAvailable && (
+          {!flagshipMeta && isAvailable && (
             <>
               {qaFreeSimActive && (
                 <div className="rounded-xl bg-cyan-500/12 border border-cyan-400/35 px-3 py-2 flex items-center justify-between gap-2 text-[11px]">
@@ -975,7 +1021,7 @@ export const LotRentalModal: React.FC<LotRentalModalProps> = ({
           )}
 
           {/* Rented By Another Player */}
-          {record && !isMine && !isAvailable && (
+          {!flagshipMeta && record && !isMine && !isAvailable && (
             <div className="rounded-2xl bg-white/[0.05] border border-white/12 p-4 space-y-2.5 text-xs">
               <div className="flex items-center justify-between">
                 <span className="text-white/55">Lease Started</span>

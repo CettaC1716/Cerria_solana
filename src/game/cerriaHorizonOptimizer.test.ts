@@ -10,6 +10,7 @@ import {
   evaluateHorizonLinearFogFactor,
   HORIZON_BACKDROP_DRAW_CALL_LIMIT,
   HORIZON_CLEAR_FOG_COLOR_HEX,
+  isPortraitLikeHorizonMode,
   syncSceneHorizonFogAndFarClip,
 } from './cerriaHorizonOptimizer';
 import { getBaseProceduralGroundElevation } from './cerriaPlanetCurvature';
@@ -24,15 +25,28 @@ test('Linear THREE.Fog calibration keeps City landmarks crisp while dissolving W
   assert.equal(evaluateHorizonLinearFogFactor(45, gameplay.fogNear, gameplay.fogFar), 0);
   assert.equal(evaluateHorizonLinearFogFactor(gameplay.fogFar, gameplay.fogNear, gameplay.fogFar), 1);
 
-  // 2. Seated eye-level bench view
+  // 2. Seated eye-level bench view (tighter aerial perspective + far clip)
   const seated = evaluateHorizonFogAndFarClip({ mode: 'seated' });
   assert.equal(seated.fogEnabled, true);
+  assert.equal(seated.fogNear, 30);
+  assert.equal(seated.fogFar, 82);
+  assert.equal(seated.cameraFar, 102);
   assert.equal(seated.cameraFar, seated.fogFar + seated.farClipBuffer);
-  assert.equal(evaluateHorizonLinearFogFactor(48, seated.fogNear, seated.fogFar), 0);
-  assert.ok(
-    evaluateHorizonLinearFogFactor(110, seated.fogNear, seated.fogFar) > 0.9,
-    'seated view should dissolve outer West plateau edge (>=110m) cleanly into sky',
-  );
+  assert.equal(evaluateHorizonLinearFogFactor(26, seated.fogNear, seated.fogFar), 0);
+  assert.equal(evaluateHorizonLinearFogFactor(82, seated.fogNear, seated.fogFar), 1);
+  assert.equal(isPortraitLikeHorizonMode('seated'), true);
+
+  // 2b. Portrait pose / paired pose / NPC dialogue eye-level view
+  const portrait = evaluateHorizonFogAndFarClip({ mode: 'portrait' });
+  assert.equal(portrait.fogEnabled, true);
+  assert.equal(portrait.fogNear, 28);
+  assert.equal(portrait.fogFar, 78);
+  assert.equal(portrait.cameraFar, 98);
+  assert.equal(portrait.cameraFar, portrait.fogFar + portrait.farClipBuffer);
+  assert.equal(evaluateHorizonLinearFogFactor(24, portrait.fogNear, portrait.fogFar), 0);
+  assert.equal(evaluateHorizonLinearFogFactor(78, portrait.fogNear, portrait.fogFar), 1);
+  assert.equal(isPortraitLikeHorizonMode('portrait'), true);
+  assert.equal(isPortraitLikeHorizonMode('gameplay'), false);
 
   // 3. #kota City Overview (dist = 138m default)
   const kota = evaluateHorizonFogAndFarClip({ mode: 'city_overview', cameraDistanceM: 138 });
@@ -118,6 +132,33 @@ test('syncSceneHorizonFogAndFarClip recovers from null/FogExp2, aligns camera.fa
   assert.equal((scene.fog as THREE.Fog).near, 14, 'must preserve dynamic weather fog near');
   assert.equal((scene.fog as THREE.Fog).far, 72, 'must preserve dynamic weather fog far');
   assert.equal(camera.far, 72 + stormSync.farClipBuffer, 'camera.far tracks compressed weather fog.far + buffer');
+
+  // Smooth dtSec damping transitions cleanly from gameplay -> seated -> portrait and snaps exact camera.far
+  scene.userData.weatherEnvState = { fogFactor01: 0, rainFactor01: 0 };
+  syncSceneHorizonFogAndFarClip({ scene, camera, mode: 'gameplay' });
+  const firstSeatedStep = syncSceneHorizonFogAndFarClip({
+    scene,
+    camera,
+    mode: 'seated',
+    dtSec: 0.016,
+  });
+  assert.ok(
+    firstSeatedStep.fogFar < 132 && firstSeatedStep.fogFar > 82,
+    `Expected smooth intermediate seated fogFar, got ${firstSeatedStep.fogFar}`,
+  );
+  for (let i = 0; i < 80; i++) {
+    syncSceneHorizonFogAndFarClip({ scene, camera, mode: 'seated', dtSec: 0.033 });
+  }
+  assert.equal((scene.fog as THREE.Fog).near, 30);
+  assert.equal((scene.fog as THREE.Fog).far, 82);
+  assert.equal(camera.far, 102);
+
+  for (let i = 0; i < 80; i++) {
+    syncSceneHorizonFogAndFarClip({ scene, camera, mode: 'portrait', dtSec: 0.033 });
+  }
+  assert.equal((scene.fog as THREE.Fog).near, 28);
+  assert.equal((scene.fog as THREE.Fog).far, 78);
+  assert.equal(camera.far, 98);
 });
 
 test('buildHorizonCliffBackdrop3D uses smooth high-segment bell hills, sakura billboard leaf canopies, <= 3 InstancedMeshes, and 60 FPS flags', () => {
@@ -146,7 +187,16 @@ test('buildHorizonCliffBackdrop3D uses smooth high-segment bell hills, sakura bi
     handle.getDrawCallCount() <= HORIZON_BACKDROP_DRAW_CALL_LIMIT,
     `Expected <= ${HORIZON_BACKDROP_DRAW_CALL_LIMIT} draw calls, got ${handle.getDrawCallCount()}`,
   );
-  assert.equal(handle.instancedMeshes.length, 3);
+  assert.equal(handle.instancedMeshes.length, 11);
+  assert.equal(handle.hiddenForestTreeMeshes.length, 8);
+  const hfNames = handle.hiddenForestTreeMeshes.map((m) => m.name);
+  for (const species of ['alpine_pine', 'tall_spruce', 'forest_oak', 'riverside_birch']) {
+    assert.ok(hfNames.includes(`HorizonHiddenForestBark_${species}`), `Missing bark mesh for ${species}`);
+    assert.ok(hfNames.includes(`HorizonHiddenForestLeaf_${species}`), `Missing leaf mesh for ${species}`);
+  }
+  for (const mesh of handle.hiddenForestTreeMeshes) {
+    assert.ok(mesh.count > 10, `Expected >10 instances in ${mesh.name}, got ${mesh.count}`);
+  }
 
   // 1. Verify smooth high-segment rolling bell-dome hills (zero low-poly / MeshToonMaterial)
   const hillGeo = handle.hillMoundsMesh.geometry as THREE.SphereGeometry;

@@ -3,6 +3,7 @@ import {
   Backpack,
   Building2,
   ChevronLeft,
+  ChevronRight,
   ClipboardList,
   Globe,
   Home,
@@ -15,7 +16,6 @@ import {
   Settings,
   Shirt,
   TrendingUp,
-  User,
   Users,
   Wallet,
   Wifi,
@@ -26,7 +26,7 @@ import { TokenCheckPhoneApp } from './TokenCheckPhoneApp';
 import { soundEngine } from '../game/audio';
 import { formatClock24h } from '../game/cerriaWeatherSystem';
 import type { LightingPresetKey, WeatherConditionKey } from '../game/cerriaRules';
-import type { CityNewsCardSummary } from '../lib/phoneHomeCityNews';
+import type { CityNewsCardSummary, PhoneHomeBannerAlert } from '../lib/phoneHomeCityNews';
 import { useAdaptiveViewport } from '../lib/useAdaptiveViewport';
 import { CERRIA_CITY_NAME } from '../lib/cerriaBrand';
 
@@ -57,7 +57,8 @@ export interface SmartphoneOsModalProps {
   timeOfDayHours: number;
   lightingPreset: LightingPresetKey;
   weatherCondition: WeatherConditionKey;
-  cityNews: CityNewsCardSummary;
+  cityNews?: CityNewsCardSummary;
+  bannerAlert?: PhoneHomeBannerAlert | null;
   pendingWalletTxCount?: number;
   completedMissionsCount: number;
   totalMissionsCount: number;
@@ -94,47 +95,43 @@ const PHASE_DISPLAY: Record<LightingPresetKey, string> = {
 };
 
 /**
- * Angled glossy lavender/purple inZOI-style Smartphone SVG icon for HUD docks & triggers.
+ * Crisp upright high-contrast Smartphone SVG icon with glowing screen, top notch,
+ * home indicator bar, and vibrant app grid tiles for instant HUD recognition.
  */
 export const HudSmartphoneIcon: React.FC<{ className?: string }> = ({
-  className = 'w-6 h-6',
+  className = 'w-5 h-5',
 }) => (
-  <svg viewBox="0 0 32 32" fill="none" className={className} aria-hidden="true">
-    <defs>
-      <linearGradient id="blitzPhoneBody" x1="6" y1="4" x2="26" y2="28" gradientUnits="userSpaceOnUse">
-        <stop offset="0%" stopColor="#d8b4fe" />
-        <stop offset="52%" stopColor="#a855f7" />
-        <stop offset="100%" stopColor="#7e22ce" />
-      </linearGradient>
-      <linearGradient id="blitzPhoneScreen" x1="8" y1="6" x2="22" y2="24" gradientUnits="userSpaceOnUse">
-        <stop offset="0%" stopColor="#f3e8ff" stopOpacity="0.95" />
-        <stop offset="100%" stopColor="#c084fc" stopOpacity="0.88" />
-      </linearGradient>
-    </defs>
-    <g transform="rotate(-14 16 16)">
-      {/* Soft side thickness */}
-      <rect x="7" y="4.5" width="18" height="24" rx="4.5" fill="#4c1d95" opacity="0.55" />
-      {/* Phone body */}
-      <rect
-        x="7"
-        y="3"
-        width="18"
-        height="24.5"
-        rx="4.2"
-        fill="url(#blitzPhoneBody)"
-        stroke="#f5d0fe"
-        strokeWidth="1"
-      />
-      {/* Screen */}
-      <rect x="9.2" y="5.4" width="13.6" height="19.6" rx="2.4" fill="url(#blitzPhoneScreen)" />
-      {/* Mini app dots / hello pill on screen */}
-      <rect x="11.2" y="19.4" width="9.6" height="3.2" rx="1.6" fill="#1e1b4b" opacity="0.88" />
-      <circle cx="13.2" cy="11.2" r="1.4" fill="#7e22ce" opacity="0.65" />
-      <circle cx="16.5" cy="11.2" r="1.4" fill="#38bdf8" opacity="0.85" />
-      <circle cx="19.6" cy="11.2" r="1.4" fill="#fb7185" opacity="0.85" />
-      {/* Top speaker notch */}
-      <rect x="13.8" y="4.1" width="4.4" height="0.85" rx="0.42" fill="#3b0764" opacity="0.55" />
-    </g>
+  <svg viewBox="0 0 24 24" fill="none" className={className} aria-hidden="true">
+    {/* Outer phone bezel */}
+    <rect
+      x="5"
+      y="1.75"
+      width="14"
+      height="20.5"
+      rx="3.4"
+      fill="#130f26"
+      stroke="#ffffff"
+      strokeWidth="1.7"
+    />
+    {/* Bright inner display screen */}
+    <rect
+      x="6.6"
+      y="3.6"
+      width="10.8"
+      height="16.4"
+      rx="2"
+      fill="#2e1065"
+    />
+    {/* Top dynamic island / speaker pill */}
+    <rect x="9.8" y="4.5" width="4.4" height="1.1" rx="0.55" fill="#f5d0fe" />
+    {/* Row 1 colorful app icons */}
+    <rect x="8.1" y="7.1" width="3.1" height="3.1" rx="0.85" fill="#38bdf8" />
+    <rect x="12.8" y="7.1" width="3.1" height="3.1" rx="0.85" fill="#fb7185" />
+    {/* Row 2 colorful app icons */}
+    <rect x="8.1" y="11.5" width="3.1" height="3.1" rx="0.85" fill="#34d399" />
+    <rect x="12.8" y="11.5" width="3.1" height="3.1" rx="0.85" fill="#fbbf24" />
+    {/* Bottom home indicator bar */}
+    <rect x="9.5" y="17.8" width="5" height="1.15" rx="0.57" fill="#ffffff" />
   </svg>
 );
 
@@ -150,7 +147,8 @@ export const SmartphoneOsModal: React.FC<SmartphoneOsModalProps> = ({
   timeOfDayHours,
   lightingPreset,
   weatherCondition,
-  cityNews,
+  cityNews: _cityNews,
+  bannerAlert = null,
   pendingWalletTxCount = 0,
   completedMissionsCount: _completedMissionsCount,
   totalMissionsCount: _totalMissionsCount,
@@ -297,33 +295,10 @@ export const SmartphoneOsModal: React.FC<SmartphoneOsModalProps> = ({
     },
     {
       id: 'my_apartment',
-      label: 'My Apartment',
+      label: 'My Property',
       gradient: 'from-rose-400 to-orange-500',
       icon: <Building2 className="w-6 h-6 text-white stroke-[1.9]" />,
       onClick: () => openInPhone('my_apartment'),
-    },
-    {
-      id: 'profile',
-      label: 'Profile',
-      gradient: 'from-emerald-400 to-green-600',
-      icon: <User className="w-6 h-6 text-white stroke-[1.9]" />,
-      onClick: () => openInPhone('profile'),
-    },
-    {
-      id: 'letters',
-      label: 'Letters',
-      gradient: 'from-amber-400 to-orange-500',
-      icon: <Mail className="w-6 h-6 text-white stroke-[1.9]" />,
-      badge: unreadLettersCount > 0 ? (unreadLettersCount > 9 ? '9+' : unreadLettersCount) : undefined,
-      badgeColor: 'bg-rose-500 text-white',
-      onClick: () => openInPhone('letters'),
-    },
-    {
-      id: 'settings',
-      label: 'Settings',
-      gradient: 'from-slate-500 to-zinc-700',
-      icon: <Settings className="w-6 h-6 text-white stroke-[1.9]" />,
-      onClick: () => openInPhone('settings'),
     },
     {
       id: 'missions',
@@ -340,6 +315,13 @@ export const SmartphoneOsModal: React.FC<SmartphoneOsModalProps> = ({
       gradient: 'from-emerald-400 to-cyan-600',
       icon: <TrendingUp className="w-6 h-6 text-white stroke-[1.9]" />,
       onClick: () => openInPhone('token_check'),
+    },
+    {
+      id: 'settings',
+      label: 'Settings',
+      gradient: 'from-slate-500 to-zinc-700',
+      icon: <Settings className="w-6 h-6 text-white stroke-[1.9]" />,
+      onClick: () => openInPhone('settings'),
     },
   ];
 
@@ -404,7 +386,19 @@ export const SmartphoneOsModal: React.FC<SmartphoneOsModalProps> = ({
               />
               <span className="tracking-wide font-semibold">CERRIA OS</span>
             </div>
-            <span className="font-mono tabular-nums font-semibold">{clockLabel}</span>
+            {/* Dynamic Island Notch Capsule with Clock */}
+            <div
+              data-smartphone-dynamic-island="true"
+              className="min-w-[98px] sm:min-w-[106px] px-5 py-1 rounded-full bg-black/95 border border-white/20 shadow-[inset_0_1px_1px_rgba(255,255,255,0.18),0_2px_6px_rgba(0,0,0,0.48)] flex items-center justify-center gap-2 text-white"
+            >
+              <span
+                aria-hidden="true"
+                className="w-1.5 h-1.5 rounded-full bg-[#162033] ring-1 ring-sky-400/45 shadow-[inset_0_0.5px_1px_rgba(125,211,252,0.55)] shrink-0"
+              />
+              <span className="font-mono tabular-nums font-semibold text-[10.5px] tracking-tight text-white/95 leading-none">
+                {clockLabel}
+              </span>
+            </div>
             <div className="flex items-center gap-2">
               <span className="font-mono tabular-nums opacity-85">92%</span>
               <button
@@ -483,37 +477,73 @@ export const SmartphoneOsModal: React.FC<SmartphoneOsModalProps> = ({
                       </button>
                     )}
                   </div>
+                ) : bannerAlert ? (
+                  <div className="px-2 mb-4">
+                    <button
+                      type="button"
+                      data-smartphone-dynamic-banner={bannerAlert.kind}
+                      onClick={() => openInPhone(bannerAlert.targetApp)}
+                      className={`group w-full rounded-2xl border px-3.5 py-3.5 flex items-center justify-between gap-2.5 text-left cursor-pointer transition-all active:scale-[0.99] shadow-[0_10px_24px_rgba(0,0,0,0.22)] ${
+                        bannerAlert.kind === 'letter'
+                          ? 'bg-amber-500/14 hover:bg-amber-500/20 border-amber-300/30'
+                          : bannerAlert.kind === 'mission'
+                            ? 'bg-violet-500/14 hover:bg-violet-500/20 border-violet-300/30'
+                            : 'bg-cyan-500/14 hover:bg-cyan-500/20 border-cyan-300/30'
+                      }`}
+                    >
+                      <div className="flex items-center gap-3 min-w-0 flex-1">
+                        <span
+                          className={`w-9 h-9 rounded-xl bg-gradient-to-br shadow-sm flex items-center justify-center shrink-0 ${
+                            bannerAlert.kind === 'letter'
+                              ? 'from-amber-400 to-orange-500'
+                              : bannerAlert.kind === 'mission'
+                                ? 'from-fuchsia-500 to-purple-600'
+                                : 'from-cyan-400 to-teal-500'
+                          }`}
+                        >
+                          {bannerAlert.kind === 'letter' ? (
+                            <Mail className="w-4.5 h-4.5 text-white stroke-[2.2]" aria-hidden="true" />
+                          ) : bannerAlert.kind === 'mission' ? (
+                            <ClipboardList className="w-4.5 h-4.5 text-white stroke-[2.2]" aria-hidden="true" />
+                          ) : (
+                            <Newspaper className="w-4.5 h-4.5 text-white stroke-[2.2]" aria-hidden="true" />
+                          )}
+                        </span>
+                        <div className="min-w-0 flex-1">
+                          <div className="text-[13px] font-semibold text-white leading-snug truncate">
+                            {bannerAlert.headline}
+                          </div>
+                          <div className="text-[11px] text-white/65 leading-tight truncate mt-0.5">
+                            {bannerAlert.subtitle}
+                          </div>
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-1 shrink-0">
+                        <span
+                          className={`text-[10px] font-semibold uppercase tracking-wide ${
+                            bannerAlert.kind === 'letter'
+                              ? 'text-amber-200'
+                              : bannerAlert.kind === 'mission'
+                                ? 'text-violet-200'
+                                : 'text-cyan-200'
+                          }`}
+                        >
+                          {bannerAlert.badgeLabel}
+                        </span>
+                        <ChevronRight
+                          className="w-3.5 h-3.5 text-white/60 group-hover:translate-x-0.5 transition-transform"
+                          aria-hidden="true"
+                        />
+                      </div>
+                    </button>
+                  </div>
                 ) : (
-                  <div className="grid grid-cols-2 gap-2.5 mb-3.5">
-                  {/* Widget 1: CoinGecko Rotating Price Alert */}
-                  <RotatingCoinGeckoPriceAlertCard />
-
-                  {/* Widget 2: City News (City Feed / Letters pulse — no open balances on home) */}
-                  <button
-                    type="button"
-                    data-smartphone-city-news-card="true"
-                    onClick={() => openInPhone(cityNews.targetApp)}
-                    className="group rounded-2xl bg-white/95 hover:bg-white text-slate-900 overflow-hidden shadow-[0_8px_22px_rgba(0,0,0,0.22)] text-left flex flex-col cursor-pointer transition-transform active:scale-[0.98]"
-                  >
-                    <div className="px-2.5 py-1.5 bg-gradient-to-r from-cyan-500 to-teal-500 text-white text-[10px] font-semibold flex items-center justify-between gap-1">
-                      <span className="flex items-center gap-1 truncate">
-                        <Newspaper className="w-3 h-3 shrink-0" />
-                        <span>City News</span>
-                      </span>
-                      <span className="text-[9px] font-semibold opacity-90 shrink-0">
-                        {cityNews.badgeLabel}
-                      </span>
-                    </div>
-                    <div className="p-2.5 flex-1 flex flex-col justify-between min-h-[72px]">
-                      <div className="text-[11px] font-semibold text-slate-900 leading-snug line-clamp-2">
-                        {cityNews.headline}
-                      </div>
-                      <div className="text-[9.5px] text-slate-500 mt-1 truncate">
-                        {cityNews.subtitle}
-                      </div>
-                    </div>
-                  </button>
-                </div>
+                  <div className="px-2 mb-4">
+                    <RotatingCoinGeckoPriceAlertCard
+                      variant="banner"
+                      onOpenDex={() => openInPhone('token_check')}
+                    />
+                  </div>
                 )}
 
                 {/* 4-Column Squircle App Icon Grid */}
@@ -597,18 +627,26 @@ export const SmartphoneOsModal: React.FC<SmartphoneOsModalProps> = ({
                     <button
                       type="button"
                       data-smartphone-dock="messages"
-                      onClick={() => openInPhone('messages')}
+                      onClick={() =>
+                        openInPhone(
+                          unreadMessagesCount === 0 && unreadLettersCount > 0
+                            ? 'letters'
+                            : 'messages',
+                        )
+                      }
                       className="group flex flex-col items-center gap-1 cursor-pointer"
                     >
                       <span className="relative w-11 h-11 rounded-[13px] bg-gradient-to-br from-sky-400 to-blue-500 shadow-md flex items-center justify-center transition-transform group-hover:scale-105 group-active:scale-95">
                         <MessageCircle className="w-5 h-5 text-white stroke-[2]" />
-                        {unreadMessagesCount > 0 && (
+                        {unreadMessagesCount + unreadLettersCount > 0 && (
                           <span className="absolute -top-1 -right-1 min-w-[16px] h-4 px-1 rounded-full bg-rose-500 text-white text-[9px] font-bold flex items-center justify-center border border-white/70">
-                            {unreadMessagesCount > 9 ? '9+' : unreadMessagesCount}
+                            {unreadMessagesCount + unreadLettersCount > 9
+                              ? '9+'
+                              : unreadMessagesCount + unreadLettersCount}
                           </span>
                         )}
                       </span>
-                      <span className="text-[9.5px] font-medium text-white/90">Private</span>
+                      <span className="text-[9.5px] font-medium text-white/90">Inbox</span>
                     </button>
 
                     <button

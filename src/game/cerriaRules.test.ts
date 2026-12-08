@@ -73,6 +73,8 @@ import {
   stepPlazaTrafficSignalState,
   stepCityTramTrafficSpeedAndDistance,
   shouldPedestrianYieldForTramOrSignal,
+  sampleNavPathCrosswalkProbe,
+  stepNpcOutOfCurbGutterToSidewalk,
   CITY_VIEW_OVERVIEW_DEFAULTS,
   CITY_VIEW_DISTRICTS,
   getCityViewDistrictById,
@@ -289,6 +291,7 @@ import {
   isPointOnZebraCrosswalk,
   isPointOnAsphaltRoadOrZebraCross,
   isPointOnOuterTramSidewalk,
+  evaluateOuterTramSidewalkSdf,
   isPointOnInnerTramSidewalk,
   getBaseProceduralGroundElevation,
 } from './cerriaPlanetCurvature';
@@ -6940,6 +6943,11 @@ test('Mapped Traffic Signal Poles & Road Signage clear roadways, crosswalks, sta
     'No-parking clutter should be removed when traffic cars are absent',
   );
   assert.equal(
+    CITY_TRAFFIC_SIGN_SPECS.some((s) => s.kind === 'one_way'),
+    false,
+    'Upright one_way signs should be removed since road one-way markings already exist',
+  );
+  assert.equal(
     CITY_TRAFFIC_SIGN_SPECS.filter((s) => s.kind === 'halte_stop').length,
     4,
     'Expected exactly 1 halte_stop sign per Halte station',
@@ -6978,26 +6986,28 @@ test('Mapped Traffic Signal Poles & Road Signage clear roadways, crosswalks, sta
     );
     // Zero signs blocking Central Plaza lower staircase landing & crosswalk entrance
     const blocksPlazaStairLanding =
-      sign.x >= -76.9 && sign.x <= -73.85 && Math.abs(sign.z) < 12.5;
+      sign.x >= -78.83 && sign.x <= -73.85 && Math.abs(sign.z) < 12.5;
     assert.equal(
       blocksPlazaStairLanding,
       false,
       `Traffic sign ${sign.id} must not obstruct Central Plaza stair landing`,
     );
-    // All sidewalk signs must stay inside the curb/furnishing strip (<= 0.65m off asphalt)
-    const onPlazaSidewalk = sign.x >= -76.65 && sign.x <= -73.85 && Math.abs(sign.z) <= 38.2;
-    if (
-      onPlazaSidewalk ||
-      isPointOnOuterTramSidewalk(sign.x, sign.z) ||
-      isPointOnInnerTramSidewalk(sign.x, sign.z)
-    ) {
-      assert.ok(
-        roadSdf <= 0.65,
-        `Sidewalk sign ${sign.id} (${sign.x}, ${sign.z}) must sit on curb strip <= 0.65m off road (got ${roadSdf.toFixed(2)}m)`,
-      );
-    }
-    // Twin-blade wayfinding posts must run parallel to their sidewalk curb so blades never protrude across pedestrians
+    const onPlazaSidewalk = sign.x >= -78.83 && sign.x <= -73.85 && Math.abs(sign.z) <= 38.2;
     if (sign.kind === 'street_wayfinding') {
+      // Twin-blade directional wayfinding posts stand cleanly on the inner sidewalk edge
+      if (onPlazaSidewalk) {
+        assert.ok(
+          sign.x >= -78.30 && sign.x <= -77.45,
+          `Plaza wayfinding sign ${sign.id} (${sign.x}, ${sign.z}) must sit along inner Plaza sidewalk edge`,
+        );
+      } else {
+        const outerSw = evaluateOuterTramSidewalkSdf(sign.x, sign.z);
+        assert.ok(
+          outerSw >= -0.75 && outerSw <= -0.25,
+          `Wayfinding sign ${sign.id} (${sign.x}, ${sign.z}) must sit on inner sidewalk edge (outerSw=${outerSw.toFixed(2)}m)`,
+        );
+      }
+      // Twin-blade wayfinding posts must run parallel to their sidewalk edge so blades never protrude across pedestrians
       if (Math.abs(sign.x) > 70.0) {
         assert.ok(
           Math.abs(Math.cos(sign.rotY)) < 0.05,
@@ -7009,6 +7019,16 @@ test('Mapped Traffic Signal Poles & Road Signage clear roadways, crosswalks, sta
           `E-W wayfinding sign ${sign.id} blade must align along X curb (rotY=${sign.rotY})`,
         );
       }
+    } else if (
+      onPlazaSidewalk ||
+      isPointOnOuterTramSidewalk(sign.x, sign.z) ||
+      isPointOnInnerTramSidewalk(sign.x, sign.z)
+    ) {
+      // Regulatory sidewalk signs stay inside the outer curb/furnishing strip (<= 0.65m off asphalt)
+      assert.ok(
+        roadSdf <= 0.65,
+        `Sidewalk sign ${sign.id} (${sign.x}, ${sign.z}) must sit on curb strip <= 0.65m off road (got ${roadSdf.toFixed(2)}m)`,
+      );
     }
     for (const pole of CITY_TRAFFIC_SIGNAL_POLE_SPECS) {
       const dPole = Math.hypot(sign.x - pole.x, sign.z - pole.z);
@@ -7188,6 +7208,179 @@ test('Active Plaza & East Harbor Traffic Signal Cycles + Stop Bars + Pedestrian 
     }),
     false,
   );
+});
+
+test('NPC Crosswalk Sidewalk Waiting: multi-node lookahead, curb-gutter step-back & zero car-lane waiting', () => {
+  const sample0 = evaluateCityTramConsistState(0);
+  const clearTramState = sample0;
+  const westGreen = createInitialPlazaTrafficSignalState('tram_green', 1.0);
+
+  // 1. Mid-car-lane pedestrian under tram_green with distant tram MUST finish clearing the roadway
+  assert.equal(
+    shouldPedestrianYieldForTramOrSignal({
+      x: -70.0,
+      z: -8.6,
+      probeX: -67.5,
+      probeZ: -8.6,
+      tramState: clearTramState,
+      signalState: westGreen,
+    }),
+    false,
+  );
+
+  // 2. Multi-waypoint A* lookahead catches sidewalk corner -> crosswalk turn BEFORE stepping off the curb
+  const curbTurnProbe = sampleNavPathCrosswalkProbe({
+    x: -75.25,
+    z: -9.8,
+    yaw: -Math.PI / 2,
+    navPath: [
+      { x: -75.25, z: -8.25 },
+      { x: -61.75, z: -8.25 },
+    ],
+    navWaypointIndex: 0,
+    maxLookaheadM: 2.6,
+  });
+  assert.ok(
+    evaluateRoadNetworkSdf(curbTurnProbe.probeX, curbTurnProbe.probeZ) <= 0.75,
+    'Lookahead around sidewalk corner should detect upcoming crosswalk',
+  );
+  assert.equal(
+    shouldPedestrianYieldForTramOrSignal({
+      x: -75.25,
+      z: -9.8,
+      probeX: curbTurnProbe.probeX,
+      probeZ: curbTurnProbe.probeZ,
+      tramState: clearTramState,
+      signalState: westGreen,
+    }),
+    true,
+  );
+
+  // 3. Edge-caught pedestrian on asphalt curb gutter steps smoothly back onto the sidewalk (roadSdf >= 0.57)
+  let gx = -73.7;
+  let gz = -8.6;
+  let gyaw = 0;
+  for (let i = 0; i < 20; i++) {
+    const back = stepNpcOutOfCurbGutterToSidewalk({ x: gx, z: gz, yaw: gyaw, dt: 0.05 });
+    gx = back.x;
+    gz = back.z;
+    gyaw = back.yaw;
+    if (!back.steppedBack) break;
+  }
+  assert.ok(
+    evaluateRoadNetworkSdf(gx, gz) >= 0.55,
+    `Expected edge-caught waiter stepped back onto sidewalk, got roadSdf=${evaluateRoadNetworkSdf(gx, gz)}`,
+  );
+
+  // 4. End-to-end Plaza North crossing simulation: Nadia crossing West Plaza -> Oasis under live red/green signal
+  const { pedestrianGrid } = buildArenaNavGrids({
+    staticStructures: [],
+    trees: [],
+    activeMapProps: [],
+  });
+  const nadiaPreset = CITY_AMBIENT_NPC_PRESETS.find((p) => p.id === 'city_plaza_nadia')!;
+  const crossPreset = {
+    ...nadiaPreset,
+    waypoints: [
+      { x: -81.23, z: -24.85, yaw: 0, label: 'START' },
+      { x: -44.2, z: -2.0, yaw: 0, label: 'OASIS' },
+    ],
+  };
+  let nx = -78.0;
+  let nz = -16.0;
+  let nyaw = 0;
+  let wpIdx = 1;
+  let pauseTimer = 0;
+  let navPath: Array<{ x: number; z: number }> = [];
+  let navWpIdx = 0;
+  let goalKey = '';
+  let stuckTimer = 0;
+  let lastPX = nx;
+  let lastPZ = nz;
+  let liveSignal = createInitialPlazaTrafficSignalState('tram_green', 2.0);
+  let yieldCount = 0;
+  let reachedOasis = false;
+
+  for (let step = 0; step < 500; step++) {
+    const dt = 0.05;
+    const inWaiterBox =
+      nx >= -76.5 && nx <= -59.5 && Math.abs(nz - PLAZA_TRAFFIC_SIGNAL_SPEC.northCrosswalkZ) <= 3.8;
+    const inCrosswalk =
+      inWaiterBox &&
+      nx >= PLAZA_TRAFFIC_SIGNAL_SPEC.crosswalkMinX &&
+      nx <= PLAZA_TRAFFIC_SIGNAL_SPEC.crosswalkMaxX;
+    liveSignal = stepPlazaTrafficSignalState(liveSignal, dt, {
+      hasWaitingPedestrian: inWaiterBox,
+      hasPedestrianInsideCrosswalk: inCrosswalk,
+      tramState: clearTramState,
+    });
+    const probe = sampleNavPathCrosswalkProbe({
+      x: nx,
+      z: nz,
+      yaw: nyaw,
+      navPath,
+      navWaypointIndex: navWpIdx,
+      maxLookaheadM: 2.6,
+    });
+    const yieldNow = shouldPedestrianYieldForTramOrSignal({
+      x: nx,
+      z: nz,
+      probeX: probe.probeX,
+      probeZ: probe.probeZ,
+      tramState: clearTramState,
+      signalState: liveSignal,
+    });
+    if (yieldNow) {
+      yieldCount++;
+      assert.ok(
+        evaluateRoadNetworkSdf(nx, nz) >= 0.40,
+        `Yielding pedestrian must wait on sidewalk, got roadSdf=${evaluateRoadNetworkSdf(nx, nz)} at (${nx.toFixed(2)}, ${nz.toFixed(2)})`,
+      );
+    }
+    const res = stepCityAmbientNpcSchedule({
+      preset: crossPreset,
+      x: nx,
+      z: nz,
+      yaw: nyaw,
+      waypointIdx: wpIdx,
+      pauseTimer,
+      elapsedSec: step * dt,
+      dt,
+      navGrid: pedestrianGrid,
+      navPath,
+      navWaypointIndex: navWpIdx,
+      navPathGoalKey: goalKey,
+      stuckTimer,
+      lastProgressX: lastPX,
+      lastProgressZ: lastPZ,
+      yieldForHazard: yieldNow,
+      canReplan: true,
+    });
+    if (yieldNow) {
+      const back = stepNpcOutOfCurbGutterToSidewalk({ x: res.x, z: res.z, yaw: res.yaw, dt });
+      nx = back.x;
+      nz = back.z;
+      nyaw = back.yaw;
+    } else {
+      nx = res.x;
+      nz = res.z;
+      nyaw = res.yaw;
+    }
+    wpIdx = res.waypointIdx;
+    pauseTimer = res.pauseTimer;
+    navPath = res.navPath;
+    navWpIdx = res.navWaypointIndex;
+    goalKey = res.navPathGoalKey;
+    stuckTimer = res.stuckTimer;
+    lastPX = res.lastProgressX;
+    lastPZ = res.lastProgressZ;
+    if (Math.hypot(nx - -44.2, nz - -2.0) < 2.0) {
+      reachedOasis = true;
+      break;
+    }
+  }
+  assert.ok(yieldCount > 5, 'Expected pedestrian to wait briefly at red crosswalk before green');
+  assert.equal(reachedOasis, true, 'Expected pedestrian to cross safely to Oasis once light turns walk');
 });
 
 test('City View Overview & 8 District Group Spotlights: hash routing, orbital clamps, 3D picking & fly interpolation', () => {
@@ -7853,6 +8046,96 @@ test('public/assets/city-tram-lrv.glb is drawcall-safe (<= 6 primitives), pantog
   assert.ok(totalPrimitives >= 2 && totalPrimitives <= 6, `Expected <= 6 drawcalls total for 2-car LRV tram, got ${totalPrimitives}`);
   assert.ok((gltf.images ?? []).length >= 2, 'Should pack PBR BaseColor + ORM/Emissive atlas textures');
 });
+
+test('City Tram disables throttled shadow-map casts and renders 60fps sun-projected capsule ground contact shadows', async () => {
+  const THREE = await import('three');
+  const { createProceduralCityTramConsist } = await import('./cerriaShadersAndAssets');
+
+  const scene = new THREE.Scene();
+  const windUniforms = {
+    uTime: { value: 0 },
+    uWindPhase: { value: 0 },
+    uWindDirection: { value: new THREE.Vector2(1, 0) },
+    uWindStrength: { value: 0 },
+    uWindGust: { value: 0 },
+    uLightDirection: { value: new THREE.Vector3(0.55, 0.78, 0.28).normalize() },
+    uLightColor: { value: new THREE.Color('#fff2c8') },
+    uShadowColor: { value: new THREE.Color('#4e6752') },
+  };
+
+  const tram = createProceduralCityTramConsist(scene, windUniforms, false);
+  try {
+    const bellows = tram.jointGroup.getObjectByName('CityTramContinuousRubberBellows') as THREE.Mesh;
+    assert.ok(bellows, 'Expected continuous bellows mesh');
+    assert.equal(bellows.castShadow, false, 'Dynamic 45-ring bellows must not cast real-time shadow-map shadows');
+
+    const c1Shadow = tram.car1Group.getObjectByName('CityTramCar1_GroundShadow') as THREE.Mesh;
+    const c2Shadow = tram.car2Group.getObjectByName('CityTramCar2_GroundShadow') as THREE.Mesh;
+    const jShadow = tram.jointGroup.getObjectByName('CityTramJoint_GroundShadow') as THREE.Mesh;
+    const c1Ao = tram.car1Group.getObjectByName('CityTramCar1_GroundShadowAO') as THREE.Mesh;
+    const c2Ao = tram.car2Group.getObjectByName('CityTramCar2_GroundShadowAO') as THREE.Mesh;
+    const jAo = tram.jointGroup.getObjectByName('CityTramJoint_GroundShadowAO') as THREE.Mesh;
+    assert.ok(c1Shadow && c2Shadow && jShadow, 'Expected sun-projected ground shadows under both cars & joint');
+    assert.ok(c1Ao && c2Ao && jAo, 'Expected anchored underbody AO contact shadows under both cars & joint');
+    for (const s of [c1Shadow, c2Shadow, jShadow, c1Ao, c2Ao, jAo]) {
+      assert.equal(s.castShadow, false);
+      assert.equal(s.receiveShadow, false);
+    }
+
+    scene.userData.weatherEnvState = { nightFactor01: 0 };
+    const turnState = tram.update(85, 0.016, 0, 0, 0);
+    const dayOffsetMag = Math.hypot(c1Shadow.position.x, c1Shadow.position.z);
+    assert.ok(dayOffsetMag > 1.0, `Daytime tram cast shadow (${dayOffsetMag.toFixed(2)}m) should project visibly past roof edge`);
+    const dayMatOpacity = (c1Shadow.material as THREE.MeshBasicMaterial).opacity;
+
+    // Elastic bellows endpoints must remain flush & aligned with Car 2 front portal & Car 1 rear portal on sharp turns
+    const posAttr = bellows.geometry.getAttribute('position') as THREE.BufferAttribute;
+    const rings = 73;
+    const profVerts = posAttr.count / rings;
+    assert.equal(rings, 73);
+    assert.ok(Number.isInteger(profVerts) && profVerts >= 30);
+
+    tram.rootGroup.updateMatrixWorld(true);
+    const invCar2 = tram.car2Group.matrixWorld.clone().invert();
+    const invCar1 = tram.car1Group.matrixWorld.clone().invert();
+    const toWorld = new THREE.Vector3();
+
+    let minSpanSq = Infinity;
+    let maxSpanSq = 0;
+    for (let p = 0; p < profVerts; p++) {
+      const i0 = p;
+      const iEnd = (rings - 1) * profVerts + p;
+      const w0 = toWorld.set(posAttr.getX(i0), posAttr.getY(i0), posAttr.getZ(i0)).applyMatrix4(tram.jointGroup.matrixWorld).clone();
+      const w1 = toWorld.set(posAttr.getX(iEnd), posAttr.getY(iEnd), posAttr.getZ(iEnd)).applyMatrix4(tram.jointGroup.matrixWorld).clone();
+      const distSq = w0.distanceToSquared(w1);
+      minSpanSq = Math.min(minSpanSq, distSq);
+      maxSpanSq = Math.max(maxSpanSq, distSq);
+
+      const c2Local = w0.clone().applyMatrix4(invCar2);
+      const c1Local = w1.clone().applyMatrix4(invCar1);
+      assert.ok(
+        c2Local.x >= 4.70 && c2Local.x <= 5.24 && Math.abs(c2Local.z) <= 2.0,
+        `Car 2 bellows collar must lock flush inside rear shell during turn (${turnState.joint.articulationAngle.toFixed(2)} rad), got x=${c2Local.x.toFixed(2)}, z=${c2Local.z.toFixed(2)}`,
+      );
+      assert.ok(
+        c1Local.x <= -4.70 && c1Local.x >= -5.24 && Math.abs(c1Local.z) <= 2.0,
+        `Car 1 bellows collar must lock flush inside front shell during turn (${turnState.joint.articulationAngle.toFixed(2)} rad), got x=${c1Local.x.toFixed(2)}, z=${c1Local.z.toFixed(2)}`,
+      );
+    }
+    assert.ok(Math.sqrt(maxSpanSq) > 3.0, 'Outer corner of elastic bellows should stretch around turn');
+    assert.ok(Math.sqrt(minSpanSq) < 1.2, 'Inner corner of elastic bellows should compress cleanly around turn');
+
+    scene.userData.weatherEnvState = { nightFactor01: 1 };
+    tram.update(45, 0.016, 0, 0, 0);
+    const nightOffsetMag = Math.hypot(c1Shadow.position.x, c1Shadow.position.z);
+    const nightMatOpacity = (c1Shadow.material as THREE.MeshBasicMaterial).opacity;
+    assert.ok(nightOffsetMag < dayOffsetMag * 0.25, 'Nighttime tram shadow shift should settle directly beneath underbody');
+    assert.ok(nightMatOpacity < dayMatOpacity, 'Nighttime tram cast shadow should soften gracefully');
+  } finally {
+    tram.dispose();
+  }
+});
+
 
 
 

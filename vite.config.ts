@@ -75,7 +75,10 @@ function privyUnusedOptionalPeerStubPlugin(options: { stubInactivePrivyInDev: bo
     stubs['@privy-io/react-auth'] = [
       'export function PrivyProvider({ children }) { return children ?? null; }',
       'export function usePrivy() {',
-      '  return { ready: false, authenticated: false, user: null, logout: async () => {} };',
+      '  return { ready: false, authenticated: false, user: null, logout: async () => {}, linkPasskey: async () => {} };',
+      '}',
+      'export function useMfaEnrollment() {',
+      '  return { showMfaEnrollmentModal: () => {} };',
       '}',
       'export function useLoginWithOAuth() {',
       '  return { initOAuth: async () => {}, loading: false, state: { status: "initial" } };',
@@ -456,13 +459,13 @@ function cerriaApiDevPlugin(): Plugin {
   };
 }
 
-export default defineConfig(({ command, mode }) => {
+export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), '');
   propagateServerEnv(env);
   const hasValidPrivyAppId = isValidPrivyAppId(
     env.VITE_PRIVY_APP_ID || process.env.VITE_PRIVY_APP_ID,
   );
-  const stubInactivePrivyInDev = command === 'serve' && !hasValidPrivyAppId;
+  const stubInactivePrivyInDev = !hasValidPrivyAppId;
 
   return {
     plugins: [

@@ -320,9 +320,17 @@ export function buildResidenceCalibrationMinigameSession(params: {
   spotLabel: string;
   districtLabel: string;
   taskKind: ResidenceTaskKind;
+  employerName?: string;
   nowMs?: number;
 }): ResidenceCalibrationMinigameConfig {
-  const { spotId, spotLabel, districtLabel, taskKind, nowMs = Date.now() } = params;
+  const {
+    spotId,
+    spotLabel,
+    districtLabel,
+    taskKind,
+    employerName = 'Hana',
+    nowMs = Date.now(),
+  } = params;
   const seed = deterministicSeedFromText(`${spotId}:${taskKind}:${nowMs}`);
 
   const baseA = 34 + (seed % 16);
@@ -361,9 +369,9 @@ export function buildResidenceCalibrationMinigameSession(params: {
     kind: 'residence_calibration',
     jobKind: 'residence_inspector',
     spotId,
-    title: 'Home Utility Panel Calibration',
+    title: 'Building Meter & Plot Kiosk Calibration',
     subtitle: `${spotLabel} · ${districtLabel}`,
-    employerName: 'Hana',
+    employerName,
     isSpotTask: true,
     maxAttempts: MAX_JOB_MINIGAME_ATTEMPTS,
     channels: [

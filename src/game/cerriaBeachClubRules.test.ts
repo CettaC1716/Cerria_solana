@@ -100,8 +100,13 @@ test('BEACH_CLUB_MASTERPLAN seamlessly joins Kai Beach (+46.2) and East Outer Si
   assert.ok(bar.padRadiusM >= 6.4, 'Cocktail Bar podium must be enlarged');
   assert.ok(vipBarStair.maxZ < bar.cz - bar.padRadiusM - 0.5, 'stair_vip_bar_s must sit North (-Z) of Cocktail Bar podium');
 
-  // 8 interactive Cocktail Bar stools stand on the +0.68m terrazzo podium facing inward toward the bar counter
-  assert.equal(BEACH_CLUB_COCKTAIL_BAR_SEAT_SPOTS.length, 8);
+  // 7 interactive Cocktail Bar stools stand pulled back on the +0.68m terrazzo podium facing inward toward the bar counter
+  assert.equal(BEACH_CLUB_COCKTAIL_BAR_SEAT_SPOTS.length, 7);
+  const marbleOuterLipM = bar.uRadiusM + 0.56;
+  assert.ok(
+    bar.stoolRadiusM - marbleOuterLipM >= 0.9,
+    `Cocktail Bar stools (${bar.stoolRadiusM}m) must sit >= 0.90m outside marble lip (${marbleOuterLipM}m) so legs do not clip`,
+  );
   for (const spot of BEACH_CLUB_COCKTAIL_BAR_SEAT_SPOTS) {
     assert.ok(Math.abs(evaluateBeachClubElevation(spot.x, spot.z) - bar.padElevY) < 1e-6);
     assert.ok(Math.abs(evaluateBeachClubElevation(spot.standUpX, spot.standUpZ) - bar.padElevY) < 1e-6);
@@ -123,6 +128,7 @@ test('BEACH_CLUB_MASTERPLAN seamlessly joins Kai Beach (+46.2) and East Outer Si
     ['stair_vip_mid_n', 99.6],
     ['stair_mid_ocean_n', 112.0],
     ['stair_beach_n', 120.6],
+    ['stair_beach_jetty', 120.6],
     ['stair_beach_c', 120.6],
     ['stair_beach_cs', 120.8],
     ['stair_beach_s', 120.8],
@@ -131,9 +137,25 @@ test('BEACH_CLUB_MASTERPLAN seamlessly joins Kai Beach (+46.2) and East Outer Si
     assert.ok(sf, `Missing stair ${id}`);
     assert.ok(sf.maxX <= maxAllowedX + 1e-6, `${id} maxX=${sf.maxX} must stay inside upper terrace edge ${maxAllowedX}`);
   }
-  // North White Calacatta Marble Plaza is uniformly -0.56m across its full walkable deck (zero buried -0.96m shelf)
+  // North White Calacatta Marble Plaza, North Jetty Bridge, and Sunbed Peninsula share unified -0.56m elevation
   assert.ok(Math.abs(evaluateBeachClubElevation(110.0, -76.0) - -0.56) < 1e-6);
   assert.ok(Math.abs(evaluateBeachClubElevation(115.0, -76.0) - -0.56) < 1e-6);
+  assert.ok(Math.abs(evaluateBeachClubElevation(110.0, -47.5) - -0.56) < 1e-6);
+  assert.ok(Math.abs(evaluateBeachClubElevation(116.5, -47.5) - -0.56) < 1e-6);
+  assert.equal(BEACH_CLUB_MASTERPLAN.northJettyBridge.elevY, -0.56);
+  assert.equal(BEACH_CLUB_MASTERPLAN.sunbedPeninsula.elevY, -0.56);
+
+  // Enlarged VIP Cabanas fit comfortably with wide walkways on the -0.56m Sunbed Peninsula
+  for (let i = 0; i < BEACH_CLUB_MASTERPLAN.cabanas.length; i++) {
+    const cab = BEACH_CLUB_MASTERPLAN.cabanas[i];
+    assert.ok(cab.plinthHalfX >= 2.1, `${cab.id} plinthHalfX=${cab.plinthHalfX} must be enlarged`);
+    assert.ok(cab.plinthHalfZ >= 2.0, `${cab.id} plinthHalfZ=${cab.plinthHalfZ} must be enlarged`);
+    if (i > 0) {
+      const prev = BEACH_CLUB_MASTERPLAN.cabanas[i - 1];
+      const gapZ = cab.cz - cab.plinthHalfZ - (prev.cz + prev.plinthHalfZ);
+      assert.ok(gapZ >= 1.5, `Walkway between ${prev.id} and ${cab.id} (${gapZ.toFixed(2)}m) must be >= 1.5m`);
+    }
+  }
 });
 
 test('evaluateBeachClubPoolWaterSdf and evaluateBeachClubElevation enforce multi-tiered stepped contours, cascading pools, bridges & decks', () => {
@@ -164,7 +186,7 @@ test('evaluateBeachClubPoolWaterSdf and evaluateBeachClubElevation enforce multi
   assert.ok(cas1.waterY > cas2.waterY && cas2.waterY > cas3.waterY);
   assert.ok(evaluateBeachClubElevation(95.0, -92.0) > evaluateBeachClubElevation(95.0, -86.0));
   assert.ok(evaluateBeachClubElevation(95.0, -92.0) > evaluateBeachClubElevation(105.0, -95.2));
-  // Ground-level Promenade (+0.02m flush with roadside ground) steps up to VIP Mezzanine (+0.64m), then down to Sunbed Peninsula (-0.54m) > Ocean Terrace (-1.00m) > Beach Sand (-2.0m)
+  // Ground-level Promenade (+0.02m flush with roadside ground) steps up to VIP Mezzanine (+0.64m), then down to Sunbed Peninsula (-0.56m) > Ocean Terrace (-1.00m) > Beach Sand (-2.0m)
   const eProm = evaluateBeachClubElevation(87.5, 25.0);
   const eVip = evaluateBeachClubElevation(95.0, -30.0);
   const ePen = evaluateBeachClubElevation(106.0, -35.0);
@@ -172,11 +194,21 @@ test('evaluateBeachClubPoolWaterSdf and evaluateBeachClubElevation enforce multi
   const eSand = evaluateBeachClubElevation(126.0, 25.0);
   assert.ok(Math.abs(eProm - 0.02) < 1e-6, 'Promenade (+0.02m) must sit flush at roadside ground level');
   assert.ok(Math.abs(eVip - 0.64) < 1e-6, 'VIP Mezzanine must sit at +0.64m');
-  assert.ok(Math.abs(ePen - -0.54) < 1e-6, 'Box 1 Sunbed Peninsula must sit at -0.54m (lowered by 1.0m)');
+  assert.ok(Math.abs(ePen - -0.56) < 1e-6, 'Box 1 Sunbed Peninsula must sit at -0.56m unified with Marble Plaza & Jetty Bridge');
   assert.ok(Math.abs(eOceanEdge - -1.0) < 1e-6, 'Box 1 Seaward Terrace must sit at -1.00m');
   assert.ok(Math.abs(eSand - -2.0) < 1e-6, 'Box 2 Beach Sand must sit at -2.00m (lowered by 2.0m)');
   assert.ok(eVip > eProm && eVip > ePen && ePen > eOceanEdge && eOceanEdge > eSand);
   assert.equal(classifyBeachClubSurface(108.5, -35.0), 'wood');
+
+  // Solid Honed White Calacatta Marble pool East/North/West borders have full walkable floor & stone_road surface (zero sinking or gaps!)
+  assert.ok(Math.abs(evaluateBeachClubElevation(120.85, -31.5) - -0.92) < 1e-6);
+  assert.equal(classifyBeachClubSurface(120.85, -31.5), 'stone_road');
+  assert.ok(Math.abs(evaluateBeachClubElevation(116.0, -45.35) - -0.92) < 1e-6);
+  assert.equal(classifyBeachClubSurface(116.0, -45.35), 'stone_road');
+  assert.ok(Math.abs(evaluateBeachClubElevation(112.3, -31.5) - -0.92) < 1e-6);
+  assert.equal(classifyBeachClubSurface(112.3, -31.5), 'stone_road');
+  assert.ok(Math.abs(evaluateBeachClubElevation(121.0, 25.4) - -0.98) < 1e-6);
+  assert.equal(classifyBeachClubSurface(121.0, 25.4), 'stone_road');
 
   // 3. Elevated Crossing Bridge (+0.72m) spans over West pool cleanly (water SDF > 0)
   const br = BEACH_CLUB_MASTERPLAN.crossingBridge;
@@ -224,10 +256,44 @@ test('getBeachClubObstacles registers DJ Pavilion, Cocktail Bar, South Marble Bo
     'beach_club_dj_backwall',
     'beach_club_bar_counter',
     'beach_club_bar_backwall',
+    'beach_club_bar_col_n',
+    'beach_club_bar_col_s',
     'beach_club_south_marble_boundary_wall',
   ]) {
     assert.ok(byId.has(requiredId), `Missing expected collider ${requiredId}`);
   }
+
+  // Round counter geometry & open walkable bartender interior/entrance
+  const bar = BEACH_CLUB_MASTERPLAN.cocktailBar;
+  const barSegs = obstacles.filter((o) => o.id === 'beach_club_bar_counter' || o.id.startsWith('beach_club_bar_counter_seg_'));
+  assert.equal(barSegs.length, 12);
+  const bc = Math.cos(bar.rotY);
+  const bs = Math.sin(bar.rotY);
+  const toWorldBar = (lx: number, lz: number): [number, number] => [
+    bar.cx + lx * bc + lz * bs,
+    bar.cz - lx * bs + lz * bc,
+  ];
+  const pointHitsBarColliders = (wx: number, wz: number, r = 0.28): boolean =>
+    barSegs.concat(byId.get('beach_club_bar_backwall')!, byId.get('beach_club_bar_col_n')!, byId.get('beach_club_bar_col_s')!).some((st) => {
+      const dx = wx - st.x;
+      const dz = wz - st.z;
+      const c = Math.cos(st.rotY);
+      const s = Math.sin(st.rotY);
+      const lx = dx * c - dz * s;
+      const lz = dx * s + dz * c;
+      const cx = Math.max(-st.halfX, Math.min(st.halfX, lx));
+      const cz = Math.max(-st.halfZ, Math.min(st.halfZ, lz));
+      return Math.hypot(lx - cx, lz - cz) < r;
+    });
+  // Cut entrance doorway (lx=3.2, lz=-0.05) & center bartender floor (lx=0, lz=0.28 where box was removed) are walkable!
+  assert.equal(pointHitsBarColliders(...toWorldBar(3.2, -0.05)), false, 'Cut bartender entrance must be walkable');
+  assert.equal(pointHitsBarColliders(...toWorldBar(0, 0.28)), false, 'Center behind bar counter must be open');
+  // Stools sit cleanly outside counter collision
+  for (const spot of BEACH_CLUB_COCKTAIL_BAR_SEAT_SPOTS) {
+    assert.equal(pointHitsBarColliders(spot.x, spot.z, 0.25), false, `Barstool ${spot.id} must clear counter collider`);
+  }
+  // Curved bar counter arc itself blocks penetration
+  assert.equal(pointHitsBarColliders(...toWorldBar(0, bar.uRadiusM + bar.uCenterZM), 0.25), true);
 
   for (const cab of BEACH_CLUB_MASTERPLAN.cabanas) {
     assert.ok(byId.has(`${cab.id}_bed`), `Missing cabana bed collider for ${cab.id}`);
@@ -240,8 +306,10 @@ test('getBeachClubObstacles registers DJ Pavilion, Cocktail Bar, South Marble Bo
   }
   for (const wallId of [
     'beach_club_retaining_vip_south_mid',
+    'beach_club_retaining_north_ne',
     'beach_club_retaining_weir_n1',
     'beach_club_retaining_weir_n2',
+    'beach_club_retaining_weir_c',
     'beach_club_retaining_weir_s',
   ]) {
     const wall = byId.get(wallId);
@@ -351,13 +419,28 @@ test('zero Beach Club colliders overlap staircase footprints or block main stair
   assert.ok(vipWall.heightY < 0.64 && vipWall.heightY > -0.56);
   const midPlanter = byId.get('bc_planter_mid_w')!;
   assert.ok(midPlanter.heightY < 0.64 && midPlanter.heightY > -0.56);
+  for (const northCliffId of ['beach_club_retaining_north_ne', 'beach_club_retaining_weir_n1']) {
+    const cliff = byId.get(northCliffId)!;
+    assert.ok(cliff.heightY < -0.56 && cliff.heightY > -2.0, `Cliff ${northCliffId} heightY=${cliff.heightY}`);
+  }
   for (const weirId of [
-    'beach_club_retaining_weir_n1',
     'beach_club_retaining_weir_n2',
+    'beach_club_retaining_weir_c',
     'beach_club_retaining_weir_s',
   ]) {
     const weir = byId.get(weirId)!;
     assert.ok(weir.heightY < -1.0 && weir.heightY > -2.0, `Weir ${weirId} heightY=${weir.heightY}`);
+  }
+
+  // Every dry East cliff segment (not inside a beach stair) from z = -93.5 to +42.0 has a solid retaining wall collider
+  const retainingWalls = obstacles.filter((o) => o.isRetainingWall);
+  for (let testZ = -93.5; testZ <= 42.0; testZ += 0.5) {
+    const onBeachStair = BEACH_CLUB_MASTERPLAN.stairFlights.some(
+      (sf) => sf.id.startsWith('stair_beach_') && testZ >= sf.minZ && testZ <= sf.maxZ,
+    );
+    if (onBeachStair) continue;
+    const covered = retainingWalls.some((w) => testZ >= w.z - w.halfZ - 0.35 && testZ <= w.z + w.halfZ + 0.35);
+    assert.equal(covered, true, `East cliff at z=${testZ.toFixed(1)} must be covered by a retaining wall collider`);
   }
 
   // All festoon pole anchors sit on dry ground clear of pools, cabanas, and Cocktail Bar

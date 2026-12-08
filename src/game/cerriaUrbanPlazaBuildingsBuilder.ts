@@ -18,6 +18,7 @@ import {
   optimizeCentralPlazaBuildingGlb,
   type PlazaBuildingGlowUniforms,
 } from './cerriaCentralPlazaGlbOptimizer';
+import { makeCurvedBotanicalLeafGeo } from './cerriaLShapedCafeAssets';
 
 export type UrbanPlazaAddPartFn = (
   parent: THREE.Object3D,
@@ -66,6 +67,19 @@ export interface UrbanPlazaBuildingsContext {
   shrubCollectors: {
     matrices: THREE.Matrix4[];
     colors: THREE.Color[];
+  };
+  roseCollectors?: {
+    matrices: THREE.Matrix4[];
+    colors: THREE.Color[];
+  };
+  lavenderCollectors?: {
+    matrices: THREE.Matrix4[];
+    colors: THREE.Color[];
+  };
+  glasshousePotCollectors?: {
+    monsteraMatrices: THREE.Matrix4[];
+    fiddleMatrices: THREE.Matrix4[];
+    floralPotMatrices: THREE.Matrix4[];
   };
   plazaBuildingGlowUniforms?: PlazaBuildingGlowUniforms;
   /**
@@ -329,6 +343,176 @@ export function composeWorldCollectorMatrix(
     q,
     new THREE.Vector3(scale[0], scale[1], scale[2]),
   );
+}
+
+export interface GlbGlasshousePotSpot {
+  lx: number;
+  ly: number;
+  lz: number;
+  kind: 'monstera' | 'fiddle' | 'floral_rose' | 'floral_hydrangea' | 'floral_lavender';
+  potScale?: number;
+  yaw?: number;
+  colorIndex?: number;
+}
+
+export interface GlbTroughFloraRow {
+  x1: number;
+  z1: number;
+  x2: number;
+  z2: number;
+  soilY: number;
+  count: number;
+  speciesPattern?: ReadonlyArray<'rose' | 'hydrangea' | 'lavender'>;
+  scale?: number;
+}
+
+const GLASSHOUSE_ROSE_PALETTE = ['#f48fb1', '#e86f95', '#fbcfe8'];
+const GLASSHOUSE_HYDRANGEA_PALETTE = ['#9acbf8', '#c4b5fd', '#f5a4c6'];
+const GLASSHOUSE_LAVENDER_PALETTE = ['#8b5cf6', '#a78bfa', '#9f7aea'];
+
+function pushBloomCollectorAtWorld(
+  ctx: UrbanPlazaBuildingsContext,
+  species: 'rose' | 'hydrangea' | 'lavender',
+  mat4: THREE.Matrix4,
+  colorIdx: number,
+): void {
+  if (species === 'rose' && ctx.roseCollectors) {
+    ctx.roseCollectors.matrices.push(mat4);
+    ctx.roseCollectors.colors.push(
+      new THREE.Color(GLASSHOUSE_ROSE_PALETTE[colorIdx % GLASSHOUSE_ROSE_PALETTE.length]),
+    );
+    return;
+  }
+  if (species === 'lavender' && ctx.lavenderCollectors) {
+    ctx.lavenderCollectors.matrices.push(mat4);
+    ctx.lavenderCollectors.colors.push(
+      new THREE.Color(GLASSHOUSE_LAVENDER_PALETTE[colorIdx % GLASSHOUSE_LAVENDER_PALETTE.length]),
+    );
+    return;
+  }
+  ctx.shrubCollectors.matrices.push(mat4);
+  ctx.shrubCollectors.colors.push(
+    new THREE.Color(GLASSHOUSE_HYDRANGEA_PALETTE[colorIdx % GLASSHOUSE_HYDRANGEA_PALETTE.length]),
+  );
+}
+
+/**
+ * Places a dynamic wind-swayed Glasshouse Cafe botanical specimen (potted Monstera,
+ * Fiddle-Leaf Fig on oak stand, or low ceramic stoneware floral pot) grounded strictly
+ * at `MOUNT_Y + spot.ly * glbScale` inside the building's GLB coordinate frame.
+ */
+export function addGlbGlasshousePotSpots(
+  ctx: UrbanPlazaBuildingsContext,
+  originX: number,
+  originZ: number,
+  groupYaw: number,
+  glbScale: number,
+  mountY: number,
+  spots: readonly GlbGlasshousePotSpot[],
+): void {
+  for (let i = 0; i < spots.length; i++) {
+    const spot = spots[i];
+    const worldBaseY = mountY + spot.ly * glbScale;
+    const potYaw = spot.yaw ?? ((i * 1.37) % (Math.PI * 2));
+    if (spot.kind === 'monstera' || spot.kind === 'fiddle') {
+      const potSc = spot.potScale ?? 1.24;
+      const mat4 = composeWorldCollectorMatrix(
+        originX,
+        originZ,
+        groupYaw,
+        spot.lx * glbScale,
+        worldBaseY,
+        spot.lz * glbScale,
+        potYaw,
+        [potSc, potSc, potSc],
+      );
+      if (spot.kind === 'monstera') {
+        ctx.glasshousePotCollectors?.monsteraMatrices.push(mat4);
+      } else {
+        ctx.glasshousePotCollectors?.fiddleMatrices.push(mat4);
+      }
+      continue;
+    }
+
+    const potSc = spot.potScale ?? 1.20;
+    const potMat4 = composeWorldCollectorMatrix(
+      originX,
+      originZ,
+      groupYaw,
+      spot.lx * glbScale,
+      worldBaseY,
+      spot.lz * glbScale,
+      potYaw,
+      [potSc, potSc, potSc],
+    );
+    ctx.glasshousePotCollectors?.floralPotMatrices.push(potMat4);
+
+    // Seat flowering bush flush inside pot dark soil (`y = 0.315 * potScale`)
+    const bushSc = potSc * 0.44;
+    const bloomMat4 = composeWorldCollectorMatrix(
+      originX,
+      originZ,
+      groupYaw,
+      spot.lx * glbScale,
+      worldBaseY + 0.305 * potSc,
+      spot.lz * glbScale,
+      potYaw + 0.4,
+      [bushSc, bushSc * 0.92, bushSc],
+    );
+    const species =
+      spot.kind === 'floral_rose'
+        ? 'rose'
+        : spot.kind === 'floral_lavender'
+          ? 'lavender'
+          : 'hydrangea';
+    pushBloomCollectorAtWorld(ctx, species, bloomMat4, spot.colorIndex ?? i);
+  }
+}
+
+/**
+ * Populates a GLB planter trough or window box with dynamic wind-swayed Glasshouse
+ * Roses, Hydrangeas & Lavender seated flush inside `soilY` (no floating spheres).
+ */
+export function addGlbTroughFloraRows(
+  ctx: UrbanPlazaBuildingsContext,
+  originX: number,
+  originZ: number,
+  groupYaw: number,
+  glbScale: number,
+  mountY: number,
+  rows: readonly GlbTroughFloraRow[],
+): void {
+  const defaultPattern: ReadonlyArray<'rose' | 'hydrangea' | 'lavender'> = [
+    'rose',
+    'lavender',
+    'hydrangea',
+  ];
+  let seedIdx = 0;
+  for (const row of rows) {
+    const count = Math.max(1, row.count);
+    const pattern = row.speciesPattern ?? defaultPattern;
+    const baseSc = row.scale ?? 0.44;
+    // Sink slightly (1.8cm local) into soil top so root cards always bury cleanly into dirt
+    const worldSoilY = mountY + (row.soilY - 0.018) * glbScale;
+    for (let i = 0; i < count; i++) {
+      const f = count === 1 ? 0.5 : i / (count - 1);
+      const lx = row.x1 + (row.x2 - row.x1) * f;
+      const lz = row.z1 + (row.z2 - row.z1) * f;
+      const sc = baseSc * (0.94 + (seedIdx % 3) * 0.05);
+      const mat4 = composeWorldCollectorMatrix(
+        originX,
+        originZ,
+        groupYaw,
+        lx * glbScale,
+        worldSoilY,
+        lz * glbScale,
+        seedIdx * 1.17,
+        [sc, sc * 0.90, sc],
+      );
+      pushBloomCollectorAtWorld(ctx, pattern[seedIdx % pattern.length], mat4, seedIdx);
+      seedIdx++;
+    }
+  }
 }
 
 /**
@@ -1071,45 +1255,77 @@ export function buildUrnBoxwoodPlanter(
   pos: [number, number, number],
   scale = 1.0,
   style: 'sphere' | 'cone' = 'sphere',
-  potColorHex = '#b86242',
+  potColorHex = '#ebe3d5',
 ): void {
   const grp = new THREE.Group();
   grp.position.set(pos[0], pos[1], pos[2]);
   grp.scale.setScalar(scale);
   parent.add(grp);
 
-  // Tapered terracotta planter pot with molded collar rim & soil mound
+  const effectivePotHex = potColorHex === '#b86242' ? '#ebe3d5' : potColorHex;
+  const recvShadow = !ctx.isSoftwareGl;
+
+  // Rounded 4-legged cross-braced wooden plant stand matching Glasshouse Cafe
+  for (const [lx, lz] of [
+    [-0.17, -0.17],
+    [0.17, -0.17],
+    [-0.17, 0.17],
+    [0.17, 0.17],
+  ] as const) {
+    ctx.addPart(grp, new THREE.CylinderGeometry(0.021, 0.017, 0.34, 10), '#8b5e34', [lx, 0.17, lz]);
+  }
+  ctx.addPart(grp, createBeveledBox(0.36, 0.036, 0.36, 0.012), '#9a6a3c', [0, 0.22, 0]);
+
+  // Wheel-thrown stoneware ceramic pot with rolled lip & dark soil disc
   const potPts = [
     new THREE.Vector2(0.0, 0.0),
-    new THREE.Vector2(0.18, 0.0),
-    new THREE.Vector2(0.24, 0.36),
-    new THREE.Vector2(0.27, 0.40),
-    new THREE.Vector2(0.27, 0.46),
-    new THREE.Vector2(0.21, 0.46),
-    new THREE.Vector2(0.19, 0.40),
-    new THREE.Vector2(0.0, 0.40),
+    new THREE.Vector2(0.17, 0.0),
+    new THREE.Vector2(0.195, 0.06),
+    new THREE.Vector2(0.222, 0.24),
+    new THREE.Vector2(0.230, 0.32),
+    new THREE.Vector2(0.236, 0.34),
+    new THREE.Vector2(0.205, 0.345),
+    new THREE.Vector2(0.195, 0.31),
   ];
-  ctx.addPart(grp, new THREE.LatheGeometry(potPts, 14), potColorHex, [0, 0, 0], [0, 0, 0], {
-    castShadow: !ctx.isSoftwareGl,
-    receiveShadow: !ctx.isSoftwareGl,
+  ctx.addPart(grp, new THREE.LatheGeometry(potPts, 20), effectivePotHex, [0, 0.23, 0], [0, 0, 0], {
+    castShadow: recvShadow,
+    receiveShadow: recvShadow,
   });
-  ctx.addPart(grp, new THREE.CylinderGeometry(0.21, 0.21, 0.04, 12), '#5b4331', [0, 0.41, 0]);
+  ctx.addPart(grp, new THREE.CylinderGeometry(0.195, 0.195, 0.035, 16), '#463122', [0, 0.54, 0]);
 
-  // Woody trunk stub
-  ctx.addPart(grp, new THREE.CylinderGeometry(0.025, 0.035, 0.22, 6), '#7b583d', [0, 0.50, 0]);
+  const isMonstera = style === 'sphere';
+  const leafColors = isMonstera ? ['#4a9e4e', '#5cb55f', '#3c8540'] : ['#529e4c', '#64b25c', '#41833c'];
+  const leafCount = isMonstera ? 8 : 9;
+  const leafLen = isMonstera ? 0.38 : 0.31;
+  const leafW = isMonstera ? 0.33 : 0.22;
 
-  if (style === 'cone') {
-    ctx.addPart(grp, new THREE.ConeGeometry(0.24, 0.68, 12), '#4e8d3f', [0, 0.88, 0], [0, 0, 0], {
-      castShadow: true,
+  for (let i = 0; i < leafCount; i++) {
+    const tier = i % 2;
+    const ang = (i / leafCount) * Math.PI * 2 + tier * 0.26;
+    const stemH = (isMonstera ? 0.38 : 0.52) + tier * 0.22;
+    const reachR = 0.18 + (1 - tier) * 0.13;
+    const lx = Math.cos(ang) * reachR;
+    const lz = Math.sin(ang) * reachR;
+    const tipY = 0.54 + stemH * 0.86;
+
+    const leafGeo = makeCurvedBotanicalLeafGeo(leafLen, leafW, {
+      fold: isMonstera ? 0.34 : 0.30,
+      arch: isMonstera ? 0.30 : 0.24,
+      rise: isMonstera ? 0.13 : 0.10,
+      roll: (i % 2 === 0 ? 1 : -1) * 0.12,
+      notched: isMonstera,
+      windBaseV: 0.24,
+      seed: i + (isMonstera ? 0.5 : 3.2),
     });
-    ctx.addPart(grp, new THREE.SphereGeometry(0.14, 9, 7), '#5fa14b', [0, 0.64, 0]);
-  } else {
-    // Organic multi-lobe clipped spherical boxwood topiary
-    ctx.addPart(grp, new THREE.SphereGeometry(0.26, 12, 10), '#4d8c3e', [0, 0.72, 0], [0, 0, 0], {
-      castShadow: true,
-    });
-    ctx.addPart(grp, new THREE.SphereGeometry(0.16, 9, 7), '#62a64e', [0.10, 0.78, 0.08]);
-    ctx.addPart(grp, new THREE.SphereGeometry(0.15, 9, 7), '#579844', [-0.11, 0.68, -0.07]);
+    const outwardPitch = tier === 0 ? 0.82 : 0.54;
+    ctx.addPart(
+      grp,
+      leafGeo,
+      leafColors[i % leafColors.length],
+      [lx, tipY, lz],
+      [outwardPitch, -ang + Math.PI / 2, 0],
+      { bounce: -1.25 },
+    );
   }
 }
 
@@ -1203,23 +1419,76 @@ export function buildWindowFlowerBox(
   ctx: UrbanPlazaBuildingsContext,
   width: number,
   withBalcony = false,
+  worldMount?: {
+    originX: number;
+    originZ: number;
+    groupYaw: number;
+    glbScale: number;
+    mountY: number;
+    lx: number;
+    ly: number;
+    lz: number;
+    boxYaw: number;
+  },
 ): void {
   const w = width;
   const boxZ = withBalcony ? 0.25 : 0.145;
   const boxY = withBalcony ? 0.14 : 0.075;
   const boxD = withBalcony ? 0.18 : 0.17;
-  ctx.addPart(parent, new THREE.BoxGeometry(w * 0.92, 0.15, boxD), '#8f5f3b', [0, boxY, boxZ]);
-  ctx.addPart(parent, new THREE.BoxGeometry(w * 0.86, 0.04, boxD - 0.04), '#57402e', [0, boxY + 0.075, boxZ]);
-  // Lush foliage + pastel pink/lavender/cream flower tufts (zero strawberries)
-  const fCols = ['#f39dbb', '#c084fc', '#fde68a', '#f9a8d4', '#a78bfa'];
+  ctx.addPart(parent, createBeveledBox(w * 0.92, 0.15, boxD, 0.010), '#8f5f3b', [0, boxY, boxZ]);
+  ctx.addPart(parent, createBeveledBox(w * 0.86, 0.04, boxD - 0.04, 0.006), '#57402e', [0, boxY + 0.075, boxZ]);
+
+  if (worldMount) {
+    const cosB = Math.cos(worldMount.boxYaw);
+    const sinB = Math.sin(worldMount.boxYaw);
+    const worldSoilY = worldMount.mountY + (worldMount.ly + boxY + 0.068) * worldMount.glbScale;
+    const speciesOrder: ReadonlyArray<'rose' | 'hydrangea' | 'lavender'> = [
+      'rose',
+      'hydrangea',
+      'lavender',
+      'rose',
+    ];
+    for (let f = 0; f < 4; f++) {
+      const localOffX = -w * 0.31 + (f / 3) * (w * 0.62);
+      const localOffZ = boxZ;
+      const glbX = worldMount.lx + localOffX * cosB + localOffZ * sinB;
+      const glbZ = worldMount.lz - localOffX * sinB + localOffZ * cosB;
+      const sc = 0.28 + (f % 2) * 0.04;
+      const mat4 = composeWorldCollectorMatrix(
+        worldMount.originX,
+        worldMount.originZ,
+        worldMount.groupYaw,
+        glbX * worldMount.glbScale,
+        worldSoilY,
+        glbZ * worldMount.glbScale,
+        f * 1.15,
+        [sc, sc * 0.9, sc],
+      );
+      pushBloomCollectorAtWorld(ctx, speciesOrder[f % speciesOrder.length], mat4, f);
+    }
+    return;
+  }
+
+  // Fallback procedural curved V-fold botanical foliage sprays (zero low-poly spheres)
+  const leafPalette = ['#4b8f42', '#5ea652', '#3f7c38'];
   for (let f = 0; f < 5; f++) {
     const fx = -w * 0.34 + (f / 4) * (w * 0.68);
-    ctx.addPart(parent, new THREE.SphereGeometry(0.08, 7, 6), '#4b8f42', [fx, boxY + 0.12, boxZ]);
-    ctx.addPart(parent, new THREE.SphereGeometry(0.052, 6, 5), fCols[f % fCols.length], [
-      fx + (f % 2 === 0 ? 0.02 : -0.02),
-      boxY + 0.17,
-      boxZ + 0.02,
-    ]);
+    for (const side of [-1, 1] as const) {
+      const leafGeo = makeCurvedBotanicalLeafGeo(0.22, 0.13, {
+        fold: 0.3,
+        arch: 0.28,
+        rise: 0.10,
+        roll: side * 0.14,
+        seed: f + side,
+      });
+      ctx.addPart(
+        parent,
+        leafGeo,
+        leafPalette[(f + (side > 0 ? 1 : 0)) % leafPalette.length],
+        [fx, boxY + 0.09, boxZ],
+        [0.65, side * 0.72 + (f % 2 === 0 ? 0.2 : -0.2), 0],
+      );
+    }
   }
 }
 
@@ -1535,7 +1804,7 @@ function buildPerchedSongbird(
  * model's existing terrace trough, per the owner's carry-over ask.
  */
 export function buildPlanterBloomRow(
-  grp: THREE.Object3D,
+  _grp: THREE.Object3D,
   ctx: UrbanPlazaBuildingsContext,
   originX: number,
   originZ: number,
@@ -1547,7 +1816,11 @@ export function buildPlanterBloomRow(
   rotY: number,
 ): void {
   const shrubCount = Math.max(2, Math.round(len / 0.55));
-  const bloomTints = ['#c4b5fd', '#ddd6fe', '#f5f3ff', '#dbeafe', '#f8f4e8'];
+  const speciesOrder: ReadonlyArray<'hydrangea' | 'rose' | 'lavender'> = [
+    'hydrangea',
+    'rose',
+    'lavender',
+  ];
   for (let s = 0; s < shrubCount; s++) {
     const offX = -len * 0.34 + (shrubCount === 1 ? 0 : (s / (shrubCount - 1)) * (len * 0.68));
     const cosR = Math.cos(rotY);
@@ -1555,20 +1828,18 @@ export function buildPlanterBloomRow(
     const px = lx + offX * cosR;
     const pz = lz - offX * sinR;
 
-    // Ground-anchored instanced hydrangea/lavender herb shrub at soil surface (`y=0` base, scale 0.46..0.54 per #82)
-    const sc = 0.46 + (s % 3) * 0.04;
-    ctx.shrubCollectors.matrices.push(
-      composeWorldCollectorMatrix(originX, originZ, groupYaw, px, ly + 0.35, pz, s * 1.1, [sc, sc * 0.85, sc]),
+    const sc = 0.44 + (s % 3) * 0.04;
+    const mat4 = composeWorldCollectorMatrix(
+      originX,
+      originZ,
+      groupYaw,
+      px,
+      ly + 0.335,
+      pz,
+      s * 1.1,
+      [sc, sc * 0.88, sc],
     );
-    ctx.shrubCollectors.colors.push(new THREE.Color(bloomTints[s % bloomTints.length]));
-
-    // Direct lush green herb domes + pastel lavender spikes (strictly NO red berries)
-    ctx.addPart(grp, new THREE.SphereGeometry(0.13, 8, 6), '#529342', [offX, 0.42, 0]);
-    ctx.addPart(grp, new THREE.ConeGeometry(0.042, 0.15, 6), s % 2 === 0 ? '#a78bfa' : '#e9d5ff', [
-      offX + 0.04,
-      0.54,
-      0.03,
-    ]);
+    pushBloomCollectorAtWorld(ctx, speciesOrder[s % speciesOrder.length], mat4, s);
   }
 }
 
@@ -2898,6 +3169,43 @@ export function buildCozyBitesCafePavilionGlb3D(ctx: UrbanPlazaBuildingsContext)
     buildBistroTableWithChairs(tablesGrp, ctx, [tbl.x, BITES_SIPS_PAVILION_SLAB_TOP_Y, tbl.z], chairYaw, honeyOakTex);
   }
 
+  // Dynamic wind-swayed Glasshouse Cafe potted flora & trough blooms replacing low-poly terracotta shrubs
+  addGlbGlasshousePotSpots(
+    ctx,
+    cf.x,
+    cf.z,
+    cf.yaw,
+    BITES_SIPS_PAVILION_GLB_SCALE,
+    CENTRAL_PLAZA_GLB_MOUNT_Y,
+    [
+      { lx: -3.55, ly: 0, lz: 3.45, kind: 'monstera', potScale: 1.30 },
+      { lx: 3.35, ly: 0, lz: 3.65, kind: 'monstera', potScale: 1.28 },
+      { lx: -4.45, ly: 0, lz: -2.05, kind: 'fiddle', potScale: 1.32 },
+      { lx: -4.45, ly: 0, lz: -3.10, kind: 'floral_rose', potScale: 1.22 },
+      { lx: 4.65, ly: 0, lz: 2.55, kind: 'floral_hydrangea', potScale: 1.22 },
+    ],
+  );
+  addGlbTroughFloraRows(
+    ctx,
+    cf.x,
+    cf.z,
+    cf.yaw,
+    BITES_SIPS_PAVILION_GLB_SCALE,
+    CENTRAL_PLAZA_GLB_MOUNT_Y,
+    [
+      {
+        x1: -0.62,
+        z1: 3.55,
+        x2: 0.02,
+        z2: 3.55,
+        soilY: 0.33,
+        count: 3,
+        speciesPattern: ['rose', 'lavender', 'hydrangea'],
+        scale: 0.42,
+      },
+    ],
+  );
+
   if (typeof window === 'undefined') return; // node/tests: skip async load
   const glowUniforms = ctx.plazaBuildingGlowUniforms ?? createPlazaBuildingGlowUniforms();
   const bitesExcludedNodes: readonly string[] = [
@@ -2917,6 +3225,10 @@ export function buildCozyBitesCafePavilionGlb3D(ctx: UrbanPlazaBuildingsContext)
     'Chair_Oak_Wood_Honey_Oak',
     'Table_Iron_Metal_Wrought_Iron',
     'Table_Oak_Wood_Honey_Oak',
+    // Strip low-poly baked terracotta pots, olive sticks, and faceted tree/shrub blobs (replaced by Glasshouse flora)
+    'Pot_Terra_Pot_Terracotta',
+    'Tree_Trunk_Tree_Bark_Warm',
+    'Foliage_3D_Foliage_Cafe_Tree',
   ];
   wireGltfDecoders(new GLTFLoader()).load(
     BITES_SIPS_PAVILION_GLB_PATH,
@@ -2929,15 +3241,9 @@ export function buildCozyBitesCafePavilionGlb3D(ctx: UrbanPlazaBuildingsContext)
         isSoftwareGl: ctx.isSoftwareGl,
         glassWarmTintHex: '#ffdfa0',
         excludedNodeNames: bitesExcludedNodes,
-        excludeTriangleCentroid: (nodeName, c) => {
-          // 1. Hanging terracotta flower pots suspended from the clock post (y > 1.0 in GLB space)
-          if (nodeName === 'Pot_Terra_Pot_Terracotta' && c.y > 1.0) return true;
-          // 2. Tree trunk & branches inside the circular slatted wood bench (c.x > 1.5 && c.z > 1.5)
-          if (nodeName === 'Tree_Trunk_Tree_Bark_Warm' && c.x > 1.5 && c.z > 1.5) return true;
-          // 3. Tree canopy & hanging clock-post greenery (c.x > 1.5 && c.y >= 1.5), keeping low corner shrubs (y < 1.0)
-          if (nodeName === 'Foliage_3D_Foliage_Cafe_Tree' && c.x > 1.5 && c.y >= 1.5) return true;
-          return false;
-        },
+        excludeTriangleCentroid: (nodeName, c) =>
+          // Keep only the soil inside the ground Pot_Box trough (`x in [-0.9..0.4], z > 3.2`), strip round-pot soils
+          nodeName === 'Pot_Soil_Soil_Dark' && (c.z < 3.2 || c.x < -0.9 || c.x > 0.4),
       });
       grp.add(gltf.scene);
       ctx.onAsyncGlbMounted?.();
@@ -2993,7 +3299,7 @@ export function buildVintageCafeGlb3D(ctx: UrbanPlazaBuildingsContext): void {
   grp.scale.setScalar(VINTAGE_CAFE_GLB_SCALE);
   ctx.staticGroup.add(grp);
 
-  // --- Carried-over Boutique flowers, in the model's local frame ---
+  // --- Carried-over Boutique flowers, grounded inside the model's local frame ---
   const flowersGrp = new THREE.Group();
   flowersGrp.name = 'UrbanPlazaVintageCafeCarriedFlowers';
   grp.add(flowersGrp);
@@ -3003,38 +3309,100 @@ export function buildVintageCafeGlb3D(ctx: UrbanPlazaBuildingsContext): void {
     { pos: [2.21, 0.66, 3.96], rotY: 0 },
     { pos: [-3.96, 0.66, 0], rotY: -Math.PI / 2 },
   ];
-  for (const site of windowBoxSites) {
+  for (let siteIdx = 0; siteIdx < windowBoxSites.length; siteIdx++) {
+    const site = windowBoxSites[siteIdx];
     const boxGrp = new THREE.Group();
+    boxGrp.name = `VintageCafeCarriedWindowFlowerBox_${siteIdx}`;
     boxGrp.position.set(site.pos[0], site.pos[1], site.pos[2]);
     boxGrp.rotation.y = site.rotY;
     flowersGrp.add(boxGrp);
-    buildWindowFlowerBox(boxGrp, ctx, 2.5, false);
-  }
-
-  for (const segX of [-2.2, 1.3] as const) {
-    const segGrp = new THREE.Group();
-    segGrp.position.set(segX, VINTAGE_CAFE_TERRACE_DECK_TOP_Y, 2.3);
-    flowersGrp.add(segGrp);
-    buildPlanterBloomRow(
-      segGrp,
-      ctx,
+    buildWindowFlowerBox(boxGrp, ctx, 2.5, false, {
       originX,
-      bt.z,
-      bt.yaw,
-      segX * VINTAGE_CAFE_GLB_SCALE,
-      VINTAGE_CAFE_TERRACE_DECK_TOP_Y * VINTAGE_CAFE_GLB_SCALE + CENTRAL_PLAZA_GLB_MOUNT_Y,
-      2.3 * VINTAGE_CAFE_GLB_SCALE,
-      3.6 * VINTAGE_CAFE_GLB_SCALE,
-      0,
-    );
+      originZ: bt.z,
+      groupYaw: bt.yaw,
+      glbScale: VINTAGE_CAFE_GLB_SCALE,
+      mountY: CENTRAL_PLAZA_GLB_MOUNT_Y,
+      lx: site.pos[0],
+      ly: site.pos[1],
+      lz: site.pos[2],
+      boxYaw: site.rotY,
+    });
   }
 
-  buildUrnBoxwoodPlanter(flowersGrp, ctx, [-3.45, VINTAGE_CAFE_SLAB_TOP_Y, 4.45], 1.0, 'cone');
-  buildUrnBoxwoodPlanter(flowersGrp, ctx, [3.45, VINTAGE_CAFE_SLAB_TOP_Y, 4.45], 1.0, 'sphere');
-  buildUrnBoxwoodPlanter(flowersGrp, ctx, [3.55, VINTAGE_CAFE_TERRACE_DECK_TOP_Y, 3.55], 0.92, 'sphere');
+  // Dynamic wind-swayed Glasshouse Cafe stoneware pots (Monstera / Fiddle-Leaf Fig / Rose / Hydrangea)
+  // replacing all low-poly terracotta pots & crude topiary urns on GF and the 2F rooftop deck
+  addGlbGlasshousePotSpots(
+    ctx,
+    originX,
+    bt.z,
+    bt.yaw,
+    VINTAGE_CAFE_GLB_SCALE,
+    CENTRAL_PLAZA_GLB_MOUNT_Y,
+    [
+      // Rooftop terrace deck (`Terrace_Deck` top = 4.10 local)
+      { lx: -0.75, ly: VINTAGE_CAFE_TERRACE_DECK_TOP_Y, lz: 3.35, kind: 'fiddle', potScale: 1.24 },
+      { lx: 0.55, ly: VINTAGE_CAFE_TERRACE_DECK_TOP_Y, lz: 3.35, kind: 'monstera', potScale: 1.22 },
+      { lx: 3.35, ly: VINTAGE_CAFE_TERRACE_DECK_TOP_Y, lz: 1.55, kind: 'monstera', potScale: 1.26 },
+      { lx: 3.55, ly: VINTAGE_CAFE_TERRACE_DECK_TOP_Y, lz: 3.55, kind: 'floral_rose', potScale: 1.18 },
+      // Ground floor perimeter & storefront entry (`y = 0` local)
+      { lx: -0.98, ly: VINTAGE_CAFE_SLAB_TOP_Y, lz: 4.45, kind: 'monstera', potScale: 1.28 },
+      { lx: 0.98, ly: VINTAGE_CAFE_SLAB_TOP_Y, lz: 4.45, kind: 'monstera', potScale: 1.28 },
+      { lx: -3.85, ly: VINTAGE_CAFE_SLAB_TOP_Y, lz: 4.55, kind: 'fiddle', potScale: 1.32 },
+      { lx: 3.85, ly: VINTAGE_CAFE_SLAB_TOP_Y, lz: 4.55, kind: 'fiddle', potScale: 1.32 },
+      { lx: -4.55, ly: VINTAGE_CAFE_SLAB_TOP_Y, lz: 1.65, kind: 'floral_rose', potScale: 1.22 },
+      { lx: -4.55, ly: VINTAGE_CAFE_SLAB_TOP_Y, lz: -1.65, kind: 'monstera', potScale: 1.26 },
+      { lx: -4.55, ly: VINTAGE_CAFE_SLAB_TOP_Y, lz: -3.65, kind: 'floral_hydrangea', potScale: 1.22 },
+    ],
+  );
+
+  // Lush Roses, Hydrangeas & Lavender seated flush inside the REAL perimeter Planter_Wood railing troughs
+  // and upper-wall Pot_Box window boxes (zero mid-deck floating rows)
+  addGlbTroughFloraRows(
+    ctx,
+    originX,
+    bt.z,
+    bt.yaw,
+    VINTAGE_CAFE_GLB_SCALE,
+    CENTRAL_PLAZA_GLB_MOUNT_Y,
+    [
+      // Rooftop South-East wooden railing trough (`Planter_Soil` top y = 4.50)
+      { x1: -3.15, z1: 3.45, x2: -1.92, z2: 3.45, soilY: 4.50, count: 3, scale: 0.44 },
+      // Rooftop East-Side wooden railing trough (`x = -3.45`)
+      { x1: -3.45, z1: 1.20, x2: -3.45, z2: 2.35, soilY: 4.50, count: 3, scale: 0.44 },
+      // Rooftop North-East wooden railing trough (`z = 3.45`)
+      { x1: 1.82, z1: 3.45, x2: 2.90, z2: 3.45, soilY: 4.50, count: 3, scale: 0.44 },
+      // Upper-story terracotta Pot_Box window boxes
+      {
+        x1: -3.94,
+        z1: -1.98,
+        x2: -3.94,
+        z2: -1.42,
+        soilY: 4.88,
+        count: 2,
+        speciesPattern: ['rose', 'hydrangea'],
+        scale: 0.34,
+      },
+      {
+        x1: 2.08,
+        z1: 0.54,
+        x2: 2.62,
+        z2: 0.54,
+        soilY: 4.98,
+        count: 2,
+        speciesPattern: ['hydrangea', 'rose'],
+        scale: 0.34,
+      },
+    ],
+  );
 
   if (typeof window === 'undefined') return; // node/tests: skip async load
   const glowUniforms = ctx.plazaBuildingGlowUniforms ?? createPlazaBuildingGlowUniforms();
+  const vintageExcludedNodes: readonly string[] = [
+    'Pot_Terra_Pot_Terracotta',
+    'Pot_Soil_Planter_Soil',
+    'Foliage_3D_Foliage_Lush',
+    'Flower_Bloom_Flowers_WindowBox',
+  ];
   wireGltfDecoders(new GLTFLoader()).load(
     VINTAGE_CAFE_GLB_PATH,
     (gltf) => {
@@ -3045,6 +3413,7 @@ export function buildVintageCafeGlb3D(ctx: UrbanPlazaBuildingsContext): void {
         windUniforms: ctx.windUniforms,
         isSoftwareGl: ctx.isSoftwareGl,
         glassWarmTintHex: '#ffe0a3',
+        excludedNodeNames: vintageExcludedNodes,
       });
       grp.add(gltf.scene);
       ctx.onAsyncGlbMounted?.();

@@ -32,13 +32,14 @@ import {
   getGrandCasinoObstacles,
   isInsideNorthGrandCasinoFootprint,
 } from './cerriaGrandCasinoRules';
+import { getFishingClubLodgeObstacles } from './cerriaHiddenForestRules';
 import { computeScooterShopWorldColliders } from './cerriaUrbanScooterRules';
 import { computeRealEstateKioskWorldColliders } from './cerriaRealEstateKioskRules';
 import { computeFashionKioskWorldColliders } from './cerriaFashionKioskRules';
 import { computeWestPlazaHeroCubesColliders } from './cerriaWestPlazaHeroCubesBuilder';
 import { computeFlagshipPavilionsColliders } from './cerriaFlagshipPavilionsBuilder';
 
-export const MAP_STORAGE_KEY = 'blitz_arena_map_layout_v57';
+export const MAP_STORAGE_KEY = 'blitz_arena_map_layout_v58';
 
 /**
  * Single 180°-Rotationally Symmetric Base Section Generator (`buildTeamBaseQuadrant`):
@@ -76,12 +77,12 @@ export function buildTeamBaseQuadrant(
       'tree_purple',
       sign === -1 ? 68.6 : 68.6,
       sign === -1 ? 83.2 : 74.5,
-      -0.45,
+      -1.35,
       1.12,
     ),
-    placeWorld('tree_gold', 68.6, 91.5, 0.25, 1.1),
-    placeWorld('tree_purple', -68.6, 74.5, 0.55, 1.12),
-    placeWorld('tree_gold', -68.6, 91.5, -0.35, 1.1),
+    placeWorld('tree_gold', 68.6, 91.5, 1.85, 1.1),
+    placeWorld('tree_purple', -68.6, 74.5, 2.45, 1.12),
+    placeWorld('tree_gold', -68.6, 91.5, -2.15, 1.1),
   ];
 }
 
@@ -96,50 +97,43 @@ export const DEFAULT_ARENA_MAP_LAYOUT: ArenaMapLayout = {
     ...buildTeamBaseQuadrant('red', -1, 200),
     { id: 502, kind: 'giant_pipe', x: -5.5, z: -22.5, rotY: 0.0, scale: 1.12 },
     { id: 503, kind: 'giant_pipe', x: -5.5, z: 22.5, rotY: 0.0, scale: 1.12 },
-    { id: 506, kind: 'tree_purple', x: -52.0, z: -28.0, rotY: 0.35, scale: 1.08 },
-    { id: 507, kind: 'tree_purple', x: -52.0, z: 26.0, rotY: -0.35, scale: 1.08 },
-    { id: 508, kind: 'tree_gold', x: -40.0, z: -35.0, rotY: 0.65, scale: 1.08 },
-    { id: 509, kind: 'tree_gold', x: -40.0, z: 35.0, rotY: -0.65, scale: 1.08 },
-    { id: 510, kind: 'tree_purple', x: -51.0, z: -8.0, rotY: 0.15, scale: 1.08 },
-    { id: 511, kind: 'tree_purple', x: -51.0, z: 7.5, rotY: -0.15, scale: 1.08 },
-    { id: 512, kind: 'tree_gold', x: -39.5, z: -16.5, rotY: 0.45, scale: 1.1 },
+    { id: 506, kind: 'tree_purple', x: -52.0, z: -28.0, rotY: -1.15, scale: 1.08 },
+    { id: 507, kind: 'tree_purple', x: -52.0, z: 26.0, rotY: 2.75, scale: 1.08 },
+    { id: 508, kind: 'tree_gold', x: -40.0, z: -35.0, rotY: 1.95, scale: 1.08 },
+    { id: 509, kind: 'tree_gold', x: -40.0, z: 35.0, rotY: -2.65, scale: 1.08 },
+    { id: 510, kind: 'tree_purple', x: -51.0, z: -8.0, rotY: 2.35, scale: 1.08 },
+    { id: 511, kind: 'tree_purple', x: -51.0, z: 7.5, rotY: -1.85, scale: 1.08 },
+    { id: 512, kind: 'tree_gold', x: -39.5, z: -15.5, rotY: -0.75, scale: 1.1 },
 
-    { id: 550, kind: 'tree_gold', x: -9.5, z: -28.0, rotY: 0.25, scale: 1.14 },
-    { id: 551, kind: 'tree_purple', x: -2.5, z: -24.5, rotY: -0.45, scale: 1.12 },
-    { id: 552, kind: 'tree_gold', x: 6.5, z: -25.5, rotY: 0.75, scale: 1.15 },
+    { id: 551, kind: 'tree_purple', x: -2.5, z: -24.5, rotY: -2.25, scale: 1.12 },
+    { id: 552, kind: 'tree_gold', x: 6.5, z: -25.5, rotY: 1.45, scale: 1.15 },
     { id: 553, kind: 'tree_purple', x: -74.0, z: 98.0, rotY: -0.65, scale: 1.1 },
-    { id: 554, kind: 'tree_gold', x: 2.5, z: -35.2, rotY: 0.35, scale: 1.12 },
+    { id: 554, kind: 'tree_gold', x: 2.5, z: -35.2, rotY: -1.55, scale: 1.12 },
     { id: 555, kind: 'tree_purple', x: -8.5, z: -37.2, rotY: 0.95, scale: 1.08 },
-    { id: 556, kind: 'tree_gold', x: 72.5, z: -101.0, rotY: -0.25, scale: 1.12 },
+    { id: 556, kind: 'tree_gold', x: 72.5, z: -101.0, rotY: 2.65, scale: 1.12 },
     { id: 557, kind: 'flower_cluster', x: 0.0, z: -35.0, rotY: 0.4, scale: 1.35 },
     { id: 558, kind: 'river_rock', x: -6.2, z: -31.8, rotY: 0.8, scale: 1.4 },
 
-    { id: 560, kind: 'tree_gold', x: -9.5, z: 28.0, rotY: -0.25, scale: 1.14 },
-    { id: 561, kind: 'tree_purple', x: -2.5, z: 24.5, rotY: 0.45, scale: 1.12 },
-    { id: 562, kind: 'tree_gold', x: 6.5, z: 25.5, rotY: -0.75, scale: 1.15 },
-    { id: 563, kind: 'tree_purple', x: -71.5, z: 62.5, rotY: 0.65, scale: 1.1 },
+    { id: 561, kind: 'tree_purple', x: -2.5, z: 24.5, rotY: 1.65, scale: 1.12 },
+    { id: 562, kind: 'tree_gold', x: 6.5, z: 25.5, rotY: -2.45, scale: 1.15 },
+    { id: 563, kind: 'tree_purple', x: -71.5, z: 62.5, rotY: 2.15, scale: 1.1 },
     { id: 564, kind: 'tree_gold', x: 2.5, z: 35.8, rotY: -0.35, scale: 1.12 },
-    { id: 565, kind: 'tree_purple', x: -6.8, z: 37.8, rotY: -0.95, scale: 1.08 },
-    { id: 566, kind: 'tree_gold', x: 72.5, z: 101.0, rotY: 0.25, scale: 1.12 },
+    { id: 565, kind: 'tree_purple', x: -6.8, z: 37.8, rotY: -1.45, scale: 1.08 },
+    { id: 566, kind: 'tree_gold', x: 72.5, z: 101.0, rotY: 1.25, scale: 1.12 },
     { id: 567, kind: 'flower_cluster', x: 0.0, z: 35.0, rotY: -0.4, scale: 1.35 },
     { id: 568, kind: 'river_rock', x: -4.8, z: 32.0, rotY: -0.8, scale: 1.4 },
 
-    { id: 570, kind: 'tree_gold', x: -39.5, z: 16.5, rotY: 0.45, scale: 1.14 },
-    { id: 571, kind: 'tree_purple', x: 72.5, z: -60.0, rotY: -0.35, scale: 1.12 },
-    { id: 572, kind: 'tree_purple', x: 72.5, z: 62.5, rotY: 0.35, scale: 1.12 },
-    { id: 573, kind: 'tree_gold', x: 72.5, z: -83.0, rotY: -0.55, scale: 1.12 },
-    { id: 574, kind: 'tree_gold', x: 72.5, z: 83.0, rotY: 0.55, scale: 1.12 },
+    { id: 573, kind: 'tree_gold', x: 72.5, z: -83.0, rotY: -1.75, scale: 1.12 },
+    { id: 574, kind: 'tree_gold', x: 72.5, z: 83.0, rotY: 2.35, scale: 1.12 },
     { id: 575, kind: 'flower_cluster', x: -44.5, z: -9.8, rotY: 0.6, scale: 1.32 },
     { id: 576, kind: 'flower_cluster', x: -44.5, z: 9.8, rotY: -0.6, scale: 1.32 },
-    { id: 577, kind: 'tree_purple', x: -79.5, z: 70.5, rotY: 0.25, scale: 1.14 },
-    { id: 578, kind: 'tree_purple', x: -92.0, z: 70.5, rotY: -0.25, scale: 1.14 },
+    { id: 577, kind: 'tree_purple', x: -79.5, z: 70.5, rotY: -2.55, scale: 1.14 },
+    { id: 578, kind: 'tree_purple', x: -92.0, z: 70.5, rotY: 1.35, scale: 1.14 },
     { id: 579, kind: 'tree_gold', x: -103.5, z: 69.5, rotY: -0.4, scale: 1.16 },
-    { id: 590, kind: 'tree_gold', x: 31.0, z: -36.5, rotY: 0.35, scale: 1.14 },
-    { id: 591, kind: 'tree_gold', x: 31.0, z: 36.5, rotY: -0.35, scale: 1.14 },
-    { id: 592, kind: 'tree_purple', x: 54.5, z: -27.5, rotY: -0.45, scale: 1.14 },
-    { id: 593, kind: 'tree_purple', x: 49.5, z: 30.2, rotY: 0.45, scale: 1.14 },
-    { id: 594, kind: 'tree_gold', x: -26.0, z: -36.0, rotY: 0.55, scale: 1.12 },
-    { id: 595, kind: 'tree_gold', x: -29.0, z: 34.5, rotY: -0.55, scale: 1.12 },
+    { id: 592, kind: 'tree_purple', x: 54.5, z: -27.5, rotY: -2.05, scale: 1.14 },
+    { id: 593, kind: 'tree_purple', x: 49.5, z: 30.2, rotY: 1.75, scale: 1.14 },
+    { id: 594, kind: 'tree_gold', x: -26.0, z: -36.0, rotY: -1.25, scale: 1.12 },
+    { id: 595, kind: 'tree_gold', x: -29.0, z: 34.5, rotY: 2.85, scale: 1.12 },
     { id: 596, kind: 'flower_cluster', x: 52.0, z: -38.5, rotY: 0.5, scale: 1.32 },
     { id: 597, kind: 'flower_cluster', x: 52.0, z: 38.5, rotY: -0.5, scale: 1.32 },
     { id: 598, kind: 'river_rock', x: -37.2, z: -11.8, rotY: 0.7, scale: 1.35 },
@@ -195,14 +189,10 @@ export const DEFAULT_ARENA_MAP_LAYOUT: ArenaMapLayout = {
     { id: 365, kind: 'flower_cluster', x: 50.0, z: -30.0, rotY: -0.55, scale: 1.34 },
     { id: 366, kind: 'flower_cluster', x: 35.0, z: 35.0, rotY: 0.70, scale: 1.35 },
 
-    { id: 330, kind: 'tree_gold', x: -42.5, z: -7.8, rotY: 0.3, scale: 1.12 },
-    { id: 331, kind: 'tree_gold', x: -42.5, z: 7.8, rotY: -0.3, scale: 1.12 },
-    { id: 332, kind: 'tree_purple', x: -28.5, z: -15.2, rotY: -0.5, scale: 1.1 },
-    { id: 333, kind: 'tree_purple', x: -28.5, z: 15.2, rotY: 0.5, scale: 1.1 },
-    { id: 334, kind: 'tree_gold', x: -48.5, z: -36.5, rotY: 0.6, scale: 1.1 },
-    { id: 335, kind: 'tree_gold', x: -48.5, z: 36.5, rotY: -0.6, scale: 1.1 },
-    { id: 336, kind: 'tree_purple', x: -86.0, z: 82.0, rotY: -0.3, scale: 1.12 },
-    { id: 337, kind: 'tree_purple', x: -74.0, z: 82.0, rotY: 0.3, scale: 1.12 },
+    { id: 332, kind: 'tree_purple', x: -28.5, z: -15.2, rotY: -2.45, scale: 1.1 },
+    { id: 333, kind: 'tree_purple', x: -28.5, z: 15.2, rotY: 1.05, scale: 1.1 },
+    { id: 336, kind: 'tree_purple', x: -86.0, z: 82.0, rotY: -1.65, scale: 1.12 },
+    { id: 337, kind: 'tree_purple', x: -74.0, z: 82.0, rotY: 2.45, scale: 1.12 },
 
     { id: 520, kind: 'bench', x: -3.8, z: -34.5, rotY: 0.0, scale: 1.35 },
     { id: 521, kind: 'bench', x: 4.5, z: -29.8, rotY: -Math.PI / 2, scale: 1.35 },
@@ -293,6 +283,7 @@ export function loadSavedArenaLayout(): ArenaMapLayout {
               p.id !== 491 &&
               p.id !== 530 &&
               p.id !== 531 &&
+              p.kind !== 'tree_birch' &&
               !isInsideSouthPlazaGlasshouseFootprint(p.x, p.z) &&
               !isInsideEastCoastalBeachClubFootprint(p.x, p.z) &&
               !isInsideNorthGrandCasinoFootprint(p.x, p.z) &&
@@ -492,7 +483,7 @@ export function createGlassmorphicNameplate(
   sprite.raycast = () => {};
 
   const drawWhiteRoleIcon = (
-    icon: 'gear' | 'crown' | 'paintbrush' | 'smiley' | 'shield' | 'merchant',
+    icon: 'gear' | 'crown' | 'paintbrush' | 'smiley' | 'shield' | 'merchant' | 'citizen',
     cx: number,
     cy: number,
     badgeColor: string,
@@ -568,6 +559,16 @@ export function createGlassmorphicNameplate(
       ctx.quadraticCurveTo(cx + 10, cy + 11, cx, cy + 16);
       ctx.quadraticCurveTo(cx - 10, cy + 11, cx - 12, cy + 2);
       ctx.lineTo(cx - 13, cy - 8);
+      ctx.closePath();
+      ctx.fill();
+    } else if (icon === 'citizen') {
+      // 4-point sparkle icon for regular NPCs
+      ctx.beginPath();
+      ctx.moveTo(cx, cy - 15);
+      ctx.quadraticCurveTo(cx + 3, cy - 3, cx + 15, cy);
+      ctx.quadraticCurveTo(cx + 3, cy + 3, cx, cy + 15);
+      ctx.quadraticCurveTo(cx - 3, cy + 3, cx - 15, cy);
+      ctx.quadraticCurveTo(cx - 3, cy - 3, cx, cy - 15);
       ctx.closePath();
       ctx.fill();
     } else {
@@ -954,6 +955,7 @@ export function buildStaticWorldStructuresList(params: {
 
     ...getBeachClubObstacles(),
     ...getGrandCasinoObstacles(),
+    ...getFishingClubLodgeObstacles(),
     ...getCentralParkObstacles(),
   ];
 

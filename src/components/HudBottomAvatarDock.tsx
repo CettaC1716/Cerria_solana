@@ -3,15 +3,23 @@ import {
   Backpack,
   Bike,
   ChevronRight,
+  Compass,
+  Disc,
   Gift,
   HeartHandshake,
   Lock,
   MessageCircle,
   ShoppingBag,
+  Snowflake,
+  Sparkles,
   Square,
   User,
   X,
 } from 'lucide-react';
+import type {
+  QuickHotbarItemDescriptor,
+  QuickHotbarSlots,
+} from '../lib/quickHotbarLoadout';
 import { soundEngine } from '../game/audio';
 import {
   URBAN_SCOOTER_CATALOG_ITEMS,
@@ -32,6 +40,7 @@ import { RoleBadgeCircle } from './RoleBadgeCircle';
 import {
   getAnyRoleBadgeSpec,
   readStoredRoleBadge,
+  type AnyRoleBadgeId,
   type PlayerRoleBadgeId,
 } from '../game/cerriaProfileIdentity';
 import type { NearbyEntityUser } from './SocialChatModal';
@@ -62,6 +71,8 @@ export interface HudBottomAvatarDockProps {
   isNpcChatSessionActive?: boolean;
   /** Highlight the dock softly when Hana's onboarding spotlight focuses on it. */
   isTourHighlighted?: boolean;
+  /** Highlight the left vertical utility buttons (Smartphone, Camera, Pose) during onboarding tour. */
+  isActionButtonsTourHighlighted?: boolean;
   /** WS27: Live pending togetherness action chip negotiated in chat, rendered in this NPC's profile dock. */
   pendingTogethernessChip?: PendingDockChip | null;
   /** True on first appearance of this category so a one-time small label accompanies the icon. */
@@ -84,28 +95,38 @@ export interface HudBottomAvatarDockProps {
   onOpenScooterShowroom: () => void;
   onToggleFishingRod: () => void;
   onToggleScooterKind: (kind: UrbanScooterKind) => void;
+  /** Independent vertical utility stack (Smartphone, Camera, Pose) on the left of the portrait */
+  isQuickPoseOpen?: boolean;
+  hasActiveQuickPose?: boolean;
+  onToggleQuickPose?: () => void;
+  isSelfieCameraOpen?: boolean;
+  onOpenSelfieCamera?: () => void;
+  isSmartphoneOpen?: boolean;
+  isSocialChatModalOpen?: boolean;
+  smartphoneBadgeCount?: number;
+  hasUrgentSmartphoneBadge?: boolean;
+  onToggleSmartphone?: () => void;
+  /** 5-Slot Quick Hotbar Loadout synced with My Things */
+  hotbarSlots?: QuickHotbarSlots;
+  hotbarCatalog?: ReadonlyMap<string, QuickHotbarItemDescriptor>;
+  onActivateHotbarItem?: (item: QuickHotbarItemDescriptor) => void;
 }
 
-const PORTRAIT_FRAME_GRADIENTS: Record<
-  NonNullable<HudBottomAvatarDockProps['statusTone']>,
-  string
-> = {
-  emerald: 'from-emerald-400/35 via-transparent to-emerald-500/85 border-emerald-300/45',
-  sky: 'from-sky-400/35 via-transparent to-sky-500/85 border-sky-300/45',
-  amber: 'from-amber-400/35 via-transparent to-amber-500/85 border-amber-300/45',
-  rose: 'from-rose-400/35 via-transparent to-rose-500/85 border-rose-300/45',
-  neutral: 'from-white/15 via-transparent to-slate-900/85 border-white/25',
-};
-
-const CORNER_BADGE_BG: Record<
-  NonNullable<HudBottomAvatarDockProps['statusTone']>,
-  string
-> = {
-  emerald: 'bg-emerald-400 text-slate-950',
-  sky: 'bg-sky-400 text-slate-950',
-  amber: 'bg-amber-300 text-slate-950',
-  rose: 'bg-rose-400 text-slate-950',
-  neutral: 'bg-white/90 text-slate-950',
+const ROLE_BADGE_NAME_PILL_CLASSES: Record<AnyRoleBadgeId, string> = {
+  builder:
+    'bg-orange-500/32 hover:bg-orange-500/42 border-orange-300/65 hover:border-orange-200/85 shadow-[0_8px_24px_rgba(0,0,0,0.35),inset_0_1px_1px_rgba(255,237,213,0.45)]',
+  founder:
+    'bg-violet-500/32 hover:bg-violet-500/42 border-violet-300/65 hover:border-violet-200/85 shadow-[0_8px_24px_rgba(0,0,0,0.35),inset_0_1px_1px_rgba(237,233,254,0.45)]',
+  artist:
+    'bg-pink-500/32 hover:bg-pink-500/42 border-pink-300/65 hover:border-pink-200/85 shadow-[0_8px_24px_rgba(0,0,0,0.35),inset_0_1px_1px_rgba(252,231,243,0.45)]',
+  community:
+    'bg-emerald-500/32 hover:bg-emerald-500/42 border-emerald-300/65 hover:border-emerald-200/85 shadow-[0_8px_24px_rgba(0,0,0,0.35),inset_0_1px_1px_rgba(209,250,229,0.45)]',
+  investor:
+    'bg-blue-500/32 hover:bg-blue-500/42 border-blue-300/65 hover:border-blue-200/85 shadow-[0_8px_24px_rgba(0,0,0,0.35),inset_0_1px_1px_rgba(219,234,254,0.45)]',
+  merchant:
+    'bg-amber-500/34 hover:bg-amber-500/44 border-amber-300/70 hover:border-amber-200/90 shadow-[0_8px_24px_rgba(0,0,0,0.35),inset_0_1px_1px_rgba(254,243,199,0.5)]',
+  npc_citizen:
+    'bg-sky-500/32 hover:bg-sky-500/42 border-sky-300/65 hover:border-sky-200/85 shadow-[0_8px_24px_rgba(0,0,0,0.35),inset_0_1px_1px_rgba(224,242,254,0.45)]',
 };
 
 function cleanCharacterName(raw: string): string {
@@ -152,6 +173,70 @@ function FishingRodIcon({ className }: { className?: string }) {
       {/* Hanging line & J-hook */}
       <path d="M18.5 4.5V15a2.5 2.5 0 0 1-5 0v-1" strokeWidth="1.8" />
     </svg>
+  );
+}
+
+/**
+ * 3D Tactile App Icon: Camera Lens with Red/Green Indicator LEDs & Specular Flare
+ * Transparent 3D asset floating inside the MacBook translucent glassmorphism grid tile.
+ */
+function Dock3DCameraIcon({ className = 'w-full h-full' }: { className?: string }) {
+  return (
+    <img
+      src="/assets/aistudio/camera-3d-lens-transparent.png"
+      alt=""
+      aria-hidden="true"
+      draggable={false}
+      className={`${className} object-contain p-[1.5px] select-none pointer-events-none drop-shadow-[0_2px_4px_rgba(0,0,0,0.42)]`}
+    />
+  );
+}
+
+/**
+ * 3D Clay-Shaded App Icon: Unisex Pose Figurine (Gender-neutral 3D clay character
+ * in seated lotus Namaste pose on a 3D mat, inside the MacBook glassmorphism grid tile).
+ */
+function Dock3DPoseIcon({ className = 'w-full h-full' }: { className?: string }) {
+  return (
+    <img
+      src="/assets/aistudio/pose-3d-unisex-transparent.png"
+      alt=""
+      aria-hidden="true"
+      draggable={false}
+      className={`${className} object-contain p-[1.5px] select-none pointer-events-none drop-shadow-[0_2px_4px_rgba(0,0,0,0.42)]`}
+    />
+  );
+}
+
+/**
+ * 3D Clay-Shaded App Icon: Backpack / Bag Quick Items (Warm Amber-Orange 3D Clay Backpack
+ * with transparent background inside the MacBook glassmorphism grid tile).
+ */
+function Dock3DBagIcon({ className = 'w-full h-full' }: { className?: string }) {
+  return (
+    <img
+      src="/assets/aistudio/bag-3d-transparent.png"
+      alt=""
+      aria-hidden="true"
+      draggable={false}
+      className={`${className} object-contain p-[1.5px] select-none pointer-events-none drop-shadow-[0_2px_4px_rgba(0,0,0,0.42)]`}
+    />
+  );
+}
+
+/**
+ * 3D Clay-Shaded App Icon: Electric Scooter (Isometric Pearl-White & Deep-Navy 3D Scooter
+ * with transparent background inside the MacBook glassmorphism grid tile).
+ */
+function Dock3DVehicleIcon({ className = 'w-full h-full' }: { className?: string }) {
+  return (
+    <img
+      src="/assets/aistudio/electric-scooter-3d-icon-png-download-12174467_270ac143.webp"
+      alt=""
+      aria-hidden="true"
+      draggable={false}
+      className={`${className} object-contain p-[1.5px] select-none pointer-events-none drop-shadow-[0_2px_4px_rgba(0,0,0,0.42)]`}
+    />
   );
 }
 
@@ -250,8 +335,8 @@ function getMerchantCatalogMeta(entity: NearbyEntityUser): {
 export const HudBottomAvatarDock: React.FC<HudBottomAvatarDockProps> = ({
   playerDisplayName,
   characterGender,
-  statusLabel,
-  statusTone = 'emerald',
+  statusLabel: _statusLabel,
+  statusTone: _statusTone = 'emerald',
   isFishingRodEquipped,
   equippedScooterKind,
   ownedScooterIds,
@@ -265,6 +350,7 @@ export const HudBottomAvatarDock: React.FC<HudBottomAvatarDockProps> = ({
   isPairedModeActive = false,
   isNpcChatSessionActive = false,
   isTourHighlighted = false,
+  isActionButtonsTourHighlighted = false,
   pendingTogethernessChip = null,
   showPendingChipLabel = false,
   onTapPendingTogethernessChip,
@@ -285,6 +371,19 @@ export const HudBottomAvatarDock: React.FC<HudBottomAvatarDockProps> = ({
   onOpenScooterShowroom,
   onToggleFishingRod,
   onToggleScooterKind,
+  isQuickPoseOpen = false,
+  hasActiveQuickPose = false,
+  onToggleQuickPose,
+  isSelfieCameraOpen = false,
+  onOpenSelfieCamera,
+  isSmartphoneOpen = false,
+  isSocialChatModalOpen = false,
+  smartphoneBadgeCount = 0,
+  hasUrgentSmartphoneBadge = false,
+  onToggleSmartphone,
+  hotbarSlots,
+  hotbarCatalog,
+  onActivateHotbarItem,
 }) => {
   useNpcPortraitVersion();
   const [dockCategory, setDockCategory] = useState<'bag' | 'scooter'>('bag');
@@ -475,21 +574,9 @@ export const HudBottomAvatarDock: React.FC<HudBottomAvatarDockProps> = ({
     ? targetCleanName || 'Citizen'
     : playerDisplayName || 'Buddy';
 
-  const displayStatusLabel = targetEntity
-    ? targetIsMerchant
-      ? 'Merchant'
-      : targetIsCitizen
-        ? 'NPC'
-        : targetEntity.distance > 0
-          ? `${Math.max(1, Math.round(targetEntity.distance))}m`
-          : 'Player'
-    : statusLabel;
-
-  const displayTone: NonNullable<HudBottomAvatarDockProps['statusTone']> = targetEntity
-    ? targetIsMerchant
-      ? 'amber'
-      : 'sky'
-    : statusTone;
+  const activeBadgeSpec = hasTarget
+    ? getAnyRoleBadgeSpec(targetEntity?.roleBadge, targetIsMerchant, targetIsCitizen)
+    : getAnyRoleBadgeSpec(roleBadgeId);
 
   const handleSelectCategory = (cat: 'bag' | 'scooter') => {
     if (isPairedModeActive) return;
@@ -534,12 +621,15 @@ export const HudBottomAvatarDock: React.FC<HudBottomAvatarDockProps> = ({
         }}
         className="fixed z-[45] flex items-center gap-1.5 pointer-events-auto select-none"
       >
-        {/* Compact Avatar Portrait */}
+        {/* Compact Avatar Portrait (Smartphone Lockscreen Frame) */}
         <div className="relative shrink-0">
           <button
             type="button"
             data-dock-portrait-btn="true"
-            onClick={() => {
+            data-open-social-chat-btn={!targetEntity ? 'true' : undefined}
+            data-open-smartphone-btn={!targetEntity ? 'true' : undefined}
+            onClick={(e) => {
+              e.currentTarget.blur();
               soundEngine.playUiClick();
               if (targetEntity) {
                 if (showTargetInteractionBar) {
@@ -547,6 +637,8 @@ export const HudBottomAvatarDock: React.FC<HudBottomAvatarDockProps> = ({
                 } else {
                   onToggleTargetInteraction?.();
                 }
+              } else if (onToggleSmartphone) {
+                onToggleSmartphone();
               } else {
                 onOpenProfile();
               }
@@ -554,36 +646,62 @@ export const HudBottomAvatarDock: React.FC<HudBottomAvatarDockProps> = ({
             title={
               targetEntity
                 ? `${displayName} · Interactions`
-                : `${displayName} · Open Profile`
+                : isSocialChatModalOpen
+                  ? 'Close Messages'
+                  : isSmartphoneOpen
+                    ? 'Close Smartphone'
+                    : 'Open Cerria Smartphone (Messages, Map, Missions & Apps)'
             }
-            className={`relative w-10 h-10 rounded-xl bg-[#111622]/86 border shadow-[0_8px_22px_rgba(0,0,0,0.45)] overflow-hidden cursor-pointer transition-transform active:scale-95 ${PORTRAIT_FRAME_GRADIENTS[displayTone]} ${
-              showTargetInteractionBar ? 'ring-2 ring-white/60' : ''
-            }`}
+            className="relative w-10 h-11 rounded-[8px] p-[1.5px] bg-[#0c1018] border-[1.5px] border-white/35 shadow-[0_8px_22px_rgba(0,0,0,0.5)] overflow-hidden cursor-pointer outline-none focus:outline-none focus-visible:outline-none transition-transform active:scale-95"
           >
-            <img
-              src={displayPortraitUrl}
-              alt={displayName}
-              draggable={false}
-              className={`w-full h-full ${getDockPhotoCropClassName(displayPortraitUrl)}`}
-            />
+            <div className="relative w-full h-full rounded-[6.5px] overflow-hidden">
+              <img
+                src={displayPortraitUrl}
+                alt={displayName}
+                draggable={false}
+                className={`w-full h-full ${getDockPhotoCropClassName(displayPortraitUrl)}`}
+              />
+              {/* Mini Dynamic Island Notch (self smartphone only) */}
+              {!targetEntity && (
+                <span
+                  aria-hidden="true"
+                  className="absolute top-0.5 left-1/2 -translate-x-1/2 w-3.5 h-1 rounded-full bg-black/85 pointer-events-none"
+                />
+              )}
+            </div>
           </button>
           <span
             aria-hidden="true"
-            data-dock-emblem-badge={hasTarget ? (targetIsMerchant ? 'merchant' : targetEntity?.roleBadge ?? 'target') : roleBadgeId}
+            data-dock-emblem-badge={
+              hasTarget
+                ? targetIsMerchant
+                  ? 'merchant'
+                  : targetIsCitizen
+                    ? 'npc_citizen'
+                    : (targetEntity?.roleBadge ?? 'target')
+                : roleBadgeId
+            }
             className="absolute -top-1 -left-1 pointer-events-none"
           >
-            {hasTarget && targetIsCitizen ? (
-              <span className={`w-4 h-4 rounded-full border border-[#0d1118] flex items-center justify-center shadow ${CORNER_BADGE_BG[displayTone]}`}>
-                <User className="w-2.5 h-2.5 stroke-[2.4]" />
-              </span>
-            ) : (
-              <RoleBadgeCircle
-                roleId={hasTarget ? targetEntity?.roleBadge : roleBadgeId}
-                isNpcMerchant={hasTarget && targetIsMerchant}
-                size="xs"
-              />
-            )}
+            <RoleBadgeCircle
+              roleId={hasTarget ? targetEntity?.roleBadge : roleBadgeId}
+              isNpcMerchant={hasTarget && targetIsMerchant}
+              isNpcCitizen={hasTarget && targetIsCitizen}
+              size="xs"
+            />
           </span>
+          {!targetEntity && smartphoneBadgeCount > 0 && (
+            <span
+              data-chat-unread-private-badge="true"
+              className={`absolute -top-1 -right-1 min-w-[14px] h-[14px] px-1 rounded-full text-[8.5px] font-bold flex items-center justify-center border border-[#0d1118] pointer-events-none ${
+                hasUrgentSmartphoneBadge
+                  ? 'bg-rose-500 text-white'
+                  : 'bg-sky-400 text-slate-950'
+              }`}
+            >
+              {smartphoneBadgeCount}
+            </span>
+          )}
         </div>
 
         {/* Compact Single-Row Quick Actions Pill */}
@@ -727,7 +845,10 @@ export const HudBottomAvatarDock: React.FC<HudBottomAvatarDockProps> = ({
             )}
           </div>
         ) : (
-          <div className="h-10 px-2 rounded-2xl bg-[#111622]/86 border border-white/22 shadow-[0_8px_24px_rgba(0,0,0,0.45)] flex items-center gap-1.5 min-w-0">
+          <div
+            data-dock-character-pill={hasTarget ? 'target' : 'self'}
+            className={`h-10 px-2 rounded-2xl border backdrop-blur-md flex items-center gap-1.5 min-w-0 transition-all ${ROLE_BADGE_NAME_PILL_CLASSES[activeBadgeSpec.id]}`}
+          >
             <button
               type="button"
               onClick={() => {
@@ -742,9 +863,6 @@ export const HudBottomAvatarDock: React.FC<HudBottomAvatarDockProps> = ({
             >
               <div className="text-[11px] font-semibold text-white truncate leading-tight">
                 {displayName}
-              </div>
-              <div className="text-[9px] text-white/60 truncate leading-tight">
-                {displayStatusLabel}
               </div>
             </button>
 
@@ -841,12 +959,15 @@ export const HudBottomAvatarDock: React.FC<HudBottomAvatarDockProps> = ({
             : ''
         }`}
       >
-        {/* Left: Portrait Card with top-left overlapping status badge */}
+        {/* Left: Locked-Smartphone Portrait Card (Opens Smartphone OS when self, or Target Interactions when targeting) */}
         <div className="relative shrink-0">
           <button
             type="button"
             data-dock-portrait-btn="true"
-            onClick={() => {
+            data-open-social-chat-btn={!targetEntity ? 'true' : undefined}
+            data-open-smartphone-btn={!targetEntity ? 'true' : undefined}
+            onClick={(e) => {
+              e.currentTarget.blur();
               soundEngine.playUiClick();
               if (targetEntity) {
                 if (showTargetInteractionBar) {
@@ -854,6 +975,8 @@ export const HudBottomAvatarDock: React.FC<HudBottomAvatarDockProps> = ({
                 } else {
                   onToggleTargetInteraction?.();
                 }
+              } else if (onToggleSmartphone) {
+                onToggleSmartphone();
               } else {
                 onOpenProfile();
               }
@@ -863,53 +986,119 @@ export const HudBottomAvatarDock: React.FC<HudBottomAvatarDockProps> = ({
                 ? showTargetInteractionBar
                   ? `${displayName} · View Profile`
                   : `${displayName} · Open Interactions`
-                : `${displayName} · ${getAnyRoleBadgeSpec(roleBadgeId).label} · Click to open Profile`
+                : isSocialChatModalOpen
+                  ? 'Close Messages'
+                  : isSmartphoneOpen
+                    ? 'Close Smartphone'
+                    : 'Open Cerria Smartphone (Messages, Map, Missions & Apps)'
+            }
+            aria-label={
+              targetEntity
+                ? `${displayName} Interactions`
+                : 'Open Cerria Smartphone'
             }
             className={`group relative ${
-              isTabletDock ? 'w-[58px] h-[78px]' : 'w-[72px] h-[94px]'
-            } rounded-2xl bg-[#111622]/86 border shadow-[0_12px_34px_rgba(0,0,0,0.48)] overflow-hidden cursor-pointer transition-all active:scale-95 ${PORTRAIT_FRAME_GRADIENTS[displayTone]} ${
-              showTargetInteractionBar ? 'ring-2 ring-white/60' : ''
-            }`}
+              isTabletDock ? 'w-[58px] h-[78px] rounded-[8.5px]' : 'w-[72px] h-[94px] rounded-[10px]'
+            } p-[2px] bg-[#0b0e16] border-[1.5px] border-white/38 hover:border-white/65 shadow-[0_12px_34px_rgba(0,0,0,0.58),inset_0_1px_0_rgba(255,255,255,0.28)] overflow-hidden cursor-pointer outline-none focus:outline-none focus-visible:outline-none transition-all active:scale-95`}
           >
-            <img
-              src={displayPortraitUrl}
-              alt={displayName}
-              draggable={false}
-              className={`w-full h-full ${getDockPhotoCropClassName(displayPortraitUrl)} transition-transform duration-300 group-hover:scale-105`}
-            />
+            {/* Inner Smartphone Screen Viewport */}
             <div
-              aria-hidden="true"
-              className={`absolute inset-0 bg-gradient-to-b ${PORTRAIT_FRAME_GRADIENTS[displayTone]} pointer-events-none`}
-            />
-            <span className="absolute bottom-1.5 inset-x-1 text-[10px] sm:text-[10.5px] font-semibold tracking-tight text-white text-center truncate drop-shadow-[0_1px_3px_rgba(0,0,0,0.75)]">
-              {displayStatusLabel}
-            </span>
+              className={`relative w-full h-full ${
+                isTabletDock ? 'rounded-[6.5px]' : 'rounded-[8px]'
+              } overflow-hidden bg-[#111622]`}
+            >
+              <img
+                src={displayPortraitUrl}
+                alt={displayName}
+                draggable={false}
+                className={`w-full h-full ${getDockPhotoCropClassName(displayPortraitUrl)} transition-transform duration-300 group-hover:scale-105`}
+              />
+
+              {/* Top Locked-Phone Bezel Bar: Dynamic Island Notch + Tiny Signal/Battery Accent (Self Smartphone Only; NPC/Other Player is pure photo) */}
+              {!targetEntity && (
+                <div
+                  aria-hidden="true"
+                  className="absolute top-1 inset-x-1.5 flex items-center justify-between pointer-events-none"
+                >
+                  <span className="w-2.5" />
+                  <span
+                    className={`${
+                      isTabletDock ? 'w-4 h-[3.5px]' : 'w-5 h-[4px]'
+                    } rounded-full bg-black/90 border border-white/15 shadow-sm`}
+                  />
+                  <span className="flex items-center gap-[1.5px] opacity-85">
+                    <span className="w-[2px] h-[3.5px] rounded-[0.5px] bg-white/90" />
+                    <span className="w-[4.5px] h-[3.5px] rounded-[1px] border border-white/90 bg-white/75" />
+                  </span>
+                </div>
+              )}
+
+              {/* Bottom Locked-Screen Glass Pill (Self only when smartphone is closed; pure photo with no pill/text for NPC or other players) */}
+              {!targetEntity && !isSmartphoneOpen && (
+                <div
+                  aria-hidden="true"
+                  className="absolute bottom-2 inset-x-1 flex items-center justify-center pointer-events-none"
+                >
+                  <span className="relative macos-glass-tile max-w-full px-2.5 py-[2.5px] rounded-full flex items-center justify-center">
+                    <Lock className="w-2.5 h-2.5 text-white drop-shadow-[0_1px_2px_rgba(0,0,0,0.45)] shrink-0 stroke-[2.4]" />
+                  </span>
+                </div>
+              )}
+
+              {/* Thin iOS Home Bar Indicator (Self Smartphone Only) */}
+              {!targetEntity && (
+                <span
+                  aria-hidden="true"
+                  className="absolute bottom-[2.5px] left-1/2 -translate-x-1/2 w-5 h-[2px] rounded-full bg-white/75 pointer-events-none"
+                />
+              )}
+            </div>
           </button>
+
           {/* Top-left overlapping circular role badge */}
           <span
             aria-hidden="true"
-            data-dock-emblem-badge={hasTarget ? (targetIsMerchant ? 'merchant' : targetEntity?.roleBadge ?? 'target') : roleBadgeId}
-            title={
+            data-dock-emblem-badge={
               hasTarget
                 ? targetIsMerchant
-                  ? 'Merchant'
-                  : getAnyRoleBadgeSpec(targetEntity?.roleBadge).label
+                  ? 'merchant'
+                  : targetIsCitizen
+                    ? 'npc_citizen'
+                    : (targetEntity?.roleBadge ?? 'target')
+                : roleBadgeId
+            }
+            title={
+              hasTarget
+                ? getAnyRoleBadgeSpec(
+                    targetEntity?.roleBadge,
+                    targetIsMerchant,
+                    targetIsCitizen,
+                  ).label
                 : getAnyRoleBadgeSpec(roleBadgeId).label
             }
-            className="absolute -top-1.5 -left-1.5 pointer-events-none"
+            className="absolute -top-1.5 -left-1.5 pointer-events-none z-10"
           >
-            {hasTarget && targetIsCitizen ? (
-              <span className={`w-5 h-5 rounded-full border-2 border-[#0d1118] flex items-center justify-center shadow-md ${CORNER_BADGE_BG[displayTone]}`}>
-                <User className="w-3 h-3 stroke-[2.4]" />
-              </span>
-            ) : (
-              <RoleBadgeCircle
-                roleId={hasTarget ? targetEntity?.roleBadge : roleBadgeId}
-                isNpcMerchant={hasTarget && targetIsMerchant}
-                size="sm"
-              />
-            )}
+            <RoleBadgeCircle
+              roleId={hasTarget ? targetEntity?.roleBadge : roleBadgeId}
+              isNpcMerchant={hasTarget && targetIsMerchant}
+              isNpcCitizen={hasTarget && targetIsCitizen}
+              size="sm"
+            />
           </span>
+
+          {/* Top-right unread notification badge on Smartphone Portrait Card */}
+          {!targetEntity && smartphoneBadgeCount > 0 && (
+            <span
+              data-chat-unread-private-badge="true"
+              className={`absolute -top-1.5 -right-1.5 min-w-[17px] h-[17px] px-1 rounded-full text-[9.5px] font-bold flex items-center justify-center border-2 border-[#0d1118] shadow-md pointer-events-none z-10 ${
+                hasUrgentSmartphoneBadge
+                  ? 'bg-rose-500 text-white'
+                  : 'bg-sky-400 text-slate-950'
+              }`}
+            >
+              {smartphoneBadgeCount}
+            </span>
+          )}
         </div>
 
         {/* Right: Constant-Width 2-Tier Frosted Glass Stack */}
@@ -918,18 +1107,13 @@ export const HudBottomAvatarDock: React.FC<HudBottomAvatarDockProps> = ({
             isTabletDock ? 'w-[228px]' : 'w-[252px]'
           }`}
         >
-          {/* TOP TIER: Clean Character/Target Name Pill (flex-1) + Color-Coded Bag & Motor Switcher */}
-          <div className="w-full h-[38px] flex items-center gap-1.5">
-            {/* Pill 1: Clean Name Only (full room so name never truncates) */}
+          {/* TOP TIER: Name Capsule (flex-1, opens Profile) + 4 Independent 3D Tactile App Icons (No outer capsules!) */}
+          <div className="w-full h-[38px] flex items-center gap-1">
+            {/* Capsule 1: Character/Target Name Pill (flex-1, clicks open Profile; translucent tint matches active role badge) */}
             <div
               data-dock-character-pill={hasTarget ? 'target' : 'self'}
-              className={`flex-1 min-w-0 h-full px-3 rounded-2xl border shadow-[0_8px_24px_rgba(0,0,0,0.4)] flex items-center justify-between gap-1.5 transition-all ${
-                hasTarget
-                  ? showTargetInteractionBar
-                    ? 'bg-sky-500/25 border-sky-300/65 ring-1 ring-sky-300/40'
-                    : 'bg-[#111622]/86 border-sky-300/45 hover:border-sky-300/75'
-                  : 'bg-[#111622]/86 border-white/22 hover:border-white/32'
-              }`}
+              data-dock-badge-color={activeBadgeSpec.id}
+              className={`flex-1 min-w-0 h-full px-3 rounded-2xl border backdrop-blur-md flex items-center justify-between gap-1 transition-all ${ROLE_BADGE_NAME_PILL_CLASSES[activeBadgeSpec.id]}`}
             >
               {targetEntity ? (
                 <>
@@ -948,7 +1132,7 @@ export const HudBottomAvatarDock: React.FC<HudBottomAvatarDockProps> = ({
                     aria-expanded={showTargetInteractionBar}
                     className="flex-1 min-w-0 w-full h-full flex items-center text-left cursor-pointer"
                   >
-                    <span className="block w-full text-[12px] font-semibold tracking-tight text-white truncate">
+                    <span className="block w-full text-[11.5px] font-semibold tracking-tight text-white truncate">
                       {displayName}
                     </span>
                   </button>
@@ -990,78 +1174,145 @@ export const HudBottomAvatarDock: React.FC<HudBottomAvatarDockProps> = ({
               ) : (
                 <button
                   type="button"
+                  data-dock-open-profile-pill="true"
                   onClick={() => {
                     soundEngine.playUiClick();
                     onOpenProfile();
                   }}
-                  title={`${displayName} · Open Profile`}
-                  className="flex-1 min-w-0 w-full h-full flex items-center text-left cursor-pointer"
+                  title={`${displayName} · Click to open Character Profile`}
+                  className="flex-1 min-w-0 w-full h-full flex items-center justify-between gap-1 text-left cursor-pointer group"
                 >
-                  <span className="block w-full text-[12px] font-semibold tracking-tight text-white/95 truncate">
+                  <span className="block min-w-0 flex-1 text-[11.5px] font-semibold tracking-tight text-white/95 group-hover:text-white truncate">
                     {displayName}
                   </span>
                 </button>
               )}
             </div>
 
-            {/* Pill 2: Vibrant Color-Coded Bag & Motor Mode Switcher (hidden in Guest City Tour mode) */}
+            {/* Independent 3D Clay Icons in MacBook Translucent Glassmorphism Grid Tiles */}
+            {!isNpcChatSessionActive && onOpenSelfieCamera && (
+              <button
+                type="button"
+                data-dock-quick-selfie-camera="true"
+                data-active={isSelfieCameraOpen ? 'true' : 'false'}
+                onClick={() => {
+                  soundEngine.playUiClick();
+                  onOpenSelfieCamera();
+                }}
+                title={isPairedModeActive ? 'Take Photo Together' : 'City Selfie Camera'}
+                aria-label="City Selfie Camera"
+                aria-pressed={isSelfieCameraOpen}
+                className={`macos-glass-tile relative ${
+                  isTabletDock ? 'w-7 h-7' : 'w-8 h-8'
+                } rounded-[10px] shrink-0 flex items-center justify-center transition-all cursor-pointer active:scale-95 ${
+                  isActionButtonsTourHighlighted
+                    ? 'ring-[3px] ring-amber-300 shadow-[0_0_20px_rgba(251,191,36,0.75)]'
+                    : ''
+                }`}
+              >
+                <Dock3DCameraIcon />
+                {isSelfieCameraOpen && (
+                  <span className="absolute -top-1.5 left-1/2 -translate-x-1/2 w-1.5 h-1.5 rounded-full bg-white shadow-[0_0_8px_#ffffff]" />
+                )}
+              </button>
+            )}
+
+            {!isNpcChatSessionActive && onToggleQuickPose && (
+              <button
+                type="button"
+                data-quick-pose-btn="true"
+                data-social-emote-toggle="true"
+                data-active={isQuickPoseOpen || hasActiveQuickPose ? 'true' : 'false'}
+                onClick={() => {
+                  soundEngine.playUiClick();
+                  onToggleQuickPose();
+                }}
+                title="Pose, Dance & Emotes"
+                aria-label="Pose, Dance & Emotes"
+                aria-expanded={isQuickPoseOpen}
+                className={`macos-glass-tile relative ${
+                  isTabletDock ? 'w-7 h-7' : 'w-8 h-8'
+                } rounded-[10px] shrink-0 flex items-center justify-center transition-all cursor-pointer active:scale-95 ${
+                  isActionButtonsTourHighlighted
+                    ? 'ring-[3px] ring-amber-300 shadow-[0_0_20px_rgba(251,191,36,0.75)]'
+                    : ''
+                }`}
+              >
+                <Dock3DPoseIcon />
+                {(isQuickPoseOpen || hasActiveQuickPose) && (
+                  <span className="absolute -top-1.5 left-1/2 -translate-x-1/2 w-1.5 h-1.5 rounded-full bg-white shadow-[0_0_8px_#ffffff]" />
+                )}
+              </button>
+            )}
+
+            {/* Independent 3D Clay Icons in MacBook Translucent Glassmorphism Grid Tiles (Bag & Vehicle) */}
             {!isGuestMode && (() => {
               const isModeSwitcherDisabled = isPairedModeActive || isNpcChatSessionActive;
               const disabledLabel = isNpcChatSessionActive
                 ? 'Disabled during NPC chat'
                 : 'Disabled during Paired Mode';
+              const isBagActive = !isModeSwitcherDisabled && !showTargetInteractionBar && dockCategory === 'bag';
+              const isScooterActive = !isModeSwitcherDisabled && !showTargetInteractionBar && dockCategory === 'scooter';
               return (
-            <div
-              data-dock-mode-switcher="true"
-              data-dock-mode-switcher-disabled={isModeSwitcherDisabled ? 'true' : 'false'}
-              className="shrink-0 h-full px-1.5 rounded-2xl bg-[#111622]/86 border border-white/22 shadow-[0_8px_24px_rgba(0,0,0,0.4)] flex items-center gap-1.5"
-            >
-              <button
-                type="button"
-                data-dock-tab-bag="true"
-                disabled={isModeSwitcherDisabled}
-                aria-disabled={isModeSwitcherDisabled}
-                onClick={() => handleSelectCategory('bag')}
-                title={isModeSwitcherDisabled ? disabledLabel : 'Bag Quick Items'}
-                aria-label="Bag Quick Items"
-                aria-pressed={!isModeSwitcherDisabled && !showTargetInteractionBar && dockCategory === 'bag'}
-                className={`relative w-7 h-7 rounded-xl flex items-center justify-center transition-all ${
-                  isModeSwitcherDisabled
-                    ? 'bg-white/[0.06] border border-white/10 text-white/30 opacity-45 saturate-0 cursor-not-allowed'
-                    : !showTargetInteractionBar && dockCategory === 'bag'
-                      ? 'bg-gradient-to-br from-emerald-400 to-teal-500 text-white ring-1 ring-white/70 shadow-[0_3px_10px_rgba(16,185,129,0.48)] cursor-pointer active:scale-95'
-                      : 'bg-emerald-500/22 hover:bg-emerald-500/38 border border-emerald-400/40 text-emerald-300 hover:text-emerald-100 cursor-pointer active:scale-95'
-                }`}
-              >
-                <Backpack className="w-3.5 h-3.5 stroke-[2.2]" aria-hidden="true" />
-                {isFishingRodEquipped && !isModeSwitcherDisabled && (
-                  <span className="absolute -top-0.5 -right-0.5 w-2 h-2 rounded-full bg-lime-300 border border-[#0d1118]" />
-                )}
-              </button>
+                <div
+                  data-dock-mode-switcher="true"
+                  data-dock-mode-switcher-disabled={isModeSwitcherDisabled ? 'true' : 'false'}
+                  className="shrink-0 flex items-center gap-1"
+                >
+                  <button
+                    type="button"
+                    data-dock-tab-bag="true"
+                    data-active={isBagActive ? 'true' : 'false'}
+                    disabled={isModeSwitcherDisabled}
+                    aria-disabled={isModeSwitcherDisabled}
+                    onClick={() => handleSelectCategory('bag')}
+                    title={isModeSwitcherDisabled ? disabledLabel : 'Bag Quick Items'}
+                    aria-label="Bag Quick Items"
+                    aria-pressed={isBagActive}
+                    className={`macos-glass-tile relative ${
+                      isTabletDock ? 'w-7 h-7' : 'w-8 h-8'
+                    } rounded-[10px] shrink-0 flex items-center justify-center transition-all ${
+                      isModeSwitcherDisabled
+                        ? 'opacity-40 saturate-0 cursor-not-allowed'
+                        : 'cursor-pointer active:scale-95'
+                    }`}
+                  >
+                    <Dock3DBagIcon />
+                    {isBagActive && (
+                      <span className="absolute -top-1.5 left-1/2 -translate-x-1/2 w-1.5 h-1.5 rounded-full bg-white shadow-[0_0_8px_#ffffff]" />
+                    )}
+                    {isFishingRodEquipped && !isModeSwitcherDisabled && (
+                      <span className="absolute -top-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-lime-300 border-2 border-[#0d1118]" />
+                    )}
+                  </button>
 
-              <button
-                type="button"
-                data-dock-tab-scooter="true"
-                disabled={isModeSwitcherDisabled}
-                aria-disabled={isModeSwitcherDisabled}
-                onClick={() => handleSelectCategory('scooter')}
-                title={isModeSwitcherDisabled ? disabledLabel : 'Scooters & Rides'}
-                aria-label="Scooters & Rides"
-                aria-pressed={!isModeSwitcherDisabled && !showTargetInteractionBar && dockCategory === 'scooter'}
-                className={`relative w-7 h-7 rounded-xl flex items-center justify-center transition-all ${
-                  isModeSwitcherDisabled
-                    ? 'bg-white/[0.06] border border-white/10 text-white/30 opacity-45 saturate-0 cursor-not-allowed'
-                    : !showTargetInteractionBar && dockCategory === 'scooter'
-                      ? 'bg-gradient-to-br from-amber-400 to-orange-500 text-white ring-1 ring-white/70 shadow-[0_3px_10px_rgba(245,158,11,0.48)] cursor-pointer active:scale-95'
-                      : 'bg-amber-500/22 hover:bg-amber-500/38 border border-amber-400/40 text-amber-300 hover:text-amber-100 cursor-pointer active:scale-95'
-                }`}
-              >
-                <Bike className="w-3.5 h-3.5 stroke-[2.2]" aria-hidden="true" />
-                {equippedScooterKind && !isModeSwitcherDisabled && (
-                  <span className="absolute -top-0.5 -right-0.5 w-2 h-2 rounded-full bg-lime-300 border border-[#0d1118]" />
-                )}
-              </button>
-            </div>
+                  <button
+                    type="button"
+                    data-dock-tab-scooter="true"
+                    data-active={isScooterActive ? 'true' : 'false'}
+                    disabled={isModeSwitcherDisabled}
+                    aria-disabled={isModeSwitcherDisabled}
+                    onClick={() => handleSelectCategory('scooter')}
+                    title={isModeSwitcherDisabled ? disabledLabel : 'Scooters & Rides'}
+                    aria-label="Scooters & Rides"
+                    aria-pressed={isScooterActive}
+                    className={`macos-glass-tile relative ${
+                      isTabletDock ? 'w-7 h-7' : 'w-8 h-8'
+                    } rounded-[10px] shrink-0 flex items-center justify-center transition-all ${
+                      isModeSwitcherDisabled
+                        ? 'opacity-40 saturate-0 cursor-not-allowed'
+                        : 'cursor-pointer active:scale-95'
+                    }`}
+                  >
+                    <Dock3DVehicleIcon />
+                    {isScooterActive && (
+                      <span className="absolute -top-1.5 left-1/2 -translate-x-1/2 w-1.5 h-1.5 rounded-full bg-white shadow-[0_0_8px_#ffffff]" />
+                    )}
+                    {equippedScooterKind && !isModeSwitcherDisabled && (
+                      <span className="absolute -top-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-lime-300 border-2 border-[#0d1118]" />
+                    )}
+                  </button>
+                </div>
               );
             })()}
           </div>
@@ -1331,7 +1582,7 @@ export const HudBottomAvatarDock: React.FC<HudBottomAvatarDockProps> = ({
                       aria-label={scooter.name}
                       className={`relative w-9 h-9 rounded-full flex items-center justify-center transition-all active:scale-95 cursor-pointer ${
                         isRiding
-                          ? 'bg-gradient-to-br from-emerald-400 to-teal-500 text-white ring-2 ring-white shadow-[0_4px_14px_rgba(16,185,129,0.55)]'
+                          ? 'bg-gradient-to-br from-emerald-500 to-teal-600 text-white ring-2 ring-white/90 shadow-[0_4px_14px_rgba(16,185,129,0.55)]'
                           : isOwned
                             ? isElectric
                               ? 'bg-gradient-to-br from-amber-400 to-orange-600 hover:brightness-110 border border-amber-200/50 text-white shadow-[0_4px_12px_rgba(245,158,11,0.4)]'
@@ -1374,32 +1625,104 @@ export const HudBottomAvatarDock: React.FC<HudBottomAvatarDockProps> = ({
           ) : (
             <div
               data-dock-bag-bar="true"
-              className="w-full h-[52px] px-2.5 rounded-2xl bg-[#111622]/86 border border-white/22 shadow-[0_10px_30px_rgba(0,0,0,0.45)] flex items-center justify-between gap-2"
+              className={`w-full h-[52px] rounded-2xl bg-[#111622]/86 border border-white/22 shadow-[0_10px_30px_rgba(0,0,0,0.45)] flex items-center ${
+                isTabletDock ? 'px-2 gap-1.5' : 'px-2.5 gap-2'
+              }`}
             >
-              <div className="flex items-center gap-2">
-                {/* 1. Quick Bag Item: Fishing Rod (Cyan-Sky Glossy Button) */}
-                <button
-                  type="button"
-                  data-dock-quick-fishing-rod="true"
-                  onClick={() => {
-                    soundEngine.playUiClick();
-                    onToggleFishingRod();
-                  }}
-                  title={isFishingRodEquipped ? 'Unequip Fishing Rod' : 'Equip Fishing Rod'}
-                  aria-label={isFishingRodEquipped ? 'Unequip Fishing Rod' : 'Equip Fishing Rod'}
-                  aria-pressed={isFishingRodEquipped}
-                  className={`relative w-9 h-9 rounded-full flex items-center justify-center transition-all active:scale-95 cursor-pointer ${
-                    isFishingRodEquipped
-                      ? 'bg-gradient-to-br from-emerald-400 to-teal-500 text-white ring-2 ring-white shadow-[0_4px_14px_rgba(16,185,129,0.55)]'
-                      : 'bg-gradient-to-br from-sky-400 to-blue-600 hover:brightness-110 border border-sky-200/50 text-white shadow-[0_4px_12px_rgba(56,189,248,0.42)]'
-                  }`}
-                >
-                  <FishingRodIcon className="w-4 h-4" />
-                  {isFishingRodEquipped && (
-                    <span className="absolute -top-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-lime-300 border-2 border-[#0d1118]" />
-                  )}
-                </button>
-              </div>
+              {(hotbarSlots ?? ['tool:fishing_rod', null, null, null, null]).map((slotId, idx) => {
+                const descriptor =
+                  slotId && hotbarCatalog
+                    ? hotbarCatalog.get(slotId) ?? null
+                    : slotId === 'tool:fishing_rod'
+                      ? {
+                          id: 'tool:fishing_rod',
+                          kind: 'fishing_rod' as const,
+                          label: 'Fishing Rod',
+                          shortLabel: 'Rod',
+                        }
+                      : null;
+
+                if (!descriptor) return null;
+
+                const isRodKind =
+                  descriptor.kind === 'fishing_rod' ||
+                  (descriptor.kind === 'fishing_gear' &&
+                    Boolean(descriptor.gearId?.includes('rod')));
+                const isScooterKind = descriptor.kind === 'scooter';
+                const isActive = isRodKind
+                  ? isFishingRodEquipped
+                  : isScooterKind
+                    ? equippedScooterKind === descriptor.scooterKind
+                    : false;
+
+                const toneClasses = isActive
+                  ? 'bg-gradient-to-br from-emerald-500 to-teal-600 text-white ring-2 ring-white/90 shadow-[0_4px_14px_rgba(16,185,129,0.55)]'
+                  : descriptor.kind === 'fishing_rod'
+                    ? 'bg-gradient-to-br from-sky-400 to-blue-600 hover:brightness-110 border border-sky-200/45 text-white shadow-[0_4px_12px_rgba(56,189,248,0.38)]'
+                    : descriptor.kind === 'scooter'
+                      ? descriptor.scooterKind === 'electric_scooter_bike'
+                        ? 'bg-gradient-to-br from-amber-400 to-orange-600 hover:brightness-110 border border-amber-200/45 text-white shadow-[0_4px_12px_rgba(245,158,11,0.38)]'
+                        : 'bg-gradient-to-br from-violet-400 to-indigo-600 hover:brightness-110 border border-violet-200/45 text-white shadow-[0_4px_12px_rgba(139,92,246,0.38)]'
+                      : descriptor.kind === 'gift'
+                        ? 'bg-gradient-to-br from-pink-400 to-rose-600 hover:brightness-110 border border-pink-200/45 text-white shadow-[0_4px_12px_rgba(244,63,94,0.38)]'
+                        : 'bg-gradient-to-br from-cyan-400 to-teal-600 hover:brightness-110 border border-cyan-200/45 text-white shadow-[0_4px_12px_rgba(6,182,212,0.35)]';
+
+                return (
+                  <button
+                    key={`slot-${idx}-${descriptor.id}`}
+                    type="button"
+                    data-dock-hotbar-slot={idx + 1}
+                    data-dock-quick-fishing-rod={
+                      descriptor.id === 'tool:fishing_rod' ? 'true' : undefined
+                    }
+                    onClick={() => {
+                      soundEngine.playUiClick();
+                      if (onActivateHotbarItem) {
+                        onActivateHotbarItem(descriptor);
+                      } else if (isRodKind) {
+                        onToggleFishingRod();
+                      } else if (descriptor.scooterKind) {
+                        onToggleScooterKind(descriptor.scooterKind);
+                      } else {
+                        onOpenBag();
+                      }
+                    }}
+                    title={`${descriptor.label}${isActive ? ' (Active)' : ''}`}
+                    aria-label={descriptor.label}
+                    aria-pressed={isActive}
+                    className={`relative w-9 h-9 rounded-full shrink-0 flex items-center justify-center transition-all active:scale-95 cursor-pointer ${toneClasses}`}
+                  >
+                    {isRodKind ? (
+                      <FishingRodIcon className="w-4 h-4" />
+                    ) : descriptor.kind === 'scooter' ? (
+                      descriptor.scooterKind === 'electric_scooter_bike' ? (
+                        <Bike className="w-4 h-4 stroke-[2.2]" aria-hidden="true" />
+                      ) : (
+                        <KickScooterIcon className="w-4 h-4" />
+                      )
+                    ) : descriptor.kind === 'gift' ? (
+                      <Gift className="w-4 h-4 stroke-[2.2]" aria-hidden="true" />
+                    ) : descriptor.gearId?.includes('cooler') ? (
+                      <Snowflake className="w-4 h-4 stroke-[2.2]" aria-hidden="true" />
+                    ) : descriptor.gearId?.includes('sonar') ? (
+                      <Compass className="w-4 h-4 stroke-[2.2]" aria-hidden="true" />
+                    ) : descriptor.gearId?.includes('reel') ? (
+                      <Disc className="w-4 h-4 stroke-[2.2]" aria-hidden="true" />
+                    ) : (
+                      <Sparkles className="w-4 h-4 stroke-[2.2]" aria-hidden="true" />
+                    )}
+
+                    {isActive && (
+                      <span className="absolute -top-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-lime-300 border-2 border-[#0d1118]" />
+                    )}
+                    {!isActive && (descriptor.qty ?? 1) > 1 && (
+                      <span className="absolute -bottom-0.5 -right-0.5 px-1 rounded-full bg-slate-950/90 border border-white/25 text-[8px] font-mono font-bold text-white leading-tight">
+                        {descriptor.qty}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
             </div>
           )}
         </div>

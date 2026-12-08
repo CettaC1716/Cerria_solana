@@ -428,7 +428,7 @@ function getDefaultTreesAndSolidProps(): {
     ) {
       continue;
     }
-    if (p.kind === 'tree_purple' || p.kind === 'tree_gold') {
+    if (p.kind === 'tree_purple' || p.kind === 'tree_gold' || p.kind === 'tree_birch') {
       trees.push({ x: p.x, z: p.z, scale: p.scale, alive: true });
       continue;
     }

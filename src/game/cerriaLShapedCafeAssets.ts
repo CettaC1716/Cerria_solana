@@ -2052,7 +2052,7 @@ export function buildPottedMonsteraOnStand(
   variant: 'monstera' | 'fiddle' = 'monstera',
 ): THREE.Group {
   const g = new THREE.Group();
-  const { oak, stoneware, leaf } = getSharedTextures();
+  const { oak, stoneware, leaf } = getSharedTextures(styler);
 
   // Rounded 4-legged cross-braced wooden plant stand
   for (const [lx, lz] of [
@@ -2151,6 +2151,36 @@ export function buildPottedMonsteraOnStand(
       'YXZ',
     );
   }
+  g.scale.setScalar(scale);
+  return g;
+}
+
+/** Grounded Wheel-Thrown Stoneware Ceramic Floral Pot Base (`soilY = 0.32m` at scale 1.0) matching Glasshouse Cafe planters */
+export function buildCeramicFloralPotBase(
+  styler: CafeAssetStyler,
+  scale = 1.0,
+): THREE.Group {
+  const g = new THREE.Group();
+  const { stoneware } = getSharedTextures(styler);
+  const potGeo = makeTurnedLatheGeo([
+    [0.0, 0.0],
+    [0.19, 0.0],
+    [0.215, 0.07],
+    [0.242, 0.24],
+    [0.252, 0.325],
+    [0.258, 0.355],
+    [0.222, 0.360],
+    [0.212, 0.320],
+  ], 26);
+  addPart(g, styler, potGeo, '#ebe3d5', [0, 0, 0], [0, 0, 0], 0, {
+    tex: stoneware,
+    roughness: 0.38,
+    clearcoat: 0.52,
+    clearcoatRoughness: 0.22,
+  });
+  addPart(g, styler, new THREE.CylinderGeometry(0.212, 0.212, 0.036, 18), '#463122', [0, 0.315, 0], [0, 0, 0], 0, {
+    roughness: 0.92,
+  });
   g.scale.setScalar(scale);
   return g;
 }

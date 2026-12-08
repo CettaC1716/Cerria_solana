@@ -112,6 +112,16 @@ export interface BeachClubPlanterSpec {
   topY: number;
 }
 
+export interface BeachClubGlasshousePotSpec {
+  id: string;
+  x: number;
+  y: number;
+  z: number;
+  scale: number;
+  rotY: number;
+  variant: 'monstera' | 'fiddle';
+}
+
 export interface BeachClubStairCorridorSpec {
   id: string;
   minX: number;
@@ -194,8 +204,8 @@ export const BEACH_CLUB_MASTERPLAN = {
     { id: 'stair_cascade_w1', minX: 93.0, maxX: 99.0, minZ: -89.0, maxZ: -87.0, axis: 'z', fromElevY: 0.82, toElevY: 0.64, steps: 2 },
     { id: 'stair_cascade_e1', minX: 97.4, maxX: 99.6, minZ: -96.2, maxZ: -94.1, axis: 'x', fromElevY: 0.82, toElevY: 0.36, steps: 4 },
     { id: 'stair_cascade_w3', minX: 96.4, maxX: 99.6, minZ: -77.8, maxZ: -75.0, axis: 'x', fromElevY: 0.64, toElevY: -0.56, steps: 6 },
-    // VIP Mezzanine (+0.64m / +0.72m Bridge) -> Box 1 Mid Lagoon & South Lounge Terrace (-0.48m / -0.56m, 1.2m grand staircases!)
-    { id: 'stair_vip_mid_n', minX: 96.4, maxX: 99.6, minZ: -49.4, maxZ: -45.6, axis: 'x', fromElevY: 0.64, toElevY: -0.48, steps: 6 },
+    // VIP Mezzanine (+0.64m / +0.72m Bridge) -> Box 1 Mid Lagoon & South Lounge Terrace (-0.56m, 1.2m grand staircases!)
+    { id: 'stair_vip_mid_n', minX: 96.4, maxX: 99.6, minZ: -49.4, maxZ: -45.6, axis: 'x', fromElevY: 0.64, toElevY: -0.56, steps: 6 },
     { id: 'stair_vip_mid_c', minX: 99.6, maxX: 103.2, minZ: -16.2, maxZ: -12.4, axis: 'x', fromElevY: 0.72, toElevY: -0.56, steps: 6 },
     { id: 'stair_vip_mid_s', minX: 96.4, maxX: 100.2, minZ: 7.5, maxZ: 13.8, axis: 'x', fromElevY: 0.64, toElevY: -0.56, steps: 6 },
     // Shifted North (-Z, to the right of the enlarged Cocktail Bar podium) so the grand bar & stools have full room
@@ -203,8 +213,9 @@ export const BEACH_CLUB_MASTERPLAN = {
     // Box 1 Mid Lagoon & South Lounge (-0.56m) -> Box 1 Oceanfront Infinity Terrace (-0.96m / -1.00m)
     { id: 'stair_mid_ocean_n', minX: 110.4, maxX: 112.0, minZ: -17.4, maxZ: -11.2, axis: 'x', fromElevY: -0.56, toElevY: -0.96, steps: 3 },
     { id: 'stair_mid_ocean_s', minX: 105.2, maxX: 106.4, minZ: 7.4, maxZ: 44.8, axis: 'x', fromElevY: -0.56, toElevY: -1.0, steps: 3 },
-    // Box 1 Seaward Terrace / North Calacatta Plaza -> Box 2 Golden Sunset Beach Sand (-2.00m, recessed cleanly inside upper terrace!)
+    // Box 1 Seaward Terrace / North Calacatta Plaza / North Jetty Bridge -> Box 2 Golden Sunset Beach Sand (-2.00m, recessed marble stairs!)
     { id: 'stair_beach_n', minX: 117.0, maxX: 120.6, minZ: -77.8, maxZ: -74.8, axis: 'x', fromElevY: -0.56, toElevY: -2.0, steps: 6 },
+    { id: 'stair_beach_jetty', minX: 117.0, maxX: 120.6, minZ: -49.4, maxZ: -45.6, axis: 'x', fromElevY: -0.56, toElevY: -2.0, steps: 6 },
     { id: 'stair_beach_c', minX: 117.6, maxX: 120.6, minZ: -17.2, maxZ: -11.4, axis: 'x', fromElevY: -0.96, toElevY: -2.0, steps: 6 },
     { id: 'stair_beach_cs', minX: 117.8, maxX: 120.8, minZ: 4.2, maxZ: 7.4, axis: 'x', fromElevY: -0.96, toElevY: -2.0, steps: 6 },
     { id: 'stair_beach_s', minX: 117.8, maxX: 120.8, minZ: 42.6, maxZ: 44.8, axis: 'x', fromElevY: -1.0, toElevY: -2.0, steps: 6 },
@@ -250,7 +261,8 @@ export const BEACH_CLUB_MASTERPLAN = {
   },
 
   // 7. Enlarged Modern Luxury Cocktail Bar (ZERO WOOD: fluted white stone, Calacatta marble, brass, ivory terrazzo pad on +0.68m upper cliff!)
-  // Oriented East (+X, rotY = +PI/2) facing the beach & ocean, enlarged so avatars can comfortably walk up and sit on its 8 luxury barstools.
+  // Oriented East (+X, rotY = +PI/2) facing the beach & ocean. North (+lx) counter wing is cut at uArcStartRad (0.38 rad)
+  // so NPCs/players can walk behind the bar counter, the stool in the cut wing is removed (7 stools), and stools sit back at 5.05m for leg clearance.
   cocktailBar: {
     cx: 98.2,
     cz: 38.2,
@@ -263,8 +275,12 @@ export const BEACH_CLUB_MASTERPLAN = {
     counterHeightM: 1.82,
     uRadiusM: 3.55,
     uCenterZM: -0.24,
-    stoolRadiusM: 4.73,
-    stoolCount: 8,
+    uArcStartRad: 0.38,
+    uArcEndRad: Math.PI * 1.06,
+    stoolRadiusM: 5.05,
+    stoolArcStartRad: 0.55,
+    stoolArcEndRad: Math.PI - 0.14,
+    stoolCount: 7,
   },
 
   // 7B. Tall, Thick White Calacatta Marble Dividing Wall between Kai's Beach (z > 45.2) and the Beach Club (z <= 45.2)
@@ -318,7 +334,7 @@ export const BEACH_CLUB_MASTERPLAN = {
     // Stepped Box 1 Resort Lagoon Channels (South of Jetty Bridge z=-45.5..-17.6; North half flattened into White Marble Plaza!)
     lapChannels: [
       { id: 'pool_north_inner_lagoon', minX: 100.4, maxX: 104.8, minZ: -45.5, maxZ: -17.6 },
-      { id: 'pool_north_sea_lower', minX: 112.4, maxX: 120.4, minZ: -45.5, maxZ: -17.6 },
+      { id: 'pool_north_sea_lower', minX: 112.4, maxX: 120.4, minZ: -45.15, maxZ: -17.6 },
     ] as readonly BeachClubRect[],
 
     // Sleek Upper West Reflecting Moat bordering the +0.64m VIP Cabanas (+0.52m water)
@@ -339,33 +355,33 @@ export const BEACH_CLUB_MASTERPLAN = {
     } as BeachClubOrientedRect,
   },
 
-  // 9. Raised Timber Sunbed Peninsula (-0.54m, south of Jetty Bridge) & Cross-Water Timber Jetty Bridge (-0.48m) in Box 1
+  // 9. Raised Timber Sunbed Peninsula (-0.56m, flush with Marble Plaza) & Cross-Water Timber Jetty Bridge (-0.56m -> stair_beach_jetty) in Box 1
   sunbedPeninsula: {
     minX: 105.0,
     maxX: 112.2,
     minZ: -45.6,
     maxZ: -17.4,
-    elevY: -0.54,
+    elevY: -0.56,
   },
   northJettyBridge: {
     minX: 99.6,
-    maxX: 120.6,
+    maxX: 117.0,
     minZ: -49.4,
     maxZ: -45.6,
-    elevY: -0.48,
+    elevY: -0.56,
   },
 
-  // 10. 5 Modern Luxury VIP Cabana Suites on the -0.54m Timber Sunbed Peninsula (South of Jetty Bridge)
+  // 10. 5 Avatar-Proportioned Luxury VIP Cabana Suites on the -0.56m Timber Sunbed Peninsula (4.30m x 4.10m)
   cabanas: [
-    ...[-42.5, -36.5, -30.5, -24.5, -19.2].map(
+    ...[-42.8, -37.0, -31.2, -25.4, -19.6].map(
       (z, idx): BeachClubCabanaSpec => ({
         id: `beach_club_cabana_n_${idx}`,
         cx: 108.6,
         cz: z,
         rotY: Math.PI / 2,
-        plinthHalfX: 1.55,
-        plinthHalfZ: 1.6,
-        plinthTopY: -0.42,
+        plinthHalfX: 2.15,
+        plinthHalfZ: 2.05,
+        plinthTopY: -0.4,
         hasLoungerPair: false,
       }),
     ),
@@ -444,7 +460,7 @@ export const BEACH_CLUB_MASTERPLAN = {
       { id: 'bc_palm_island_s1', x: 102.6, z: 22.8, baseY: -0.56, scale: 1.16, leanX: 0.08, leanZ: 0.05, rotY: 0.4 },
       { id: 'bc_palm_island_s2', x: 102.0, z: 16.8, baseY: -0.56, scale: 1.1, leanX: -0.05, leanZ: -0.06, rotY: 2.1 },
       { id: 'bc_palm_bar_1', x: 93.2, z: 23.2, baseY: 0.64, scale: 1.12, leanX: 0.06, leanZ: 0.04, rotY: 1.4 },
-      { id: 'bc_palm_pen_1', x: 108.6, z: -50.4, baseY: -0.54, scale: 1.14, leanX: 0.04, leanZ: 0.05, rotY: 2.5 },
+      { id: 'bc_palm_pen_1', x: 108.6, z: -50.4, baseY: -0.56, scale: 1.14, leanX: 0.04, leanZ: 0.05, rotY: 2.5 },
       { id: 'bc_palm_n_courtyard', x: 95.6, z: -83.2, baseY: 0.64, scale: 1.2, leanX: 0.04, leanZ: -0.05, rotY: 3.1 },
     );
     return list as readonly BeachClubPalmSpec[];
@@ -457,7 +473,56 @@ export const BEACH_CLUB_MASTERPLAN = {
     { id: 'bc_planter_prom_s', cx: 91.4, cz: 7.0, widthX: 0.65, lengthZ: 32.0, baseY: 0.64, topY: 1.23 },
     { id: 'bc_planter_mid_w', cx: 99.8, cz: -32.0, widthX: 0.55, lengthZ: 22.0, baseY: -0.56, topY: -0.03 },
   ] as readonly BeachClubPlanterSpec[],
+
+  // 16. Curated Glasshouse Cafe Potted Monsteras & Fiddle-Leaf Figs on Oak Stands (grounded 1:1 on dry terrace decks, hip-height >=1.85m proportional to 3.312m avatar!)
+  glasshousePots: [
+    // Zone A: North Arrival Courtyard (+0.82m), North VIP Walk (+0.64m), & North Pergola Crown (+0.36m)
+    { id: 'bc_pot_north_arrival_nw', x: 92.48, y: 0.82, z: -90.4, scale: 1.62, rotY: 0.65, variant: 'monstera' },
+    { id: 'bc_pot_north_arrival_ne', x: 98.4, y: 0.82, z: -90.4, scale: 1.62, rotY: -0.75, variant: 'fiddle' },
+    { id: 'bc_pot_north_vip_w', x: 92.48, y: 0.64, z: -80.2, scale: 1.62, rotY: 0.9, variant: 'fiddle' },
+    { id: 'bc_pot_north_pergola_w', x: 101.2, y: 0.36, z: -95.05, scale: 1.66, rotY: 0.35, variant: 'monstera' },
+    { id: 'bc_pot_north_pergola_e', x: 118.8, y: 0.36, z: -95.05, scale: 1.66, rotY: -0.5, variant: 'fiddle' },
+
+    // Zone B: Upper VIP Cabana Mezzanine (+0.64m, tucked neatly along the east face of the 3 promenade planter borders at x=92.48)
+    { id: 'bc_pot_vip_mezz_n1', x: 92.48, y: 0.64, z: -71.2, scale: 1.6, rotY: 1.2, variant: 'monstera' },
+    { id: 'bc_pot_vip_mezz_n2', x: 92.48, y: 0.64, z: -55.5, scale: 1.62, rotY: 0.4, variant: 'fiddle' },
+    { id: 'bc_pot_vip_mezz_c1', x: 92.48, y: 0.64, z: -40.5, scale: 1.64, rotY: 1.5, variant: 'monstera' },
+    { id: 'bc_pot_vip_mezz_c2', x: 92.48, y: 0.64, z: -24.5, scale: 1.6, rotY: 0.8, variant: 'fiddle' },
+    { id: 'bc_pot_vip_mezz_s1', x: 92.48, y: 0.64, z: -6.5, scale: 1.6, rotY: 1.1, variant: 'monstera' },
+    { id: 'bc_pot_vip_mezz_s2', x: 92.48, y: 0.64, z: 4.5, scale: 1.62, rotY: 0.5, variant: 'fiddle' },
+    { id: 'bc_pot_vip_mezz_s3', x: 92.48, y: 0.64, z: 16.5, scale: 1.62, rotY: 1.35, variant: 'monstera' },
+
+    // Zone C: North White Calacatta Marble Plaza (-0.56m perimeter corners)
+    { id: 'bc_pot_marble_plaza_nw', x: 100.8, y: -0.56, z: -72.6, scale: 1.68, rotY: 0.6, variant: 'monstera' },
+    { id: 'bc_pot_marble_plaza_sw', x: 100.8, y: -0.56, z: -52.2, scale: 1.68, rotY: 1.1, variant: 'fiddle' },
+    { id: 'bc_pot_marble_plaza_ne', x: 119.2, y: -0.56, z: -72.6, scale: 1.68, rotY: -0.8, variant: 'fiddle' },
+    { id: 'bc_pot_marble_plaza_se', x: 119.2, y: -0.56, z: -52.2, scale: 1.68, rotY: -1.2, variant: 'monstera' },
+
+    // Zone D: 5 VIP Cabana Suites on Timber Sunbed Peninsula (-0.56m, tucked in the 1.7m inter-cabana column bays at x=106.55)
+    { id: 'bc_pot_cabana_bay_1', x: 106.55, y: -0.56, z: -39.9, scale: 1.56, rotY: 1.57, variant: 'monstera' },
+    { id: 'bc_pot_cabana_bay_2', x: 106.55, y: -0.56, z: -34.1, scale: 1.56, rotY: 1.57, variant: 'fiddle' },
+    { id: 'bc_pot_cabana_bay_3', x: 106.55, y: -0.56, z: -28.3, scale: 1.56, rotY: 1.57, variant: 'monstera' },
+    { id: 'bc_pot_cabana_bay_4', x: 106.55, y: -0.56, z: -22.5, scale: 1.56, rotY: 1.57, variant: 'fiddle' },
+
+    // Zone E: Grand Luxury DJ Performance Stage Front Outer Corners (-0.04m raised stage deck)
+    { id: 'bc_pot_dj_stage_n', x: 109.0, y: -0.04, z: -9.45, scale: 1.68, rotY: 1.3, variant: 'monstera' },
+    { id: 'bc_pot_dj_stage_s', x: 109.0, y: -0.04, z: 3.05, scale: 1.68, rotY: 1.85, variant: 'fiddle' },
+
+    // Zone F: Luxury Cocktail Bar Rear Podium Corners (+0.68m) & South Inner Lounge Retaining Wall (-0.56m)
+    { id: 'bc_pot_south_lounge_w1', x: 97.35, y: -0.56, z: 16.2, scale: 1.65, rotY: 0.7, variant: 'monstera' },
+    { id: 'bc_pot_south_lounge_w2', x: 97.35, y: -0.56, z: 23.0, scale: 1.65, rotY: 1.2, variant: 'fiddle' },
+    { id: 'bc_pot_bar_rear_n', x: 94.65, y: 0.68, z: 33.8, scale: 1.66, rotY: -1.2, variant: 'fiddle' },
+    { id: 'bc_pot_bar_rear_s', x: 94.65, y: 0.68, z: 42.6, scale: 1.66, rotY: -1.8, variant: 'monstera' },
+
+    // Zone G: South Calacatta Marble Dividing Wall Border (-0.56m South Lounge & -1.00m South Oceanfront Deck)
+    { id: 'bc_pot_south_wall_mid_1', x: 102.4, y: -0.56, z: 44.15, scale: 1.66, rotY: 3.1, variant: 'monstera' },
+    { id: 'bc_pot_south_wall_mid_2', x: 104.3, y: -0.56, z: 44.15, scale: 1.66, rotY: 2.8, variant: 'fiddle' },
+    { id: 'bc_pot_south_wall_ocean_1', x: 109.5, y: -1.0, z: 44.15, scale: 1.66, rotY: 3.0, variant: 'monstera' },
+    { id: 'bc_pot_south_wall_ocean_2', x: 115.5, y: -1.0, z: 44.15, scale: 1.66, rotY: 3.2, variant: 'fiddle' },
+  ] as readonly BeachClubGlasshousePotSpec[],
 } as const;
+
+export const BEACH_CLUB_GLASSHOUSE_POTS: readonly BeachClubGlasshousePotSpec[] = BEACH_CLUB_MASTERPLAN.glasshousePots;
 
 function clamp01(v: number): number {
   return v < 0 ? 0 : v > 1 ? 1 : v;
@@ -636,12 +701,32 @@ export function evaluateBeachClubElevation(worldX: number, worldZ: number): numb
     elev = Math.max(elev, elev + (bar.padElevY - elev) * ramp);
   }
 
-  // 5. VIP Cabana Honed Calacatta Plinths (+0.76m)
+  // 5. VIP Cabana Honed Calacatta Plinths (-0.40m) & Pool East Calacatta Marble Coping Ledges
   for (let i = 0; i < BEACH_CLUB_MASTERPLAN.cabanas.length; i++) {
     const c = BEACH_CLUB_MASTERPLAN.cabanas[i];
     if (Math.abs(worldX - c.cx) <= c.plinthHalfX && Math.abs(worldZ - c.cz) <= c.plinthHalfZ) {
       elev = Math.max(elev, c.plinthTopY);
     }
+  }
+  const northSeaPool = BEACH_CLUB_MASTERPLAN.pools.lapChannels[1];
+  if (
+    worldZ >= -45.6 &&
+    worldZ <= northSeaPool.maxZ + 0.24 &&
+    ((worldX >= northSeaPool.maxX && worldX <= 121.3) ||
+      (worldX >= 112.18 && worldX <= northSeaPool.minX) ||
+      (worldX >= northSeaPool.minX && worldX <= northSeaPool.maxX && worldZ <= northSeaPool.minZ) ||
+      (worldX >= northSeaPool.minX && worldX <= northSeaPool.maxX && worldZ >= northSeaPool.maxZ))
+  ) {
+    elev = -0.92;
+  }
+  const southSeaPool = BEACH_CLUB_MASTERPLAN.pools.southSeaPool;
+  if (
+    worldX >= southSeaPool.cx + southSeaPool.halfX &&
+    worldX <= 121.65 &&
+    worldZ >= southSeaPool.cz - southSeaPool.halfZ &&
+    worldZ <= southSeaPool.cz + southSeaPool.halfZ
+  ) {
+    elev = -0.98;
   }
 
   // 6. Carve recessed pool basins cleanly beneath each tier's water surface
@@ -733,6 +818,26 @@ export function classifyBeachClubSurface(
   if (beachStair) {
     return 'wood';
   }
+  const northSeaPool = BEACH_CLUB_MASTERPLAN.pools.lapChannels[1];
+  if (
+    worldZ >= -45.6 &&
+    worldZ <= northSeaPool.maxZ + 0.24 &&
+    ((worldX >= northSeaPool.maxX && worldX <= 121.3) ||
+      (worldX >= 112.18 && worldX <= northSeaPool.minX) ||
+      (worldX >= northSeaPool.minX && worldX <= northSeaPool.maxX && worldZ <= northSeaPool.minZ) ||
+      (worldX >= northSeaPool.minX && worldX <= northSeaPool.maxX && worldZ >= northSeaPool.maxZ))
+  ) {
+    return 'stone_road';
+  }
+  const southSeaPool = BEACH_CLUB_MASTERPLAN.pools.southSeaPool;
+  if (
+    worldX >= southSeaPool.cx + southSeaPool.halfX &&
+    worldX <= 121.65 &&
+    worldZ >= southSeaPool.cz - southSeaPool.halfZ &&
+    worldZ <= southSeaPool.cz + southSeaPool.halfZ
+  ) {
+    return 'stone_road';
+  }
   const eastEdgeX = worldZ < -11.2 ? 120.6 : 120.8;
   if (worldX <= eastEdgeX && worldZ >= -97.0 && worldZ <= 46.2) {
     return 'stone_road';
@@ -744,8 +849,9 @@ export function classifyBeachClubSurface(
 }
 
 /**
- * Interactive sittable barstool spots around the enlarged Modern Luxury Cocktail Bar horseshoe counter.
- * Each spot faces inward toward the Calacatta marble bar counter and steps outward onto the +0.68m terrazzo podium on stand-up.
+ * Interactive sittable barstool spots around the enlarged Modern Luxury Cocktail Bar curved counter.
+ * 7 remaining stools (1 removed at the bartender walkthrough cut) sit pulled back to stoolRadiusM (5.05m)
+ * so seated legs clear the Calacatta counter lip, facing inward and stepping out onto the +0.68m podium on stand-up.
  */
 export const BEACH_CLUB_COCKTAIL_BAR_SEAT_SPOTS: readonly BeachClubSeatSpotSpec[] = (() => {
   const bar = BEACH_CLUB_MASTERPLAN.cocktailBar;
@@ -754,7 +860,8 @@ export const BEACH_CLUB_COCKTAIL_BAR_SEAT_SPOTS: readonly BeachClubSeatSpotSpec[
   const spots: BeachClubSeatSpotSpec[] = [];
   const n = bar.stoolCount;
   for (let s = 0; s < n; s++) {
-    const a = 0.14 + (s / (n - 1)) * (Math.PI - 0.28);
+    const t = n > 1 ? s / (n - 1) : 0.5;
+    const a = bar.stoolArcStartRad + t * (bar.stoolArcEndRad - bar.stoolArcStartRad);
     const lx = Math.cos(a) * bar.stoolRadiusM;
     const lz = Math.sin(a) * bar.stoolRadiusM + bar.uCenterZM;
     const wx = bar.cx + lx * bc + lz * bs;
@@ -762,7 +869,7 @@ export const BEACH_CLUB_COCKTAIL_BAR_SEAT_SPOTS: readonly BeachClubSeatSpotSpec[
     const fwdX = -Math.cos(a) * bc - Math.sin(a) * bs;
     const fwdZ = Math.cos(a) * bs - Math.sin(a) * bc;
     const yaw = Math.atan2(-fwdZ, fwdX);
-    const standOutDist = 0.92;
+    const standOutDist = 0.88;
     spots.push({
       id: `beach_club_bar_stool_${s + 1}`,
       x: Number(wx.toFixed(2)),
@@ -862,8 +969,9 @@ export function getBeachClubObstacles(): StaticWorldStructureObb[] {
     mat: 'metal',
   });
 
-  // 2. Enlarged Modern Luxury Cocktail Bar (fluted white stone counter horseshoe + Calacatta marble bottle wall)
-  //    Counter collider stays strictly inside the 4.73m barstool ring so avatars can walk up and sit on all 8 stools.
+  // 2. Enlarged Modern Luxury Cocktail Bar (smooth round segmented counter arc + Calacatta bottle wall + canopy posts)
+  //    Segmented curved arc OBBs trace the exact trimmed counter curve [uArcStartRad..uArcEndRad] so the bartender entrance
+  //    and interior workspace (center box removed) are 100% walkable and barstools stay cleanly outside the counter curve.
   const bar = BEACH_CLUB_MASTERPLAN.cocktailBar;
   const bc = Math.cos(bar.rotY);
   const bs = Math.sin(bar.rotY);
@@ -871,17 +979,27 @@ export function getBeachClubObstacles(): StaticWorldStructureObb[] {
     bar.cx + lx * bc + lz * bs,
     bar.cz - lx * bs + lz * bc,
   ];
-  const [bcntX, bcntZ] = toWorldBar(0, 1.45);
-  obstacles.push({
-    id: 'beach_club_bar_counter',
-    x: bcntX,
-    z: bcntZ,
-    halfX: 3.45,
-    halfZ: 1.38,
-    rotY: bar.rotY,
-    heightY: bar.padElevY + bar.counterHeightM,
-    mat: 'concrete',
-  });
+  const barArcSegs = 12;
+  const barArcSpan = bar.uArcEndRad - bar.uArcStartRad;
+  for (let i = 0; i < barArcSegs; i++) {
+    const a0 = bar.uArcStartRad + (i / barArcSegs) * barArcSpan;
+    const a1 = bar.uArcStartRad + ((i + 1) / barArcSegs) * barArcSpan;
+    const aMid = (a0 + a1) * 0.5;
+    const chord = 2 * bar.uRadiusM * Math.sin((a1 - a0) * 0.5);
+    const slx = Math.cos(aMid) * bar.uRadiusM;
+    const slz = Math.sin(aMid) * bar.uRadiusM + bar.uCenterZM;
+    const [wx, wz] = toWorldBar(slx, slz);
+    obstacles.push({
+      id: i === 0 ? 'beach_club_bar_counter' : `beach_club_bar_counter_seg_${i}`,
+      x: Number(wx.toFixed(3)),
+      z: Number(wz.toFixed(3)),
+      halfX: Number((chord * 0.5 + 0.025).toFixed(3)),
+      halfZ: 0.54,
+      rotY: Number((bar.rotY - aMid + Math.PI / 2).toFixed(4)),
+      heightY: bar.padElevY + bar.counterHeightM,
+      mat: 'concrete',
+    });
+  }
   const [bwallX, bwallZ] = toWorldBar(0, -2.25);
   obstacles.push({
     id: 'beach_club_bar_backwall',
@@ -893,6 +1011,22 @@ export function getBeachClubObstacles(): StaticWorldStructureObb[] {
     heightY: bar.padElevY + 4.88,
     mat: 'concrete',
   });
+  for (const [colId, colLx] of [
+    ['beach_club_bar_col_s', -3.482],
+    ['beach_club_bar_col_n', 3.482],
+  ] as const) {
+    const [cxW, czW] = toWorldBar(colLx, -1.68);
+    obstacles.push({
+      id: colId,
+      x: cxW,
+      z: czW,
+      halfX: 0.22,
+      halfZ: 0.22,
+      rotY: bar.rotY,
+      heightY: bar.padElevY + 5.14,
+      mat: 'metal',
+    });
+  }
 
   // 2B. Tall, Thick White Calacatta Marble Dividing Wall between Kai's Beach and the Beach Club
   const sw = BEACH_CLUB_MASTERPLAN.southBoundaryWall;
@@ -908,16 +1042,16 @@ export function getBeachClubObstacles(): StaticWorldStructureObb[] {
     mat: 'concrete',
   });
 
-  // 3. 5 VIP Cabanas: plush king daybed collider inside each cabana (matched 1:1 to 1.78 x 2.02m daybed)
+  // 3. 5 Enlarged VIP Cabanas: plush king daybed collider inside each cabana (matched 1:1 to 2.60 x 2.75m daybed)
   for (const cab of BEACH_CLUB_MASTERPLAN.cabanas) {
     obstacles.push({
       id: `${cab.id}_bed`,
-      x: cab.cx - 0.38,
+      x: cab.cx - 0.48,
       z: cab.cz,
-      halfX: 0.9,
-      halfZ: 1.04,
+      halfX: 1.3,
+      halfZ: 1.38,
       rotY: 0,
-      heightY: cab.plinthTopY + 0.72,
+      heightY: cab.plinthTopY + 0.92,
       mat: 'wood',
     });
   }
@@ -964,7 +1098,7 @@ export function getBeachClubObstacles(): StaticWorldStructureObb[] {
     });
   }
 
-  // 7. Height-Aware Retaining Walls & Oceanfront Infinity Weir Faces (strictly below upper terrace elevY!)
+  // 7. Height-Aware Retaining Walls & Oceanfront Marble Weir Faces (strictly below upper terrace elevY!)
   //    Never block players walking on the upper terrace; prevent clipping into vertical cliffs from lower terraces/sand.
   obstacles.push(
     {
@@ -979,35 +1113,57 @@ export function getBeachClubObstacles(): StaticWorldStructureObb[] {
       isRetainingWall: true,
     },
     {
+      id: 'beach_club_retaining_north_ne',
+      x: 120.6,
+      z: -86.0,
+      halfX: 0.22,
+      halfZ: 7.9,
+      rotY: 0,
+      heightY: -0.68, // < -0.56m North Marble Plaza, > -2.00m Golden Sand
+      mat: 'concrete',
+      isRetainingWall: true,
+    },
+    {
       id: 'beach_club_retaining_weir_n1',
       x: 120.6,
-      z: -62.15,
-      halfX: 0.18,
-      halfZ: 12.2,
+      z: -62.1,
+      halfX: 0.22,
+      halfZ: 12.4,
       rotY: 0,
-      heightY: -1.06, // < -0.96m Ocean Terrace, > -2.00m Golden Sand
+      heightY: -0.68, // < -0.56m North Marble Plaza, > -2.00m Golden Sand (stops cleanly north of stair_beach_jetty!)
       mat: 'concrete',
       isRetainingWall: true,
     },
     {
       id: 'beach_club_retaining_weir_n2',
-      x: 120.6,
-      z: -31.55,
-      halfX: 0.18,
-      halfZ: 13.6,
+      x: 120.85,
+      z: -31.5,
+      halfX: 0.45,
+      halfZ: 13.8,
       rotY: 0,
-      heightY: -1.06,
+      heightY: -1.04, // < -0.92m North Pool Marble Coping, > -2.00m Golden Sand
+      mat: 'concrete',
+      isRetainingWall: true,
+    },
+    {
+      id: 'beach_club_retaining_weir_c',
+      x: 120.8,
+      z: -3.5,
+      halfX: 0.22,
+      halfZ: 7.4,
+      rotY: 0,
+      heightY: -1.06, // < -0.96m Central Ocean Terrace, > -2.00m Golden Sand
       mat: 'concrete',
       isRetainingWall: true,
     },
     {
       id: 'beach_club_retaining_weir_s',
-      x: 120.6,
-      z: 25.3,
-      halfX: 0.18,
-      halfZ: 16.9,
+      x: 121.02,
+      z: 25.0,
+      halfX: 0.64,
+      halfZ: 17.35,
       rotY: 0,
-      heightY: -1.06, // < -1.00m South Ocean Terrace, > -2.00m Golden Sand
+      heightY: -1.04, // < -0.98m South Pool Marble Coping, > -2.00m Golden Sand
       mat: 'concrete',
       isRetainingWall: true,
     },

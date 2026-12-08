@@ -593,10 +593,25 @@ test('buildCentralBotanicalPark3D mounts the three owner GLBs (Bites & Sips, Glo
       park.group.getObjectByName('UrbanPlazaVintageCafeGlb3D'),
       'UrbanPlazaVintageCafeGlb3D mount must exist in the park',
     );
+    const carriedFlowers = park.group.getObjectByName('UrbanPlazaVintageCafeCarriedFlowers');
     assert.ok(
-      park.group.getObjectByName('UrbanPlazaVintageCafeCarriedFlowers'),
+      carriedFlowers,
       'UrbanPlazaVintageCafeCarriedFlowers subgroup must exist in the park',
     );
+    // Only the 3 ground-floor window flower boxes belong inside UrbanPlazaVintageCafeCarriedFlowers;
+    // the floating middle-of-deck z=2.3 bloom rows and low-poly sphere/cone urns are retired in favor
+    // of grounded perimeter trough blooms and dynamic Glasshouse potted Monsteras / Fiddle-Leaf Figs.
+    assert.equal(
+      carriedFlowers!.children.length,
+      3,
+      `Expected 3 grounded GF window flower boxes in UrbanPlazaVintageCafeCarriedFlowers, got ${carriedFlowers!.children.length}`,
+    );
+    for (const child of carriedFlowers!.children) {
+      assert.ok(
+        Math.abs(child.position.y - 0.66) < 1e-4,
+        `Carried window flower box must sit at GF sill y=0.66, got y=${child.position.y}`,
+      );
+    }
     assert.equal(
       park.group.getObjectByName('UrbanPlazaBoutiqueTowerGlassHost'),
       undefined,
@@ -1142,3 +1157,89 @@ test('BoutiqueTower, CozyBitesCafe, and BeautySalon clear storefront glass share
     }
   });
 });
+
+test('Plaza Commercial Arcade front facade has zero horizontal gaps between pilasters, mullions, doors, and knee walls', async () => {
+  const { buildPlazaCommercialArcade3D } = await import('./cerriaPlazaKioskArcadeBuilder');
+  await withStubDocument(async () => {
+    const westPlantGroup = new THREE.Group();
+    const sharedClearGlassMat = new THREE.MeshStandardMaterial({ color: 0xdbeafe, transparent: true, opacity: 0.32 });
+    const arcadeGrp = buildPlazaCommercialArcade3D({
+      westPlantGroup,
+      isSoftwareGl: true,
+      sharedClearGlassMat,
+      createMitredPolylineStripGeometry: (pts, width, height) =>
+        new THREE.BoxGeometry(Math.max(0.1, width), Math.max(0.1, height), Math.max(0.1, pts.length * 0.1)),
+      addLobbyPart: (parent, geo, colorHex, pos, rot = [0, 0, 0], _stroke, texArg) => {
+        const mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: colorHex, map: texArg ?? null }));
+        mesh.userData.colorHex = colorHex.toLowerCase();
+        mesh.position.set(pos[0], pos[1], pos[2]);
+        mesh.rotation.set(rot[0], rot[1], rot[2]);
+        parent.add(mesh);
+        return mesh;
+      },
+      createBlitzStrokeMesh: () => null,
+      textures: {},
+    });
+
+    // Undo arcadeGrp's Y-rotation so world boxes match arcade-local X/Y/Z
+    arcadeGrp.rotation.set(0, 0, 0);
+    arcadeGrp.position.set(0, 0, 0);
+    arcadeGrp.updateMatrixWorld(true);
+
+    const facadeBoxes: THREE.Box3[] = [];
+    const opaqueWallBoxes: { colorHex: string; bb: THREE.Box3 }[] = [];
+    const wallColors = new Set(['#f1e6d0', '#dfd5c2', '#c1b5a0', '#f2ece0']);
+    arcadeGrp.traverse((obj) => {
+      if (!(obj instanceof THREE.Mesh)) return;
+      obj.geometry.computeBoundingBox();
+      if (!obj.geometry.boundingBox) return;
+      const bb = obj.geometry.boundingBox.clone().applyMatrix4(obj.matrixWorld);
+      if (bb.max.z >= 2.26 && bb.min.z <= 2.66) {
+        facadeBoxes.push(bb);
+        const colorHex = String(obj.userData.colorHex ?? '').toLowerCase();
+        if (wallColors.has(colorHex) && obj.geometry instanceof THREE.BoxGeometry) {
+          opaqueWallBoxes.push({ colorHex, bb });
+        }
+      }
+    });
+
+    for (const checkY of [0.55, 2.0, 4.24]) {
+      for (let x = -10.3; x <= 10.3; x += 0.01) {
+        const covered = facadeBoxes.some(
+          (bb) => x >= bb.min.x - 1e-4 && x <= bb.max.x + 1e-4 && checkY >= bb.min.y - 1e-4 && checkY <= bb.max.y + 1e-4,
+        );
+        assert.equal(
+          covered,
+          true,
+          `Uncovered front-facade gap detected at arcade local x=${x.toFixed(2)}, y=${checkY}`,
+        );
+      }
+    }
+
+    // Also verify zero opaque stucco/sandstone BoxGeometry walls protrude inside any clear Bay 1/2/3 glass window or door leaf
+    const clearOpenings: { label: string; minX: number; maxX: number; minY: number; maxY: number }[] = [
+      { label: 'Bay 1 Arch Lower Glass', minX: -9.45, maxX: -5.45, minY: 1.02, maxY: 2.02 },
+      { label: 'Bay 1 Door Leaf', minX: -5.00, maxX: -3.90, minY: 0.25, maxY: 3.96 },
+      { label: 'Bay 2 Storefront Glass', minX: -2.90, maxX: 1.50, minY: 1.02, maxY: 4.00 },
+      { label: 'Bay 2 Door Leaf', minX: 1.74, maxX: 2.92, minY: 0.25, maxY: 4.00 },
+      { label: 'Bay 3 Left Showcase Glass', minX: 3.84, maxX: 4.74, minY: 1.02, maxY: 4.00 },
+      { label: 'Bay 3 Double Door Left', minX: 4.87, maxX: 5.79, minY: 0.25, maxY: 4.00 },
+      { label: 'Bay 3 Double Door Right', minX: 5.91, maxX: 6.83, minY: 0.25, maxY: 4.00 },
+      { label: 'Bay 3 Right Showcase Glass', minX: 6.96, maxX: 9.80, minY: 1.02, maxY: 4.00 },
+    ];
+    for (const op of clearOpenings) {
+      for (const wall of opaqueWallBoxes) {
+        const overlapX = wall.bb.max.x > op.minX && wall.bb.min.x < op.maxX;
+        const overlapY = wall.bb.max.y > op.minY && wall.bb.min.y < op.maxY;
+        assert.equal(
+          overlapX && overlapY,
+          false,
+          `Opaque wall (${wall.colorHex}) [${wall.bb.min.x.toFixed(2)}..${wall.bb.max.x.toFixed(2)}, y=${wall.bb.min.y.toFixed(2)}..${wall.bb.max.y.toFixed(2)}] protrudes into ${op.label}`,
+        );
+      }
+    }
+
+    sharedClearGlassMat.dispose();
+  });
+});
+

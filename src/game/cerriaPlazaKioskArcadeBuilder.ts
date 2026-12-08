@@ -1135,37 +1135,44 @@ export function buildPlazaCommercialArcade3D(
   partHelper.addPart(arcadeGrp, makeRoundedArcadeBox(4.44, 0.72, 0.10, 0.016), COL_BRONZE_FRAME, [BAY_REAL_ESTATE_X, 4.81, 2.52], [0, 0, 0], 0.007);
   partHelper.addPart(arcadeGrp, makeRoundedArcadeBox(4.26, 0.60, 0.04, 0.008), '#ffffff', [BAY_REAL_ESTATE_X, 4.81, 2.56], [0, 0, 0], 0, getRealEstateFasciaSignTexture(), 0.2, false);
 
-  // Stucco header above Bay 2 storefront (`y = 4.12 .. 4.36`, recessed behind bronze head lintel & sandstone stringcourse)
-  partHelper.addPart(arcadeGrp, new THREE.BoxGeometry(6.18, 0.24, 0.18), COL_STUCCO, [BAY_REAL_ESTATE_X, 4.24, 2.36], [0, 0, 0], 0.007, stuccoTex, 2.0);
-  // Waist-height lower stucco knee-wall + sandstone base plinth + 3 dado panels + moulded sill (`x in [-3.00 .. +1.62]` clearing pilaster base `-3.015` and door jamb `1.64`)
-  partHelper.addPart(arcadeGrp, new THREE.BoxGeometry(4.62, 0.22, 0.28), COL_SANDSTONE_DARK, [BAY_REAL_ESTATE_X - 0.69, 0.15, 2.42], [0, 0, 0], 0.006, opts.textures.concreteTex);
-  partHelper.addPart(arcadeGrp, new THREE.BoxGeometry(4.56, 0.58, 0.18), COL_STUCCO, [BAY_REAL_ESTATE_X - 0.69, 0.55, 2.36], [0, 0, 0], 0.008, stuccoTex, 2.0);
+  // Stucco header above Bay 2 storefront (`y = 4.10 .. 4.38`, overlapping pilasters cleanly)
+  partHelper.addPart(arcadeGrp, new THREE.BoxGeometry(6.42, 0.28, 0.18), COL_STUCCO, [BAY_REAL_ESTATE_X, 4.24, 2.36], [0, 0, 0], 0.007, stuccoTex, 2.0);
+  // Solid cream stucco reveal piers stopping dead at mullion/jamb centerlines (zero protrusion into glass panes)
+  partHelper.addPart(arcadeGrp, new THREE.BoxGeometry(0.18, 4.34, 0.18), COL_STUCCO, [BAY_REAL_ESTATE_X - 3.06, 2.21, 2.36], [0, 0, 0], 0.007, stuccoTex, 2.0);
+  partHelper.addPart(arcadeGrp, new THREE.BoxGeometry(0.10, 4.34, 0.18), COL_STUCCO, [BAY_REAL_ESTATE_X + 1.62, 2.21, 2.36], [0, 0, 0], 0.006, stuccoTex, 2.0);
+  partHelper.addPart(arcadeGrp, new THREE.BoxGeometry(0.16, 4.34, 0.18), COL_STUCCO, [BAY_REAL_ESTATE_X + 3.06, 2.21, 2.36], [0, 0, 0], 0.007, stuccoTex, 2.0);
+  // Waist-height lower stucco knee-wall + sandstone base plinth + 3 dado panels + moulded sill (`x in [-3.14 .. +1.60]`, stopping cleanly inside joiner and out of door)
+  partHelper.addPart(arcadeGrp, new THREE.BoxGeometry(4.74, 0.22, 0.28), COL_SANDSTONE_DARK, [BAY_REAL_ESTATE_X - 0.77, 0.15, 2.42], [0, 0, 0], 0.006, opts.textures.concreteTex);
+  partHelper.addPart(arcadeGrp, new THREE.BoxGeometry(4.74, 0.58, 0.18), COL_STUCCO, [BAY_REAL_ESTATE_X - 0.77, 0.55, 2.36], [0, 0, 0], 0.008, stuccoTex, 2.0);
+  partHelper.addPart(arcadeGrp, new THREE.BoxGeometry(0.16, 0.22, 0.28), COL_SANDSTONE_DARK, [BAY_REAL_ESTATE_X + 3.06, 0.15, 2.42], [0, 0, 0], 0.006, opts.textures.concreteTex);
   for (const dx of [-2.22, -0.70, 0.81]) {
     partHelper.addPart(arcadeGrp, new THREE.BoxGeometry(1.22, 0.40, 0.06), COL_SANDSTONE, [BAY_REAL_ESTATE_X + dx, 0.56, 2.50], [0, 0, 0], 0.005, opts.textures.concreteTex);
   }
-  partHelper.addPart(arcadeGrp, new THREE.BoxGeometry(4.62, 0.12, 0.30), COL_SANDSTONE, [BAY_REAL_ESTATE_X - 0.69, WINDOW_SILL_TOP_Y - 0.06, 2.45], [0, 0, 0], 0.007, opts.textures.concreteTex);
+  partHelper.addPart(arcadeGrp, new THREE.BoxGeometry(4.74, 0.12, 0.30), COL_SANDSTONE, [BAY_REAL_ESTATE_X - 0.77, WINDOW_SILL_TOP_Y - 0.06, 2.45], [0, 0, 0], 0.007, opts.textures.concreteTex);
 
   // Tall dark bronze storefront mullions + horizontal upper transom rail (`y = 3.42m`) + head lintel (`y = 4.08m`)
   for (const mx of [-2.97, -1.46, 0.05, 1.56]) {
-    partHelper.addPart(arcadeGrp, new THREE.BoxGeometry(0.085, 3.08, 0.11), COL_BRONZE_FRAME, [BAY_REAL_ESTATE_X + mx, 2.50, 2.435], [0, 0, 0], 0.006);
+    partHelper.addPart(arcadeGrp, new THREE.BoxGeometry(0.095, 3.12, 0.11), COL_BRONZE_FRAME, [BAY_REAL_ESTATE_X + mx, 2.50, 2.435], [0, 0, 0], 0.006);
   }
-  partHelper.addPart(arcadeGrp, new THREE.BoxGeometry(4.62, 0.075, 0.13), COL_BRONZE_FRAME, [BAY_REAL_ESTATE_X - 0.69, 3.42, 2.44], [0, 0, 0], 0.005);
-  partHelper.addPart(arcadeGrp, new THREE.BoxGeometry(4.62, 0.085, 0.13), COL_BRONZE_FRAME, [BAY_REAL_ESTATE_X - 0.69, STOREFRONT_TOP_Y, 2.44], [0, 0, 0], 0.005);
-  addGlassPane(arcadeGrp, new THREE.BoxGeometry(4.48, 3.04, 0.022), [BAY_REAL_ESTATE_X - 0.69, 2.50, 2.435], [0, 0, 0], {
+  // Bronze joiner strip sealing window-to-door seam at lx = +1.62
+  partHelper.addPart(arcadeGrp, new THREE.BoxGeometry(0.12, 3.92, 0.115), COL_BRONZE_FRAME, [BAY_REAL_ESTATE_X + 1.62, 2.09, 2.435], [0, 0, 0], 0.005);
+  partHelper.addPart(arcadeGrp, new THREE.BoxGeometry(4.74, 0.075, 0.13), COL_BRONZE_FRAME, [BAY_REAL_ESTATE_X - 0.70, 3.42, 2.44], [0, 0, 0], 0.005);
+  partHelper.addPart(arcadeGrp, new THREE.BoxGeometry(4.74, 0.085, 0.13), COL_BRONZE_FRAME, [BAY_REAL_ESTATE_X - 0.70, STOREFRONT_TOP_Y, 2.44], [0, 0, 0], 0.005);
+  addGlassPane(arcadeGrp, new THREE.BoxGeometry(4.54, 3.06, 0.022), [BAY_REAL_ESTATE_X - 0.70, 2.50, 2.435], [0, 0, 0], {
     id: 'arcade-bay2-storefront-glass',
     kind: 'storefront',
     col: 2,
   });
 
-  // Bay 2 Right Tall Glazed Entry Door (`lx in [+1.64 .. +3.02]`, clear 3.60m leaf + transom)
-  partHelper.addPart(arcadeGrp, new THREE.BoxGeometry(0.08, 3.90, 0.11), COL_BRONZE_FRAME, [BAY_REAL_ESTATE_X + 1.68, 2.09, 2.435], [0, 0, 0], 0.005);
-  partHelper.addPart(arcadeGrp, new THREE.BoxGeometry(0.08, 3.90, 0.11), COL_BRONZE_FRAME, [BAY_REAL_ESTATE_X + 2.98, 2.09, 2.435], [0, 0, 0], 0.005);
-  partHelper.addPart(arcadeGrp, new THREE.BoxGeometry(1.38, 0.085, 0.13), COL_BRONZE_FRAME, [BAY_REAL_ESTATE_X + 2.33, STOREFRONT_TOP_Y, 2.44], [0, 0, 0], 0.005);
+  // Bay 2 Right Tall Glazed Entry Door (`lx in [+1.64 .. +3.02]`, clear leaf + transom)
+  partHelper.addPart(arcadeGrp, new THREE.BoxGeometry(0.09, 3.92, 0.11), COL_BRONZE_FRAME, [BAY_REAL_ESTATE_X + 1.68, 2.09, 2.435], [0, 0, 0], 0.005);
+  partHelper.addPart(arcadeGrp, new THREE.BoxGeometry(0.09, 3.92, 0.11), COL_BRONZE_FRAME, [BAY_REAL_ESTATE_X + 2.98, 2.09, 2.435], [0, 0, 0], 0.005);
+  partHelper.addPart(arcadeGrp, new THREE.BoxGeometry(1.40, 0.085, 0.13), COL_BRONZE_FRAME, [BAY_REAL_ESTATE_X + 2.33, STOREFRONT_TOP_Y, 2.44], [0, 0, 0], 0.005);
   partHelper.addPart(arcadeGrp, new THREE.BoxGeometry(1.22, 0.08, 0.12), COL_BRONZE_FRAME, [BAY_REAL_ESTATE_X + 2.33, DOOR_TOP_Y, 2.44], [0, 0, 0], 0.005);
   partHelper.addPart(arcadeGrp, new THREE.BoxGeometry(1.22, 0.08, 0.12), COL_BRONZE_FRAME, [BAY_REAL_ESTATE_X + 2.33, 0.18, 2.44], [0, 0, 0], 0.005);
   partHelper.addPart(arcadeGrp, makeRoundedArcadeBox(1.20, 0.06, 0.10, 0.010), COL_BRONZE_FRAME, [BAY_REAL_ESTATE_X + 2.33, 2.68, 2.435], [0, 0, 0], 0.004);
   addAnchoredDoorPullHandle(BAY_REAL_ESTATE_X + 1.80, 1.56, 2.44);
-  addGlassPane(arcadeGrp, new THREE.BoxGeometry(1.22, 3.84, 0.022), [BAY_REAL_ESTATE_X + 2.33, 2.11, 2.435], [0, 0, 0], {
+  addGlassPane(arcadeGrp, new THREE.BoxGeometry(1.26, 3.84, 0.022), [BAY_REAL_ESTATE_X + 2.33, 2.11, 2.435], [0, 0, 0], {
     id: 'arcade-bay2-door-glass',
     kind: 'storefront',
     col: 3,
@@ -1178,48 +1185,51 @@ export function buildPlazaCommercialArcade3D(
   partHelper.addPart(arcadeGrp, makeRoundedArcadeBox(4.44, 0.72, 0.10, 0.016), COL_BRONZE_FRAME, [BAY_SCOOTER_X, 4.81, 2.52], [0, 0, 0], 0.007);
   partHelper.addPart(arcadeGrp, makeRoundedArcadeBox(4.26, 0.60, 0.04, 0.008), '#ffffff', [BAY_SCOOTER_X, 4.81, 2.56], [0, 0, 0], 0, getUrbanScooterFasciaSignTexture(), 0.2, false);
 
-  // Stucco header above Bay 3 storefront (`y = 4.12 .. 4.36`, recessed behind bronze head lintel & sandstone stringcourse)
-  partHelper.addPart(arcadeGrp, new THREE.BoxGeometry(6.18, 0.24, 0.18), COL_STUCCO, [BAY_SCOOTER_X + 0.08, 4.24, 2.36], [0, 0, 0], 0.007, stuccoTex, 2.0);
-  // Waist-height lower stucco knee walls + sandstone base plinths + dado panels + moulded sills (trimmed cleanly clear of pilasters)
-  partHelper.addPart(arcadeGrp, new THREE.BoxGeometry(1.00, 0.22, 0.28), COL_SANDSTONE_DARK, [BAY_SCOOTER_X - 2.49, 0.15, 2.42], [0, 0, 0], 0.006, opts.textures.concreteTex);
-  partHelper.addPart(arcadeGrp, new THREE.BoxGeometry(0.98, 0.58, 0.18), COL_STUCCO, [BAY_SCOOTER_X - 2.49, 0.55, 2.36], [0, 0, 0], 0.008, stuccoTex, 2.0);
-  partHelper.addPart(arcadeGrp, new THREE.BoxGeometry(0.76, 0.40, 0.06), COL_SANDSTONE, [BAY_SCOOTER_X - 2.49, 0.56, 2.50], [0, 0, 0], 0.005, opts.textures.concreteTex);
-  partHelper.addPart(arcadeGrp, new THREE.BoxGeometry(1.02, 0.12, 0.30), COL_SANDSTONE, [BAY_SCOOTER_X - 2.49, WINDOW_SILL_TOP_Y - 0.06, 2.45], [0, 0, 0], 0.007, opts.textures.concreteTex);
+  // Stucco header above Bay 3 storefront (`y = 4.10 .. 4.38`, overlapping both pilasters cleanly)
+  partHelper.addPart(arcadeGrp, new THREE.BoxGeometry(6.58, 0.28, 0.18), COL_STUCCO, [BAY_SCOOTER_X + 0.05, 4.24, 2.36], [0, 0, 0], 0.007, stuccoTex, 2.0);
+  // Solid cream stucco pilaster reveal piers trimmed cleanly to outer mullion centerlines (-2.97 and +3.12)
+  partHelper.addPart(arcadeGrp, new THREE.BoxGeometry(0.18, 4.34, 0.18), COL_STUCCO, [BAY_SCOOTER_X - 3.06, 2.21, 2.36], [0, 0, 0], 0.007, stuccoTex, 2.0);
+  partHelper.addPart(arcadeGrp, new THREE.BoxGeometry(0.16, 4.34, 0.18), COL_STUCCO, [BAY_SCOOTER_X + 3.20, 2.21, 2.36], [0, 0, 0], 0.007, stuccoTex, 2.0);
+  // Waist-height lower stucco knee walls + plinths + sills trimmed cleanly to center of door jambs (-1.94 & +0.14) so zero excess protrudes into glass doors
+  partHelper.addPart(arcadeGrp, new THREE.BoxGeometry(1.20, 0.22, 0.28), COL_SANDSTONE_DARK, [BAY_SCOOTER_X - 2.54, 0.15, 2.42], [0, 0, 0], 0.006, opts.textures.concreteTex);
+  partHelper.addPart(arcadeGrp, new THREE.BoxGeometry(1.20, 0.58, 0.18), COL_STUCCO, [BAY_SCOOTER_X - 2.54, 0.55, 2.36], [0, 0, 0], 0.008, stuccoTex, 2.0);
+  partHelper.addPart(arcadeGrp, new THREE.BoxGeometry(0.76, 0.40, 0.06), COL_SANDSTONE, [BAY_SCOOTER_X - 2.46, 0.56, 2.50], [0, 0, 0], 0.005, opts.textures.concreteTex);
+  partHelper.addPart(arcadeGrp, new THREE.BoxGeometry(1.20, 0.12, 0.30), COL_SANDSTONE, [BAY_SCOOTER_X - 2.54, WINDOW_SILL_TOP_Y - 0.06, 2.45], [0, 0, 0], 0.007, opts.textures.concreteTex);
 
-  partHelper.addPart(arcadeGrp, new THREE.BoxGeometry(2.94, 0.22, 0.28), COL_SANDSTONE_DARK, [BAY_SCOOTER_X + 1.66, 0.15, 2.42], [0, 0, 0], 0.006, opts.textures.concreteTex);
-  partHelper.addPart(arcadeGrp, new THREE.BoxGeometry(2.92, 0.58, 0.18), COL_STUCCO, [BAY_SCOOTER_X + 1.66, 0.55, 2.36], [0, 0, 0], 0.008, stuccoTex, 2.0);
+  partHelper.addPart(arcadeGrp, new THREE.BoxGeometry(3.12, 0.22, 0.28), COL_SANDSTONE_DARK, [BAY_SCOOTER_X + 1.70, 0.15, 2.42], [0, 0, 0], 0.006, opts.textures.concreteTex);
+  partHelper.addPart(arcadeGrp, new THREE.BoxGeometry(3.12, 0.58, 0.18), COL_STUCCO, [BAY_SCOOTER_X + 1.70, 0.55, 2.36], [0, 0, 0], 0.008, stuccoTex, 2.0);
   for (const sdx of [0.85, 2.28]) {
     partHelper.addPart(arcadeGrp, new THREE.BoxGeometry(1.12, 0.40, 0.06), COL_SANDSTONE, [BAY_SCOOTER_X + sdx, 0.56, 2.50], [0, 0, 0], 0.005, opts.textures.concreteTex);
   }
-  partHelper.addPart(arcadeGrp, new THREE.BoxGeometry(2.96, 0.12, 0.30), COL_SANDSTONE, [BAY_SCOOTER_X + 1.66, WINDOW_SILL_TOP_Y - 0.06, 2.45], [0, 0, 0], 0.007, opts.textures.concreteTex);
+  partHelper.addPart(arcadeGrp, new THREE.BoxGeometry(3.12, 0.12, 0.30), COL_SANDSTONE, [BAY_SCOOTER_X + 1.70, WINDOW_SILL_TOP_Y - 0.06, 2.45], [0, 0, 0], 0.007, opts.textures.concreteTex);
 
   // Center double door jambs go floor-to-head; showcase window mullions span `y = 0.96 .. 4.04` above sills
   for (const mx of [-1.94, -0.90, 0.14]) {
-    partHelper.addPart(arcadeGrp, new THREE.BoxGeometry(0.085, 3.90, 0.11), COL_BRONZE_FRAME, [BAY_SCOOTER_X + mx, 2.09, 2.435], [0, 0, 0], 0.006);
+    partHelper.addPart(arcadeGrp, new THREE.BoxGeometry(0.09, 3.92, 0.11), COL_BRONZE_FRAME, [BAY_SCOOTER_X + mx, 2.09, 2.435], [0, 0, 0], 0.006);
   }
   for (const mx of [-2.97, 1.56, 3.12]) {
-    partHelper.addPart(arcadeGrp, new THREE.BoxGeometry(0.085, 3.08, 0.11), COL_BRONZE_FRAME, [BAY_SCOOTER_X + mx, 2.50, 2.435], [0, 0, 0], 0.006);
+    partHelper.addPart(arcadeGrp, new THREE.BoxGeometry(0.095, 3.12, 0.11), COL_BRONZE_FRAME, [BAY_SCOOTER_X + mx, 2.50, 2.435], [0, 0, 0], 0.006);
   }
-  partHelper.addPart(arcadeGrp, new THREE.BoxGeometry(6.16, 0.085, 0.13), COL_BRONZE_FRAME, [BAY_SCOOTER_X + 0.08, STOREFRONT_TOP_Y, 2.44], [0, 0, 0], 0.005);
-  partHelper.addPart(arcadeGrp, new THREE.BoxGeometry(6.16, 0.075, 0.13), COL_BRONZE_FRAME, [BAY_SCOOTER_X + 0.08, 3.42, 2.44], [0, 0, 0], 0.005);
-  partHelper.addPart(arcadeGrp, new THREE.BoxGeometry(2.00, 0.08, 0.125), COL_BRONZE_FRAME, [BAY_SCOOTER_X - 0.90, DOOR_TOP_Y, 2.44], [0, 0, 0], 0.005);
-  partHelper.addPart(arcadeGrp, new THREE.BoxGeometry(2.00, 0.08, 0.125), COL_BRONZE_FRAME, [BAY_SCOOTER_X - 0.90, 0.18, 2.44], [0, 0, 0], 0.005);
+  partHelper.addPart(arcadeGrp, new THREE.BoxGeometry(6.18, 0.085, 0.13), COL_BRONZE_FRAME, [BAY_SCOOTER_X + 0.075, STOREFRONT_TOP_Y, 2.44], [0, 0, 0], 0.005);
+  partHelper.addPart(arcadeGrp, new THREE.BoxGeometry(6.18, 0.075, 0.13), COL_BRONZE_FRAME, [BAY_SCOOTER_X + 0.075, 3.42, 2.44], [0, 0, 0], 0.005);
+  partHelper.addPart(arcadeGrp, new THREE.BoxGeometry(2.04, 0.08, 0.125), COL_BRONZE_FRAME, [BAY_SCOOTER_X - 0.90, DOOR_TOP_Y, 2.44], [0, 0, 0], 0.005);
+  partHelper.addPart(arcadeGrp, new THREE.BoxGeometry(2.04, 0.08, 0.125), COL_BRONZE_FRAME, [BAY_SCOOTER_X - 0.90, 0.18, 2.44], [0, 0, 0], 0.005);
   // Twin anchored vertical U-pull handles on the tall double doors
   for (const handleX of [-1.03, -0.77]) {
     addAnchoredDoorPullHandle(BAY_SCOOTER_X + handleX, 1.56, 2.44);
   }
   // Separate clean panes so door glass reaches threshold while window glass ends cleanly at y = 0.96
-  addGlassPane(arcadeGrp, new THREE.BoxGeometry(1.06, 3.04, 0.022), [BAY_SCOOTER_X - 2.48, 2.50, 2.435], [0, 0, 0], {
+  addGlassPane(arcadeGrp, new THREE.BoxGeometry(1.04, 3.06, 0.022), [BAY_SCOOTER_X - 2.46, 2.50, 2.435], [0, 0, 0], {
     id: 'arcade-bay3-left-glass',
     kind: 'storefront',
     col: 4,
   });
-  addGlassPane(arcadeGrp, new THREE.BoxGeometry(2.04, 3.84, 0.022), [BAY_SCOOTER_X - 0.90, 2.11, 2.435], [0, 0, 0], {
+  addGlassPane(arcadeGrp, new THREE.BoxGeometry(2.06, 3.84, 0.022), [BAY_SCOOTER_X - 0.90, 2.11, 2.435], [0, 0, 0], {
     id: 'arcade-bay3-door-glass',
     kind: 'storefront',
     col: 5,
   });
-  addGlassPane(arcadeGrp, new THREE.BoxGeometry(2.96, 3.04, 0.022), [BAY_SCOOTER_X + 1.66, 2.50, 2.435], [0, 0, 0], {
+  addGlassPane(arcadeGrp, new THREE.BoxGeometry(2.98, 3.06, 0.022), [BAY_SCOOTER_X + 1.63, 2.50, 2.435], [0, 0, 0], {
     id: 'arcade-bay3-right-glass',
     kind: 'storefront',
     col: 6,

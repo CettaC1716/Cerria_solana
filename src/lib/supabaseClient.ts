@@ -25,8 +25,10 @@ import type {
   SolanaCluster,
   SolanaCollectibleOwnershipEntry,
 } from './solanaTypes';
+import { getStoredSolanaSession } from './solanaClient';
 import {
   FISH_SPECIES_CATALOG,
+  formatFishingWaterZoneLabel,
   type FishNftMarketplaceListing,
   type FishingWaterZoneId,
 } from '../game/cerriaFishingMarket';
@@ -101,6 +103,16 @@ export interface DbPlayerProfile {
   warzone_gold: number;
   owned_token_ids: string[];
   unlocked_skins: string[];
+  avatar_url?: string | null;
+  status_photo_url?: string | null;
+  status_caption?: string | null;
+  role_badge?: string | null;
+  building_project?: string | null;
+  social_links?: Record<string, string> | null;
+  privacy_settings?: Record<string, unknown> | null;
+  total_xp?: number | null;
+  progression_json?: Record<string, unknown> | null;
+  loadout_prefs?: Record<string, unknown> | null;
   updated_at?: string;
 }
 
@@ -195,12 +207,133 @@ function sanitizeAccountId(raw: string): string {
 }
 
 function sanitizeDisplayName(raw: string): string {
-  return (
-    raw
-      .replace(/[<>]/g, '')
-      .trim()
-      .slice(0, 48) || 'COMMANDER'
-  );
+  const cleaned = raw
+    .replace(/[<>]/g, '')
+    .trim()
+    .slice(0, 8);
+  return cleaned.length >= 4 ? cleaned : (cleaned || 'CITIZEN').slice(0, 8);
+}
+
+export interface UsernameAvailabilityCheckResult {
+  validFormat: boolean;
+  available: boolean;
+  cleaned: string;
+  ownedByCurrentAccount: boolean;
+  reason?: string;
+}
+
+/**
+ * Checks whether a candidate username (4–8 chars) is valid and not already taken
+ * by another player in Supabase `cerria_profiles` or local device profile cache.
+ */
+export async function checkUsernameAvailabilityInSupabase(
+  candidateName: string,
+  currentWalletOrAccountId?: string | null,
+): Promise<UsernameAvailabilityCheckResult> {
+  const { validateUsernameFormat } = await import('./usernameRules');
+  const formatEval = validateUsernameFormat(candidateName);
+  if (!formatEval.valid) {
+    return {
+      validFormat: false,
+      available: false,
+      cleaned: formatEval.cleaned,
+      ownedByCurrentAccount: false,
+      reason: formatEval.reason,
+    };
+  }
+
+  const normalizedCandidate = formatEval.normalizedKey;
+  const cleanCurrentWallet = sanitizeAccountId(currentWalletOrAccountId || '');
+  const cleanCurrentLower = cleanCurrentWallet.toLowerCase();
+
+  // 1. Check local saved wallet profiles first so local testing & multi-profile switching also prevents duplicates
+  if (typeof window !== 'undefined') {
+    try {
+      const rawMap = window.localStorage.getItem('bb_saved_wallet_profiles_v2');
+      if (rawMap) {
+        const parsed = JSON.parse(rawMap) as Record<
+          string,
+          { displayName?: string; gender?: 'male' | 'female' }
+        >;
+        for (const [walletKey, profileVal] of Object.entries(parsed)) {
+          const savedNameLower = String(profileVal?.displayName || '').trim().toLowerCase();
+          if (savedNameLower && savedNameLower === normalizedCandidate) {
+            if (!cleanCurrentLower || walletKey.trim().toLowerCase() !== cleanCurrentLower) {
+              return {
+                validFormat: true,
+                available: false,
+                cleaned: formatEval.cleaned,
+                ownedByCurrentAccount: false,
+                reason: 'Username sudah dipakai pemain lain. Pilih nama lain.',
+              };
+            }
+          }
+        }
+      }
+    } catch {
+      // ignore local storage parse errors
+    }
+  }
+
+  // 2. Check Supabase `cerria_profiles` table case-insensitively
+  if (supabase) {
+    try {
+      const { data, error } = await supabase
+        .from('cerria_profiles')
+        .select('wallet_address, display_name')
+        .ilike('display_name', formatEval.cleaned)
+        .limit(10);
+
+      if (!error && Array.isArray(data)) {
+        const matchingRows = (
+          data as Array<{ wallet_address?: string | null; display_name?: string | null }>
+        ).filter(
+          (row) =>
+            String(row.display_name || '')
+              .trim()
+              .toLowerCase() === normalizedCandidate,
+        );
+
+        const takenByOther = matchingRows.some((row) => {
+          const rowWallet = String(row.wallet_address || '').trim();
+          if (!rowWallet) return true;
+          if (!cleanCurrentLower) return true;
+          return rowWallet.toLowerCase() !== cleanCurrentLower;
+        });
+
+        if (takenByOther) {
+          return {
+            validFormat: true,
+            available: false,
+            cleaned: formatEval.cleaned,
+            ownedByCurrentAccount: false,
+            reason: 'Username sudah terdaftar di Supabase. Gunakan nama lain.',
+          };
+        }
+
+        const ownedBySelf = matchingRows.some((row) => {
+          const rowWallet = String(row.wallet_address || '').trim();
+          return Boolean(cleanCurrentLower && rowWallet.toLowerCase() === cleanCurrentLower);
+        });
+
+        return {
+          validFormat: true,
+          available: true,
+          cleaned: formatEval.cleaned,
+          ownedByCurrentAccount: ownedBySelf,
+        };
+      }
+    } catch {
+      // Fall through if network error
+    }
+  }
+
+  return {
+    validFormat: true,
+    available: true,
+    cleaned: formatEval.cleaned,
+    ownedByCurrentAccount: false,
+  };
 }
 
 function clampSafeBalance(val: number, max = 1_000_000): number {
@@ -405,11 +538,19 @@ export async function fetchOrCreatePlayerProfile(params: {
 
     if (!fetchErr && existing) {
       if (params.email && !existing.email) {
+        const availability = await checkUsernameAvailabilityInSupabase(
+          params.displayName,
+          cleanAccount,
+        );
+        const safeDisplayName =
+          availability.validFormat && availability.available
+            ? availability.cleaned
+            : existing.display_name || cleanAccount.slice(0, 8);
         await supabase
           .from('cerria_profiles')
           .update({
             email: params.email.trim().toLowerCase().slice(0, 120),
-            display_name: sanitizeDisplayName(params.displayName),
+            display_name: sanitizeDisplayName(safeDisplayName),
             updated_at: new Date().toISOString(),
           })
           .eq('wallet_address', cleanAccount);
@@ -417,10 +558,17 @@ export async function fetchOrCreatePlayerProfile(params: {
       return normalizeDbProfileRow(existing as Record<string, unknown>);
     }
 
+    const initialCandidate = sanitizeDisplayName(params.displayName);
+    const availability = await checkUsernameAvailabilityInSupabase(initialCandidate, cleanAccount);
+    const uniqueDisplayName =
+      availability.validFormat && availability.available
+        ? availability.cleaned
+        : sanitizeDisplayName(cleanAccount.replace(/[^a-zA-Z0-9]/g, '').slice(0, 8) || 'CITIZEN');
+
     const newRow = {
       wallet_address: cleanAccount,
       auth_mode: normalizedAuthMode,
-      display_name: sanitizeDisplayName(params.displayName),
+      display_name: uniqueDisplayName,
       email: params.email ? params.email.trim().toLowerCase().slice(0, 120) : null,
       cerbuck_balance: 100,
       cercoin_balance: 20,
@@ -479,7 +627,10 @@ export async function syncPlayerBalancesToSupabase(params: {
       updatePayload.unlocked_skins = params.unlockedSkins.slice(0, 250);
     }
     if (params.displayName !== undefined) {
-      updatePayload.display_name = sanitizeDisplayName(params.displayName);
+      const check = await checkUsernameAvailabilityInSupabase(params.displayName, cleanAccount);
+      if (check.validFormat && check.available) {
+        updatePayload.display_name = sanitizeDisplayName(check.cleaned);
+      }
     }
 
     const { error } = await supabase
@@ -1400,10 +1551,19 @@ export async function fetchFishMarketplaceListingsFromSupabase(): Promise<
         const speciesId = String(r.species_id || 'coral_sardine');
         const spec = FISH_SPECIES_CATALOG.find((s) => s.speciesId === speciesId);
         const waterZoneRaw = String(r.water_zone || '');
+        const waterZoneLower = waterZoneRaw.toLowerCase();
         const waterZone: FishingWaterZoneId =
-          waterZoneRaw === 'central_oasis' || waterZoneRaw.toLowerCase().includes('oasis')
+          waterZoneRaw === 'central_oasis' || waterZoneLower.includes('oasis')
             ? 'central_oasis'
-            : spec?.waterZone || 'east_beach';
+            : waterZoneRaw === 'forest_river' || waterZoneLower.includes('forest river')
+              ? 'forest_river'
+              : waterZoneRaw === 'forest_lake' || waterZoneLower.includes('forest lake')
+                ? 'forest_lake'
+                : waterZoneRaw === 'east_harbor' || waterZoneLower.includes('harbor')
+                  ? 'east_harbor'
+                  : waterZoneRaw === 'east_beach' || waterZoneLower.includes('reef') || waterZoneLower.includes('beach')
+                    ? 'east_beach'
+                    : spec?.waterZone || 'east_harbor';
         const sellerWallet = String(r.seller_wallet_address ?? r.seller_near_account ?? '');
         const weightKg = Number(r.weight_kg ?? 1);
         const priceRespite = Number(r.price_respite ?? 1);
@@ -1413,8 +1573,7 @@ export async function fetchFishMarketplaceListingsFromSupabase(): Promise<
           speciesId,
           speciesName: String(r.species_name || spec?.speciesName || 'Coral Sardine'),
           waterZone,
-          waterZoneLabel:
-            waterZone === 'central_oasis' ? 'Central Oasis Lake' : 'East Beach Shoreline',
+          waterZoneLabel: formatFishingWaterZoneLabel(waterZone),
           rarity: String(r.rarity || spec?.rarity || 'Common') as FishNftMarketplaceListing['rarity'],
           weightKg,
           lengthCm: Number(r.length_cm ?? 30),
@@ -2893,4 +3052,183 @@ export async function fetchPlayerProfilesByAccounts(
   } catch {
     return [];
   }
+}
+
+/* ========================================================================= */
+/* P0 + P1 Player Persistence Sync Helpers (Profile, Friends, Lots, Claims)  */
+/* ========================================================================= */
+
+export interface PlayerProfileExtrasPatch {
+  displayName?: string;
+  avatarUrl?: string | null;
+  statusPhotoUrl?: string | null;
+  statusCaption?: string;
+  roleBadge?: string | null;
+  buildingProject?: string | null;
+  socialLinks?: Record<string, string>;
+  privacySettings?: Record<string, unknown>;
+  totalXp?: number;
+  progressionJson?: Record<string, unknown>;
+  loadoutPrefs?: Record<string, unknown>;
+  cerbuckBalance?: number;
+  cercoinBalance?: number;
+  respiteBalance?: number;
+  warzoneGold?: number;
+  ownedTokenIds?: string[];
+  unlockedSkins?: string[];
+}
+
+export interface BackendSocialGraphEdge {
+  addressee_wallet: string;
+  addressee_display_name: string;
+  relation_type: 'friend' | 'follow' | 'block';
+  status: 'pending' | 'accepted' | 'blocked';
+  metadata_json?: { roleBadge?: string; buildingProject?: string } | null;
+  updated_at?: string;
+}
+
+export interface BackendCommercialLotRentalRow {
+  lot_id: string;
+  tenant_wallet: string;
+  tenant_display_name: string;
+  shop_name: string;
+  billboard_tagline: string;
+  billboard_image_url: string | null;
+  rented_at: string;
+  expires_at: string;
+  storefront_catalog: unknown[];
+  sales_counts: Record<string, number>;
+  tx_signature: string | null;
+  updated_at?: string;
+}
+
+async function postSolanaBackendAction(
+  walletAddress: string | null,
+  action: string,
+  payload: Record<string, unknown>,
+): Promise<Record<string, unknown> | null> {
+  if (typeof fetch !== 'function') return null;
+  const session = walletAddress ? getStoredSolanaSession(walletAddress) : null;
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  if (session?.sessionToken) {
+    headers.Authorization = `Bearer ${session.sessionToken}`;
+  }
+  try {
+    const resp = await fetch('/api/solana', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        action,
+        ...(walletAddress ? { walletAddress } : {}),
+        ...payload,
+      }),
+    });
+    if (!resp.ok) return null;
+    return (await resp.json().catch(() => null)) as Record<string, unknown> | null;
+  } catch {
+    return null;
+  }
+}
+
+export async function syncPlayerProfileExtrasToBackend(
+  walletAddress: string,
+  extras: PlayerProfileExtrasPatch,
+): Promise<boolean> {
+  const cleanWallet = sanitizeAccountId(walletAddress);
+  if (!cleanWallet || !getStoredSolanaSession(cleanWallet)?.sessionToken) return false;
+  const out = await postSolanaBackendAction(cleanWallet, 'profile_sync', { profile: extras });
+  return Boolean(out?.ok);
+}
+
+export async function fetchSocialGraphFromBackend(
+  walletAddress: string,
+): Promise<BackendSocialGraphEdge[] | null> {
+  const cleanWallet = sanitizeAccountId(walletAddress);
+  if (!cleanWallet || !getStoredSolanaSession(cleanWallet)?.sessionToken) return null;
+  const out = await postSolanaBackendAction(cleanWallet, 'social_graph_sync', { mode: 'fetch' });
+  if (!out?.ok || !Array.isArray(out.edges)) return null;
+  return out.edges as BackendSocialGraphEdge[];
+}
+
+export async function syncSocialGraphToBackend(
+  walletAddress: string,
+  graph: {
+    friends: ReadonlyArray<{ id: string; name: string; roleBadge?: string; buildingProject?: string }>;
+    following: ReadonlyArray<{ id: string; name: string; roleBadge?: string; buildingProject?: string }>;
+    pendingOutgoingFriendRequests: ReadonlyArray<{
+      id: string;
+      name: string;
+      roleBadge?: string;
+      buildingProject?: string;
+    }>;
+  },
+  blockedPlayers?: ReadonlyArray<{ id: string; name?: string }>,
+): Promise<boolean> {
+  const cleanWallet = sanitizeAccountId(walletAddress);
+  if (!cleanWallet || !getStoredSolanaSession(cleanWallet)?.sessionToken) return false;
+  const out = await postSolanaBackendAction(cleanWallet, 'social_graph_sync', {
+    mode: 'sync',
+    graph,
+    blockedPlayers: blockedPlayers ?? [],
+  });
+  return Boolean(out?.ok);
+}
+
+export async function fetchActiveLotRentalsFromBackend(): Promise<
+  BackendCommercialLotRentalRow[] | null
+> {
+  const out = await postSolanaBackendAction(null, 'lot_rental_sync', { mode: 'list' });
+  if (!out?.ok || !Array.isArray(out.rentals)) return null;
+  return out.rentals as BackendCommercialLotRentalRow[];
+}
+
+export async function syncLotRentalToBackend(
+  walletAddress: string,
+  rental: {
+    lotId: string;
+    tenantDisplayName: string;
+    shopName: string;
+    billboardTagline?: string;
+    billboardImageUrl?: string | null;
+    rentedAtMs?: number;
+    expiresAtMs: number;
+    storefrontCatalog?: unknown[];
+    salesCounts?: Record<string, number>;
+    txSignature?: string | null;
+  },
+): Promise<boolean> {
+  const cleanWallet = sanitizeAccountId(walletAddress);
+  if (!cleanWallet || !getStoredSolanaSession(cleanWallet)?.sessionToken) return false;
+  const out = await postSolanaBackendAction(cleanWallet, 'lot_rental_sync', {
+    mode: 'upsert',
+    ...rental,
+  });
+  return Boolean(out?.ok);
+}
+
+export async function checkAndRecordDailyEconomyClaim(
+  walletAddress: string,
+  claimType: 'apartment_cerbuck' | 'daily_earn_cap' | 'atelier_drop_mint' | string,
+  amount: number,
+  dryRun = false,
+): Promise<{
+  allowed: boolean;
+  claimedToday: number;
+  remainingCap: number;
+  persisted: boolean;
+} | null> {
+  const cleanWallet = sanitizeAccountId(walletAddress);
+  if (!cleanWallet || !getStoredSolanaSession(cleanWallet)?.sessionToken) return null;
+  const out = await postSolanaBackendAction(cleanWallet, 'daily_claim_check', {
+    claimType,
+    amount,
+    dryRun,
+  });
+  if (!out?.ok) return null;
+  return {
+    allowed: out.allowed !== false,
+    claimedToday: Number(out.claimedToday ?? 0),
+    remainingCap: Number(out.remainingCap ?? 0),
+    persisted: out.persisted === true,
+  };
 }

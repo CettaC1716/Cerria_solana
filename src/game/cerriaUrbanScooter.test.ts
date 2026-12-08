@@ -341,3 +341,35 @@ test('West Promenade 3 arcade bays (Fashion, Real Estate, Scooter) have exact sy
   assert.ok(reSign.z + reSign.halfZ < faSign.z - faSign.halfZ, 'Real Estate and Fashion signs must not overlap');
 });
 
+test('live mounted scooters spend 0 directional shadow-map casts and sync 60fps sun-projected ground contact shadows', () => {
+  for (const kind of ['electric_scooter_bike', 'push_kick_scooter'] as const) {
+    const handle =
+      kind === 'electric_scooter_bike'
+        ? createElectricScooterBike3D({ parked: false })
+        : createPushKickScooter3D({ parked: false, folded: false });
+
+    handle.root.traverse((obj) => {
+      const m = obj as THREE.Mesh;
+      if (m.isMesh) {
+        assert.equal(m.castShadow, false, `${kind} mesh "${m.name}" must have castShadow=false`);
+      }
+    });
+
+    const shadowPlane = handle.root.getObjectByName('ScooterGroundContactShadow') as THREE.Mesh | undefined;
+    assert.ok(shadowPlane, `${kind} must include ScooterGroundContactShadow mesh`);
+    assert.equal(shadowPlane.castShadow, false);
+    assert.equal(shadowPlane.receiveShadow, false);
+
+    const shadMat = shadowPlane.material as THREE.MeshBasicMaterial;
+    const baseOpacity = shadMat.opacity;
+    handle.syncGroundShadow?.(Math.PI / 2, { x: 0.6, y: 0.8, z: 0.2 }, 0);
+    const dayX = shadowPlane.position.x;
+    const dayZ = shadowPlane.position.z;
+    assert.ok(Math.hypot(dayX, dayZ) > 0.01, `${kind} daytime sun offset should project away from light`);
+
+    handle.syncGroundShadow?.(Math.PI / 2, { x: 0.6, y: 0.8, z: 0.2 }, 1);
+    assert.ok(shadMat.opacity < baseOpacity, `${kind} contact shadow should soften at night`);
+  }
+});
+
+

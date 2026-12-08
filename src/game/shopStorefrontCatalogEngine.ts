@@ -287,6 +287,26 @@ export const BEACHFRONT_HARBOR_THEME: ShopStorefrontThemeTokens = {
   externalBadgeHex: '#EA6A47',
 };
 
+/**
+ * Strawberry Red & Blush Cream editorial theme dedicated to Nadia's Central Plaza Lifestyle Hub:
+ * delicate strawberry-cream canvas, rose hairline borders, ripe strawberry red accents, deep berry ink.
+ */
+export const CENTRAL_PLAZA_THEME: ShopStorefrontThemeTokens = {
+  formId: 'brick_rooftop_deck',
+  themeName: 'Strawberry Cream & Berry Boutique',
+  canvasBgHex: '#FDF2F4',
+  cardBgHex: '#FFF9FA',
+  stageBgHex: '#F8E5E9',
+  borderHex: '#EED2D7',
+  primaryTextHex: '#2E1219',
+  mutedTextHex: '#7D4B56',
+  accentHex: '#C82D4B',
+  accentSoftBgHex: '#FCE2E7',
+  activeNavPillHex: '#DF3B57',
+  darkButtonHex: '#3B1520',
+  externalBadgeHex: '#2E8B57',
+};
+
 
 
 export type WestPlazaDepartmentId =

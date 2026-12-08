@@ -117,12 +117,34 @@ test('L1 lifecycle: available -> rented -> extend from expiry -> grace -> freein
   const t0 = Date.UTC(2026, 10, 26, 0, 0, 0);
   let store = createEmptyLotRentalStore();
 
-  assert.equal(resolveLotLifecycleStatus(store.rentalsByLotId['lot-n-02'], t0), 'available');
+  assert.equal(resolveLotLifecycleStatus(store.rentalsByLotId['lot-n-03'], t0), 'available');
 
-  // Rent lot-n-02 for 30 days at 50 RESPITE
+  // Permanent flagship lots (lot-n-01, lot-n-02) must reject startLotRentalWithQuote
+  for (const reservedLotId of ['lot-n-01', 'lot-n-02']) {
+    const qReserved = signRentPriceQuote(
+      {
+        lotId: reservedLotId,
+        accountId: 'FjTwb92GSFnikFHogRtU22tnbvHoJo1XdrrT9gX1Auru',
+        amountRespite: 50,
+        termDays: 30,
+        expiresAtMs: t0 + 300_000,
+      },
+      privateKey,
+    );
+    const rejected = startLotRentalWithQuote({
+      store,
+      quote: qReserved,
+      paidAmountRespite: 50,
+      publicKey,
+      nowMs: t0,
+    });
+    assert.equal(rejected.ok, false);
+  }
+
+  // Rent lot-n-03 for 30 days at 50 RESPITE
   const q1 = signRentPriceQuote(
     {
-      lotId: 'lot-n-02',
+      lotId: 'lot-n-03',
       accountId: 'FjTwb92GSFnikFHogRtU22tnbvHoJo1XdrrT9gX1Auru',
       amountRespite: 50,
       termDays: 30,
@@ -140,11 +162,11 @@ test('L1 lifecycle: available -> rented -> extend from expiry -> grace -> freein
   assert.equal(started.ok, true);
   if (!started.ok) return;
   store = started.store;
-  assert.equal(resolveLotLifecycleStatus(store.rentalsByLotId['lot-n-02'], t0), 'rented');
-  assert.equal(store.rentalsByLotId['lot-n-02'].lockedRentRespite, 50);
+  assert.equal(resolveLotLifecycleStatus(store.rentalsByLotId['lot-n-03'], t0), 'rented');
+  assert.equal(store.rentalsByLotId['lot-n-03'].lockedRentRespite, 50);
 
   // Place a building on the rented lot
-  store.rentalsByLotId['lot-n-02'].placedBuildingFormId = 'glass_corner_3story';
+  store.rentalsByLotId['lot-n-03'].placedBuildingFormId = 'glass_corner_3story';
 
   // Golden rule: super admin raises rent price to 75 RESPITE mid-term; active rental stays locked at 50!
   const adminUpd = updateCommercialConfigAsAdmin({
@@ -154,7 +176,7 @@ test('L1 lifecycle: available -> rented -> extend from expiry -> grace -> freein
     patch: { rentPriceRespite: 75 },
   });
   assert.equal(adminUpd.ok, true);
-  assert.equal(store.rentalsByLotId['lot-n-02'].lockedRentRespite, 50);
+  assert.equal(store.rentalsByLotId['lot-n-03'].lockedRentRespite, 50);
 
   // Non-admin config update must fail
   const nonAdmin = updateCommercialConfigAsAdmin({
@@ -169,7 +191,7 @@ test('L1 lifecycle: available -> rented -> extend from expiry -> grace -> freein
   const tDay10 = t0 + 10 * MS_PER_DAY;
   const qExt = signRentPriceQuote(
     {
-      lotId: 'lot-n-02',
+      lotId: 'lot-n-03',
       accountId: 'FjTwb92GSFnikFHogRtU22tnbvHoJo1XdrrT9gX1Auru',
       amountRespite: 75,
       termDays: 30,
@@ -187,21 +209,21 @@ test('L1 lifecycle: available -> rented -> extend from expiry -> grace -> freein
   assert.equal(extended.ok, true);
   if (!extended.ok) return;
   store = extended.store;
-  assert.equal(store.rentalsByLotId['lot-n-02'].expiresAtMs, t0 + 60 * MS_PER_DAY);
+  assert.equal(store.rentalsByLotId['lot-n-03'].expiresAtMs, t0 + 60 * MS_PER_DAY);
 
   // Day 61 -> inside 3-day grace period
   assert.equal(
-    resolveLotLifecycleStatus(store.rentalsByLotId['lot-n-02'], t0 + 61 * MS_PER_DAY),
+    resolveLotLifecycleStatus(store.rentalsByLotId['lot-n-03'], t0 + 61 * MS_PER_DAY),
     'grace',
   );
 
   // Day 64 -> past grace period ('freeing'); sweep frees lot & returns placed building to My Things
   const tDay64 = t0 + 64 * MS_PER_DAY;
-  assert.equal(resolveLotLifecycleStatus(store.rentalsByLotId['lot-n-02'], tDay64), 'freeing');
+  assert.equal(resolveLotLifecycleStatus(store.rentalsByLotId['lot-n-03'], tDay64), 'freeing');
   const swept = sweepExpiredLotRentals(store, tDay64);
-  assert.deepEqual(swept.freedLotIds, ['lot-n-02']);
+  assert.deepEqual(swept.freedLotIds, ['lot-n-03']);
   assert.equal(swept.returnedBuildings.length, 1);
   assert.equal(swept.returnedBuildings[0].accountId, 'FjTwb92GSFnikFHogRtU22tnbvHoJo1XdrrT9gX1Auru');
   assert.equal(swept.returnedBuildings[0].buildingFormId, 'glass_corner_3story');
-  assert.equal(resolveLotLifecycleStatus(swept.store.rentalsByLotId['lot-n-02'], tDay64), 'available');
+  assert.equal(resolveLotLifecycleStatus(swept.store.rentalsByLotId['lot-n-03'], tDay64), 'available');
 });

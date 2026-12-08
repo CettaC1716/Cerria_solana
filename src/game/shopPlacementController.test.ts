@@ -19,7 +19,7 @@ test('Phase 2 placement & billboard flow: place owned building, upload owner-onl
 
   const q = signRentPriceQuote(
     {
-      lotId: 'lot-n-01',
+      lotId: 'lot-n-03',
       accountId: 'FjTwb92GSFnikFHogRtU22tnbvHoJo1XdrrT9gX1Auru',
       amountRespite: 50,
       termDays: 30,
@@ -41,7 +41,7 @@ test('Phase 2 placement & billboard flow: place owned building, upload owner-onl
   // Cannot place if player does not own the building
   const unowned = placeBuildingFromMyThingsOnLot({
     store,
-    lotId: 'lot-n-01',
+    lotId: 'lot-n-03',
     accountId: 'FjTwb92GSFnikFHogRtU22tnbvHoJo1XdrrT9gX1Auru',
     buildingFormId: 'brick_rooftop_deck',
     ownedCatalogItemIds: [],
@@ -52,7 +52,7 @@ test('Phase 2 placement & billboard flow: place owned building, upload owner-onl
   // Place owned building on active rented lot
   const placed = placeBuildingFromMyThingsOnLot({
     store,
-    lotId: 'lot-n-01',
+    lotId: 'lot-n-03',
     accountId: 'FjTwb92GSFnikFHogRtU22tnbvHoJo1XdrrT9gX1Auru',
     buildingFormId: 'brick_rooftop_deck',
     ownedCatalogItemIds: ['shop_brick_rooftop_deck'],
@@ -65,17 +65,17 @@ test('Phase 2 placement & billboard flow: place owned building, upload owner-onl
   // Another player cannot upload a logo to Alice's building
   const bobLogo = setPlacedBuildingBillboardLogo({
     store,
-    lotId: 'lot-n-01',
+    lotId: 'lot-n-03',
     actorAccountId: 'DUGqKqDb51pcUaP93tBGtdRybsWpu1sWDhzrp5gr6gwz',
     logoUrl: 'data:image/png;base64,iVBORw0KGgo=',
     superAdminWallet: '8oqwdcFhc5npnbUhVU3P9MGVuz5PLoXbjTg33gPku72j',
   });
   assert.equal(bobLogo.ok, false);
 
-  // Alice uploads her shop logo -> applied ONLY to lot-n-01
+  // Alice uploads her shop logo -> applied ONLY to lot-n-03
   const aliceLogo = setPlacedBuildingBillboardLogo({
     store,
-    lotId: 'lot-n-01',
+    lotId: 'lot-n-03',
     actorAccountId: 'FjTwb92GSFnikFHogRtU22tnbvHoJo1XdrrT9gX1Auru',
     logoUrl: 'data:image/png;base64,iVBORw0KGgo=',
     superAdminWallet: '8oqwdcFhc5npnbUhVU3P9MGVuz5PLoXbjTg33gPku72j',
@@ -85,16 +85,16 @@ test('Phase 2 placement & billboard flow: place owned building, upload owner-onl
   store = aliceLogo.store;
 
   const syncWithLogo = buildShopLotPlacementSyncPayload(store, nowMs);
-  assert.equal(syncWithLogo.placedBuildingBySlotId['lot-n-01'], 'brick_rooftop_deck');
+  assert.equal(syncWithLogo.placedBuildingBySlotId['lot-n-03'], 'brick_rooftop_deck');
   assert.equal(
-    syncWithLogo.billboardLogoUrlBySlotId['lot-n-01'],
+    syncWithLogo.billboardLogoUrlBySlotId['lot-n-03'],
     'data:image/png;base64,iVBORw0KGgo=',
   );
 
   // Super admin blanks an abusive logo
   const adminBlank = setPlacedBuildingBillboardLogo({
     store,
-    lotId: 'lot-n-01',
+    lotId: 'lot-n-03',
     actorAccountId: '8oqwdcFhc5npnbUhVU3P9MGVuz5PLoXbjTg33gPku72j',
     logoUrl: null,
     superAdminWallet: '8oqwdcFhc5npnbUhVU3P9MGVuz5PLoXbjTg33gPku72j',
@@ -102,16 +102,16 @@ test('Phase 2 placement & billboard flow: place owned building, upload owner-onl
   assert.equal(adminBlank.ok, true);
   if (!adminBlank.ok) return;
   store = adminBlank.store;
-  assert.equal(store.rentalsByLotId['lot-n-01'].billboardLogoUrl, null);
+  assert.equal(store.rentalsByLotId['lot-n-03'].billboardLogoUrl, null);
 
   // Remove building back to My Things inventory
   const removed = removeBuildingFromLotToInventory({
     store,
-    lotId: 'lot-n-01',
+    lotId: 'lot-n-03',
     accountId: 'FjTwb92GSFnikFHogRtU22tnbvHoJo1XdrrT9gX1Auru',
   });
   assert.equal(removed.ok, true);
   if (!removed.ok) return;
   assert.equal(removed.removedFormId, 'brick_rooftop_deck');
-  assert.equal(removed.store.rentalsByLotId['lot-n-01'].placedBuildingFormId, null);
+  assert.equal(removed.store.rentalsByLotId['lot-n-03'].placedBuildingFormId, null);
 });

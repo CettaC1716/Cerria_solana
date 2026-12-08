@@ -58,7 +58,7 @@ const CONSERVATORY_NIGHT_WARM_HEX = '#ffdba0';
 const WINDOW_NAME_REGEX =
   /(?:^|[^a-z])(window|pane|glass|skylight|dormer|fanlight|transom|shoji|glazing)(?:[^a-z]|$)/i;
 const EXCLUDED_NAME_REGEX =
-  /(_Outline|^Col_|_Collider|glasses|eyeglasses|hourglass|sunglass|glassTable|wineglass|cocktail|pitcher|carafe|coaster|jar|bottle|mug|cup|(?:^|[^a-z])(?:frame|frames|mullion|mullions|trim|molding|sill|jamb|lintel|casing|fascia|parapet|cornice|plinth|wall|walls)(?:[^a-z]|$))/i;
+  /(_Outline|^Col_|_Collider|^ShopOpaque|^ShopPerimeter|^ShopStorefrontApronGlow|^PermanentFlagshipPaving|^LotBuildingPaving|glasses|eyeglasses|hourglass|sunglass|glassTable|wineglass|cocktail|pitcher|carafe|coaster|jar|bottle|mug|cup|(?:^|[^a-z])(?:frame|frames|mullion|mullions|trim|molding|sill|jamb|lintel|casing|fascia|parapet|cornice|plinth|wall|walls|paving|opaque|housing|housings)(?:[^a-z]|$))/i;
 
 const SCRATCH_COLOR_A = new THREE.Color();
 const SCRATCH_COLOR_B = new THREE.Color();

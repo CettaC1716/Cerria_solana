@@ -2268,6 +2268,272 @@ test('Fishing uses [E] to cast/hook/reel, prevents automatic recast after catch,
   );
 });
 
+test('Holding fishing_rod in idle carry steps mixer smoothly at 60fps and never oscillates Right-Arm IK across skipped frames', async () => {
+  const { updateCharacterWeaponStance, upgradeBuddyRigWithCharCerriaGlb } = await import(
+    './cerriaShadersAndAssets'
+  );
+  type BuddyCharacterRig = import('./cerriaShadersAndAssets').BuddyCharacterRig;
+
+  // Build minimal Mixamo skeleton with Left & Right arm + finger bones and Feet
+  const armature = new THREE.Group();
+  armature.name = 'Armature';
+  const hips = new THREE.Bone();
+  hips.name = 'Hips';
+  hips.position.set(0, 0.96, 0);
+  armature.add(hips);
+
+  const spine = new THREE.Bone();
+  spine.name = 'Spine';
+  spine.position.set(0, 0.12, 0);
+  hips.add(spine);
+  const spine1 = new THREE.Bone();
+  spine1.name = 'Spine1';
+  spine1.position.set(0, 0.14, 0);
+  spine.add(spine1);
+  const spine2 = new THREE.Bone();
+  spine2.name = 'Spine2';
+  spine2.position.set(0, 0.14, 0);
+  spine1.add(spine2);
+
+  const makeArmChain = (side: 'Left' | 'Right', signX: number) => {
+    const sh = new THREE.Bone();
+    sh.name = `${side}Shoulder`;
+    sh.position.set(signX * 0.06, 0.12, 0);
+    spine2.add(sh);
+
+    const arm = new THREE.Bone();
+    arm.name = `${side}Arm`;
+    arm.position.set(signX * 0.14, 0, 0);
+    sh.add(arm);
+
+    const fore = new THREE.Bone();
+    fore.name = `${side}ForeArm`;
+    fore.position.set(0, -0.26, 0.04);
+    arm.add(fore);
+
+    const hand = new THREE.Bone();
+    hand.name = `${side}Hand`;
+    hand.position.set(0, -0.24, 0.02);
+    fore.add(hand);
+
+    const idx1 = new THREE.Bone();
+    idx1.name = `${side}HandIndex1`;
+    idx1.position.set(0, -0.07, 0.02);
+    hand.add(idx1);
+    const idx3 = new THREE.Bone();
+    idx3.name = `${side}HandIndex3`;
+    idx3.position.set(0, -0.03, 0.03);
+    idx1.add(idx3);
+
+    const mid1 = new THREE.Bone();
+    mid1.name = `${side}HandMiddle1`;
+    mid1.position.set(0, -0.075, 0);
+    hand.add(mid1);
+
+    const pky1 = new THREE.Bone();
+    pky1.name = `${side}HandPinky1`;
+    pky1.position.set(0, -0.068, -0.025);
+    hand.add(pky1);
+    const pky3 = new THREE.Bone();
+    pky3.name = `${side}HandPinky3`;
+    pky3.position.set(0, -0.03, 0.025);
+    pky1.add(pky3);
+
+    return { sh, arm, fore, hand };
+  };
+
+  makeArmChain('Left', 1);
+  const right = makeArmChain('Right', -1);
+
+  const lFoot = new THREE.Bone();
+  lFoot.name = 'LeftFoot';
+  lFoot.position.set(0.1, -0.94, 0);
+  hips.add(lFoot);
+  const rFoot = new THREE.Bone();
+  rFoot.name = 'RightFoot';
+  rFoot.position.set(-0.1, -0.94, 0);
+  hips.add(rFoot);
+
+  const skinnedGeo = new THREE.BoxGeometry(0.1, 0.1, 0.1);
+  const posAttr = skinnedGeo.getAttribute('position');
+  const skinIdx = new Uint16Array(posAttr.count * 4);
+  const skinWgt = new Float32Array(posAttr.count * 4);
+  for (let i = 0; i < posAttr.count; i++) {
+    skinIdx[i * 4] = 0;
+    skinWgt[i * 4] = 1;
+  }
+  skinnedGeo.setAttribute('skinIndex', new THREE.BufferAttribute(skinIdx, 4));
+  skinnedGeo.setAttribute('skinWeight', new THREE.BufferAttribute(skinWgt, 4));
+  const sm = new THREE.SkinnedMesh(skinnedGeo, new THREE.MeshBasicMaterial());
+  const allBones: THREE.Bone[] = [];
+  armature.traverse((o) => {
+    if ((o as THREE.Bone).isBone) allBones.push(o as THREE.Bone);
+  });
+  sm.skeleton = new THREE.Skeleton(allBones);
+  armature.add(sm);
+
+  const scene = new THREE.Group();
+  scene.add(armature);
+
+  // Subtle LeftArm shoulder-carry pose + tiny breathing wave in `fishing_carry_idle.001`
+  const qLeftCarryArm = new THREE.Quaternion().setFromEuler(new THREE.Euler(-1.1, 0, -0.2));
+  const qLeftCarryArm2 = new THREE.Quaternion().setFromEuler(new THREE.Euler(-1.12, 0, -0.2));
+  const qLeftCarryFore = new THREE.Quaternion().setFromEuler(new THREE.Euler(-0.9, 0, 0));
+  const qRightPreArm = new THREE.Quaternion().setFromEuler(new THREE.Euler(-0.55, 0.25, 0.15));
+  const qRightPreFore = new THREE.Quaternion().setFromEuler(new THREE.Euler(-0.85, 0, 0));
+  const qIdentity = new THREE.Quaternion();
+
+  const idleCarryClip = new THREE.AnimationClip('fishing_carry_idle.001', 4.5, [
+    new THREE.QuaternionKeyframeTrack(
+      'LeftArm.quaternion',
+      [0, 2.25, 4.5],
+      [...qLeftCarryArm.toArray(), ...qLeftCarryArm2.toArray(), ...qLeftCarryArm.toArray()],
+    ),
+    new THREE.QuaternionKeyframeTrack(
+      'LeftForeArm.quaternion',
+      [0, 4.5],
+      [...qLeftCarryFore.toArray(), ...qLeftCarryFore.toArray()],
+    ),
+    new THREE.QuaternionKeyframeTrack(
+      'RightArm.quaternion',
+      [0, 4.5],
+      [...qIdentity.toArray(), ...qIdentity.toArray()],
+    ),
+  ]);
+  const runCarryClip = new THREE.AnimationClip('fishing_carry_run.001', 1.0, [
+    new THREE.QuaternionKeyframeTrack(
+      'RightArm.quaternion',
+      [0, 1.0],
+      [...qRightPreArm.toArray(), ...qRightPreArm.toArray()],
+    ),
+    new THREE.QuaternionKeyframeTrack(
+      'RightForeArm.quaternion',
+      [0, 1.0],
+      [...qRightPreFore.toArray(), ...qRightPreFore.toArray()],
+    ),
+  ]);
+
+  const mockGltf = {
+    scene,
+    scenes: [scene],
+    animations: [
+      new THREE.AnimationClip('idle.001', 1.0, [
+        new THREE.QuaternionKeyframeTrack('Spine.quaternion', [0, 1], [0, 0, 0, 1, 0, 0, 0, 1]),
+      ]),
+      idleCarryClip,
+      runCarryClip,
+    ],
+    cameras: [],
+    asset: {},
+    parser: {},
+    userData: {},
+  } as unknown as Parameters<typeof upgradeBuddyRigWithCharCerriaGlb>[1];
+
+  const bodyGroup = new THREE.Group();
+  const rig: BuddyCharacterRig = {
+    headMesh: new THREE.Mesh(),
+    leftArmPivot: new THREE.Group(),
+    rightArmPivot: new THREE.Group(),
+    leftLegPivot: new THREE.Group(),
+    rightLegPivot: new THREE.Group(),
+    weaponMesh: new THREE.Mesh(),
+    weaponRigGroup: new THREE.Group(),
+    pistolGroup: new THREE.Group(),
+    rifleGroup: new THREE.Group(),
+    bazookaGroup: new THREE.Group(),
+    fishingRodGroup: new THREE.Group(),
+    bazookaFrontFlash: new THREE.Group(),
+    bazookaBackblastGroup: new THREE.Group(),
+    bodyGroupRef: bodyGroup,
+    fishingPoseState: {
+      phase: 'idle',
+      isReeling: false,
+      isSurging: false,
+      tension: 0,
+      rodBend: 0,
+      reelAngle: 0,
+      castPower: 0,
+      castProgress: 1,
+    },
+  };
+  bodyGroup.add(rig.weaponRigGroup);
+
+  const origNow = performance.now;
+  let nowMs = 10_000;
+  performance.now = () => nowMs;
+  try {
+    upgradeBuddyRigWithCharCerriaGlb(rig, mockGltf);
+    const ctrl = rig.customGlbController!;
+    assert.ok(ctrl, 'Expected CharCerriaGlbRigController');
+
+    const stepCarryIdle = () =>
+      updateCharacterWeaponStance(
+        rig,
+        'fishing_rod',
+        0,
+        false,
+        false,
+        0,
+        0,
+        0,
+        'right',
+        0,
+        0,
+        0.76,
+        0,
+        true,
+        'front',
+        1,
+        0,
+        0,
+      );
+
+    // 1. First stepped frame establishes carry pose + Right-Hand IK
+    nowMs += 16;
+    stepCarryIdle();
+    assert.equal(ctrl.activeClipName, 'fishing_carry_idle.001');
+    const stepTimeAfterFrame1 = ctrl.lastStepTimeMs;
+
+    const qArm0 = right.arm.quaternion.clone();
+    const qFore0 = right.fore.quaternion.clone();
+    const qHand0 = right.hand.quaternion.clone();
+    const qRod0 = rig.weaponRigGroup.quaternion.clone();
+
+    // 2. Repeated calls inside < 2ms (mixer skipped) MUST NOT re-accumulate IK or bend elbow further
+    for (let i = 0; i < 6; i++) {
+      nowMs += 0.5;
+      stepCarryIdle();
+      assert.ok(
+        right.arm.quaternion.angleTo(qArm0) < 1e-5,
+        `RightArm drifted on skipped mixer call #${i}: angle=${right.arm.quaternion.angleTo(qArm0)}`,
+      );
+      assert.ok(
+        right.fore.quaternion.angleTo(qFore0) < 1e-5,
+        `RightForeArm drifted on skipped mixer call #${i}: angle=${right.fore.quaternion.angleTo(qFore0)}`,
+      );
+      assert.ok(
+        right.hand.quaternion.angleTo(qHand0) < 1e-5,
+        `RightHand drifted on skipped mixer call #${i}`,
+      );
+      assert.ok(
+        rig.weaponRigGroup.quaternion.angleTo(qRod0) < 1e-5,
+        `Fishing rod orientation drifted on skipped mixer call #${i}`,
+      );
+    }
+
+    // 3. Normal 60fps frame step (16ms < old 28ms throttle) MUST step mixer smoothly instead of stuttering at ~35fps
+    nowMs += 16;
+    stepCarryIdle();
+    assert.ok(
+      ctrl.lastStepTimeMs > stepTimeAfterFrame1,
+      'Holding fishing_rod in idle must step mixer smoothly at 60fps (16ms interval) instead of throttling to 28ms',
+    );
+  } finally {
+    performance.now = origNow;
+  }
+});
+
+
 
 
 

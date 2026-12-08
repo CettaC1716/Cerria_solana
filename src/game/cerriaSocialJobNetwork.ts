@@ -6,6 +6,7 @@ import {
   type CitizenJobIncomingCallProposal,
   type CitizenJobKind,
   type KioskJobId,
+  type ResidenceInspectorDistrictZone,
 } from './cerriaCitizenJobs';
 import {
   NAMED_NPC_IDS,
@@ -435,7 +436,10 @@ export function buildProgressiveCitizenJobIncomingCallProposal(
   store: NpcClosenessStore,
   kind: CitizenJobKind,
   nowMs: number,
-  options?: { isOrganicCall?: boolean; seedOrRecipient?: number | CitizenId },
+  options?: {
+    isOrganicCall?: boolean;
+    seedOrRecipient?: number | CitizenId | ResidenceInspectorDistrictZone;
+  },
 ): CitizenJobIncomingCallProposal {
   const base = buildCitizenJobIncomingCallProposal(kind, nowMs, options?.seedOrRecipient);
   const access = evaluateJobSocialAccess(store, kind);
@@ -446,7 +450,7 @@ export function buildProgressiveCitizenJobIncomingCallProposal(
       : `Glad you reached out—I actually have a VIP contract reserved for someone I trust! `;
     return {
       ...base,
-      districtBadge: `${access.contractBadgeLabel} · ${access.employerName}`,
+      districtBadge: `${access.contractBadgeLabel} · ${base.callerName}`,
       callMessage: `${organicLead}${base.callMessage} Since you've become my go-to partner, I boosted the payout to ${access.scaledPayRangeLabel}!`,
     };
   }
@@ -457,17 +461,17 @@ export function buildProgressiveCitizenJobIncomingCallProposal(
       : `Right on time! I actually have a regular contract with an extra bonus for you. `;
     return {
       ...base,
-      districtBadge: `${access.contractBadgeLabel} · ${access.employerName}`,
+      districtBadge: `${access.contractBadgeLabel} · ${base.callerName}`,
       callMessage: `${organicLead}${base.callMessage} Your contract payout is now ${access.scaledPayRangeLabel}.`,
     };
   }
 
   const organicIntro = options?.isOrganicCall
-    ? `Hi! It's ${access.employerName}—we chatted the other day. `
+    ? `Hi! It's ${base.callerName}—we chatted the other day. `
     : '';
   return {
     ...base,
-    districtBadge: `${access.contractBadgeLabel} · ${access.employerName}`,
+    districtBadge: `${access.contractBadgeLabel} · ${base.callerName}`,
     callMessage: `${organicIntro}${base.callMessage}`,
   };
 }

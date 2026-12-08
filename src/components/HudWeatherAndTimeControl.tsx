@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Music, RefreshCw, Sun, Volume1, Volume2, VolumeX } from 'lucide-react';
+import { Music, Sun, Volume1, Volume2, VolumeX } from 'lucide-react';
 import {
   CITY_LIGHTS_SCALE_BOUNDS,
   TIME_PHASE_LABELS,
@@ -111,7 +111,7 @@ export function HudWeatherAndTimeControl({
   cityLightsScale,
   onSelectTimePhase,
   onSelectVisualLighting,
-  onCycleTimePhase,
+  onCycleTimePhase: _onCycleTimePhase,
   onChangeTimeOfDayHours: _onChangeTimeOfDayHours,
   onSelectWeatherCondition,
   onSelectRainIntensityTier,
@@ -258,19 +258,6 @@ export function HudWeatherAndTimeControl({
               <div className="flex items-center gap-1 shrink-0">
                 <button
                   type="button"
-                  data-weather-quick-cycle-btn="true"
-                  onClick={() => {
-                    soundEngine.playUiClick();
-                    onCycleTimePhase();
-                  }}
-                  title="Cycle Visual Eye Comfort [L]"
-                  className="inline-flex items-center gap-1 h-5 px-2 rounded-full bg-white/12 hover:bg-white/22 text-[9.5px] font-semibold text-amber-200 border border-white/18 cursor-pointer transition-colors active:scale-95"
-                >
-                  <RefreshCw className="w-2.5 h-2.5 stroke-[2.2]" aria-hidden="true" />
-                  <span>View</span>
-                </button>
-                <button
-                  type="button"
                   onClick={() => {
                     soundEngine.playUiClick();
                     setIsOpen(false);
@@ -286,34 +273,13 @@ export function HudWeatherAndTimeControl({
 
           {/* Compact Flat Sections separated by subtle hairlines */}
           <div className="px-3 pb-2.5 divide-y divide-white/10">
-            {/* Live Cycle World Clock Status */}
-            <div className="py-1.5 flex items-center justify-between gap-2">
-              <span className="text-[10.5px] font-semibold text-white/85">
-                {isSoloTutorial ? 'Tutorial Daylight' : 'City Clock (24h Cycle)'}
-              </span>
-              <span
-                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9.5px] font-bold ${
-                  isSoloTutorial
-                    ? 'bg-amber-400/20 text-amber-200 border border-amber-300/35'
-                    : autoCycleEnabled
-                      ? 'bg-emerald-400/20 text-emerald-200 border border-emerald-300/35'
-                      : 'bg-white/10 text-white/75 border border-white/15'
-                }`}
-              >
-                {autoCycleEnabled && !isSoloTutorial && (
-                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
-                )}
-                <span>{isSoloTutorial ? 'Solo Tutorial' : autoCycleEnabled ? 'Live Auto' : 'Custom'}</span>
-              </span>
-            </div>
-
             {/* Eye Comfort Visual Lighting (does NOT pause or alter 24h NPC / city cycle) */}
             <div className="py-2 space-y-1.5">
               <div className="flex items-center justify-between text-[10px]">
                 <span className="font-semibold text-white/80">Eye Comfort · View</span>
                 <span className="font-semibold text-amber-300">
                   {visualLightingOverride === 'auto'
-                    ? `Auto (${timeMeta.label})`
+                    ? `Dynamic (${timeMeta.label})`
                     : `${visualMeta.label} Comfort`}
                 </span>
               </div>
@@ -331,7 +297,7 @@ export function HudWeatherAndTimeControl({
                   <span aria-hidden="true" className="text-[11px] leading-none">
                     🔄
                   </span>
-                  <span className="leading-none">Auto</span>
+                  <span className="leading-none">Dynamic</span>
                 </button>
                 {TIME_PHASE_ITEMS.map((item) => {
                   const isActive = visualLightingOverride === item.key;

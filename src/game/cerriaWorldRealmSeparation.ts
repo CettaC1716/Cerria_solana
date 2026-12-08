@@ -95,8 +95,7 @@ export function resolveWorldRealmVisibility(params: {
   const isWarzoneActive = params.worldMode === 'warzone';
   const showOutdoorWorld = !params.isFlatIndoorRoomMode;
   const showWarzoneBases = showOutdoorWorld && isWarzoneActive;
-  const showWarzoneGroup =
-    showOutdoorWorld && (isWarzoneActive || params.playMode === 'editor');
+  const showWarzoneGroup = showOutdoorWorld && isWarzoneActive;
   const showMainCityGroup = showOutdoorWorld && !isWarzoneActive;
   const showResidenceRentalLots = showOutdoorWorld && !isWarzoneActive;
   const allowWarzoneSimulation =

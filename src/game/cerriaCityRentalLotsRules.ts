@@ -1074,6 +1074,84 @@ export function computePlacedShopCollidersSignature(
  * Computes the front-facing 3/4 camera pose framing a specific rental lot building
  * from its avenue-facing front side at an elevated 35-45 degree angle.
  */
+export type FlagshipPavilionId = 'coingecko_rwa' | 'solana_store';
+
+export interface FlagshipShowcaseLotMeta {
+  readonly lotId: string;
+  readonly pavilionId: FlagshipPavilionId;
+  readonly name: string;
+  readonly shortLabel: string;
+  readonly categoryLabel: string;
+  readonly badgeText: string;
+  readonly buildingFormId: ShopBuildingFormId;
+  readonly metricHeadline: string;
+  readonly metricSubline: string;
+  readonly itemCountLine: string;
+  readonly description: string;
+  readonly specTiles: readonly CityRentalLotSpecTile[];
+  readonly accentHex: string;
+}
+
+/**
+ * Permanent flagship showcase pavilions occupying Lots N-01 (CoinGecko) & N-02 (Solana).
+ * These pre-built lots cannot be rented or overwritten as empty commercial plots.
+ */
+export const FLAGSHIP_SHOWCASE_LOT_BY_ID: Readonly<Record<string, FlagshipShowcaseLotMeta>> = {
+  'lot-n-01': {
+    lotId: 'lot-n-01',
+    pavilionId: 'coingecko_rwa',
+    name: 'CoinGecko Live Data Hub',
+    shortLabel: 'CoinGecko Hub',
+    categoryLabel: 'FLAGSHIP PAVILION',
+    badgeText: 'Occupied · Flagship',
+    buildingFormId: 'glass_corner_3story',
+    metricHeadline: 'LIVE',
+    metricSubline: 'Real-time RWA, gold & Solana market hub on West Avenue',
+    itemCountLine: 'Flagship · Market Hub',
+    description:
+      'Permanent CoinGecko Live Data Hub building on Lot N-01. Not available for rent.',
+    specTiles: [
+      { title: 'Live RWA & Markets', subtitle: 'Gold, Treasuries & xStocks' },
+      { title: 'West Avenue', subtitle: 'Lot N-01 (Reserved)' },
+      { title: 'Glass Corner', subtitle: '3-story showcase building' },
+      { title: 'Not Rentable', subtitle: 'Permanent flagship lot' },
+    ],
+    accentHex: '#84cc16',
+  },
+  'lot-n-02': {
+    lotId: 'lot-n-02',
+    pavilionId: 'solana_store',
+    name: 'Solana Flagship Store',
+    shortLabel: 'Solana Store',
+    categoryLabel: 'FLAGSHIP PAVILION',
+    badgeText: 'Occupied · Flagship',
+    buildingFormId: 'canopy_storefront_2story',
+    metricHeadline: 'LIVE',
+    metricSubline: 'Solana Pay instant checkout & Blink showcase on Central Avenue',
+    itemCountLine: 'Flagship · Solana Store',
+    description:
+      'Permanent Solana Flagship Store building on Lot N-02. Not available for rent.',
+    specTiles: [
+      { title: 'Solana Pay & Blinks', subtitle: 'Pay with any Solana token' },
+      { title: 'Central Avenue', subtitle: 'Lot N-02 (Reserved)' },
+      { title: 'Canopy Storefront', subtitle: '2-story flagship building' },
+      { title: 'Not Rentable', subtitle: 'Permanent flagship lot' },
+    ],
+    accentHex: '#38bdf8',
+  },
+} as const;
+
+export const FLAGSHIP_RESERVED_LOT_IDS: ReadonlySet<string> = new Set(
+  Object.keys(FLAGSHIP_SHOWCASE_LOT_BY_ID),
+);
+
+export function getFlagshipShowcaseLotMeta(
+  slotId: string | null | undefined,
+): FlagshipShowcaseLotMeta | null {
+  if (!slotId) return null;
+  return FLAGSHIP_SHOWCASE_LOT_BY_ID[slotId] ?? null;
+}
+
 export interface CityRentalLotSpecTile {
   title: string;
   subtitle: string;
@@ -1098,6 +1176,7 @@ export interface CityRentalLotMapCardInfo {
   buildingFormId: ShopBuildingFormId | null;
   buildingFormName: string;
   isAvailableForRent: boolean;
+  flagshipPavilionId?: FlagshipPavilionId | null;
   accentHex: string;
 }
 
@@ -1140,6 +1219,34 @@ export function buildCityRentalLotMapCardInfo(params: {
   } | null;
 }): CityRentalLotMapCardInfo {
   const { lot, rentalRecord, storefrontConfig } = params;
+  const flagshipMeta = getFlagshipShowcaseLotMeta(lot.slotId);
+  if (flagshipMeta) {
+    const flagshipForm = SHOP_BUILDING_FORMS[flagshipMeta.buildingFormId];
+    const specTiles: CityRentalLotSpecTile[] = flagshipMeta.specTiles.map((t) => ({ ...t }));
+    return {
+      lotId: lot.slotId,
+      shortCode: lot.shortCode,
+      side: lot.side,
+      facingRoadLabel: lot.facingRoadLabel,
+      hasShop: false,
+      shopName: flagshipMeta.name,
+      categoryLabel: flagshipMeta.categoryLabel,
+      badgeText: flagshipMeta.badgeText,
+      metricHeadline: flagshipMeta.metricHeadline,
+      metricSubline: flagshipMeta.metricSubline,
+      itemCount: 0,
+      itemCountLine: flagshipMeta.itemCountLine,
+      description: flagshipMeta.description,
+      features: specTiles.map((t) => `${t.title} · ${t.subtitle}`),
+      specTiles,
+      buildingFormId: flagshipMeta.buildingFormId,
+      buildingFormName: flagshipForm.name,
+      isAvailableForRent: false,
+      flagshipPavilionId: flagshipMeta.pavilionId,
+      accentHex: flagshipMeta.accentHex,
+    };
+  }
+
   const placedFormId = rentalRecord?.placedBuildingFormId ?? null;
   const hasShop = Boolean(rentalRecord && placedFormId);
   const buildingForm = SHOP_BUILDING_FORMS[placedFormId ?? lot.buildingVariantId];

@@ -1,5 +1,6 @@
 import {
   DEFAULT_COMMERCIAL_CONFIG,
+  FLAGSHIP_RESERVED_LOT_IDS,
   type CommercialSystemConfig,
 } from './cerriaCityRentalLotsRules';
 import { resolveApiUrl } from '../lib/apiUrl';
@@ -71,6 +72,12 @@ export async function requestLotRentQuote(params: {
   const playerAccount = params.playerAccount.trim();
   if (!lotId || !playerAccount) {
     return { ok: false, error: 'Wallet sign-in is required to rent this lot.' };
+  }
+  if (FLAGSHIP_RESERVED_LOT_IDS.has(lotId)) {
+    return {
+      ok: false,
+      error: 'This lot is permanently occupied by a Flagship Pavilion and cannot be rented.',
+    };
   }
   try {
     const resp = await fetch(resolveApiUrl('/api/shop-rent-quote'), {

@@ -27,6 +27,7 @@ import {
  */
 
 const LOT_ID_RE = /^lot-[ns]-0[1-8]$/;
+const FLAGSHIP_RESERVED_LOT_IDS = new Set(['lot-n-01', 'lot-n-02']);
 /** Unified Cerria anchor: 1 RESPITE = $0.01 USD (100 RESPITE = $1.00 USDC). */
 const RESPITE_USD_ANCHOR = 0.01;
 const FALLBACK_SOL_USD_PRICE = 150;
@@ -206,6 +207,15 @@ export async function handleShopRentQuoteRequest(
         : '';
   if (!LOT_ID_RE.test(lotId)) {
     return { status: 400, payload: { ok: false, error: 'Invalid commercial lot id.' } };
+  }
+  if (FLAGSHIP_RESERVED_LOT_IDS.has(lotId)) {
+    return {
+      status: 400,
+      payload: {
+        ok: false,
+        error: 'This lot is permanently occupied by a Flagship Pavilion and cannot be rented.',
+      },
+    };
   }
   if (!isValidSolanaAddress(playerWallet)) {
     return {

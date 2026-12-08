@@ -25,7 +25,7 @@ import {
 import { publishCityFeedPost } from '../lib/cityFeedService';
 
 export type CitySelfieAspect = '1:1' | '4:5' | '16:9';
-export type CitySelfieFraming = 'close' | 'selfie' | 'full';
+export type CitySelfieFraming = 'scene' | 'close' | 'selfie' | 'full';
 export type CitySelfieFilterId = 'natural' | 'golden' | 'film' | 'cool' | 'noir';
 
 interface StoredSelfieShot {
@@ -39,10 +39,16 @@ interface StoredSelfieShot {
 
 const SELFIE_GALLERY_STORAGE_KEY = 'bb_city_selfie_gallery_v1';
 
-const FRAMING_PRESETS: Array<{ id: CitySelfieFraming; label: string; distScale: number }> = [
-  { id: 'close', label: 'Close', distScale: 0.6 },
-  { id: 'selfie', label: 'Selfie', distScale: 0.88 },
-  { id: 'full', label: 'Full', distScale: 1.52 },
+const FRAMING_PRESETS: Array<{
+  id: CitySelfieFraming;
+  label: string;
+  distScale: number;
+  hideAvatar: boolean;
+}> = [
+  { id: 'scene', label: 'Scene', distScale: 1.15, hideAvatar: true },
+  { id: 'close', label: 'Close', distScale: 0.6, hideAvatar: false },
+  { id: 'selfie', label: 'Selfie', distScale: 0.88, hideAvatar: false },
+  { id: 'full', label: 'Full', distScale: 1.52, hideAvatar: false },
 ];
 
 const ASPECT_PRESETS: Array<{ id: CitySelfieAspect; label: string; ratio: number }> = [
@@ -222,18 +228,27 @@ export const CitySelfieCameraOverlay: React.FC<CitySelfieCameraOverlayProps> = (
     }
 
     wasOpenRef.current = true;
-    const initialDist =
-      FRAMING_PRESETS.find((f) => f.id === framing)?.distScale ?? 0.88;
+    const initialFraming: CitySelfieFraming = photoJobStatus ? 'scene' : framing;
+    if (photoJobStatus && framing !== 'scene') {
+      setFraming('scene');
+    }
+    const initialPreset =
+      FRAMING_PRESETS.find((f) => f.id === initialFraming) ?? FRAMING_PRESETS[2];
     window.dispatchEvent(
       new CustomEvent('city-selfie-camera-state', {
-        detail: { isOpen: true, distanceScale: initialDist, resetOrbit: true },
+        detail: {
+          isOpen: true,
+          distanceScale: initialPreset.distScale,
+          hidePlayerAvatar: initialPreset.hideAvatar,
+          resetOrbit: true,
+        },
       }),
     );
 
     return () => {
       window.dispatchEvent(
         new CustomEvent('city-selfie-camera-state', {
-          detail: { isOpen: false },
+          detail: { isOpen: false, hidePlayerAvatar: false },
         }),
       );
     };
@@ -384,7 +399,10 @@ export const CitySelfieCameraOverlay: React.FC<CitySelfieCameraOverlayProps> = (
     if (preset) {
       window.dispatchEvent(
         new CustomEvent('city-selfie-camera-state', {
-          detail: { distanceScale: preset.distScale },
+          detail: {
+            distanceScale: preset.distScale,
+            hidePlayerAvatar: preset.hideAvatar,
+          },
         }),
       );
     }
@@ -404,7 +422,11 @@ export const CitySelfieCameraOverlay: React.FC<CitySelfieCameraOverlayProps> = (
     const preset = FRAMING_PRESETS.find((f) => f.id === framing);
     window.dispatchEvent(
       new CustomEvent('city-selfie-camera-state', {
-        detail: { resetOrbit: true, distanceScale: preset?.distScale ?? 0.88 },
+        detail: {
+          resetOrbit: true,
+          distanceScale: preset?.distScale ?? 0.88,
+          hidePlayerAvatar: preset?.hideAvatar ?? false,
+        },
       }),
     );
   };
@@ -557,14 +579,41 @@ export const CitySelfieCameraOverlay: React.FC<CitySelfieCameraOverlayProps> = (
         style={{ top: 'max(0.85rem, var(--safe-top))' }}
       >
         <div className="pointer-events-auto flex items-center gap-2.5 px-3.5 py-2 rounded-xl bg-[#0d1118]/84 border border-white/14 text-xs shadow-[0_8px_24px_rgba(0,0,0,0.4)]">
-          <MapPin className="w-3.5 h-3.5 text-rose-400 shrink-0" aria-hidden="true" />
-          <span className="font-semibold text-white whitespace-nowrap">{locationLabel}</span>
-          <span className="hidden sm:inline text-white/35" aria-hidden="true">
-            ·
+          <MapPin
+            className={`w-3.5 h-3.5 shrink-0 ${
+              photoJobStatus?.inRange ? 'text-emerald-400' : 'text-rose-400'
+            }`}
+            aria-hidden="true"
+          />
+          <span className="font-semibold text-white whitespace-nowrap">
+            {photoJobStatus ? photoJobStatus.landmarkLabel : locationLabel}
           </span>
-          <span className="hidden sm:inline text-white/65 whitespace-nowrap">
-            Drag to orbit · Scroll to zoom
-          </span>
+          {photoJobStatus ? (
+            <>
+              <span className="text-white/35" aria-hidden="true">
+                ·
+              </span>
+              <span
+                className={`font-semibold tabular-nums whitespace-nowrap ${
+                  photoJobStatus.inRange ? 'text-emerald-300' : 'text-amber-300'
+                }`}
+              >
+                {photoJobStatus.capturedCount}/{photoJobStatus.totalCount}{' '}
+                {photoJobStatus.inRange
+                  ? 'Ready'
+                  : `(${Math.round(photoJobStatus.distanceM)}m)`}
+              </span>
+            </>
+          ) : (
+            <>
+              <span className="hidden sm:inline text-white/35" aria-hidden="true">
+                ·
+              </span>
+              <span className="hidden sm:inline text-white/65 whitespace-nowrap">
+                Drag to orbit · Scroll to zoom
+              </span>
+            </>
+          )}
         </div>
 
         <div className="pointer-events-auto flex items-center gap-1.5">
@@ -621,55 +670,6 @@ export const CitySelfieCameraOverlay: React.FC<CitySelfieCameraOverlayProps> = (
           </button>
         </div>
       </div>
-
-      {/* Photojournalist Assignment Viewfinder Target Bar */}
-      {photoJobStatus && !reviewShot && (
-        <div
-          data-photo-job-viewfinder-bar="true"
-          className="fixed left-1/2 -translate-x-1/2 top-14 z-[74] pointer-events-none px-3 w-full max-w-[540px] flex justify-center"
-        >
-          <div
-            className={`px-3.5 py-2 rounded-xl bg-[#0d1118]/88 border text-xs shadow-[0_10px_28px_rgba(0,0,0,0.45)] flex flex-wrap items-center justify-center gap-x-2.5 gap-y-0.5 tabular-nums ${
-              photoJobStatus.inRange
-                ? 'border-rose-400/75 text-white'
-                : 'border-white/18 text-white/85'
-            }`}
-          >
-            <span className="font-bold uppercase tracking-wide text-rose-300 whitespace-nowrap">
-              Landmark Snap ({photoJobStatus.capturedCount}/{photoJobStatus.totalCount})
-            </span>
-            <span className="text-white/35" aria-hidden="true">
-              ·
-            </span>
-            <span className="font-semibold text-white whitespace-nowrap">
-              {photoJobStatus.landmarkLabel}
-            </span>
-            <span className="text-white/35" aria-hidden="true">
-              ·
-            </span>
-            <span
-              className={`font-semibold whitespace-nowrap ${
-                photoJobStatus.inRange ? 'text-emerald-300' : 'text-amber-300'
-              }`}
-            >
-              {photoJobStatus.inRange
-                ? 'Target Locked — Press Shutter'
-                : `Move closer (${Math.round(photoJobStatus.distanceM)}m)`}
-            </span>
-            <span className="text-white/35 hidden sm:inline" aria-hidden="true">
-              ·
-            </span>
-            <span
-              className={`hidden sm:inline font-medium whitespace-nowrap ${
-                photoJobStatus.isBonusLightingNow ? 'text-amber-300' : 'text-white/60'
-              }`}
-            >
-              {photoJobStatus.requestedTimeLabel}{' '}
-              {photoJobStatus.isBonusLightingNow ? '(+20 CB Bonus Ready)' : '(Anytime OK)'}
-            </span>
-          </div>
-        </div>
-      )}
 
       {/* Confirmation Toast */}
       {actionToast && (

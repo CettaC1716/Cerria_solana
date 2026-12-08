@@ -1,9 +1,16 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { StaticWorldStructureObb } from './cerriaTypes';
 import {
+  FLAGSHIP_RESERVED_LOT_IDS,
   SHOP_BUILDING_FORMS,
   type ShopBuildingFormId,
 } from './cerriaCityRentalLotsRules';
+
+// Reusable module-scope animation helpers (zero per-frame GC inside update())
+const _pennantAnimDummy = new THREE.Object3D();
+const _flagArmAnimDummy = new THREE.Object3D();
+const _batchUnitMat4 = new THREE.Matrix4();
 
 /**
  * Dedicated permanent flagship pavilion lots on Block-NW front south row (`z = -70.33`),
@@ -11,13 +18,14 @@ import {
  * - Lot N-01 (`x = -40.0`, facing West Avenue): CoinGecko RWA Pavilion (`glass_corner_3story`)
  * - Lot N-02 (`x = -20.0`, facing Central Avenue): Solana Flagship Store (`canopy_storefront_2story`)
  */
-export const FLAGSHIP_RESERVED_LOT_IDS: ReadonlySet<string> = new Set([
-  'lot-n-01',
-  'lot-n-02',
-]);
+export { FLAGSHIP_RESERVED_LOT_IDS };
 
 export const FLAGSHIP_PAVILIONS_LAYOUT = {
   surfaceY: 0.09,
+  /** Close-range doorway activation radius (meters) matching Cerria's native shop/cafe doors */
+  entranceTriggerRadiusM: 3.0,
+  /** Distant beacon visibility range (meters) before pin fades out completely */
+  entranceBeaconMaxDistM: 22.0,
   coingeckoLot: {
     slotId: 'lot-n-01' as const,
     shortCode: 'N-01' as const,
@@ -26,9 +34,13 @@ export const FLAGSHIP_PAVILIONS_LAYOUT = {
     worldY: 0.09,
     worldZ: -70.33,
     facingYaw: -Math.PI / 2,
-    entrancePinWorldX: -50.4,
-    entrancePinWorldY: 2.95,
+    /** Centered directly on the West front welcome mat in front of the double glass entrance doors */
+    entrancePinWorldX: -48.55,
+    entrancePinWorldY: 2.65,
     entrancePinWorldZ: -70.33,
+    /** Centered directly in front of CoinGecko's South Promenade double glass entrance doors (x = -40.0, z = -63.86) */
+    southEntrancePinWorldX: -40.0,
+    southEntrancePinWorldZ: -62.95,
   },
   solanaLot: {
     slotId: 'lot-n-02' as const,
@@ -38,9 +50,16 @@ export const FLAGSHIP_PAVILIONS_LAYOUT = {
     worldY: 0.09,
     worldZ: -70.33,
     facingYaw: Math.PI / 2,
-    entrancePinWorldX: -9.6,
-    entrancePinWorldY: 2.95,
+    /** Centered directly on Solana's Central Ave front welcome mat in front of the double glass entrance doors */
+    entrancePinWorldX: -11.45,
+    entrancePinWorldY: 2.65,
     entrancePinWorldZ: -70.33,
+    /** Centered directly in front of Solana's South doorway (x = -23.5, z = -63.88) */
+    southEntrancePinWorldX: -23.5,
+    southEntrancePinWorldZ: -62.95,
+    /** Centered directly in front of Solana's North double storefront entrance doors (x = -20.0, z = -76.86) */
+    northEntrancePinWorldX: -20.0,
+    northEntrancePinWorldZ: -77.65,
   },
   /** Shared South Tram Promenade gathering anchor right in front of the CoinGecko x Solana Gateway Arch */
   districtSidewalkAnchor: {
@@ -50,6 +69,55 @@ export const FLAGSHIP_PAVILIONS_LAYOUT = {
     yaw: Math.PI / 2,
   },
 } as const;
+
+/**
+ * Audited Gateway Arch placement recessed cleanly inside the courtyard alley mouth
+ * flush with CoinGecko (z = -63.56) & Solana (z = -63.58) south facade planes,
+ * leaving the entire South lot apron (z = -63.0..-60.33) and outer public sidewalk
+ * (z > -60.33) 100% unobstructed while clearing Solana's courtyard bike rack & bollards.
+ */
+export const FLAGSHIP_GATEWAY_ARCH_SPEC = {
+  worldX: -30.0,
+  worldY: 0.11,
+  worldZ: -63.55,
+  pierOffsetX: 2.82,
+  plinthHalfX: 0.39,
+  plinthHalfZ: 0.4,
+} as const;
+
+export interface FlagshipTreePlanterPlacement {
+  readonly id: string;
+  readonly x: number;
+  readonly z: number;
+  readonly rotY: number;
+  readonly scale: number;
+  readonly halfWidthM: number;
+  readonly halfDepthM: number;
+}
+
+/**
+ * Door-, bollard-, kiosk-, and sidewalk-audited Solana-style architectural concrete
+ * tree planter placements for CoinGecko (Lot N-01) and the shared Central Courtyard.
+ * - Lot N-02 (Solana) already ships with 5 built-in architectural concrete planters
+ *   (3 trees + 2 shrub beds) plus benches, bike racks, and a North double door, so
+ *   zero redundant event planters are placed along Solana's perimeter.
+ * - Every CoinGecko planter sits between built-in bollards or against blank concrete
+ *   walls with >= 1.3m pedestrian clearance and zero overlap with any entrance/service door.
+ */
+export const FLAGSHIP_TREE_PLANTER_PLACEMENTS: readonly FlagshipTreePlanterPlacement[] = [
+  // CoinGecko West Front (West Avenue) — nestled cleanly between built-in bollards, flanking the West double entrance door (z = -72.19..-68.47) & welcome mat
+  { id: 'cg_west_north_tree', x: -48.9, z: -75.05, rotY: 0.42, scale: 0.96, halfWidthM: 0.66, halfDepthM: 0.66 },
+  { id: 'cg_west_south_tree', x: -48.9, z: -65.62, rotY: 2.35, scale: 0.96, halfWidthM: 0.66, halfDepthM: 0.66 },
+  // CoinGecko South Promenade — nestled symmetrically between built-in bollards, keeping the 6.58m South double entrance opening (x = -41.86..-38.14) 100% open
+  { id: 'cg_south_west_tree', x: -43.96, z: -61.55, rotY: 1.18, scale: 0.98, halfWidthM: 0.66, halfDepthM: 0.66 },
+  { id: 'cg_south_east_tree', x: -36.04, z: -61.55, rotY: -1.42, scale: 0.98, halfWidthM: 0.66, halfDepthM: 0.66 },
+  // CoinGecko North Blank Wall — tucked cleanly beside the solid concrete wall well clear of NW service door (-45.99..-44.54), kiosk, AC box, and North walkway
+  { id: 'cg_north_tree_1', x: -40.2, z: -78.3, rotY: 0.78, scale: 0.86, halfWidthM: 0.64, halfDepthM: 0.64 },
+  { id: 'cg_north_tree_2', x: -35.6, z: -78.3, rotY: 2.68, scale: 0.86, halfWidthM: 0.64, halfDepthM: 0.64 },
+  // Shared Central Courtyard — tucked along blank wall segments well clear of CoinGecko East service door (-68.75..-67.09), recessed arch (-63.55), and central walkway
+  { id: 'courtyard_west_tree', x: -32.25, z: -74.2, rotY: 1.85, scale: 0.78, halfWidthM: 0.6, halfDepthM: 0.6 },
+  { id: 'courtyard_east_tree', x: -27.75, z: -70.5, rotY: -0.62, scale: 0.78, halfWidthM: 0.6, halfDepthM: 0.6 },
+] as const;
 
 export interface FlagshipLivePriceItem {
   symbol: string;
@@ -209,254 +277,256 @@ function drawSolanaEmblem(
   ctx.restore();
 }
 
-function createCoinGeckoFullArtMuralTexture(
-  aspect: 'wide' | 'medium' | 'panoramic',
+function createBannerImageTexture(
+  options: {
+    imagePath: string;
+    width: number;
+    height: number;
+    fallbackColor: string;
+    borderColor: string | [string, string, string];
+    trimWhiteLetterbox?: boolean;
+    drawFallback: (ctx: CanvasRenderingContext2D, W: number, H: number) => void;
+  },
   disposables: Array<{ dispose: () => void }>,
 ): THREE.Texture {
   if (typeof document === 'undefined') {
-    return makeFallbackTexture(141, 198, 63, disposables);
+    return makeFallbackTexture(24, 34, 48, disposables);
   }
   const canvas = document.createElement('canvas');
-  canvas.width = aspect === 'medium' ? 1280 : 1536;
-  canvas.height = aspect === 'panoramic' ? 480 : aspect === 'wide' ? 768 : 864;
+  canvas.width = options.width;
+  canvas.height = options.height;
   const ctx = canvas.getContext('2d');
-  if (!ctx) return makeFallbackTexture(141, 198, 63, disposables);
+  if (!ctx) return makeFallbackTexture(24, 34, 48, disposables);
 
   const W = canvas.width;
   const H = canvas.height;
+  const drawBorder = () => {
+    if (Array.isArray(options.borderColor)) {
+      const grad = ctx.createLinearGradient(0, 0, W, H);
+      grad.addColorStop(0, options.borderColor[0]);
+      grad.addColorStop(0.5, options.borderColor[1]);
+      grad.addColorStop(1, options.borderColor[2]);
+      ctx.strokeStyle = grad;
+    } else {
+      ctx.strokeStyle = options.borderColor;
+    }
+    ctx.lineWidth = 10;
+    ctx.strokeRect(5, 5, W - 10, H - 10);
+  };
 
-  const bg = ctx.createLinearGradient(0, 0, W, H);
-  bg.addColorStop(0, '#071d11');
-  bg.addColorStop(0.45, '#114422');
-  bg.addColorStop(0.78, '#286c1e');
-  bg.addColorStop(1, '#58a81d');
-  ctx.fillStyle = bg;
+  ctx.fillStyle = options.fallbackColor;
   ctx.fillRect(0, 0, W, H);
-
-  ctx.save();
-  ctx.globalAlpha = 0.14;
-  ctx.fillStyle = '#d9ff4d';
-  for (let i = -2; i < 12; i++) {
-    ctx.beginPath();
-    ctx.moveTo(i * 180, 0);
-    ctx.lineTo(i * 180 + 72, 0);
-    ctx.lineTo(i * 180 - 150, H);
-    ctx.lineTo(i * 180 - 222, H);
-    ctx.closePath();
-    ctx.fill();
-  }
-  ctx.restore();
-
-  // Rising cel-shaded sparkline + candlestick backdrop
-  ctx.save();
-  ctx.strokeStyle = 'rgba(218, 255, 84, 0.42)';
-  ctx.lineWidth = 6;
-  ctx.beginPath();
-  const pts = [
-    [54, H * 0.82],
-    [W * 0.16, H * 0.72],
-    [W * 0.30, H * 0.76],
-    [W * 0.46, H * 0.62],
-    [W * 0.62, H * 0.65],
-    [W * 0.76, H * 0.46],
-    [W * 0.88, H * 0.34],
-    [W - 54, H * 0.24],
-  ];
-  pts.forEach(([x, y], i) => {
-    if (i === 0) ctx.moveTo(x, y);
-    else ctx.lineTo(x, y);
-  });
-  ctx.stroke();
-
-  ctx.fillStyle = 'rgba(180, 236, 16, 0.2)';
-  const barCount = aspect === 'wide' ? 16 : 13;
-  for (let i = 0; i < barCount; i++) {
-    const bx = 64 + i * ((W - 128) / barCount);
-    const bh = 55 + ((i * 53) % 150);
-    ctx.fillRect(bx, H - bh - 30, 38, bh);
-  }
-  ctx.restore();
-
-  if (aspect === 'panoramic') {
-    // Crisp 3.2:1 full-width panoramic top-floor composition (emblem left, bold editorial lockup right, zero stretching!)
-    const cx = W * 0.17;
-    const cy = H * 0.5;
-    const halo = ctx.createRadialGradient(cx, cy, 24, cx, cy, 210);
-    halo.addColorStop(0, 'rgba(228, 255, 82, 0.5)');
-    halo.addColorStop(1, 'rgba(228, 255, 82, 0)');
-    ctx.fillStyle = halo;
-    ctx.fillRect(0, 0, W, H);
-    drawCoinGeckoEmblem(ctx, cx, cy, 152);
-
-    const tx = W * 0.31;
-    ctx.textAlign = 'left';
-    ctx.fillStyle = '#e8ff5c';
-    ctx.font = '800 30px "Plus Jakarta Sans", system-ui, sans-serif';
-    ctx.fillText('DATA PROVIDED BY COINGECKO · LOT N-01', tx, H * 0.27);
-
-    ctx.fillStyle = '#ffffff';
-    ctx.font = '900 96px "Plus Jakarta Sans", system-ui, sans-serif';
-    ctx.fillText('COINGECKO', tx, H * 0.54);
-
-    ctx.fillStyle = '#c8f979';
-    ctx.font = '800 44px "Plus Jakarta Sans", system-ui, sans-serif';
-    ctx.fillText('LIVE CRYPTO MARKET DATA', tx, H * 0.72);
-
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.9)';
-    ctx.font = '600 24px "Plus Jakarta Sans", system-ui, sans-serif';
-    ctx.fillText('REAL-TIME SOL RATES · 3s TOKEN CHECK · ON-CHAIN CHARTS', tx, H * 0.87);
-  } else if (aspect === 'wide') {
-    // Editorial horizontal widescreen composition (emblem left, bold typography right)
-    const cx = W * 0.23;
-    const cy = H * 0.5;
-    const halo = ctx.createRadialGradient(cx, cy, 30, cx, cy, 240);
-    halo.addColorStop(0, 'rgba(228, 255, 82, 0.48)');
-    halo.addColorStop(1, 'rgba(228, 255, 82, 0)');
-    ctx.fillStyle = halo;
-    ctx.fillRect(0, 0, W, H);
-    drawCoinGeckoEmblem(ctx, cx, cy, 182);
-
-    const tx = W * 0.42;
-    ctx.textAlign = 'left';
-    ctx.fillStyle = '#e8ff5c';
-    ctx.font = '800 32px "Plus Jakarta Sans", system-ui, sans-serif';
-    ctx.fillText('DATA PROVIDED BY COINGECKO · LOT N-01', tx, H * 0.30);
-
-    ctx.fillStyle = '#ffffff';
-    ctx.font = '900 94px "Plus Jakarta Sans", system-ui, sans-serif';
-    ctx.fillText('COINGECKO', tx, H * 0.50);
-
-    ctx.fillStyle = '#c8f979';
-    ctx.font = '800 48px "Plus Jakarta Sans", system-ui, sans-serif';
-    ctx.fillText('LIVE CRYPTO MARKET DATA', tx, H * 0.66);
-
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.9)';
-    ctx.font = '600 28px "Plus Jakarta Sans", system-ui, sans-serif';
-    ctx.fillText('REAL-TIME SOL RATES · 3s TOKEN CHECK · ON-CHAIN CHARTS', tx, H * 0.80);
-  } else {
-    // Clean centered 3:2 composition for South & Courtyard walls
-    const halo = ctx.createRadialGradient(W * 0.5, H * 0.35, 30, W * 0.5, H * 0.35, 240);
-    halo.addColorStop(0, 'rgba(228, 255, 82, 0.45)');
-    halo.addColorStop(1, 'rgba(228, 255, 82, 0)');
-    ctx.fillStyle = halo;
-    ctx.fillRect(0, 0, W, H);
-    drawCoinGeckoEmblem(ctx, W * 0.5, H * 0.34, 168);
-
-    ctx.textAlign = 'center';
-    ctx.fillStyle = '#e8ff5c';
-    ctx.font = '800 32px "Plus Jakarta Sans", system-ui, sans-serif';
-    ctx.fillText('DATA PROVIDED BY COINGECKO · LOT N-01', W * 0.5, H * 0.62);
-
-    ctx.fillStyle = '#ffffff';
-    ctx.font = '900 84px "Plus Jakarta Sans", system-ui, sans-serif';
-    ctx.fillText('COINGECKO', W * 0.5, H * 0.74);
-
-    ctx.fillStyle = '#c8f979';
-    ctx.font = '800 44px "Plus Jakarta Sans", system-ui, sans-serif';
-    ctx.fillText('LIVE CRYPTO MARKET DATA', W * 0.5, H * 0.84);
-
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.88)';
-    ctx.font = '600 26px "Plus Jakarta Sans", system-ui, sans-serif';
-    ctx.fillText('LIVE SOL RATES · 3s TOKEN CHECK · ON-CHAIN CHARTS', W * 0.5, H * 0.92);
-  }
-
-  ctx.strokeStyle = '#b4ec10';
-  ctx.lineWidth = 14;
-  ctx.strokeRect(7, 7, W - 14, H - 14);
+  options.drawFallback(ctx, W, H);
+  drawBorder();
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = 4;
   tex.needsUpdate = true;
   disposables.push(tex);
+
+  if (typeof Image !== 'undefined') {
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => {
+      try {
+        const iw = img.naturalWidth || img.width;
+        const ih = img.naturalHeight || img.height;
+        if (!iw || !ih) return;
+
+        // Inspect source image via scratch canvas to optionally strip white letterbox bars & match edge fill
+        const scratch = document.createElement('canvas');
+        scratch.width = iw;
+        scratch.height = ih;
+        const sCtx = scratch.getContext('2d');
+        if (!sCtx) return;
+        sCtx.drawImage(img, 0, 0, iw, ih);
+
+        let srcY = 0;
+        let srcH = ih;
+        if (options.trimWhiteLetterbox) {
+          const midCol = sCtx.getImageData(Math.floor(iw * 0.5), 0, 1, ih).data;
+          const quarterCol = sCtx.getImageData(Math.floor(iw * 0.25), 0, 1, ih).data;
+          const isWhiteRow = (row: number) => {
+            const idx = row * 4;
+            return (
+              midCol[idx] > 238 &&
+              midCol[idx + 1] > 238 &&
+              midCol[idx + 2] > 238 &&
+              quarterCol[idx] > 238 &&
+              quarterCol[idx + 1] > 238 &&
+              quarterCol[idx + 2] > 238
+            );
+          };
+          while (srcY < ih - 8 && isWhiteRow(srcY)) srcY++;
+          let endY = ih - 1;
+          while (endY > srcY + 8 && isWhiteRow(endY)) endY--;
+          // Nudge 2px inward to avoid 1px anti-aliased white border line
+          srcY = Math.min(ih - 2, srcY + 2);
+          endY = Math.max(srcY + 4, endY - 2);
+          srcH = Math.max(4, endY - srcY + 1);
+        }
+
+        // Sample edge background color from trimmed region for seamless horizontal extension
+        let bgCss = options.fallbackColor;
+        try {
+          const tl = sCtx.getImageData(2, Math.min(ih - 1, srcY + 4), 1, 1).data;
+          const br = sCtx.getImageData(iw - 3, Math.min(ih - 1, srcY + srcH - 4), 1, 1).data;
+          const bgGrad = ctx.createLinearGradient(0, 0, W, 0);
+          bgGrad.addColorStop(0, `rgb(${tl[0]}, ${tl[1]}, ${tl[2]})`);
+          bgGrad.addColorStop(1, `rgb(${br[0]}, ${br[1]}, ${br[2]})`);
+          ctx.fillStyle = bgGrad;
+          ctx.fillRect(0, 0, W, H);
+          bgCss = `rgb(${tl[0]}, ${tl[1]}, ${tl[2]})`;
+        } catch {
+          ctx.fillStyle = bgCss;
+          ctx.fillRect(0, 0, W, H);
+        }
+
+        const scale = Math.min(W / iw, H / srcH);
+        const dw = iw * scale;
+        const dh = srcH * scale;
+        const dx = (W - dw) * 0.5;
+        const dy = (H - dh) * 0.5;
+        ctx.drawImage(scratch, 0, srcY, iw, srcH, dx, dy, dw, dh);
+
+        // Soft horizontal edge blend when banner image is narrower than the architectural panel
+        if (dx > 6) {
+          const tlData = sCtx.getImageData(2, Math.min(ih - 1, srcY + 4), 1, 1).data;
+          const trData = sCtx.getImageData(iw - 3, Math.min(ih - 1, srcY + 4), 1, 1).data;
+          const fadeW = Math.min(32, dw * 0.08);
+          const leftFade = ctx.createLinearGradient(dx, 0, dx + fadeW, 0);
+          leftFade.addColorStop(0, `rgba(${tlData[0]}, ${tlData[1]}, ${tlData[2]}, 1)`);
+          leftFade.addColorStop(1, `rgba(${tlData[0]}, ${tlData[1]}, ${tlData[2]}, 0)`);
+          ctx.fillStyle = leftFade;
+          ctx.fillRect(dx, dy, fadeW, dh);
+
+          const rightFade = ctx.createLinearGradient(dx + dw - fadeW, 0, dx + dw, 0);
+          rightFade.addColorStop(0, `rgba(${trData[0]}, ${trData[1]}, ${trData[2]}, 0)`);
+          rightFade.addColorStop(1, `rgba(${trData[0]}, ${trData[1]}, ${trData[2]}, 1)`);
+          ctx.fillStyle = rightFade;
+          ctx.fillRect(dx + dw - fadeW, dy, fadeW, dh);
+        }
+
+        drawBorder();
+        tex.needsUpdate = true;
+      } catch {
+        // Keep clean fallback canvas if image decode fails
+      }
+    };
+    img.src = options.imagePath;
+  }
+
   return tex;
 }
 
-function createSolanaFullArtMuralTexture(
+function createCoinGeckoFullArtMuralTexture(
+  variant: 'partner' | 'track_cash',
   disposables: Array<{ dispose: () => void }>,
 ): THREE.Texture {
-  if (typeof document === 'undefined') {
-    return makeFallbackTexture(132, 60, 255, disposables);
+  if (variant === 'track_cash') {
+    return createBannerImageTexture(
+      {
+        imagePath: '/assets/aistudio/coin_social_image_crypto_symbol_6967920251001-7-92nj5_92441a5e.webp',
+        width: 1536,
+        height: 480,
+        fallbackColor: '#0d131a',
+        borderColor: '#b4ec10',
+        drawFallback: (ctx, W, H) => {
+          drawCoinGeckoEmblem(ctx, W * 0.2, H * 0.5, 130);
+          ctx.textAlign = 'left';
+          ctx.fillStyle = '#ffffff';
+          ctx.font = '900 72px "Plus Jakarta Sans", system-ui, sans-serif';
+          ctx.fillText('Track CASH on CoinGecko', W * 0.34, H * 0.56);
+        },
+      },
+      disposables,
+    );
   }
-  const canvas = document.createElement('canvas');
-  canvas.width = 1536;
-  canvas.height = 768;
-  const ctx = canvas.getContext('2d');
-  if (!ctx) return makeFallbackTexture(132, 60, 255, disposables);
+  return createBannerImageTexture(
+    {
+      imagePath: '/assets/aistudio/opengraph-image.7f2f591e_257e298c.webp',
+      width: 1536,
+      height: 480,
+      fallbackColor: '#063b22',
+      borderColor: '#b4ec10',
+      drawFallback: (ctx, W, H) => {
+        drawCoinGeckoEmblem(ctx, W * 0.2, H * 0.5, 132);
+        ctx.textAlign = 'left';
+        ctx.fillStyle = '#ffffff';
+        ctx.font = '900 84px "Plus Jakarta Sans", system-ui, sans-serif';
+        ctx.fillText('coingecko', W * 0.33, H * 0.48);
+        ctx.fillStyle = '#c8f979';
+        ctx.font = '700 34px "Plus Jakarta Sans", system-ui, sans-serif';
+        ctx.fillText('Partner Platform · List · Manage · Grow', W * 0.33, H * 0.7);
+      },
+    },
+    disposables,
+  );
+}
 
-  const W = canvas.width;
-  const H = canvas.height;
-
-  const bg = ctx.createLinearGradient(0, 0, W, H);
-  bg.addColorStop(0, '#0c0524');
-  bg.addColorStop(0.42, '#240b63');
-  bg.addColorStop(0.78, '#4e1294');
-  bg.addColorStop(1, '#123e6b');
-  ctx.fillStyle = bg;
-  ctx.fillRect(0, 0, W, H);
-
-  ctx.save();
-  ctx.globalAlpha = 0.2;
-  for (let i = 0; i < 7; i++) {
-    const g = ctx.createLinearGradient(0, i * 115, W, i * 115 + 50);
-    g.addColorStop(0, '#14f195');
-    g.addColorStop(0.5, '#43f0ff');
-    g.addColorStop(1, '#ff3cf2');
-    ctx.fillStyle = g;
-    ctx.beginPath();
-    ctx.moveTo(0, i * 115 + 32);
-    ctx.lineTo(W, i * 115 - 38);
-    ctx.lineTo(W, i * 115 - 16);
-    ctx.lineTo(0, i * 115 + 54);
-    ctx.closePath();
-    ctx.fill();
+function createSolanaFullArtMuralTexture(
+  variant: 'solana' | 'seeker' | 'solana_mobile',
+  disposables: Array<{ dispose: () => void }>,
+): THREE.Texture {
+  if (variant === 'seeker') {
+    return createBannerImageTexture(
+      {
+        imagePath: '/assets/aistudio/images_90878a4e.jpeg',
+        width: 1536,
+        height: 768,
+        fallbackColor: '#090910',
+        borderColor: ['#14f195', '#43f0ff', '#ff3cf2'],
+        drawFallback: (ctx, W, H) => {
+          ctx.textAlign = 'left';
+          ctx.fillStyle = '#ffffff';
+          ctx.font = '900 120px "Plus Jakarta Sans", system-ui, sans-serif';
+          ctx.fillText('Seeker', W * 0.1, H * 0.45);
+          ctx.fillStyle = '#cbd5e1';
+          ctx.font = '700 42px "Plus Jakarta Sans", system-ui, sans-serif';
+          ctx.fillText('The Definitive Web3 Mobile Device', W * 0.1, H * 0.68);
+        },
+      },
+      disposables,
+    );
   }
-  ctx.restore();
-
-  // Crisp widescreen composition (emblem left, bold flagship typography right — zero stretching on 12.2m x 5.4m upper bay!)
-  const cx = W * 0.22;
-  const cy = H * 0.5;
-  const halo = ctx.createRadialGradient(cx, cy, 24, cx, cy, 250);
-  halo.addColorStop(0, 'rgba(67, 240, 255, 0.45)');
-  halo.addColorStop(0.5, 'rgba(153, 69, 255, 0.28)');
-  halo.addColorStop(1, 'rgba(153, 69, 255, 0)');
-  ctx.fillStyle = halo;
-  ctx.fillRect(0, 0, W, H);
-
-  drawSolanaEmblem(ctx, cx, cy, 270);
-
-  const tx = W * 0.40;
-  ctx.textAlign = 'left';
-  ctx.fillStyle = '#43f0ff';
-  ctx.font = '800 32px "Plus Jakarta Sans", system-ui, sans-serif';
-  ctx.fillText('BUILT ON SOLANA · LOT N-02 SHOWCASE', tx, H * 0.29);
-
-  ctx.fillStyle = '#ffffff';
-  ctx.font = '900 92px "Plus Jakarta Sans", system-ui, sans-serif';
-  ctx.fillText('SOLANA', tx, H * 0.50);
-
-  ctx.fillStyle = '#14f195';
-  ctx.font = '800 50px "Plus Jakarta Sans", system-ui, sans-serif';
-  ctx.fillText('ON-CHAIN 3D COMMERCE', tx, H * 0.67);
-
-  ctx.fillStyle = 'rgba(241, 245, 255, 0.92)';
-  ctx.font = '600 28px "Plus Jakarta Sans", system-ui, sans-serif';
-  ctx.fillText('RENT 20×20m LOTS · CUSTOM 3D SHOPS · SOLANA PAY & BLINKS', tx, H * 0.81);
-
-  const borderGrad = ctx.createLinearGradient(0, 0, W, H);
-  borderGrad.addColorStop(0, '#14f195');
-  borderGrad.addColorStop(0.5, '#43f0ff');
-  borderGrad.addColorStop(1, '#ff3cf2');
-  ctx.strokeStyle = borderGrad;
-  ctx.lineWidth = 14;
-  ctx.strokeRect(7, 7, W - 14, H - 14);
-
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 4;
-  tex.needsUpdate = true;
-  disposables.push(tex);
-  return tex;
+  if (variant === 'solana_mobile') {
+    return createBannerImageTexture(
+      {
+        imagePath: '/assets/aistudio/images_95063dd0.png',
+        width: 1536,
+        height: 700,
+        fallbackColor: '#000000',
+        borderColor: ['#14f195', '#43f0ff', '#ff3cf2'],
+        trimWhiteLetterbox: true,
+        drawFallback: (ctx, W, H) => {
+          drawSolanaEmblem(ctx, W * 0.22, H * 0.5, 190);
+          ctx.textAlign = 'left';
+          ctx.fillStyle = '#ffffff';
+          ctx.font = '800 92px "Plus Jakarta Sans", system-ui, sans-serif';
+          ctx.fillText('Solana Mobile', W * 0.36, H * 0.55);
+        },
+      },
+      disposables,
+    );
+  }
+  return createBannerImageTexture(
+    {
+      imagePath: '/assets/aistudio/solana-is-changing-what-does-that-mean-f-7457247b_24439f46.png',
+      width: 1536,
+      height: 768,
+      fallbackColor: '#1a1b1f',
+      borderColor: ['#14f195', '#43f0ff', '#ff3cf2'],
+      drawFallback: (ctx, W, H) => {
+        drawSolanaEmblem(ctx, W * 0.25, H * 0.5, 220);
+        ctx.textAlign = 'left';
+        ctx.fillStyle = '#ffffff';
+        ctx.font = '900 110px "Plus Jakarta Sans", system-ui, sans-serif';
+        ctx.fillText('SOLANA', W * 0.4, H * 0.56);
+      },
+    },
+    disposables,
+  );
 }
 
 function createFasciaSignTexture(
@@ -485,8 +555,8 @@ function createFasciaSignTexture(
     ctx.font = '900 42px "Plus Jakarta Sans", system-ui, sans-serif';
     ctx.fillText('COINGECKO LIVE DATA HUB', 132, 62);
     ctx.fillStyle = '#c8ff4d';
-    ctx.font = '700 22px "Plus Jakarta Sans", system-ui, sans-serif';
-    ctx.fillText('REAL-TIME SOL RATES · 3s TOKEN CHECK · ON-CHAIN LIQUIDITY', 132, 100);
+    ctx.font = '700 21px "Plus Jakarta Sans", system-ui, sans-serif';
+    ctx.fillText('PARTNER PLATFORM · RWA, GOLD, XSTOCKS & SOLANA MARKETS', 132, 100);
     ctx.strokeStyle = '#b4ec10';
     ctx.lineWidth = 6;
     ctx.strokeRect(3, 3, 1018, 122);
@@ -501,10 +571,10 @@ function createFasciaSignTexture(
     drawSolanaEmblem(ctx, 72, 64, 68);
     ctx.fillStyle = '#ffffff';
     ctx.font = '900 42px "Plus Jakarta Sans", system-ui, sans-serif';
-    ctx.fillText('SOLANA SHOWCASE · LOT N-02', 134, 62);
+    ctx.fillText('SOLANA FLAGSHIP STORE', 134, 62);
     ctx.fillStyle = '#43f0ff';
     ctx.font = '700 22px "Plus Jakarta Sans", system-ui, sans-serif';
-    ctx.fillText('3D COMMERCIAL SHOPS · SOLANA WALLETS · SOLANA PAY & BLINKS', 134, 100);
+    ctx.fillText('SOLANA MOBILE · SEEKER · SOLANA PAY INSTANT CHECKOUT', 134, 100);
     const borderGrad = ctx.createLinearGradient(0, 0, 1024, 0);
     borderGrad.addColorStop(0, '#14f195');
     borderGrad.addColorStop(0.5, '#43f0ff');
@@ -526,10 +596,10 @@ function createFasciaSignTexture(
     ctx.textAlign = 'center';
     ctx.fillStyle = '#ffffff';
     ctx.font = '900 40px "Plus Jakarta Sans", system-ui, sans-serif';
-    ctx.fillText('COINGECKO × SOLANA SHOWCASE', 512, 62);
+    ctx.fillText('COINGECKO × SOLANA PAVILION', 512, 62);
     ctx.fillStyle = '#c8ff4d';
     ctx.font = '700 21px "Plus Jakarta Sans", system-ui, sans-serif';
-    ctx.fillText('← LOT N-01 LIVE MARKET DATA   ·   COMMERCIAL DISTRICT   ·   ON-CHAIN COMMERCE LOT N-02 →', 512, 100);
+    ctx.fillText('← COINGECKO LIVE DATA HUB   ·   WEST AVENUE   ·   SOLANA FLAGSHIP STORE →', 512, 100);
 
     const borderGrad = ctx.createLinearGradient(0, 0, 1024, 0);
     borderGrad.addColorStop(0, '#b4ec10');
@@ -591,8 +661,8 @@ function createVerticalBladeSignTexture(
 
     drawSolanaEmblem(ctx, 128, 118, 126);
     ctx.textAlign = 'center';
-    ctx.font = '900 34px "Plus Jakarta Sans", system-ui, sans-serif';
-    const lines = ['SOLANA', '3D', 'SHOP', 'ON', 'CHAIN'];
+    ctx.font = '900 32px "Plus Jakarta Sans", system-ui, sans-serif';
+    const lines = ['SOLANA', 'MOBILE', 'FLAG', 'SHIP', 'STORE'];
     lines.forEach((txt, i) => {
       ctx.fillStyle = i < 2 ? '#ffffff' : i === 2 ? '#14f195' : '#43f0ff';
       ctx.fillText(txt, 128, 268 + i * 94);
@@ -700,10 +770,10 @@ function createWelcomeMatTexture(
   ctx.textAlign = 'center';
   ctx.fillStyle = accent;
   ctx.font = '800 22px "Plus Jakarta Sans", system-ui, sans-serif';
-  ctx.fillText(kind === 'coingecko' ? 'LOT N-01 · SHOWCASE' : 'LOT N-02 · SHOWCASE', 256, 68);
+  ctx.fillText(kind === 'coingecko' ? 'COINGECKO PARTNER' : 'SOLANA MOBILE', 256, 68);
   ctx.fillStyle = '#ffffff';
   ctx.font = '900 32px "Plus Jakarta Sans", system-ui, sans-serif';
-  ctx.fillText(kind === 'coingecko' ? 'COINGECKO DATA HUB' : 'SOLANA SHOWCASE', 256, 124);
+  ctx.fillText(kind === 'coingecko' ? 'LIVE DATA HUB' : 'FLAGSHIP STORE', 256, 124);
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
@@ -742,7 +812,7 @@ function paintCoinGeckoBillboardCanvas(
   ctx.textAlign = 'left';
   ctx.fillStyle = '#e4ff45';
   ctx.font = '700 20px "Plus Jakarta Sans", system-ui, sans-serif';
-  ctx.fillText('LIVE MARKET FEED · DATA PROVIDED BY COINGECKO', 156, 52);
+  ctx.fillText('LIVE MARKET FEED · COINGECKO PARTNER PLATFORM', 156, 52);
 
   ctx.fillStyle = '#ffffff';
   ctx.font = '800 38px "Plus Jakarta Sans", system-ui, sans-serif';
@@ -782,7 +852,7 @@ function paintCoinGeckoBillboardCanvas(
   } else {
     ctx.fillStyle = 'rgba(228, 255, 69, 0.85)';
     ctx.font = '600 26px "Plus Jakarta Sans", system-ui, sans-serif';
-    ctx.fillText('Real-Time SOL/USD Rates · 3s Token Safety Check · On-Chain Charts', 156, 184);
+    ctx.fillText('Real-Time Crypto Prices · RWA Gold, Treasuries & Solana xStocks', 156, 184);
   }
 
   ctx.strokeStyle = '#b4ec10';
@@ -815,15 +885,15 @@ function paintSolanaBillboardCanvas(
   ctx.textAlign = 'left';
   ctx.fillStyle = '#43f0ff';
   ctx.font = '700 20px "Plus Jakarta Sans", system-ui, sans-serif';
-  ctx.fillText('BUILT ON SOLANA · CERRIA COMMERCIAL SHOWCASE', 162, 54);
+  ctx.fillText('SOLANA MOBILE · SEEKER · SOLANA PAY', 162, 54);
 
   ctx.fillStyle = '#ffffff';
   ctx.font = '800 44px "Plus Jakarta Sans", system-ui, sans-serif';
-  ctx.fillText('Fast On-Chain 3D Commerce', 162, 110);
+  ctx.fillText('Solana Flagship Store', 162, 110);
 
   ctx.fillStyle = 'rgba(236, 232, 255, 0.92)';
   ctx.font = '600 24px "Plus Jakarta Sans", system-ui, sans-serif';
-  ctx.fillText('Rent 20×20m Lots  ·  Custom 3D Shops  ·  Solana Pay & Blinks', 162, 158);
+  ctx.fillText('Seeker Web3 Mobile  ·  Digital Collectibles  ·  Instant Checkout', 162, 158);
 
   ctx.fillStyle = 'rgba(255, 255, 255, 0.09)';
   ctx.strokeStyle = 'rgba(67, 240, 255, 0.5)';
@@ -841,7 +911,7 @@ function paintSolanaBillboardCanvas(
           ? `${solItem.change24h >= 0 ? '+' : ''}${solItem.change24h.toFixed(2)}%`
           : 'Live'
       })   ·   USDC   ·   JUP   ·   BONK   ·   WIF`
-    : 'SOL   ·   USDC   ·   JUP   ·   BONK   ·   WIF   ·   POWERED BY SOLANA';
+    : 'SOL   ·   USDC   ·   JUP   ·   BONK   ·   WIF   ·   SOLANA MOBILE & PAY';
   ctx.fillText(solText, 182, 212);
 
   ctx.strokeStyle = '#43f0ff';
@@ -870,9 +940,12 @@ export function buildFlagshipPavilions3D(options?: {
     return item;
   };
 
-  // High-res full-art mural & storefront signage textures (aspect-matched to each facade bay)
-  const cgMuralPanoramicTex = createCoinGeckoFullArtMuralTexture('panoramic', disposables);
-  const solMuralTex = createSolanaFullArtMuralTexture(disposables);
+  // High-res official banner murals & storefront signage textures (aspect-matched to each facade bay)
+  const cgPartnerMuralTex = createCoinGeckoFullArtMuralTexture('partner', disposables);
+  const cgTrackCashMuralTex = createCoinGeckoFullArtMuralTexture('track_cash', disposables);
+  const solMainMuralTex = createSolanaFullArtMuralTexture('solana', disposables);
+  const solSeekerMuralTex = createSolanaFullArtMuralTexture('seeker', disposables);
+  const solMobileMuralTex = createSolanaFullArtMuralTexture('solana_mobile', disposables);
   const cgFasciaTex = createFasciaSignTexture('coingecko', disposables);
   const solFasciaTex = createFasciaSignTexture('solana', disposables);
   const archSignTex = createFasciaSignTexture('arch', disposables);
@@ -1028,32 +1101,25 @@ export function buildFlagshipPavilions3D(options?: {
       roughness: 0.28,
     }),
   );
-  const solMuralMat = track(
-    new THREE.MeshStandardMaterial({
-      map: solMuralTex,
-      emissiveMap: solMuralTex,
-      emissive: new THREE.Color('#ffffff'),
-      emissiveIntensity: 0.32,
-      roughness: 0.46,
-      metalness: 0.06,
-      polygonOffset: true,
-      polygonOffsetFactor: -1,
-      polygonOffsetUnits: -1,
-    }),
-  );
-  const cgMuralPanoramicMat = track(
-    new THREE.MeshStandardMaterial({
-      map: cgMuralPanoramicTex,
-      emissiveMap: cgMuralPanoramicTex,
-      emissive: new THREE.Color('#ffffff'),
-      emissiveIntensity: 0.26,
-      roughness: 0.48,
-      metalness: 0.04,
-      polygonOffset: true,
-      polygonOffsetFactor: -1,
-      polygonOffsetUnits: -1,
-    }),
-  );
+  const makeMuralMat = (tex: THREE.Texture, emissiveIntensity: number) =>
+    track(
+      new THREE.MeshStandardMaterial({
+        map: tex,
+        emissiveMap: tex,
+        emissive: new THREE.Color('#ffffff'),
+        emissiveIntensity,
+        roughness: 0.46,
+        metalness: 0.05,
+        polygonOffset: true,
+        polygonOffsetFactor: -1,
+        polygonOffsetUnits: -1,
+      }),
+    );
+  const cgPartnerMuralMat = makeMuralMat(cgPartnerMuralTex, 0.28);
+  const cgTrackCashMuralMat = makeMuralMat(cgTrackCashMuralTex, 0.28);
+  const solMainMuralMat = makeMuralMat(solMainMuralTex, 0.32);
+  const solSeekerMuralMat = makeMuralMat(solSeekerMuralTex, 0.32);
+  const solMobileMuralMat = makeMuralMat(solMobileMuralTex, 0.32);
   const cgMatOverlayMat = track(
     new THREE.MeshBasicMaterial({
       map: cgMatTex,
@@ -1077,77 +1143,131 @@ export function buildFlagshipPavilions3D(options?: {
     }),
   );
 
-  // Reusable small geometries
-  const bulbGeo = track(new THREE.SphereGeometry(0.085, 8, 6));
-  const pennantGeo = track(new THREE.ConeGeometry(0.16, 0.34, 3));
-  const poleGeo = track(new THREE.CylinderGeometry(0.032, 0.056, 5.4, 12));
-  const poleFinialGeo = track(new THREE.SphereGeometry(0.072, 12, 10));
-  const poleTopArmGeo = track(new THREE.BoxGeometry(1.12, 0.044, 0.044));
-  const poleRingGeo = track(new THREE.TorusGeometry(0.052, 0.013, 8, 16));
-  const flagBaseLowerGeo = track(new THREE.CylinderGeometry(0.32, 0.38, 0.12, 16));
-  const flagBaseUpperGeo = track(new THREE.CylinderGeometry(0.20, 0.28, 0.14, 16));
-  // Hoist-edge-anchored flag banner (local x = 0 hugs the flagpole so it never detaches while fluttering!)
-  const flagBannerGeo = track(new THREE.PlaneGeometry(1.06, 3.05, 6, 1));
-  flagBannerGeo.translate(0.53, 0, 0);
+  // Static geometry batcher: merges static meshes by shared material into 1 draw call per material
+  interface StaticBatchBucket {
+    mat: THREE.Material;
+    geos: THREE.BufferGeometry[];
+  }
+  const createStaticBatcher = () => {
+    const buckets = new Map<THREE.Material, StaticBatchBucket>();
+    const tmpGeosToDispose: THREE.BufferGeometry[] = [];
 
-  const addFramedWallPanel = (
-    parent: THREE.Group,
-    name: string,
+    const add = (
+      sourceGeo: THREE.BufferGeometry,
+      mat: THREE.Material,
+      matrix?: THREE.Matrix4,
+    ) => {
+      const g = sourceGeo.index ? sourceGeo.toNonIndexed() : sourceGeo.clone();
+      // Normalize attributes so indexed & extruded geometries merge cleanly
+      for (const attrName of Object.keys(g.attributes)) {
+        if (attrName !== 'position' && attrName !== 'normal' && attrName !== 'uv') {
+          g.deleteAttribute(attrName);
+        }
+      }
+      if (!g.attributes.normal) {
+        g.computeVertexNormals();
+      }
+      if (!g.attributes.uv) {
+        const count = g.attributes.position.count;
+        g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(count * 2), 2));
+      }
+      if (matrix) {
+        g.applyMatrix4(matrix);
+      }
+      let bucket = buckets.get(mat);
+      if (!bucket) {
+        bucket = { mat, geos: [] };
+        buckets.set(mat, bucket);
+      }
+      bucket.geos.push(g);
+    };
+
+    const trackTempGeo = <T extends THREE.BufferGeometry>(g: T): T => {
+      tmpGeosToDispose.push(g);
+      return g;
+    };
+
+    const flush = (targetParent: THREE.Group, namePrefix: string) => {
+      let idx = 0;
+      for (const { mat, geos } of buckets.values()) {
+        if (geos.length === 0) continue;
+        const merged = mergeGeometries(geos, false);
+        for (let i = 0; i < geos.length; i++) {
+          geos[i].dispose();
+        }
+        if (merged) {
+          merged.computeBoundingBox();
+          merged.computeBoundingSphere();
+          track(merged);
+          const mesh = new THREE.Mesh(merged, mat);
+          mesh.name = `${namePrefix}_${idx++}`;
+          mesh.matrixAutoUpdate = false;
+          mesh.updateMatrix();
+          mesh.frustumCulled = true;
+          targetParent.add(mesh);
+        }
+      }
+      buckets.clear();
+      for (let i = 0; i < tmpGeosToDispose.length; i++) {
+        tmpGeosToDispose[i].dispose();
+      }
+      tmpGeosToDispose.length = 0;
+    };
+
+    return { add, trackTempGeo, flush };
+  };
+
+  const composeMatrix = (
+    x: number,
+    y: number,
+    z: number,
+    rotX = 0,
+    rotY = 0,
+    rotZ = 0,
+    sx = 1,
+    sy = 1,
+    sz = 1,
+  ): THREE.Matrix4 => {
+    const m = new THREE.Matrix4();
+    const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(rotX, rotY, rotZ));
+    m.compose(new THREE.Vector3(x, y, z), q, new THREE.Vector3(sx, sy, sz));
+    return m;
+  };
+
+  const addFramedWallPanelToBatch = (
+    batch: ReturnType<typeof createStaticBatcher>,
     width: number,
     height: number,
     faceMat: THREE.Material,
     pos: [number, number, number],
     rotY: number,
   ) => {
-    const holder = new THREE.Group();
-    holder.name = name;
-    holder.position.set(pos[0], pos[1], pos[2]);
-    holder.rotation.y = rotY;
+    const holderM = composeMatrix(pos[0], pos[1], pos[2], 0, rotY, 0);
+    const frameGeo = batch.trackTempGeo(new THREE.BoxGeometry(width + 0.22, height + 0.22, 0.09));
+    batch.add(frameGeo, darkSteelMat, holderM.clone().multiply(composeMatrix(0, 0, -0.02)));
 
-    const frame = new THREE.Mesh(
-      track(new THREE.BoxGeometry(width + 0.22, height + 0.22, 0.09)),
-      darkSteelMat,
-    );
-    frame.position.set(0, 0, -0.02);
-    holder.add(frame);
-
-    const face = new THREE.Mesh(track(new THREE.PlaneGeometry(width, height)), faceMat);
-    face.position.set(0, 0, 0.032);
-    holder.add(face);
-
-    parent.add(holder);
+    const faceGeo = batch.trackTempGeo(new THREE.PlaneGeometry(width, height));
+    batch.add(faceGeo, faceMat, holderM.clone().multiply(composeMatrix(0, 0, 0.032)));
   };
 
-  const addVerticalBladeSign = (
-    parent: THREE.Group,
-    name: string,
+  const addVerticalBladeSignToBatch = (
+    batch: ReturnType<typeof createStaticBatcher>,
     mat: THREE.Material,
     pos: [number, number, number],
     rotY: number,
   ) => {
-    const g = new THREE.Group();
-    g.name = name;
-    g.position.set(pos[0], pos[1], pos[2]);
-    g.rotation.y = rotY;
+    const holderM = composeMatrix(pos[0], pos[1], pos[2], 0, rotY, 0);
+    const boxGeo = batch.trackTempGeo(new THREE.BoxGeometry(1.18, 3.45, 0.22));
+    batch.add(boxGeo, darkSteelMat, holderM);
 
-    const box = new THREE.Mesh(track(new THREE.BoxGeometry(1.18, 3.45, 0.22)), darkSteelMat);
-    g.add(box);
-    const front = new THREE.Mesh(track(new THREE.PlaneGeometry(1.06, 3.3)), mat);
-    front.position.set(0, 0, 0.118);
-    g.add(front);
-    const back = new THREE.Mesh(track(new THREE.PlaneGeometry(1.06, 3.3)), mat);
-    back.position.set(0, 0, -0.118);
-    back.rotation.y = Math.PI;
-    g.add(back);
+    const faceGeo = batch.trackTempGeo(new THREE.PlaneGeometry(1.06, 3.3));
+    batch.add(faceGeo, mat, holderM.clone().multiply(composeMatrix(0, 0, 0.118)));
+    batch.add(faceGeo, mat, holderM.clone().multiply(composeMatrix(0, 0, -0.118, 0, Math.PI, 0)));
 
-    // Wall bracket arms
+    const armGeo = batch.trackTempGeo(new THREE.BoxGeometry(0.45, 0.1, 0.1));
     for (const sy of [-1.25, 1.25]) {
-      const arm = new THREE.Mesh(track(new THREE.BoxGeometry(0.45, 0.1, 0.1)), darkSteelMat);
-      arm.position.set(-0.75, sy, 0);
-      g.add(arm);
+      batch.add(armGeo, darkSteelMat, holderM.clone().multiply(composeMatrix(-0.75, sy, 0)));
     }
-
-    parent.add(g);
   };
 
   // =========================================================================
@@ -1179,64 +1299,26 @@ export function buildFlagshipPavilions3D(options?: {
     );
   }
 
+  const cgDecoBatch = createStaticBatcher();
   // Front concrete spandrel brand sign mounted cleanly ABOVE the built-in dark entrance box (y = 4.36..5.19)
-  addFramedWallPanel(
-    coingeckoGroup,
-    'cg_front_fascia_sign',
-    9.0,
-    0.8,
-    cgFasciaMat,
-    [0, 5.64, 7.06],
-    0,
-  );
-
-  // North-facing TOP-FLOOR panoramic CoinGecko mural (y = 11.38..14.92m: fits cleanly into the built-in upper billboard bay below the 15.22m spotlights!)
-  addFramedWallPanel(
-    coingeckoGroup,
-    'cg_north_fullart_mural',
-    12.6,
-    3.55,
-    cgMuralPanoramicMat,
-    [-7.12, 13.15, -0.05],
-    -Math.PI * 0.5,
-  );
-
-  // South-facing TOP-FLOOR panoramic CoinGecko mural (y = 11.38..14.92m: level with North & Courtyard banners, cleanly above the 11.00m cornice ledge!)
-  addFramedWallPanel(
-    coingeckoGroup,
-    'cg_south_fullart_mural',
-    13.2,
-    3.55,
-    cgMuralPanoramicMat,
-    [cgWall.halfX + 0.07, 13.15, 0],
-    Math.PI * 0.5,
-  );
-
-  // East courtyard TOP-FLOOR panoramic CoinGecko mural (y = 11.38..14.92m: aligned level with North & South murals, shifted +1.0m to clear the fire escape at x <= -5.25!)
-  addFramedWallPanel(
-    coingeckoGroup,
-    'cg_courtyard_fullart_mural',
-    11.6,
-    3.55,
-    cgMuralPanoramicMat,
-    [1.0, 13.15, -(cgWall.halfZ + 0.07)],
-    Math.PI,
-  );
-
-  // Tokyo-style projecting vertical neon blade sign on South-West corner (2nd-floor level, cleanly below the 3rd-floor banner!)
-  addVerticalBladeSign(
-    coingeckoGroup,
-    'cg_vertical_blade_sign',
-    cgBladeMat,
-    [cgWall.halfX + 0.72, 8.15, cgWall.halfZ - 0.55],
-    0,
-  );
+  addFramedWallPanelToBatch(cgDecoBatch, 9.0, 0.8, cgFasciaMat, [0, 5.64, 7.06], 0);
+  // North-facing TOP-FLOOR Track CASH CoinGecko banner (y = 11.38..14.92m)
+  addFramedWallPanelToBatch(cgDecoBatch, 12.6, 3.55, cgTrackCashMuralMat, [-7.12, 13.15, -0.05], -Math.PI * 0.5);
+  // South-facing TOP-FLOOR CoinGecko Partner Platform banner (y = 11.38..14.92m)
+  addFramedWallPanelToBatch(cgDecoBatch, 13.2, 3.55, cgPartnerMuralMat, [cgWall.halfX + 0.07, 13.15, 0], Math.PI * 0.5);
+  // East courtyard TOP-FLOOR Track CASH CoinGecko banner (shifted +1.0m to clear fire escape)
+  addFramedWallPanelToBatch(cgDecoBatch, 11.6, 3.55, cgTrackCashMuralMat, [1.0, 13.15, -(cgWall.halfZ + 0.07)], Math.PI);
+  // Tokyo-style projecting vertical neon blade sign on South-West corner
+  addVerticalBladeSignToBatch(cgDecoBatch, cgBladeMat, [cgWall.halfX + 0.72, 8.15, cgWall.halfZ - 0.55], 0);
+  cgDecoBatch.flush(coingeckoGroup, 'cg_signage_baked');
 
   // Front paving welcome mat
   const cgWelcomeMat = new THREE.Mesh(track(new THREE.PlaneGeometry(5.6, 2.0)), cgMatOverlayMat);
   cgWelcomeMat.name = 'cg_welcome_mat';
   cgWelcomeMat.rotation.x = -Math.PI * 0.5;
   cgWelcomeMat.position.set(0, 0.135, 8.55);
+  cgWelcomeMat.matrixAutoUpdate = false;
+  cgWelcomeMat.updateMatrix();
   coingeckoGroup.add(cgWelcomeMat);
 
   // =========================================================================
@@ -1268,151 +1350,102 @@ export function buildFlagshipPavilions3D(options?: {
     );
   }
 
-  // Front upper parapet fascia sign (+Z faces Central Avenue, tucked cleanly below the 11.42m roof cornice!)
-  addFramedWallPanel(
-    solanaGroup,
-    'sol_front_fascia_sign',
-    11.8,
-    0.86,
-    solFasciaMat,
-    [0, 10.92, solWall.halfZ + 0.08],
-    0,
-  );
-
-  // South-facing full-width upper facade Solana mural (y = 5.75..11.15m: 100% above wrap-around canopy & tie-rods, cleanly covering upper windows up to cornice!)
-  addFramedWallPanel(
-    solanaGroup,
-    'sol_south_fullart_mural',
-    12.2,
-    5.4,
-    solMuralMat,
-    [-(solWall.halfX + 0.07), 8.45, 0],
-    -Math.PI * 0.5,
-  );
-
-  // West courtyard full-width upper facade Solana mural (y = 5.75..11.15m: 100% above courtyard string lights & rear door, below cornice!)
-  addFramedWallPanel(
-    solanaGroup,
-    'sol_courtyard_fullart_mural',
-    11.8,
-    5.4,
-    solMuralMat,
-    [0, 8.45, -(solWall.halfZ + 0.07)],
-    Math.PI,
-  );
-
-  // North-facing full-width upper facade Solana mural (y = 5.75..11.15m: 100% above canopy & diagonal rods, filling upper wall cleanly!)
-  addFramedWallPanel(
-    solanaGroup,
-    'sol_north_fullart_mural',
-    12.2,
-    5.4,
-    solMuralMat,
-    [solWall.halfX + 0.07, 8.45, 0],
-    Math.PI * 0.5,
-  );
-
-  // Tokyo-style projecting vertical neon blade sign on South-East corner (mounted high above the wrap-around canopy!)
-  addVerticalBladeSign(
-    solanaGroup,
-    'sol_vertical_blade_sign',
-    solBladeMat,
-    [-(solWall.halfX + 0.72), 8.45, solWall.halfZ - 0.55],
-    Math.PI,
-  );
+  const solDecoBatch = createStaticBatcher();
+  // Front upper parapet fascia sign (+Z faces Central Avenue)
+  addFramedWallPanelToBatch(solDecoBatch, 11.8, 0.86, solFasciaMat, [0, 10.92, solWall.halfZ + 0.08], 0);
+  // South-facing full-width upper facade Solana geometric banner
+  addFramedWallPanelToBatch(solDecoBatch, 12.2, 5.4, solMainMuralMat, [-(solWall.halfX + 0.07), 8.45, 0], -Math.PI * 0.5);
+  // West courtyard full-width upper facade Solana Mobile banner
+  addFramedWallPanelToBatch(solDecoBatch, 11.8, 5.4, solMobileMuralMat, [0, 8.45, -(solWall.halfZ + 0.07)], Math.PI);
+  // North-facing full-width upper facade Seeker Web3 Mobile banner
+  addFramedWallPanelToBatch(solDecoBatch, 12.2, 5.4, solSeekerMuralMat, [solWall.halfX + 0.07, 8.45, 0], Math.PI * 0.5);
+  // Tokyo-style projecting vertical neon blade sign on South-East corner
+  addVerticalBladeSignToBatch(solDecoBatch, solBladeMat, [-(solWall.halfX + 0.72), 8.45, solWall.halfZ - 0.55], Math.PI);
+  solDecoBatch.flush(solanaGroup, 'sol_signage_baked');
 
   // Front paving welcome mat
   const solWelcomeMat = new THREE.Mesh(track(new THREE.PlaneGeometry(5.6, 2.0)), solMatOverlayMat);
   solWelcomeMat.name = 'sol_welcome_mat';
   solWelcomeMat.rotation.x = -Math.PI * 0.5;
   solWelcomeMat.position.set(0, 0.135, 8.55);
+  solWelcomeMat.matrixAutoUpdate = false;
+  solWelcomeMat.updateMatrix();
   solanaGroup.add(solWelcomeMat);
 
   // =========================================================================
-  // LIVELY DISTRICT FESTIVAL PROMENADE, COURTYARD ARCH, FLAGS, LOUNGE & CROWD
+  // LIVELY DISTRICT FESTIVAL PROMENADE, RECESSED COURTYARD ARCH & BAKED PROPS
   // =========================================================================
   const districtAtmosphereGroup = new THREE.Group();
   districtAtmosphereGroup.name = 'coingecko_solana_lively_promenade';
   rootGroup.add(districtAtmosphereGroup);
 
-  // 1) Contemporary Architectural Courtyard Pavilion Portal spanning the 6.3m alley between N-01 & N-02
+  // 1) Contemporary Architectural Courtyard Pavilion Portal recessed flush with the
+  //    CoinGecko & Solana South facades (z = -63.55), keeping the entire outer South
+  //    public sidewalk & lot apron 100% open and walkable!
   const archGroup = new THREE.Group();
   archGroup.name = 'coingecko_solana_gateway_arch';
-  archGroup.position.set(-30.0, 0.11, -60.75);
+  archGroup.position.set(
+    FLAGSHIP_GATEWAY_ARCH_SPEC.worldX,
+    FLAGSHIP_GATEWAY_ARCH_SPEC.worldY,
+    FLAGSHIP_GATEWAY_ARCH_SPEC.worldZ,
+  );
   districtAtmosphereGroup.add(archGroup);
 
-  const pierLowerBaseGeo = track(new THREE.BoxGeometry(0.92, 0.24, 0.92));
-  const pierUpperBaseGeo = track(new THREE.BoxGeometry(0.74, 0.44, 0.74));
-  const pierCollarGeo = track(new THREE.BoxGeometry(0.78, 0.06, 0.78));
-  const pierSubColGeo = track(new THREE.BoxGeometry(0.15, 4.65, 0.15));
-  const pierRungGeo = track(new THREE.BoxGeometry(0.12, 0.06, 0.52));
-  const pierLightBladeGeo = track(new THREE.BoxGeometry(0.055, 4.25, 0.075));
-  const pierCapGeo = track(new THREE.BoxGeometry(0.46, 0.14, 0.66));
+  const archBatch = createStaticBatcher();
+  const pierX = FLAGSHIP_GATEWAY_ARCH_SPEC.pierOffsetX;
+  const pierLowerBaseGeo = archBatch.trackTempGeo(
+    new THREE.BoxGeometry(
+      FLAGSHIP_GATEWAY_ARCH_SPEC.plinthHalfX * 2,
+      0.24,
+      FLAGSHIP_GATEWAY_ARCH_SPEC.plinthHalfZ * 2,
+    ),
+  );
+  const pierUpperBaseGeo = archBatch.trackTempGeo(new THREE.BoxGeometry(0.66, 0.44, 0.68));
+  const pierCollarGeo = archBatch.trackTempGeo(new THREE.BoxGeometry(0.7, 0.06, 0.72));
+  const pierSubColGeo = archBatch.trackTempGeo(new THREE.BoxGeometry(0.14, 4.65, 0.14));
+  const pierRungGeo = archBatch.trackTempGeo(new THREE.BoxGeometry(0.12, 0.06, 0.48));
+  const pierLightBladeGeo = archBatch.trackTempGeo(new THREE.BoxGeometry(0.055, 4.25, 0.075));
+  const pierCapGeo = archBatch.trackTempGeo(new THREE.BoxGeometry(0.44, 0.14, 0.62));
 
-  for (const sx of [-3.18, 3.18]) {
-    // Stepped warm travertine/limestone architectural plinth matching the GLB lot paving
-    const lowerBase = new THREE.Mesh(pierLowerBaseGeo, limestoneMat);
-    lowerBase.position.set(sx, 0.12, 0);
-    archGroup.add(lowerBase);
+  for (const sx of [-pierX, pierX]) {
+    archBatch.add(pierLowerBaseGeo, limestoneMat, composeMatrix(sx, 0.12, 0));
+    archBatch.add(pierUpperBaseGeo, limestoneMat, composeMatrix(sx, 0.46, 0));
+    archBatch.add(pierCollarGeo, brushedSilverMat, composeMatrix(sx, 0.7, 0));
 
-    const upperBase = new THREE.Mesh(pierUpperBaseGeo, limestoneMat);
-    upperBase.position.set(sx, 0.46, 0);
-    archGroup.add(upperBase);
-
-    const collar = new THREE.Mesh(pierCollarGeo, brushedSilverMat);
-    collar.position.set(sx, 0.70, 0);
-    archGroup.add(collar);
-
-    // Sculpted twin-column dark architectural steel pier with brushed-silver louver rungs
-    for (const sz of [-0.21, 0.21]) {
-      const subCol = new THREE.Mesh(pierSubColGeo, darkSteelMat);
-      subCol.position.set(sx, 3.02, sz);
-      archGroup.add(subCol);
+    for (const sz of [-0.2, 0.2]) {
+      archBatch.add(pierSubColGeo, darkSteelMat, composeMatrix(sx, 3.02, sz));
     }
     for (const ry of [1.4, 2.2, 3.0, 3.8, 4.6]) {
-      const rung = new THREE.Mesh(pierRungGeo, brushedSilverMat);
-      rung.position.set(sx, ry, 0);
-      archGroup.add(rung);
+      archBatch.add(pierRungGeo, brushedSilverMat, composeMatrix(sx, ry, 0));
     }
-
-    // Refined recessed glowing architectural light blade tucked inside the twin-column channel
-    const lightBlade = new THREE.Mesh(
+    archBatch.add(
       pierLightBladeGeo,
       sx < 0 ? cgAccentNeonMat : solAccentNeonMat,
+      composeMatrix(sx, 2.95, 0),
     );
-    lightBlade.position.set(sx, 2.95, 0);
-    archGroup.add(lightBlade);
-
-    // Brushed steel capital plate receiving the curved arch ribs
-    const cap = new THREE.Mesh(pierCapGeo, darkSteelMat);
-    cap.position.set(sx, 5.36, 0);
-    archGroup.add(cap);
+    archBatch.add(pierCapGeo, darkSteelMat, composeMatrix(sx, 5.36, 0));
   }
 
-  // Twin graceful sweeping elliptical tubular steel arch ribs + brushed-silver purlin cross-braces
+  // Twin sweeping elliptical tubular steel arch ribs + brushed-silver purlin cross-braces
   const archRibPts: THREE.Vector3[] = [];
   const ribSteps = 24;
   for (let i = 0; i <= ribSteps; i++) {
     const t = i / ribSteps;
-    const angle = Math.PI * (1 - t); // PI -> 0
-    const rx = Math.cos(angle) * 3.18;
-    const ry = 5.35 + Math.sin(angle) * 1.38;
+    const angle = Math.PI * (1 - t);
+    const rx = Math.cos(angle) * pierX;
+    const ry = 5.35 + Math.sin(angle) * 1.32;
     archRibPts.push(new THREE.Vector3(rx, ry, 0));
   }
   const archCurve = new THREE.CatmullRomCurve3(archRibPts);
-  const archRibGeo = track(new THREE.TubeGeometry(archCurve, 28, 0.082, 10, false));
-  for (const sz of [-0.21, 0.21]) {
-    const rib = new THREE.Mesh(archRibGeo, darkSteelMat);
-    rib.position.set(0, 0, sz);
-    archGroup.add(rib);
+  const archRibGeo = archBatch.trackTempGeo(new THREE.TubeGeometry(archCurve, 28, 0.08, 10, false));
+  for (const sz of [-0.2, 0.2]) {
+    archBatch.add(archRibGeo, darkSteelMat, composeMatrix(0, 0, sz));
   }
-  const archPurlinGeo = track(new THREE.CylinderGeometry(0.036, 0.036, 0.56, 8));
+  const archPurlinGeo = archBatch.trackTempGeo(new THREE.CylinderGeometry(0.036, 0.036, 0.52, 8));
   archPurlinGeo.rotateX(Math.PI * 0.5);
   for (const frac of [0.14, 0.28, 0.42, 0.5, 0.58, 0.72, 0.86]) {
     const pt = archCurve.getPoint(frac);
-    const purlin = new THREE.Mesh(archPurlinGeo, brushedSilverMat);
-    purlin.position.set(pt.x, pt.y, 0);
-    archGroup.add(purlin);
+    archBatch.add(archPurlinGeo, brushedSilverMat, composeMatrix(pt.x, pt.y, 0));
   }
 
   // Beveled rounded-corner floating architectural fascia lightbox suspended cleanly beneath the curved ribs
@@ -1431,8 +1464,8 @@ export function buildFlagshipPavilions3D(options?: {
     s.quadraticCurveTo(-hw, -hh, -hw + r, -hh);
     return s;
   };
-  const lightboxGeo = track(
-    new THREE.ExtrudeGeometry(makeRoundedRectShape(6.72, 0.96, 0.22), {
+  const lightboxGeo = archBatch.trackTempGeo(
+    new THREE.ExtrudeGeometry(makeRoundedRectShape(6.02, 0.94, 0.22), {
       depth: 0.24,
       bevelEnabled: true,
       bevelThickness: 0.04,
@@ -1442,50 +1475,35 @@ export function buildFlagshipPavilions3D(options?: {
     }),
   );
   lightboxGeo.translate(0, 0, -0.12);
-  const archLightbox = new THREE.Mesh(lightboxGeo, darkSteelMat);
-  archLightbox.position.set(0, 5.18, 0);
-  archGroup.add(archLightbox);
+  archBatch.add(lightboxGeo, darkSteelMat, composeMatrix(0, 5.18, 0));
 
-  // Sleek brushed-silver architectural crown & soffit trim rails on the lightbox
-  const trimRailGeo = track(new THREE.BoxGeometry(6.32, 0.042, 0.34));
-  const topTrim = new THREE.Mesh(trimRailGeo, brushedSilverMat);
-  topTrim.position.set(0, 5.69, 0);
-  archGroup.add(topTrim);
-  const botTrim = new THREE.Mesh(trimRailGeo, brushedSilverMat);
-  botTrim.position.set(0, 4.67, 0);
-  archGroup.add(botTrim);
+  const trimRailGeo = archBatch.trackTempGeo(new THREE.BoxGeometry(5.68, 0.042, 0.34));
+  archBatch.add(trimRailGeo, brushedSilverMat, composeMatrix(0, 5.68, 0));
+  archBatch.add(trimRailGeo, brushedSilverMat, composeMatrix(0, 4.68, 0));
 
-  // Subtle warm soffit downlight blade along underside of the portal lightbox
-  const soffitStrip = new THREE.Mesh(
-    track(new THREE.BoxGeometry(5.6, 0.032, 0.12)),
-    warmBulbMat,
-  );
-  soffitStrip.position.set(0, 4.64, 0);
-  archGroup.add(soffitStrip);
+  const soffitStripGeo = archBatch.trackTempGeo(new THREE.BoxGeometry(5.0, 0.032, 0.12));
+  archBatch.add(soffitStripGeo, warmBulbMat, composeMatrix(0, 4.65, 0));
 
-  // 4 slender brushed-silver tension hangers linking the curved vault ribs down to the floating lightbox
-  for (const hx of [-2.3, -0.85, 0.85, 2.3]) {
-    const frac = (hx + 3.18) / 6.36;
+  for (const hx of [-2.05, -0.75, 0.75, 2.05]) {
+    const frac = (hx + pierX) / (pierX * 2);
     const ribTopY = archCurve.getPoint(frac).y;
-    const hangerH = Math.max(0.2, ribTopY - 5.66);
-    const hanger = new THREE.Mesh(
-      track(new THREE.CylinderGeometry(0.024, 0.024, hangerH, 8)),
-      brushedSilverMat,
-    );
-    hanger.position.set(hx, 5.66 + hangerH * 0.5, 0);
-    archGroup.add(hanger);
+    const hangerH = Math.max(0.2, ribTopY - 5.65);
+    const hangerGeo = archBatch.trackTempGeo(new THREE.CylinderGeometry(0.024, 0.024, hangerH, 8));
+    archBatch.add(hangerGeo, brushedSilverMat, composeMatrix(hx, 5.65 + hangerH * 0.5, 0));
   }
 
-  const archFrontFace = new THREE.Mesh(track(new THREE.PlaneGeometry(6.34, 0.78)), archSignMat);
-  archFrontFace.position.set(0, 5.18, 0.168);
-  archGroup.add(archFrontFace);
-  const archBackFace = new THREE.Mesh(track(new THREE.PlaneGeometry(6.34, 0.78)), archSignMat);
-  archBackFace.position.set(0, 5.18, -0.168);
-  archBackFace.rotation.y = Math.PI;
-  archGroup.add(archBackFace);
+  const archFaceGeo = archBatch.trackTempGeo(new THREE.PlaneGeometry(5.68, 0.76));
+  archBatch.add(archFaceGeo, archSignMat, composeMatrix(0, 5.18, 0.168));
+  archBatch.add(archFaceGeo, archSignMat, composeMatrix(0, 5.18, -0.168, 0, Math.PI, 0));
 
-  // 2) Overhead Warm-Gold Bistro Festoon String Lights + Festival Pennants across the Courtyard & South Promenade
-  const animatedPennants: Array<{ mesh: THREE.Mesh; phase: number }> = [];
+  archBatch.flush(archGroup, 'gateway_arch_baked');
+
+  // 2) Overhead Warm-Gold Bistro Festoon String Lights (baked cables + baked bulbs + 1 InstancedMesh for pennants!)
+  const promenadeStaticBatch = createStaticBatcher();
+  const bulbGeo = promenadeStaticBatch.trackTempGeo(new THREE.SphereGeometry(0.085, 8, 6));
+  const pennantPaletteHex = ['#b4ec10', '#43f0ff', '#a855f7', '#ffd470'];
+  const animatedPennantSpecs: Array<{ x: number; y: number; z: number; phase: number; colorHex: string }> = [];
+
   const addFestoonStrand = (
     x1: number,
     y1: number,
@@ -1506,39 +1524,89 @@ export function buildFlagshipPavilions3D(options?: {
       pts.push(new THREE.Vector3(x, y, z));
     }
     const curve = new THREE.CatmullRomCurve3(pts);
-    const cableGeo = track(new THREE.TubeGeometry(curve, 14, 0.022, 5, false));
-    districtAtmosphereGroup.add(new THREE.Mesh(cableGeo, darkSteelMat));
+    const cableGeo = promenadeStaticBatch.trackTempGeo(new THREE.TubeGeometry(curve, 14, 0.022, 5, false));
+    promenadeStaticBatch.add(cableGeo, darkSteelMat, _batchUnitMat4);
 
-    const pennantMats = [cgAccentNeonMat, solAccentNeonMat, solVioletNeonMat, warmBulbMat];
     for (let b = 1; b < bulbsCount; b++) {
       const t = b / bulbsCount;
       const pos = curve.getPoint(t);
-      const bulb = new THREE.Mesh(bulbGeo, warmBulbMat);
-      bulb.position.set(pos.x, pos.y - 0.09, pos.z);
-      districtAtmosphereGroup.add(bulb);
+      promenadeStaticBatch.add(bulbGeo, warmBulbMat, composeMatrix(pos.x, pos.y - 0.09, pos.z));
 
       if (withPennants && b % 2 === 1) {
-        const pen = new THREE.Mesh(pennantGeo, pennantMats[b % pennantMats.length]);
-        pen.rotation.x = Math.PI;
-        pen.position.set(pos.x, pos.y - 0.24, pos.z);
-        districtAtmosphereGroup.add(pen);
-        animatedPennants.push({ mesh: pen, phase: b * 0.9 + z1 * 0.3 });
+        animatedPennantSpecs.push({
+          x: pos.x,
+          y: pos.y - 0.24,
+          z: pos.z,
+          phase: b * 0.9 + z1 * 0.3,
+          colorHex: pennantPaletteHex[b % pennantPaletteHex.length],
+        });
       }
     }
   };
 
-  // 4 criss-crossing courtyard festoon strands between CoinGecko (x = -33.1) and Solana (x = -26.8)
-  addFestoonStrand(-33.1, 5.2, -62.4, -26.8, 5.2, -64.4, 0.52, 8, true);
-  addFestoonStrand(-33.1, 5.2, -66.8, -26.8, 5.2, -64.8, 0.52, 8, true);
-  addFestoonStrand(-33.1, 5.2, -69.5, -26.8, 5.2, -72.0, 0.52, 8, true);
-  addFestoonStrand(-33.1, 5.2, -74.6, -26.8, 5.2, -72.4, 0.52, 8, true);
+  // 4 criss-crossing courtyard festoon strands strictly behind the recessed Gateway Arch (z <= -64.4)
+  addFestoonStrand(-33.1, 5.2, -64.5, -26.8, 5.2, -66.5, 0.5, 8, true);
+  addFestoonStrand(-33.1, 5.2, -68.4, -26.8, 5.2, -66.6, 0.5, 8, true);
+  addFestoonStrand(-33.1, 5.2, -70.6, -26.8, 5.2, -72.8, 0.5, 8, true);
+  addFestoonStrand(-33.1, 5.2, -75.0, -26.8, 5.2, -73.0, 0.5, 8, true);
 
-  // Festive front south promenade string lights linking N-01 & N-02 to the Gateway Arch
-  addFestoonStrand(-46.5, 4.3, -63.4, -33.15, 4.9, -60.75, 0.58, 10, true);
-  addFestoonStrand(-26.85, 4.9, -60.75, -13.5, 4.3, -63.4, 0.58, 10, true);
+  // Front south promenade string lights linking N-01 & N-02 walls cleanly to the recessed Gateway Arch piers
+  const archLeftPierX = FLAGSHIP_GATEWAY_ARCH_SPEC.worldX - FLAGSHIP_GATEWAY_ARCH_SPEC.pierOffsetX;
+  const archRightPierX = FLAGSHIP_GATEWAY_ARCH_SPEC.worldX + FLAGSHIP_GATEWAY_ARCH_SPEC.pierOffsetX;
+  const archZ = FLAGSHIP_GATEWAY_ARCH_SPEC.worldZ;
+  addFestoonStrand(-46.5, 4.35, -63.55, archLeftPierX, 4.9, archZ, 0.54, 10, true);
+  addFestoonStrand(archRightPierX, 4.9, archZ, -13.5, 4.35, -63.55, 0.54, 10, true);
 
-  // 3) 8 Tall Architectural Boulevard Flags placed cleanly at the 4 sidewalk corners of each building
-  const animatedFlags: Array<{ banner: THREE.Object3D; baseRotY: number; phase: number }> = [];
+  // Single InstancedMesh for all overhead festival pennants (1 draw call instead of 24!)
+  let pennantInstancedMesh: THREE.InstancedMesh | null = null;
+  let pennantInstancedMat: THREE.MeshStandardMaterial | null = null;
+  if (animatedPennantSpecs.length > 0) {
+    const pennantGeo = track(new THREE.ConeGeometry(0.16, 0.34, 3));
+    pennantInstancedMat = track(
+      new THREE.MeshStandardMaterial({
+        color: '#ffffff',
+        emissive: new THREE.Color('#ffffff'),
+        emissiveIntensity: 0.55,
+        roughness: 0.3,
+      }),
+    );
+    pennantInstancedMesh = new THREE.InstancedMesh(
+      pennantGeo,
+      pennantInstancedMat,
+      animatedPennantSpecs.length,
+    );
+    pennantInstancedMesh.name = 'flagship_festoon_pennants_instanced';
+    const tmpCol = new THREE.Color();
+    for (let i = 0; i < animatedPennantSpecs.length; i++) {
+      const p = animatedPennantSpecs[i];
+      _pennantAnimDummy.position.set(p.x, p.y, p.z);
+      _pennantAnimDummy.rotation.set(Math.PI, 0, 0);
+      _pennantAnimDummy.scale.set(1, 1, 1);
+      _pennantAnimDummy.updateMatrix();
+      pennantInstancedMesh.setMatrixAt(i, _pennantAnimDummy.matrix);
+      tmpCol.set(p.colorHex);
+      pennantInstancedMesh.setColorAt(i, tmpCol);
+    }
+    pennantInstancedMesh.instanceMatrix.needsUpdate = true;
+    if (pennantInstancedMesh.instanceColor) pennantInstancedMesh.instanceColor.needsUpdate = true;
+    pennantInstancedMesh.computeBoundingSphere();
+    districtAtmosphereGroup.add(pennantInstancedMesh);
+  }
+
+  // 3) 8 Tall Architectural Boulevard Flags (static bases/poles/finials/rings baked into promenade batch;
+  //    top crossbars instanced into 1 draw call; fluttering banners stay crisp & readable!)
+  const poleGeo = promenadeStaticBatch.trackTempGeo(new THREE.CylinderGeometry(0.032, 0.056, 5.4, 12));
+  const poleFinialGeo = promenadeStaticBatch.trackTempGeo(new THREE.SphereGeometry(0.072, 12, 10));
+  const poleRingGeo = promenadeStaticBatch.trackTempGeo(new THREE.TorusGeometry(0.052, 0.013, 8, 16));
+  const flagBaseLowerGeo = promenadeStaticBatch.trackTempGeo(new THREE.CylinderGeometry(0.32, 0.38, 0.12, 16));
+  const flagBaseUpperGeo = promenadeStaticBatch.trackTempGeo(new THREE.CylinderGeometry(0.2, 0.28, 0.14, 16));
+
+  const poleTopArmGeo = track(new THREE.BoxGeometry(1.12, 0.044, 0.044));
+  poleTopArmGeo.translate(0.56, 1.54, 0);
+  // Hoist-edge-anchored flag banner (local x = 0 hugs the flagpole so it never detaches while fluttering!)
+  const flagBannerGeo = track(new THREE.PlaneGeometry(1.06, 3.05, 6, 1));
+  flagBannerGeo.translate(0.568, 0, 0);
+
   const flagConfigs: Array<{
     x: number;
     z: number;
@@ -1547,19 +1615,51 @@ export function buildFlagshipPavilions3D(options?: {
     subtitle: string;
     theme: 'coingecko' | 'solana';
   }> = [
-    // Lot N-01 (CoinGecko) — 4 sidewalk corners
-    { x: -48.65, z: -78.65, rotY: Math.PI * 0.5, title: 'COINGECKO', subtitle: 'LIVE DATA', theme: 'coingecko' },
-    { x: -48.65, z: -61.35, rotY: Math.PI * 0.5, title: 'LIVE RATES', subtitle: 'SOL · USD', theme: 'coingecko' },
-    { x: -34.65, z: -61.35, rotY: 0, title: '3s CHECK', subtitle: 'LIQUIDITY', theme: 'coingecko' },
-    { x: -31.35, z: -78.65, rotY: Math.PI, title: 'LOT N-01', subtitle: 'COINGECKO', theme: 'coingecko' },
-    // Lot N-02 (Solana) — 4 sidewalk corners
-    { x: -11.35, z: -78.65, rotY: -Math.PI * 0.5, title: 'SOLANA', subtitle: 'ON-CHAIN', theme: 'solana' },
-    { x: -11.35, z: -61.35, rotY: -Math.PI * 0.5, title: '3D SHOPS', subtitle: 'RENT A LOT', theme: 'solana' },
-    { x: -25.35, z: -61.35, rotY: 0, title: 'LOT N-02', subtitle: 'SOLANA', theme: 'solana' },
-    { x: -28.65, z: -78.65, rotY: Math.PI, title: 'BLINKS', subtitle: '1-TAP SHARE', theme: 'solana' },
+    // CoinGecko — 4 audited corners clearing built-in NW kiosk, bollards & doors
+    { x: -49.2, z: -77.3, rotY: Math.PI * 0.5, title: 'COINGECKO', subtitle: 'DATA HUB', theme: 'coingecko' },
+    { x: -48.65, z: -61.35, rotY: Math.PI * 0.5, title: 'LIVE RATES', subtitle: 'RWA & SOL', theme: 'coingecko' },
+    { x: -34.02, z: -61.55, rotY: 0, title: 'PARTNER', subtitle: 'PLATFORM', theme: 'coingecko' },
+    { x: -31.35, z: -78.65, rotY: Math.PI, title: 'XSTOCKS', subtitle: 'GOLD · USDY', theme: 'coingecko' },
+    // Solana — 4 audited corners cleanly off the yellow tactile paving lines (-11.77..-11.33 & -79.00..-78.56)
+    { x: -10.66, z: -79.62, rotY: -Math.PI * 0.5, title: 'SOLANA', subtitle: 'MOBILE', theme: 'solana' },
+    { x: -10.66, z: -61.35, rotY: -Math.PI * 0.5, title: 'SEEKER', subtitle: 'WEB3 PHONE', theme: 'solana' },
+    { x: -25.35, z: -61.35, rotY: 0, title: 'SOLANA PAY', subtitle: 'CHECKOUT', theme: 'solana' },
+    { x: -28.45, z: -79.62, rotY: Math.PI, title: 'FLAGSHIP', subtitle: 'STORE', theme: 'solana' },
   ];
 
+  const animatedFlags: Array<{
+    banner: THREE.Mesh;
+    x: number;
+    y: number;
+    z: number;
+    baseRotY: number;
+    phase: number;
+  }> = [];
+
+  const flagTopArmsInstanced = new THREE.InstancedMesh(
+    poleTopArmGeo,
+    brushedSilverMat,
+    flagConfigs.length,
+  );
+  flagTopArmsInstanced.name = 'flagship_flag_top_arms_instanced';
+
   flagConfigs.forEach((fc, idx) => {
+    const baseY = 0.11;
+    const holderM = composeMatrix(fc.x, baseY, fc.z, 0, fc.rotY, 0);
+
+    // Bake all static flagpole hardware into the shared promenade metal meshes
+    promenadeStaticBatch.add(flagBaseLowerGeo, darkSteelMat, holderM.clone().multiply(composeMatrix(0, 0.06, 0)));
+    promenadeStaticBatch.add(flagBaseUpperGeo, brushedSilverMat, holderM.clone().multiply(composeMatrix(0, 0.18, 0)));
+    promenadeStaticBatch.add(poleGeo, darkSteelMat, holderM.clone().multiply(composeMatrix(0, 2.74, 0)));
+    promenadeStaticBatch.add(poleFinialGeo, brushedSilverMat, holderM.clone().multiply(composeMatrix(0, 5.48, 0)));
+    for (const ry of [2.32, 3.74, 5.14]) {
+      promenadeStaticBatch.add(
+        poleRingGeo,
+        brushedSilverMat,
+        holderM.clone().multiply(composeMatrix(0, ry, 0, Math.PI * 0.5, 0, 0)),
+      );
+    }
+
     const tex = createFeatherFlagTexture(fc.title, fc.subtitle, fc.theme, disposables);
     const mat = track(
       new THREE.MeshStandardMaterial({
@@ -1571,350 +1671,313 @@ export function buildFlagshipPavilions3D(options?: {
         side: THREE.DoubleSide,
       }),
     );
-    const holder = new THREE.Group();
-    holder.position.set(fc.x, 0.11, fc.z);
-    holder.rotation.y = fc.rotY;
 
-    // Weighted two-tier cast-steel base pedestal
-    const baseLower = new THREE.Mesh(flagBaseLowerGeo, darkSteelMat);
-    baseLower.position.set(0, 0.06, 0);
-    holder.add(baseLower);
-    const baseUpper = new THREE.Mesh(flagBaseUpperGeo, brushedSilverMat);
-    baseUpper.position.set(0, 0.18, 0);
-    holder.add(baseUpper);
-
-    // Tall 5.4m tapered flagpole + brushed-silver sphere finial
-    const pole = new THREE.Mesh(poleGeo, darkSteelMat);
-    pole.position.set(0, 2.74, 0);
-    holder.add(pole);
-
-    const finial = new THREE.Mesh(poleFinialGeo, brushedSilverMat);
-    finial.position.set(0, 5.48, 0);
-    holder.add(finial);
-
-    // 3 brushed-silver mounting rings clasping the banner hoist edge directly onto the pole
-    for (const ry of [2.32, 3.74, 5.14]) {
-      const ring = new THREE.Mesh(poleRingGeo, brushedSilverMat);
-      ring.rotation.x = Math.PI * 0.5;
-      ring.position.set(0, ry, 0);
-      holder.add(ring);
-    }
-
-    // Swivel pivot anchored right on the flagpole axis so top crossbar + banner hoist edge stay 100% attached
-    const bannerPivot = new THREE.Group();
-    bannerPivot.position.set(0, 3.74, 0);
-
-    const topArm = new THREE.Mesh(poleTopArmGeo, brushedSilverMat);
-    topArm.position.set(0.56, 1.54, 0);
-    bannerPivot.add(topArm);
-
+    const pivotY = baseY + 3.74;
     const banner = new THREE.Mesh(flagBannerGeo, mat);
-    banner.position.set(0.038, 0, 0);
-    bannerPivot.add(banner);
+    banner.name = `flagship_street_flag_banner_${idx}`;
+    banner.position.set(fc.x, pivotY, fc.z);
+    banner.rotation.y = fc.rotY;
+    districtAtmosphereGroup.add(banner);
 
-    holder.add(bannerPivot);
+    _flagArmAnimDummy.position.set(fc.x, pivotY, fc.z);
+    _flagArmAnimDummy.rotation.set(0, fc.rotY, 0);
+    _flagArmAnimDummy.scale.set(1, 1, 1);
+    _flagArmAnimDummy.updateMatrix();
+    flagTopArmsInstanced.setMatrixAt(idx, _flagArmAnimDummy.matrix);
 
-    districtAtmosphereGroup.add(holder);
-    animatedFlags.push({ banner: bannerPivot, baseRotY: 0, phase: idx * 0.85 });
+    animatedFlags.push({
+      banner,
+      x: fc.x,
+      y: pivotY,
+      z: fc.z,
+      baseRotY: fc.rotY,
+      phase: idx * 0.85,
+    });
   });
 
-  // 4) Landscaped Architectural Tree Planters & Lush Shrub Troughs around Lots N-01 (CoinGecko) & N-02 (Solana)
+  flagTopArmsInstanced.instanceMatrix.needsUpdate = true;
+  flagTopArmsInstanced.computeBoundingSphere();
+  districtAtmosphereGroup.add(flagTopArmsInstanced);
+
+  // Flush baked festoon cables, bulbs, and all 8 static flagpole assemblies (only 3 draw calls total!)
+  promenadeStaticBatch.flush(districtAtmosphereGroup, 'promenade_hardware_baked');
+
+  // 4) Solana-Matched Architectural Concrete Tree Planters & Sculpted Lush Green Trees
+  //    All 8 audited planters + trunks + branches + multi-tone sculpted green foliage +
+  //    natural grass/shrub understory baked into 7 draw calls total!
   const landscapingGroup = new THREE.Group();
   landscapingGroup.name = 'flagship_botanical_landscaping';
   districtAtmosphereGroup.add(landscapingGroup);
 
-  const limestoneRimMat = track(
+  const concreteRevealMat = track(
     new THREE.MeshStandardMaterial({
-      color: '#f3ede2',
-      roughness: 0.68,
+      color: '#7c766d',
+      roughness: 0.88,
       metalness: 0.04,
+    }),
+  );
+  const urbanConcreteMat = track(
+    new THREE.MeshStandardMaterial({
+      color: '#cbc2b3',
+      roughness: 0.84,
+      metalness: 0.03,
+    }),
+  );
+  const urbanConcreteRimMat = track(
+    new THREE.MeshStandardMaterial({
+      color: '#d8d0c2',
+      roughness: 0.78,
+      metalness: 0.03,
     }),
   );
   const planterSoilMat = track(
     new THREE.MeshStandardMaterial({
-      color: '#3f2e21',
-      roughness: 0.94,
+      color: '#5c4b3b',
+      roughness: 0.95,
       metalness: 0.02,
     }),
   );
-  const fallbackTrunkMat = track(
+  const treeBarkMat = track(
     new THREE.MeshStandardMaterial({
-      color: '#7a563b',
-      roughness: 0.88,
+      color: '#553a26',
+      roughness: 0.9,
       metalness: 0.02,
     }),
   );
-  const fallbackGreenCanopyMat = track(
+  const foliageDarkMat = track(
     new THREE.MeshStandardMaterial({
-      color: '#5eb83c',
+      color: '#2f5d20',
+      roughness: 0.84,
+      metalness: 0.02,
+    }),
+  );
+  const foliageMidMat = track(
+    new THREE.MeshStandardMaterial({
+      color: '#488128',
+      roughness: 0.78,
+      metalness: 0.02,
+    }),
+  );
+  const foliageBrightMat = track(
+    new THREE.MeshStandardMaterial({
+      color: '#639b33',
       roughness: 0.74,
       metalness: 0.02,
     }),
   );
-  const fallbackPinkCanopyMat = track(
-    new THREE.MeshStandardMaterial({
-      color: '#f29bc6',
-      roughness: 0.72,
-      metalness: 0.02,
-    }),
-  );
-  const shrubLeafMat = track(
-    new THREE.MeshStandardMaterial({
-      color: '#ffffff',
-      roughness: 0.76,
-      metalness: 0.02,
-    }),
-  );
-  const flowerBloomMat = track(
-    new THREE.MeshStandardMaterial({
-      color: '#ffffff',
-      roughness: 0.64,
-      metalness: 0.02,
-    }),
-  );
 
-  // Composite architectural tree planter geometries (bottom-grounded)
-  const treePlinthGeo = track(new THREE.BoxGeometry(1.42, 0.08, 1.42));
-  const treePlanterBodyGeo = track(new THREE.BoxGeometry(1.32, 0.38, 1.32));
-  const treePlanterRimGeo = track(new THREE.BoxGeometry(1.44, 0.07, 1.44));
-  const treePlanterSoilGeo = track(new THREE.BoxGeometry(1.16, 0.05, 1.16));
+  const landscapingBatch = createStaticBatcher();
 
-  // Fallback composite stylized tree parts (used only in headless tests when populateStylizedTree is omitted)
-  const fallbackTrunkGeo = track(new THREE.CylinderGeometry(0.16, 0.28, 2.35, 8));
-  const fallbackCrownMainGeo = track(new THREE.IcosahedronGeometry(1.15, 1));
-  const fallbackCrownSideGeo = track(new THREE.IcosahedronGeometry(0.76, 1));
-
-  const populateFallbackStylizedTree = (targetGroup: THREE.Group, isPurple: boolean, scale: number) => {
-    targetGroup.clear();
-    const g = new THREE.Group();
-    g.scale.setScalar(scale);
-    const trunk = new THREE.Mesh(fallbackTrunkGeo, fallbackTrunkMat);
-    trunk.position.set(0, 1.15, 0);
-    g.add(trunk);
-    const leafMat = isPurple ? fallbackPinkCanopyMat : fallbackGreenCanopyMat;
-    const mainCrown = new THREE.Mesh(fallbackCrownMainGeo, leafMat);
-    mainCrown.position.set(0, 2.75, 0);
-    g.add(mainCrown);
-    for (const [ox, oy, oz] of [
-      [-0.65, 2.35, 0.45],
-      [0.68, 2.42, -0.35],
-      [0.12, 2.28, -0.68],
-      [-0.25, 3.25, -0.15],
-    ] as const) {
-      const puff = new THREE.Mesh(fallbackCrownSideGeo, leafMat);
-      puff.position.set(ox, oy, oz);
-      g.add(puff);
+  // Helper to organically sculpt a faceted foliage puff (natural irregular leaf silhouette like Solana's GLB trees)
+  const makeSculptedFoliageGeo = (radius: number, seed: number): THREE.BufferGeometry => {
+    const g = new THREE.IcosahedronGeometry(radius, 1);
+    const pos = g.attributes.position;
+    for (let i = 0; i < pos.count; i++) {
+      const vx = pos.getX(i);
+      const vy = pos.getY(i);
+      const vz = pos.getZ(i);
+      const n =
+        Math.sin(vx * 4.7 + seed * 1.9) * 0.09 +
+        Math.cos(vy * 5.3 - seed * 2.3) * 0.08 +
+        Math.sin(vz * 4.1 + seed * 3.1) * 0.08;
+      const radialScale = 1 + n;
+      // Slightly fuller horizontally like sculpted street-tree crowns
+      pos.setXYZ(i, vx * radialScale * 1.08, vy * radialScale * 0.88, vz * radialScale * 1.06);
     }
-    targetGroup.add(g);
+    g.computeVertexNormals();
+    return landscapingBatch.trackTempGeo(g);
   };
 
-  interface TreePlanterPlacement {
-    id: string;
-    x: number;
-    z: number;
-    rotY: number;
-    isPurple: boolean;
-    scale: number;
-  }
+  // Pre-build reusable organic foliage puffs & tufted grass blades
+  const canopyCoreGeo = makeSculptedFoliageGeo(0.76, 1.1);
+  const canopyLobeA = makeSculptedFoliageGeo(0.62, 2.7);
+  const canopyLobeB = makeSculptedFoliageGeo(0.54, 4.3);
+  const canopyTopGeo = makeSculptedFoliageGeo(0.46, 6.2);
+  const understoryBushGeo = makeSculptedFoliageGeo(0.28, 8.4);
 
-  const treePlanterSpecs: readonly TreePlanterPlacement[] = [
-    // Lot N-01 (CoinGecko) — North sidewalk (clears kiosk at -47.6, service door at -45.2, flags at -48.65 & -31.35)
-    { id: 'cg_north_tree_1', x: -42.4, z: -79.25, rotY: 0.35, isPurple: false, scale: 0.66 },
-    { id: 'cg_north_tree_2', x: -38.2, z: -79.25, rotY: 1.42, isPurple: true, scale: 0.64 },
-    { id: 'cg_north_tree_3', x: -34.2, z: -79.25, rotY: 2.55, isPurple: false, scale: 0.62 },
-    // Lot N-01 (CoinGecko) — South Tram Promenade edge (clears corner flags & gateway arch pier)
-    { id: 'cg_south_tree_1', x: -43.8, z: -61.35, rotY: 0.85, isPurple: true, scale: 0.62 },
-    { id: 'cg_south_tree_2', x: -38.6, z: -61.35, rotY: -1.15, isPurple: false, scale: 0.64 },
-    // Lot N-01 (CoinGecko) — West front entrance flanks (clears front doors, welcome mat & corner flags)
-    { id: 'cg_west_tree_1', x: -48.95, z: -74.8, rotY: 0.52, isPurple: false, scale: 0.56 },
-    { id: 'cg_west_tree_2', x: -48.95, z: -65.8, rotY: -0.74, isPurple: true, scale: 0.56 },
-    // Shared Central Courtyard — staggered greenery keeping a wide walkable lane
-    { id: 'courtyard_tree_1', x: -31.8, z: -74.0, rotY: 1.9, isPurple: false, scale: 0.54 },
-    { id: 'courtyard_tree_2', x: -28.2, z: -66.8, rotY: -0.45, isPurple: true, scale: 0.54 },
-    // Lot N-02 (Solana) — North sidewalk strip (west corner outside awning + compact trees with >1.2m clearance beneath 5.37m glass canopy)
-    { id: 'sol_north_tree_1', x: -27.2, z: -79.25, rotY: 0.62, isPurple: true, scale: 0.56 },
-    { id: 'sol_north_tree_2', x: -23.6, z: -79.45, rotY: 2.1, isPurple: false, scale: 0.44 },
-    { id: 'sol_north_tree_3', x: -19.8, z: -79.45, rotY: -1.3, isPurple: true, scale: 0.44 },
-    { id: 'sol_north_tree_4', x: -15.6, z: -79.45, rotY: 0.95, isPurple: false, scale: 0.44 },
-  ];
+  // Tapered upright grass/agave leaf blade matching Solana's Shrubs_Grass3D understory
+  const grassBladeGeo = landscapingBatch.trackTempGeo(new THREE.ConeGeometry(0.058, 0.56, 4));
+  grassBladeGeo.translate(0, 0.28, 0);
 
-  const treeMountHandles: Array<{ group: THREE.Group; isPurple: boolean; scale: number }> = [];
-  const shrubTransforms: Array<{ matrix: THREE.Matrix4; colorHex: string }> = [];
-  const bloomTransforms: Array<{ matrix: THREE.Matrix4; colorHex: string }> = [];
-  const foliageDummy = new THREE.Object3D();
-  const shrubGreenPalette = ['#3f9a44', '#52b247', '#2f823b', '#69c24f', '#46a34f'];
-  const bloomPalette = ['#f9a8d4', '#fde047', '#c4b5fd', '#fff1f2', '#fbcfe8'];
-
-  const populateAllTrees = () => {
-    for (let i = 0; i < treeMountHandles.length; i++) {
-      const h = treeMountHandles[i];
-      if (options?.populateStylizedTree) {
-        options.populateStylizedTree(h.group, h.isPurple, h.scale);
-      } else {
-        populateFallbackStylizedTree(h.group, h.isPurple, h.scale);
-      }
-    }
+  // Helper to add a cylinder segment between two 3D points (organic branching limbs!)
+  const addBranchSegment = (
+    rootM: THREE.Matrix4,
+    p0: THREE.Vector3,
+    p1: THREE.Vector3,
+    rBottom: number,
+    rTop: number,
+    radialSegments = 7,
+  ) => {
+    const dir = new THREE.Vector3().subVectors(p1, p0);
+    const len = dir.length();
+    if (len < 1e-4) return;
+    const cyl = landscapingBatch.trackTempGeo(
+      new THREE.CylinderGeometry(rTop, rBottom, len, radialSegments),
+    );
+    const mid = new THREE.Vector3().addVectors(p0, p1).multiplyScalar(0.5);
+    const quat = new THREE.Quaternion().setFromUnitVectors(
+      new THREE.Vector3(0, 1, 0),
+      dir.clone().normalize(),
+    );
+    const segM = new THREE.Matrix4().compose(mid, quat, new THREE.Vector3(1, 1, 1));
+    landscapingBatch.add(cyl, treeBarkMat, rootM.clone().multiply(segM));
   };
 
-  treePlanterSpecs.forEach((spec, idx) => {
-    const planterGroup = new THREE.Group();
-    planterGroup.name = `flagship_tree_planter_${spec.id}`;
-    planterGroup.position.set(spec.x, FLAGSHIP_PAVILIONS_LAYOUT.surfaceY, spec.z);
+  FLAGSHIP_TREE_PLANTER_PLACEMENTS.forEach((spec, idx) => {
+    const baseY = FLAGSHIP_PAVILIONS_LAYOUT.surfaceY;
+    const w = spec.halfWidthM * 2;
+    const d = spec.halfDepthM * 2;
+    const planterH = 0.88;
+    const wallT = 0.11;
+    const planterM = composeMatrix(spec.x, baseY, spec.z);
 
-    const plinth = new THREE.Mesh(treePlinthGeo, darkSteelMat);
-    plinth.position.set(0, 0.04, 0);
-    planterGroup.add(plinth);
+    // 1) Tall Solana-style architectural warm-concrete planter box with recessed shadow toe-kick,
+    //    beveled coping rim, and recessed interior soil bed (h = 0.88m, top at y = 0.97m)
+    const toeGeo = landscapingBatch.trackTempGeo(new THREE.BoxGeometry(w - 0.1, 0.08, d - 0.1));
+    landscapingBatch.add(toeGeo, concreteRevealMat, planterM.clone().multiply(composeMatrix(0, 0.04, 0)));
 
-    const body = new THREE.Mesh(treePlanterBodyGeo, limestoneMat);
-    body.position.set(0, 0.27, 0);
-    planterGroup.add(body);
+    const bodyGeo = landscapingBatch.trackTempGeo(new THREE.BoxGeometry(w - 0.04, 0.72, d - 0.04));
+    landscapingBatch.add(bodyGeo, urbanConcreteMat, planterM.clone().multiply(composeMatrix(0, 0.44, 0)));
 
-    const rim = new THREE.Mesh(treePlanterRimGeo, limestoneRimMat);
-    rim.position.set(0, 0.48, 0);
-    planterGroup.add(rim);
+    // 4-sided raised architectural coping rim framing the recessed soil cleanly (no z-fighting!)
+    const rimFrontBackGeo = landscapingBatch.trackTempGeo(new THREE.BoxGeometry(w + 0.02, 0.1, wallT));
+    const rimLeftRightGeo = landscapingBatch.trackTempGeo(
+      new THREE.BoxGeometry(wallT, 0.1, Math.max(0.2, d - wallT * 2 + 0.02)),
+    );
+    const rimY = planterH - 0.05;
+    landscapingBatch.add(
+      rimFrontBackGeo,
+      urbanConcreteRimMat,
+      planterM.clone().multiply(composeMatrix(0, rimY, d * 0.5 - wallT * 0.5 + 0.01)),
+    );
+    landscapingBatch.add(
+      rimFrontBackGeo,
+      urbanConcreteRimMat,
+      planterM.clone().multiply(composeMatrix(0, rimY, -(d * 0.5 - wallT * 0.5 + 0.01))),
+    );
+    landscapingBatch.add(
+      rimLeftRightGeo,
+      urbanConcreteRimMat,
+      planterM.clone().multiply(composeMatrix(w * 0.5 - wallT * 0.5 + 0.01, rimY, 0)),
+    );
+    landscapingBatch.add(
+      rimLeftRightGeo,
+      urbanConcreteRimMat,
+      planterM.clone().multiply(composeMatrix(-(w * 0.5 - wallT * 0.5 + 0.01), rimY, 0)),
+    );
 
-    const soil = new THREE.Mesh(treePlanterSoilGeo, planterSoilMat);
-    soil.position.set(0, 0.47, 0);
-    planterGroup.add(soil);
+    const soilGeo = landscapingBatch.trackTempGeo(
+      new THREE.BoxGeometry(w - wallT * 2, 0.06, d - wallT * 2),
+    );
+    landscapingBatch.add(soilGeo, planterSoilMat, planterM.clone().multiply(composeMatrix(0, planterH - 0.09, 0)));
 
-    const treeMount = new THREE.Group();
-    treeMount.name = `flagship_stylized_tree_${spec.id}`;
-    treeMount.position.set(0, 0.46, 0);
-    treeMount.rotation.y = spec.rotY;
-    planterGroup.add(treeMount);
-    treeMountHandles.push({ group: treeMount, isPurple: spec.isPurple, scale: spec.scale });
+    // 2) Sculpted organic green tree + natural understory tuft matching Solana's built-in planters
+    const soilTopY = planterH - 0.06;
+    const treeRootM = composeMatrix(
+      spec.x,
+      baseY + soilTopY,
+      spec.z,
+      0,
+      spec.rotY,
+      0,
+      spec.scale,
+      spec.scale,
+      spec.scale,
+    );
 
-    // Understory ornamental foliage puffs & tiny blooms tucked into the 4 corners of each tree planter
-    const corners: readonly [number, number][] = [
-      [-0.42, -0.42],
-      [0.42, -0.42],
-      [-0.42, 0.42],
-      [0.42, 0.42],
+    // Subtle organic bend in main trunk + 4 natural diverging upper branches
+    const leanX = ((idx % 3) - 1) * 0.06;
+    const leanZ = (((idx + 1) % 3) - 1) * 0.05;
+    const pBase = new THREE.Vector3(0, -0.04, 0);
+    const pMid = new THREE.Vector3(leanX * 0.5, 0.85, leanZ * 0.5);
+    const pFork = new THREE.Vector3(leanX, 1.65, leanZ);
+    addBranchSegment(treeRootM, pBase, pMid, 0.165, 0.125, 8);
+    addBranchSegment(treeRootM, pMid, pFork, 0.125, 0.098, 7);
+
+    const branchTips: Array<{ tip: THREE.Vector3; lobeMat: THREE.Material; lobeGeo: THREE.BufferGeometry; lobeScale: number }> = [
+      { tip: new THREE.Vector3(-0.46, 2.48, 0.34), lobeMat: foliageMidMat, lobeGeo: canopyLobeA, lobeScale: 1.02 },
+      { tip: new THREE.Vector3(0.5, 2.54, 0.22), lobeMat: foliageMidMat, lobeGeo: canopyLobeB, lobeScale: 1.06 },
+      { tip: new THREE.Vector3(0.14, 2.44, -0.48), lobeMat: foliageDarkMat, lobeGeo: canopyLobeA, lobeScale: 0.98 },
+      { tip: new THREE.Vector3(-0.26, 2.86, -0.18), lobeMat: foliageBrightMat, lobeGeo: canopyTopGeo, lobeScale: 1.1 },
     ];
-    corners.forEach(([cx, cz], cIdx) => {
-      const s = 0.85 + (((idx * 7 + cIdx * 13) % 5) * 0.06);
-      foliageDummy.position.set(
-        spec.x + cx,
-        FLAGSHIP_PAVILIONS_LAYOUT.surfaceY + 0.62,
-        spec.z + cz,
+
+    for (let bIdx = 0; bIdx < branchTips.length; bIdx++) {
+      const bt = branchTips[bIdx];
+      addBranchSegment(treeRootM, pFork, bt.tip, 0.068, 0.032, 6);
+      // Leaf lobe crowning each branch tip
+      const lobeM = composeMatrix(
+        bt.tip.x * 1.12,
+        bt.tip.y + 0.18,
+        bt.tip.z * 1.12,
+        0.14 * (bIdx % 2 === 0 ? 1 : -1),
+        bIdx * 1.35 + idx * 0.7,
+        0.1 * (bIdx % 3 - 1),
+        bt.lobeScale,
+        bt.lobeScale,
+        bt.lobeScale,
       );
-      foliageDummy.rotation.set(0, idx * 0.9 + cIdx * 1.3, 0);
-      foliageDummy.scale.set(0.24 * s, 0.2 * s, 0.24 * s);
-      foliageDummy.updateMatrix();
-      shrubTransforms.push({
-        matrix: foliageDummy.matrix.clone(),
-        colorHex: shrubGreenPalette[(idx + cIdx) % shrubGreenPalette.length],
-      });
+      landscapingBatch.add(bt.lobeGeo, bt.lobeMat, treeRootM.clone().multiply(lobeM));
+    }
+
+    // Deep shaded inner core + lush sunlit upper crown puffs
+    landscapingBatch.add(
+      canopyCoreGeo,
+      foliageDarkMat,
+      treeRootM.clone().multiply(composeMatrix(leanX * 0.4, 2.52, leanZ * 0.4, 0, idx * 1.1, 0, 1.06, 0.96, 1.06)),
+    );
+    landscapingBatch.add(
+      canopyLobeA,
+      foliageBrightMat,
+      treeRootM.clone().multiply(composeMatrix(0.18, 3.12, 0.12, 0.1, idx * 0.8 + 0.6, -0.08, 1.02, 0.92, 1.02)),
+    );
+    landscapingBatch.add(
+      canopyTopGeo,
+      foliageBrightMat,
+      treeRootM.clone().multiply(composeMatrix(-0.28, 3.05, 0.28, -0.08, idx * 1.4, 0.1, 0.92, 0.88, 0.92)),
+    );
+    landscapingBatch.add(
+      canopyLobeB,
+      foliageMidMat,
+      treeRootM.clone().multiply(composeMatrix(-0.34, 2.38, -0.34, 0.08, idx * 1.7, -0.1, 0.95, 0.86, 0.95)),
+    );
+
+    // 3) Natural lush understory shrub cushions & spiky grass tufts springing from soil around trunk
+    const bushOffsets: readonly [number, number, number, THREE.Material][] = [
+      [-0.24, 0.16, 0.22, foliageDarkMat],
+      [0.26, 0.18, -0.18, foliageMidMat],
+      [-0.18, 0.15, -0.26, foliageMidMat],
+      [0.22, 0.14, 0.25, foliageDarkMat],
+    ];
+    bushOffsets.forEach(([bx, by, bz, bMat], bIdx) => {
+      const bs = 0.85 + ((idx * 5 + bIdx * 3) % 4) * 0.08;
+      landscapingBatch.add(
+        understoryBushGeo,
+        bMat,
+        planterM.clone().multiply(
+          composeMatrix(bx, soilTopY + by, bz, 0.1, idx * 1.1 + bIdx * 1.5, 0, bs * 1.1, bs * 0.85, bs),
+        ),
+      );
     });
 
-    landscapingGroup.add(planterGroup);
-  });
-
-  // Sculpted limestone hedge & blossom planter troughs linking the sidewalk trees cleanly
-  const troughPlinthGeo = track(new THREE.BoxGeometry(1.92, 0.07, 0.72));
-  const troughBodyGeo = track(new THREE.BoxGeometry(1.82, 0.34, 0.62));
-  const troughRimGeo = track(new THREE.BoxGeometry(1.92, 0.06, 0.72));
-  const troughSoilGeo = track(new THREE.BoxGeometry(1.66, 0.04, 0.48));
-
-  const shrubTroughSpecs: ReadonlyArray<{ x: number; z: number; rotY: number }> = [
-    // CoinGecko North sidewalk troughs
-    { x: -40.3, z: -79.3, rotY: 0 },
-    { x: -36.2, z: -79.3, rotY: 0 },
-    // CoinGecko South promenade trough
-    { x: -41.2, z: -61.35, rotY: 0 },
-    // Solana North sidewalk troughs
-    { x: -25.4, z: -79.45, rotY: 0 },
-    { x: -21.7, z: -79.45, rotY: 0 },
-    { x: -17.7, z: -79.45, rotY: 0 },
-  ];
-
-  shrubTroughSpecs.forEach((tr, tIdx) => {
-    const g = new THREE.Group();
-    g.name = `flagship_shrub_trough_${tIdx}`;
-    g.position.set(tr.x, FLAGSHIP_PAVILIONS_LAYOUT.surfaceY, tr.z);
-    g.rotation.y = tr.rotY;
-
-    const plinth = new THREE.Mesh(troughPlinthGeo, darkSteelMat);
-    plinth.position.set(0, 0.035, 0);
-    g.add(plinth);
-    const body = new THREE.Mesh(troughBodyGeo, limestoneMat);
-    body.position.set(0, 0.24, 0);
-    g.add(body);
-    const rim = new THREE.Mesh(troughRimGeo, limestoneRimMat);
-    rim.position.set(0, 0.42, 0);
-    g.add(rim);
-    const soil = new THREE.Mesh(troughSoilGeo, planterSoilMat);
-    soil.position.set(0, 0.42, 0);
-    g.add(soil);
-    landscapingGroup.add(g);
-
-    for (let k = 0; k < 5; k++) {
-      const ox = -0.68 + k * 0.34;
-      const oz = (k % 2 === 0 ? 1 : -1) * 0.06;
-      const sc = 0.88 + (((tIdx * 11 + k * 7) % 5) * 0.06);
-      foliageDummy.position.set(
-        tr.x + ox,
-        FLAGSHIP_PAVILIONS_LAYOUT.surfaceY + 0.64,
-        tr.z + oz,
-      );
-      foliageDummy.rotation.set(0.1 * (k % 3), tIdx * 0.7 + k * 1.1, 0);
-      foliageDummy.scale.set(0.32 * sc, 0.28 * sc, 0.28 * sc);
-      foliageDummy.updateMatrix();
-      shrubTransforms.push({
-        matrix: foliageDummy.matrix.clone(),
-        colorHex: shrubGreenPalette[(tIdx + k) % shrubGreenPalette.length],
-      });
-
-      if (k % 2 === 0) {
-        foliageDummy.position.set(
-          tr.x + ox + (k === 2 ? 0 : 0.04),
-          FLAGSHIP_PAVILIONS_LAYOUT.surfaceY + 0.86,
-          tr.z - oz * 0.5,
-        );
-        foliageDummy.rotation.set(0, k * 1.4 + tIdx, 0);
-        foliageDummy.scale.set(0.12, 0.1, 0.12);
-        foliageDummy.updateMatrix();
-        bloomTransforms.push({
-          matrix: foliageDummy.matrix.clone(),
-          colorHex: bloomPalette[(tIdx + k) % bloomPalette.length],
-        });
-      }
+    // 10 radiating upright ornamental grass blades matching Solana's planter base foliage
+    const bladeCount = 10;
+    for (let k = 0; k < bladeCount; k++) {
+      const ang = (k / bladeCount) * Math.PI * 2 + idx * 0.45;
+      const dist = 0.16 + (k % 3) * 0.11;
+      const tilt = 0.22 + (k % 4) * 0.12;
+      const hScale = 0.78 + ((idx * 7 + k * 5) % 5) * 0.11;
+      const bladeMat = k % 3 === 0 ? foliageBrightMat : k % 2 === 0 ? foliageMidMat : foliageDarkMat;
+      const bladeM = new THREE.Matrix4()
+        .makeTranslation(Math.cos(ang) * dist, soilTopY - 0.02, Math.sin(ang) * dist)
+        .multiply(new THREE.Matrix4().makeRotationY(-ang + Math.PI * 0.5))
+        .multiply(new THREE.Matrix4().makeRotationX(tilt))
+        .multiply(new THREE.Matrix4().makeScale(1, hScale, 1));
+      landscapingBatch.add(grassBladeGeo, bladeMat, planterM.clone().multiply(bladeM));
     }
   });
 
-  if (shrubTransforms.length > 0) {
-    const shrubGeo = track(new THREE.IcosahedronGeometry(1.0, 1));
-    const shrubInst = new THREE.InstancedMesh(shrubGeo, shrubLeafMat, shrubTransforms.length);
-    shrubInst.name = 'flagship_planter_shrubs_instanced';
-    const tmpColor = new THREE.Color();
-    for (let i = 0; i < shrubTransforms.length; i++) {
-      shrubInst.setMatrixAt(i, shrubTransforms[i].matrix);
-      tmpColor.set(shrubTransforms[i].colorHex);
-      shrubInst.setColorAt(i, tmpColor);
-    }
-    shrubInst.instanceMatrix.needsUpdate = true;
-    if (shrubInst.instanceColor) shrubInst.instanceColor.needsUpdate = true;
-    shrubInst.computeBoundingSphere();
-    landscapingGroup.add(shrubInst);
-  }
-
-  if (bloomTransforms.length > 0) {
-    const bloomGeo = track(new THREE.DodecahedronGeometry(1.0, 0));
-    const bloomInst = new THREE.InstancedMesh(bloomGeo, flowerBloomMat, bloomTransforms.length);
-    bloomInst.name = 'flagship_planter_blooms_instanced';
-    const tmpColor = new THREE.Color();
-    for (let i = 0; i < bloomTransforms.length; i++) {
-      bloomInst.setMatrixAt(i, bloomTransforms[i].matrix);
-      tmpColor.set(bloomTransforms[i].colorHex);
-      bloomInst.setColorAt(i, tmpColor);
-    }
-    bloomInst.instanceMatrix.needsUpdate = true;
-    if (bloomInst.instanceColor) bloomInst.instanceColor.needsUpdate = true;
-    bloomInst.computeBoundingSphere();
-    landscapingGroup.add(bloomInst);
-  }
-
-  populateAllTrees();
+  // Flush all 8 Solana-style architectural planters, soils, trunks, branches, canopies & understory into 8 merged meshes!
+  landscapingBatch.flush(landscapingGroup, 'flagship_solana_landscaping_baked');
 
   const update = (timeSec: number, nightFactor01 = 0, duskDawnFactor01 = 0) => {
     const glowBoost = Math.max(nightFactor01, duskDawnFactor01 * 0.65);
@@ -1925,25 +1988,46 @@ export function buildFlagshipPavilions3D(options?: {
     archSignMat.emissiveIntensity = (0.88 + glowBoost * 0.62) * pulse;
     cgBladeMat.emissiveIntensity = (0.82 + glowBoost * 0.68) * pulse;
     solBladeMat.emissiveIntensity = (0.86 + glowBoost * 0.72) * pulse;
-    cgMuralPanoramicMat.emissiveIntensity = 0.22 + glowBoost * 0.46;
-    solMuralMat.emissiveIntensity = 0.26 + glowBoost * 0.5;
+    const muralNightGlow = 0.24 + glowBoost * 0.46;
+    cgPartnerMuralMat.emissiveIntensity = muralNightGlow;
+    cgTrackCashMuralMat.emissiveIntensity = muralNightGlow;
+    solMainMuralMat.emissiveIntensity = muralNightGlow + 0.04;
+    solSeekerMuralMat.emissiveIntensity = muralNightGlow + 0.04;
+    solMobileMuralMat.emissiveIntensity = muralNightGlow + 0.04;
     cgMatOverlayMat.opacity = 0.82 + 0.14 * Math.sin(timeSec * 2.8);
     solMatOverlayMat.opacity = 0.82 + 0.14 * Math.sin(timeSec * 2.8 + 1.2);
     warmBulbMat.emissiveIntensity = 1.05 + glowBoost * 1.25;
     cgAccentNeonMat.emissiveIntensity = 1.05 + glowBoost * 0.85;
     solAccentNeonMat.emissiveIntensity = 1.1 + glowBoost * 0.9;
     solVioletNeonMat.emissiveIntensity = 1.05 + glowBoost * 0.85;
-
-    // Gentle fluttering street flags
-    for (let i = 0; i < animatedFlags.length; i++) {
-      const f = animatedFlags[i];
-      f.banner.rotation.y = f.baseRotY + Math.sin(timeSec * 3.1 + f.phase) * 0.16;
+    if (pennantInstancedMat) {
+      pennantInstancedMat.emissiveIntensity = 0.48 + glowBoost * 0.62;
     }
 
-    // Gentle breeze sway on overhead festival pennants
-    for (let i = 0; i < animatedPennants.length; i++) {
-      const p = animatedPennants[i];
-      p.mesh.rotation.z = Math.sin(timeSec * 3.4 + p.phase) * 0.18;
+    // Gentle fluttering street flags + synced instanced top crossbars (zero GC)
+    for (let i = 0; i < animatedFlags.length; i++) {
+      const f = animatedFlags[i];
+      const yaw = f.baseRotY + Math.sin(timeSec * 3.1 + f.phase) * 0.16;
+      f.banner.rotation.y = yaw;
+      _flagArmAnimDummy.position.set(f.x, f.y, f.z);
+      _flagArmAnimDummy.rotation.set(0, yaw, 0);
+      _flagArmAnimDummy.scale.set(1, 1, 1);
+      _flagArmAnimDummy.updateMatrix();
+      flagTopArmsInstanced.setMatrixAt(i, _flagArmAnimDummy.matrix);
+    }
+    flagTopArmsInstanced.instanceMatrix.needsUpdate = true;
+
+    // Gentle breeze sway on instanced overhead festival pennants (zero GC)
+    if (pennantInstancedMesh) {
+      for (let i = 0; i < animatedPennantSpecs.length; i++) {
+        const p = animatedPennantSpecs[i];
+        _pennantAnimDummy.position.set(p.x, p.y, p.z);
+        _pennantAnimDummy.rotation.set(Math.PI, 0, Math.sin(timeSec * 3.4 + p.phase) * 0.18);
+        _pennantAnimDummy.scale.set(1, 1, 1);
+        _pennantAnimDummy.updateMatrix();
+        pennantInstancedMesh.setMatrixAt(i, _pennantAnimDummy.matrix);
+      }
+      pennantInstancedMesh.instanceMatrix.needsUpdate = true;
     }
   };
 
@@ -1973,7 +2057,8 @@ export function buildFlagshipPavilions3D(options?: {
     solanaGroup,
     update,
     updateLivePrices,
-    refreshStylizedTrees: populateAllTrees,
+    // Sculpted Solana-style architectural trees are pre-baked directly into the promenade geometry
+    refreshStylizedTrees: () => {},
     dispose,
   };
 }

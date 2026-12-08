@@ -1,5 +1,10 @@
 import type { CityTransitStationId } from './cerriaRules';
-import type { CaughtFishItem, FishRarityTier, FishingWaterZoneId } from './cerriaFishingMarket';
+import {
+  formatFishingWaterZoneLabel,
+  type CaughtFishItem,
+  type FishRarityTier,
+  type FishingWaterZoneId,
+} from './cerriaFishingMarket';
 
 /**
  * Canonical citizen IDs for Coral Island-inspired villagers across Blitz City.
@@ -295,7 +300,7 @@ export const CITIZEN_PROFILES: readonly CitizenProfile[] = [
     favoriteTags: ['Fly Lures', 'Shell Charms', 'East Beach Catch'],
     lovedGiftIds: ['lure_feather', 'sea_shell_charm'],
     likedGiftIds: ['iced_matcha', 'chrome_wrench'],
-    lovedFishZones: ['east_beach'],
+    lovedFishZones: ['east_harbor', 'east_beach'],
     perkAtTwoHearts: 'Unlocks Secret Surf Casting Windows',
     perkAtFourHearts: 'Harbor First-Mate Honor & Deep Sea Stories',
     roleActionLabel: 'Open Kai Fish Market',
@@ -494,7 +499,7 @@ export const CITIZEN_PROFILES: readonly CitizenProfile[] = [
     favoriteTags: ['Iced Latte', 'Beach Club Beats', 'Dance Choreography'],
     lovedGiftIds: ['iced_matcha', 'sea_shell_charm'],
     likedGiftIds: ['roasted_beans', 'lure_feather'],
-    lovedFishZones: ['central_oasis'],
+    lovedFishZones: ['east_beach', 'central_oasis'],
     perkAtTwoHearts: 'Shares Favorite Beach Club Playlists & Golden-Hour Photo Spots',
     perkAtFourHearts: 'Sunset Beachfront Dance & Photo Partner',
     roleActionLabel: 'Open Streetwear Catalog',
@@ -696,7 +701,7 @@ export const CITIZEN_PROFILES: readonly CitizenProfile[] = [
     favoriteTags: ['Sakura Bonsai', 'Butter Croissants', 'Oasis Lake Walks'],
     lovedGiftIds: ['roasted_beans', 'lure_feather'],
     likedGiftIds: ['iced_matcha', 'chrome_wrench'],
-    lovedFishZones: ['central_oasis'],
+    lovedFishZones: ['central_oasis', 'forest_river', 'forest_lake'],
     perkAtTwoHearts: 'Shares Peaceful Park & Oasis Garden Care Tips',
     perkAtFourHearts: 'Trusted Evening Stroll & Coffee Date Partner',
     roleActionLabel: 'Open City Transit Map',
@@ -1218,7 +1223,7 @@ export function generateCitizenChatReply(params: {
   if (/(fish|ikan|mancing|lake|danau|rod|ang)/.test(lower)) {
     const fishHint =
       profile.lovedFishZones.length > 0
-        ? `I actually have a soft spot for fresh catch from ${profile.lovedFishZones.join(' & ')}!`
+        ? `I actually have a soft spot for fresh catch from ${profile.lovedFishZones.map(formatFishingWaterZoneLabel).join(' & ')}!`
         : `Kenji out by Oasis Lake and Kai at East Harbor are the true pros if you're hunting Rare or Trophy catches.`;
     return {
       reply: `${fishHint} ${contextual.roleTip}`,

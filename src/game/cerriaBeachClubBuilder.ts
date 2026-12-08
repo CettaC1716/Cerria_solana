@@ -1,7 +1,11 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import type { BlitzWindUniforms } from './cerriaShadersAndAssets';
+import {
+  createZeroDrawCallPlazaCafeStyler,
+  type BlitzWindUniforms,
+} from './cerriaShadersAndAssets';
+import { buildPottedMonsteraOnStand } from './cerriaLShapedCafeAssets';
 import { computeInstancedBoundingVolumes } from './cerriaHubRenderOptimizer';
 import {
   createPbrTimberTextureSet,
@@ -149,6 +153,194 @@ function applyBoxMetricUvs(
     }
   }
   uv.needsUpdate = true;
+  return geo;
+}
+
+function buildCurvedBarArcGeo(
+  rInner: number,
+  rOuter: number,
+  height: number,
+  startAngle: number,
+  endAngle: number,
+  segments: number,
+  tileU: number,
+  tileV: number,
+): THREE.BufferGeometry {
+  const positions: number[] = [];
+  const normals: number[] = [];
+  const uvs: number[] = [];
+  const indices: number[] = [];
+  const h2 = height * 0.5;
+
+  const pushVertex = (
+    px: number,
+    py: number,
+    pz: number,
+    nx: number,
+    ny: number,
+    nz: number,
+    u: number,
+    v: number,
+  ): number => {
+    const idx = positions.length / 3;
+    positions.push(px, py, pz);
+    normals.push(nx, ny, nz);
+    uvs.push(u, v);
+    return idx;
+  };
+
+  const pushQuad = (
+    p0: [number, number, number],
+    p1: [number, number, number],
+    p2: [number, number, number],
+    p3: [number, number, number],
+    n0: [number, number, number],
+    n1: [number, number, number],
+    n2: [number, number, number],
+    n3: [number, number, number],
+    uv0: [number, number],
+    uv1: [number, number],
+    uv2: [number, number],
+    uv3: [number, number],
+  ): void => {
+    const i0 = pushVertex(p0[0], p0[1], p0[2], n0[0], n0[1], n0[2], uv0[0], uv0[1]);
+    const i1 = pushVertex(p1[0], p1[1], p1[2], n1[0], n1[1], n1[2], uv1[0], uv1[1]);
+    const i2 = pushVertex(p2[0], p2[1], p2[2], n2[0], n2[1], n2[2], uv2[0], uv2[1]);
+    const i3 = pushVertex(p3[0], p3[1], p3[2], n3[0], n3[1], n3[2], uv3[0], uv3[1]);
+    indices.push(i0, i1, i2, i0, i2, i3);
+  };
+
+  const span = endAngle - startAngle;
+  for (let i = 0; i < segments; i++) {
+    const a0 = startAngle + (i / segments) * span;
+    const a1 = startAngle + ((i + 1) / segments) * span;
+    const c0 = Math.cos(a0);
+    const s0 = Math.sin(a0);
+    const c1 = Math.cos(a1);
+    const s1 = Math.sin(a1);
+    const uOuter0 = ((a0 - startAngle) * rOuter) / tileU;
+    const uOuter1 = ((a1 - startAngle) * rOuter) / tileU;
+    const uInner0 = ((a0 - startAngle) * rInner) / tileU;
+    const uInner1 = ((a1 - startAngle) * rInner) / tileU;
+    const vBot = 0;
+    const vTop = height / tileV;
+
+    // Outer curved wall
+    pushQuad(
+      [rOuter * c0, -h2, rOuter * s0],
+      [rOuter * c0, h2, rOuter * s0],
+      [rOuter * c1, h2, rOuter * s1],
+      [rOuter * c1, -h2, rOuter * s1],
+      [c0, 0, s0],
+      [c0, 0, s0],
+      [c1, 0, s1],
+      [c1, 0, s1],
+      [uOuter0, vBot],
+      [uOuter0, vTop],
+      [uOuter1, vTop],
+      [uOuter1, vBot],
+    );
+
+    // Inner curved wall
+    pushQuad(
+      [rInner * c1, -h2, rInner * s1],
+      [rInner * c1, h2, rInner * s1],
+      [rInner * c0, h2, rInner * s0],
+      [rInner * c0, -h2, rInner * s0],
+      [-c1, 0, -s1],
+      [-c1, 0, -s1],
+      [-c0, 0, -s0],
+      [-c0, 0, -s0],
+      [uInner1, vBot],
+      [uInner1, vTop],
+      [uInner0, vTop],
+      [uInner0, vBot],
+    );
+
+    // Top cap
+    pushQuad(
+      [rInner * c0, h2, rInner * s0],
+      [rInner * c1, h2, rInner * s1],
+      [rOuter * c1, h2, rOuter * s1],
+      [rOuter * c0, h2, rOuter * s0],
+      [0, 1, 0],
+      [0, 1, 0],
+      [0, 1, 0],
+      [0, 1, 0],
+      [(rInner * c0) / tileU, (rInner * s0) / tileV],
+      [(rInner * c1) / tileU, (rInner * s1) / tileV],
+      [(rOuter * c1) / tileU, (rOuter * s1) / tileV],
+      [(rOuter * c0) / tileU, (rOuter * s0) / tileV],
+    );
+
+    // Bottom cap
+    pushQuad(
+      [rInner * c0, -h2, rInner * s0],
+      [rOuter * c0, -h2, rOuter * s0],
+      [rOuter * c1, -h2, rOuter * s1],
+      [rInner * c1, -h2, rInner * s1],
+      [0, -1, 0],
+      [0, -1, 0],
+      [0, -1, 0],
+      [0, -1, 0],
+      [(rInner * c0) / tileU, (rInner * s0) / tileV],
+      [(rOuter * c0) / tileU, (rOuter * s0) / tileV],
+      [(rOuter * c1) / tileU, (rOuter * s1) / tileV],
+      [(rInner * c1) / tileU, (rInner * s1) / tileV],
+    );
+  }
+
+  // Start radial cap (cut entrance face at startAngle)
+  {
+    const cS = Math.cos(startAngle);
+    const sS = Math.sin(startAngle);
+    const nS: [number, number, number] = [sS, 0, -cS];
+    const capW = (rOuter - rInner) / tileU;
+    pushQuad(
+      [rInner * cS, -h2, rInner * sS],
+      [rInner * cS, h2, rInner * sS],
+      [rOuter * cS, h2, rOuter * sS],
+      [rOuter * cS, -h2, rOuter * sS],
+      nS,
+      nS,
+      nS,
+      nS,
+      [0, 0],
+      [0, height / tileV],
+      [capW, height / tileV],
+      [capW, 0],
+    );
+  }
+
+  // End radial cap (closed face at endAngle)
+  {
+    const cE = Math.cos(endAngle);
+    const sE = Math.sin(endAngle);
+    const nE: [number, number, number] = [-sE, 0, cE];
+    const capW = (rOuter - rInner) / tileU;
+    pushQuad(
+      [rOuter * cE, -h2, rOuter * sE],
+      [rOuter * cE, h2, rOuter * sE],
+      [rInner * cE, h2, rInner * sE],
+      [rInner * cE, -h2, rInner * sE],
+      nE,
+      nE,
+      nE,
+      nE,
+      [0, 0],
+      [0, height / tileV],
+      [capW, height / tileV],
+      [capW, 0],
+    );
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geo.setIndex(indices);
+  geo.computeBoundingBox();
+  geo.computeBoundingSphere();
   return geo;
 }
 
@@ -1461,9 +1653,10 @@ export function buildCoastalBeachClub3D(
   const wovenParasolTex = trackTex(createWovenParasolTexture());
   const warmGlowSpriteTex = trackTex(createWarmGlowSpriteTexture());
 
-  // PBR Timber (strictly for DJ Stage deck/roof, Bridges, Sunbed Peninsula & North Pergola — NEVER Cocktail Bar!)
+  // PBR Timber (strictly for DJ Stage deck/roof, Bridges, Sunbed Peninsula, North Pergola & Kai Boardwalk Steps — NEVER Cocktail Bar!)
   const oakPbr: PbrTextureTriplet = createPbrTimberTextureSet('coastal_oak');
   const cedarPbr: PbrTextureTriplet = createPbrTimberTextureSet('cabin_cedar');
+  const boardwalkPbr: PbrTextureTriplet = createPbrTimberTextureSet('boardwalk_deck');
   disposableTextures.push(
     oakPbr.map,
     oakPbr.bumpMap,
@@ -1471,18 +1664,26 @@ export function buildCoastalBeachClub3D(
     cedarPbr.map,
     cedarPbr.bumpMap,
     cedarPbr.roughnessMap,
+    boardwalkPbr.map,
+    boardwalkPbr.bumpMap,
+    boardwalkPbr.roughnessMap,
   );
   const pbrWoodCache = new Map<string, THREE.MeshStandardMaterial>();
   const getWoodMat = (
-    variant: 'oak' | 'cedar',
+    variant: 'oak' | 'cedar' | 'boardwalk_deck',
     colorHex = '#ffffff',
     roughness = 0.8,
   ): THREE.MeshStandardMaterial => {
     const mat = getOrCreatePbrWoodMaterial(pbrWoodCache, {
       colorHex,
-      textures: variant === 'oak' ? oakPbr : cedarPbr,
+      textures:
+        variant === 'boardwalk_deck'
+          ? boardwalkPbr
+          : variant === 'oak'
+            ? oakPbr
+            : cedarPbr,
       roughness,
-      bumpScale: 0.028,
+      bumpScale: variant === 'boardwalk_deck' ? 0.032 : 0.028,
       metalness: 0.02,
     });
     if (!disposableMaterials.includes(mat)) {
@@ -1862,11 +2063,9 @@ export function buildCoastalBeachClub3D(
   buildSolidTerraceTierSlab(117.8, 120.8, -11.2, 4.2, -0.96, -2.15);
   // South Inner Lounge Terrace (-0.56m) -> stair_mid_ocean_s [105.2..106.4] -> 2.0m Dry Poolside Promenade (-1.00m) + recessed stair_beach_s [117.8..120.8]
   buildSolidTerraceTierSlab(96.4, 105.2, 7.4, 45.02, -0.56, -2.15);
-  buildSolidTerraceTierSlab(105.2, 106.4, 44.8, 45.02, -1.0, -2.15);
   buildSolidTerraceTierSlab(106.4, 108.4, 7.4, 42.6, -1.0, -2.15); // Poolside promenade west of southSeaPool (clear of stair_mid_ocean_s)
   buildSolidTerraceTierSlab(108.4, 120.8, 7.4, 8.2, -1.0, -2.15); // North rim of southSeaPool
-  buildSolidTerraceTierSlab(106.4, 117.8, 42.6, 45.02, -1.0, -2.15); // South-end perimeter terrace west of recessed stair_beach_s
-  buildSolidTerraceTierSlab(117.8, 120.8, 44.8, 45.02, -1.0, -2.15); // South cheek beside stair_beach_s against boundary wall
+  buildSolidTerraceTierSlab(106.4, 117.8, 42.6, 45.02, -1.0, -2.15); // South-end perimeter terrace west of recessed stair_beach_s (zero protruding cheek beside stair_beach_s!)
 
   // ============================================================================
   // 2B. TALL, THICK WHITE CALACATTA MARBLE DIVIDING WALL BETWEEN KAI'S BEACH & BEACH CLUB
@@ -2032,14 +2231,25 @@ export function buildCoastalBeachClub3D(
   for (const sf of mp.stairFlights) {
     const nSteps = Math.max(1, sf.steps);
     const isRecessedSingleStep = nSteps === 1;
+    const isBeachMarbleStair = sf.id.startsWith('stair_beach_');
+    const isKaiBoardwalkTimberStair = sf.id === 'stair_prom_kai_boardwalk';
+    const stairTex = isBeachMarbleStair ? calacattaTex : limestoneTex;
     const inset0 = 0.004;
     const effMinX = sf.axis === 'x' ? sf.minX + inset0 : sf.minX;
     const effMinZ = sf.axis === 'z' ? sf.minZ + inset0 : sf.minZ;
+    // Extend south boundary stairs visually flush against the South Calacatta Marble Wall (z = 45.02)
+    // and butt stair_prom_kai_boardwalk flush against Kai's Boardwalk deck north face (z = 46.00)
+    const effMaxZ = isKaiBoardwalkTimberStair
+      ? 46.0
+      : Math.abs(sf.maxZ - 44.8) < 0.05
+        ? 45.02
+        : sf.maxZ;
     const w = sf.maxX - effMinX;
-    const d = sf.maxZ - effMinZ;
+    const d = effMaxZ - effMinZ;
     const cx = (effMinX + sf.maxX) * 0.5;
-    const cz = (effMinZ + sf.maxZ) * 0.5;
+    const cz = (effMinZ + effMaxZ) * 0.5;
     const minElev = -2.14;
+    const treadSpanZ = d - 0.008;
 
     if (isRecessedSingleStep) {
       // Flush threshold footing joining promenade (+0.02m) seamlessly into the recessed 1-step alcove
@@ -2065,25 +2275,43 @@ export function buildCoastalBeachClub3D(
       if (sf.axis === 'x') {
         const stepW = w / nSteps;
         const sx = effMinX + (s + 0.5) * stepW;
+        const treadColor = isBeachMarbleStair
+          ? s % 2 === 0
+            ? '#ffffff'
+            : '#f3efe8'
+          : s % 2 === 0
+            ? '#efe7da'
+            : '#e5dac7';
         addWorldPart(
           staticClubGroup,
-          applyBoxMetricUvs(new THREE.BoxGeometry(stepW - 0.004, treadH, d - 0.01), 2.0, 2.0),
-          s % 2 === 0 ? '#efe7da' : '#e5dac7',
+          applyBoxMetricUvs(new THREE.BoxGeometry(stepW - 0.004, treadH, treadSpanZ), 2.0, 2.0),
+          treadColor,
           [sx, stepCenterY, cz],
           [0, 0, 0],
-          { tex: limestoneTex, strokeW: 0.01, castShadow: true, receiveShadow: true },
+          { tex: stairTex, strokeW: isBeachMarbleStair ? undefined : 0.01, castShadow: true, receiveShadow: true },
         );
       } else {
         const stepD = d / nSteps;
         const sz = effMinZ + (s + 0.5) * stepD;
-        addWorldPart(
-          staticClubGroup,
-          applyBoxMetricUvs(new THREE.BoxGeometry(w - 0.01, treadH, stepD - 0.004), 2.0, 2.0),
-          s % 2 === 0 ? '#efe7da' : '#e5dac7',
-          [cx, stepCenterY, sz],
-          [0, 0, 0],
-          { tex: limestoneTex, strokeW: 0.01, castShadow: true, receiveShadow: true },
-        );
+        if (isKaiBoardwalkTimberStair) {
+          addCustomMatPart(
+            staticClubGroup,
+            applyBoxMetricUvs(new THREE.BoxGeometry(w - 0.01, treadH, stepD - 0.004), 3.2, 3.2),
+            getWoodMat('boardwalk_deck', '#fff6ea', 0.88),
+            [cx, stepCenterY, sz],
+            [0, 0, 0],
+            { castShadow: true, receiveShadow: true },
+          );
+        } else {
+          addWorldPart(
+            staticClubGroup,
+            applyBoxMetricUvs(new THREE.BoxGeometry(w - 0.01, treadH, stepD - 0.004), 2.0, 2.0),
+            s % 2 === 0 ? '#efe7da' : '#e5dac7',
+            [cx, stepCenterY, sz],
+            [0, 0, 0],
+            { tex: limestoneTex, strokeW: 0.01, castShadow: true, receiveShadow: true },
+          );
+        }
       }
     }
   }
@@ -2231,6 +2459,11 @@ export function buildCoastalBeachClub3D(
       eastWeirBaseY?: number; // Lowered terrace / beach sand base elevation below the East infinity weir
       southInfinityWeir?: boolean; // Knife-edge overflow waterfall along South cascade step!
       copingMarginY?: number;
+      useCalacattaCoping?: boolean; // Crisp White Calacatta Marble coping border instead of beige limestone
+      skipEastWall?: boolean; // Defer East wall to an explicit solid Calacatta marble ledge
+      skipWalls?: boolean; // Defer all 4 perimeter walls to an explicit non-overlapping Calacatta frame
+      northCopingWidthM?: number;
+      trimSouthCopingEastM?: number; // Trim South coping wall by N meters on the East side so it never overhangs adjacent recessed stairs!
     },
   ) => {
     const isOriented = options?.isOriented ?? false;
@@ -2248,6 +2481,9 @@ export function buildCoastalBeachClub3D(
       : (rect as BeachClubRect).maxZ - (rect as BeachClubRect).minZ;
     const rotY = isOriented ? (rect as BeachClubOrientedRect).rotY : 0;
     const copingTopY = waterY + (options?.copingMarginY ?? 0.03);
+    const copingColor = options?.useCalacattaCoping ? '#ffffff' : '#ebe3d5';
+    const copingTex = options?.useCalacattaCoping ? calacattaTex : limestoneTex;
+    const copingStrokeW = options?.useCalacattaCoping ? undefined : undefined;
 
     const grp = new THREE.Group();
     grp.position.set(cx, 0, cz);
@@ -2268,22 +2504,31 @@ export function buildCoastalBeachClub3D(
     const wallCy = floorY + wallH * 0.5 - 0.18;
     const ledY = waterY - 0.08;
     const copingW = 0.24;
+    const eastSpanW = options?.skipEastWall ? 0 : copingW;
+    const nsSpanW = w + copingW + eastSpanW;
+    const nsCx = (eastSpanW - copingW) * 0.5;
 
     // North & South edges (South becomes sleek dark-slate infinity waterfall lip if southInfinityWeir)
     for (const sgn of [-1, 1]) {
       const isSouthWeir = sgn === 1 && options?.southInfinityWeir;
-      addWorldPart(
-        grp,
-        applyBoxMetricUvs(
-          new THREE.BoxGeometry(w + copingW * 2, isSouthWeir ? wallH - 0.02 : wallH, isSouthWeir ? 0.14 : copingW),
-          2.0,
-          1.4,
-        ),
-        isSouthWeir ? '#244652' : '#ebe3d5',
-        [0, wallCy, sgn * (d * 0.5 + (isSouthWeir ? 0.05 : copingW * 0.5))],
-        [0, 0, 0],
-        { tex: isSouthWeir ? volcanicSlateTex : limestoneTex },
-      );
+      const edgeW = sgn === -1 && options?.northCopingWidthM ? options.northCopingWidthM : copingW;
+      const trimEast = sgn === 1 && options?.trimSouthCopingEastM ? options.trimSouthCopingEastM : 0;
+      const edgeSpanW = Math.max(0.2, nsSpanW - trimEast);
+      const edgeCx = nsCx - trimEast * 0.5;
+      if (!options?.skipWalls) {
+        addWorldPart(
+          grp,
+          applyBoxMetricUvs(
+            new THREE.BoxGeometry(edgeSpanW, isSouthWeir ? wallH - 0.02 : wallH, isSouthWeir ? 0.14 : edgeW),
+            2.0,
+            1.4,
+          ),
+          isSouthWeir ? '#244652' : copingColor,
+          [edgeCx, wallCy, sgn * (d * 0.5 + (isSouthWeir ? 0.05 : edgeW * 0.5))],
+          [0, 0, 0],
+          { tex: isSouthWeir ? volcanicSlateTex : copingTex, strokeW: isSouthWeir ? undefined : copingStrokeW },
+        );
+      }
       addCustomMatPart(
         grp,
         new THREE.BoxGeometry(w - 0.1, 0.05, 0.05),
@@ -2292,24 +2537,26 @@ export function buildCoastalBeachClub3D(
       );
     }
 
-    // West & East edges (East becomes razor-sharp knife-edge oceanfront infinity overflow weir!)
+    // West & East edges (East becomes razor-sharp knife-edge oceanfront infinity overflow weir, or deferred to Calacatta border)
     for (const sgn of [-1, 1]) {
       const isEastWeir = sgn === 1 && options?.eastInfinityWeir;
       const eastBaseY = options?.eastWeirBaseY ?? -2.05;
       const weirDropH = isEastWeir ? Math.max(wallH, waterY - eastBaseY) : wallH;
       const weirCy = isEastWeir ? waterY - weirDropH * 0.5 - 0.01 : wallCy;
-      addWorldPart(
-        grp,
-        applyBoxMetricUvs(
-          new THREE.BoxGeometry(isEastWeir ? 0.16 : copingW, weirDropH, d),
-          2.0,
-          1.4,
-        ),
-        isEastWeir ? '#1e3f4a' : '#ebe3d5',
-        [sgn * (w * 0.5 + (isEastWeir ? 0.06 : copingW * 0.5)), weirCy, 0],
-        [0, 0, 0],
-        { tex: isEastWeir ? volcanicSlateTex : limestoneTex },
-      );
+      if (!options?.skipWalls && !(sgn === 1 && options?.skipEastWall)) {
+        addWorldPart(
+          grp,
+          applyBoxMetricUvs(
+            new THREE.BoxGeometry(isEastWeir ? 0.16 : copingW, weirDropH, d),
+            2.0,
+            1.4,
+          ),
+          isEastWeir ? '#1e3f4a' : copingColor,
+          [sgn * (w * 0.5 + (isEastWeir ? 0.06 : copingW * 0.5)), weirCy, 0],
+          [0, 0, 0],
+          { tex: isEastWeir ? volcanicSlateTex : copingTex, strokeW: isEastWeir ? undefined : copingStrokeW },
+        );
+      }
       addCustomMatPart(
         grp,
         new THREE.BoxGeometry(0.05, 0.05, d - 0.1),
@@ -2404,19 +2651,42 @@ export function buildCoastalBeachClub3D(
   for (const seaChan of mp.pools.lapChannels.slice(1)) {
     buildSubBasinRetainingPodium(seaChan.minX, seaChan.maxX, seaChan.minZ, seaChan.maxZ, -1.42, -2.15);
     buildInfinityPoolBasin(seaChan, -0.98, -1.36, {
-      eastInfinityWeir: true,
-      eastWeirBaseY: -2.04,
-      copingMarginY: 0.04,
+      skipWalls: true,
     });
+    // Crisp 4-sided non-overlapping Honed White Calacatta Marble coping perimeter (`topY = -0.92m`, grounded to `-2.15m`)
+    const calBorderTopY = -0.92;
+    const calBorderBaseY = -2.15;
+    const calBorderH = calBorderTopY - calBorderBaseY;
+    const calBorderCy = calBorderBaseY + calBorderH * 0.5;
+    const calMinZ = -45.595;
+    const calMaxZ = seaChan.maxZ + 0.24;
+    const addCalacattaRim = (x0: number, x1: number, z0: number, z1: number) => {
+      addWorldPart(
+        staticClubGroup,
+        applyBoxMetricUvs(new THREE.BoxGeometry(x1 - x0, calBorderH, z1 - z0), 2.2, 2.2),
+        '#ffffff',
+        [(x0 + x1) * 0.5, calBorderCy, (z0 + z1) * 0.5],
+        [0, 0, 0],
+        { tex: calacattaTex, castShadow: true, receiveShadow: true },
+      );
+    };
+    // West coping rim (tucked cleanly under sunbedPeninsula east edge without Z-fighting)
+    addCalacattaRim(112.18, seaChan.minX, calMinZ, calMaxZ);
+    // East marble promenade border ledge (`x = 120.40 .. 121.30`)
+    addCalacattaRim(seaChan.maxX, 121.3, calMinZ, calMaxZ);
+    // North marble border (`z = -45.595 .. -45.15`, flush in front of bridge & stair_beach_jetty)
+    addCalacattaRim(seaChan.minX + 0.002, seaChan.maxX - 0.002, calMinZ, seaChan.minZ);
+    // South marble border (`z = -17.60 .. -17.36`)
+    addCalacattaRim(seaChan.minX + 0.002, seaChan.maxX - 0.002, seaChan.maxZ, calMaxZ);
   }
 
-  // C. Raised Coastal-Oak Timber Sunbed Peninsula (`x in [105.0..112.2], z in [-75.0..-17.4], top = -0.54m`)
-  //    & Full-Width Cross-Water Timber Jetty Bridge (`z in [-49.4..-45.6], top = -0.48m`)
+  // C. Raised Coastal-Oak Timber Sunbed Peninsula (`x in [105.0..112.2], z in [-45.6..-17.4], top = -0.56m`)
+  //    & Cross-Water Timber Jetty Bridge (`x in [99.6..117.0], z in [-49.4..-45.6], top = -0.56m` -> stair_beach_jetty)
   const pen = mp.sunbedPeninsula;
   const penW = pen.maxX - pen.minX;
-  const penD = pen.maxZ - pen.minZ;
+  const penD = pen.maxZ - (pen.minZ + 0.002);
   const penCx = (pen.minX + pen.maxX) * 0.5;
-  const penCz = (pen.minZ + pen.maxZ) * 0.5;
+  const penCz = (pen.minZ + 0.002 + pen.maxZ) * 0.5;
   addCustomMatPart(
     staticClubGroup,
     applyBoxMetricUvs(new THREE.BoxGeometry(penW, 0.22, penD), 2.6, 2.6),
@@ -2425,33 +2695,31 @@ export function buildCoastalBeachClub3D(
     [0, 0, 0],
     { castShadow: false, receiveShadow: true },
   );
-  // Solid masonry foundation skirt beneath Timber Sunbed Peninsula so it anchors into the -1.36m pool bed!
-  buildSubBasinRetainingPodium(pen.minX + 0.04, pen.maxX - 0.04, pen.minZ + 0.04, pen.maxZ - 0.04, pen.elevY - 0.22, -1.55);
+  // Solid masonry foundation skirt beneath Timber Sunbed Peninsula anchored down to -2.15m
+  buildSubBasinRetainingPodium(pen.minX + 0.02, pen.maxX - 0.02, pen.minZ + 0.02, pen.maxZ - 0.02, pen.elevY - 0.22, -2.15);
 
   const jetty = mp.northJettyBridge;
+  const jettyVisMaxZ = jetty.maxZ - 0.003;
   addCustomMatPart(
     staticClubGroup,
-    applyBoxMetricUvs(new THREE.BoxGeometry(jetty.maxX - jetty.minX, 0.18, jetty.maxZ - jetty.minZ), 2.2, 2.2),
+    applyBoxMetricUvs(new THREE.BoxGeometry(jetty.maxX - jetty.minX, 0.18, jettyVisMaxZ - jetty.minZ), 2.2, 2.2),
     getWoodMat('cedar', '#bc8d5f', 0.78),
-    [(jetty.minX + jetty.maxX) * 0.5, jetty.elevY - 0.09, (jetty.minZ + jetty.maxZ) * 0.5],
+    [(jetty.minX + jetty.maxX) * 0.5, jetty.elevY - 0.09, (jetty.minZ + jettyVisMaxZ) * 0.5],
     [0, 0, 0],
     { castShadow: true, receiveShadow: true },
   );
-  // Cedar timber support pilings anchoring North Jetty Bridge cleanly into the lagoon floor (-1.48m)
-  const jettyPilingTopY = jetty.elevY - 0.18;
-  const jettyPilingH = jettyPilingTopY - -1.48;
-  for (const jpx of [102.6, 114.6, 118.8]) {
-    for (const jpz of [jetty.minZ + 0.32, jetty.maxZ - 0.32]) {
-      addCustomMatPart(
-        staticClubGroup,
-        new THREE.CylinderGeometry(0.11, 0.12, jettyPilingH, 8),
-        getWoodMat('cedar', '#996c44', 0.82),
-        [jpx, -1.48 + jettyPilingH * 0.5, jpz],
-        [0, 0, 0],
-        { castShadow: true, receiveShadow: true },
-      );
-    }
-  }
+  // Full-width solid Honed White Calacatta Marble foundation bulkhead underneath North Jetty Bridge (eliminates hollow dark gap!)
+  const jettyBulkBaseY = -2.15;
+  const jettyBulkTopY = jetty.elevY - 0.18;
+  const jettyBulkH = jettyBulkTopY - jettyBulkBaseY;
+  addWorldPart(
+    staticClubGroup,
+    applyBoxMetricUvs(new THREE.BoxGeometry(jetty.maxX - jetty.minX - 0.02, jettyBulkH, jettyVisMaxZ - jetty.minZ - 0.02), 2.2, 2.2),
+    '#ffffff',
+    [(jetty.minX + jetty.maxX) * 0.5, jettyBulkBaseY + jettyBulkH * 0.5, (jetty.minZ + jettyVisMaxZ) * 0.5],
+    [0, 0, 0],
+    { tex: calacattaTex, castShadow: true, receiveShadow: true },
+  );
 
   // D. Straight Aligned South Beachfront Infinity Lagoon (`-1.02m` water -> `-2.00m` beach sand, rotY = 0!)
   const southPool = mp.pools.southSeaPool;
@@ -2463,12 +2731,23 @@ export function buildCoastalBeachClub3D(
     -1.46,
     -2.15,
   );
+  // Trim south coping wall east of x = 117.8 (2.84m) so it never cantilevers out along the north side of stair_beach_s!
   buildInfinityPoolBasin(southPool, southPool.waterY ?? -1.02, -1.4, {
     isOriented: true,
     eastInfinityWeir: true,
     eastWeirBaseY: -2.04,
     copingMarginY: 0.045,
+    trimSouthCopingEastM: 2.84,
   });
+  // Flush internal White Calacatta Marble south retaining wall inside z <= 42.60 along x = 117.8..120.4 (zero protrusion into stair_beach_s!)
+  addWorldPart(
+    staticClubGroup,
+    applyBoxMetricUvs(new THREE.BoxGeometry(2.6, -0.98 - -2.15, 0.18), 2.0, 1.8),
+    '#ffffff',
+    [119.1, (-0.98 + -2.15) * 0.5, 42.51],
+    [0, 0, 0],
+    { tex: calacattaTex, castShadow: true, receiveShadow: true },
+  );
 
   // ============================================================================
   // 5. ELEVATED TIMBER CROSSING BRIDGE + GLASS SKYLIGHT DANCE FLOOR
@@ -3163,59 +3442,52 @@ export function buildCoastalBeachClub3D(
 
   const barBaseY = bar.padElevY;
 
-  // Curved Horseshoe Fluted White Stone Bar Counter + Overhanging Calacatta Marble Slab (top at +1.82m)
-  const uCurveSegments = 15;
+  // Smooth Round Curved Fluted White Stone Bar Counter + Overhanging Calacatta Marble Slab (top at +1.82m)
+  // North (+lx) wing is cut open cleanly at bar.uArcStartRad so Mira & avatars can walk behind the bar counter.
   const uRadius = bar.uRadiusM;
   const uCenterZ = bar.uCenterZM;
-  for (let i = 0; i < uCurveSegments; i++) {
-    const a0 = -Math.PI * 0.06 + (i / uCurveSegments) * (Math.PI * 1.12);
-    const a1 = -Math.PI * 0.06 + ((i + 1) / uCurveSegments) * (Math.PI * 1.12);
-    const aMid = (a0 + a1) * 0.5;
-    const segLen = uRadius * (a1 - a0) + 0.1;
-    const sx = Math.cos(aMid) * uRadius;
-    const sz = Math.sin(aMid) * uRadius + uCenterZ;
+  const barArcStart = bar.uArcStartRad;
+  const barArcEnd = bar.uArcEndRad;
+  const barArcSpan = barArcEnd - barArcStart;
 
-    // Fluted white stone body with vertical brass inlay texture
-    addWorldPart(
-      barGrp,
-      applyBoxMetricUvs(new THREE.BoxGeometry(segLen, 1.68, 0.72), 0.78, 1.68),
-      '#ffffff',
-      [sx, barBaseY + 0.84, sz],
-      [0, -aMid + Math.PI / 2, 0],
-      { tex: flutedStoneTex, strokeW: 0.012, castShadow: true },
-    );
-    // Overhanging Calacatta marble countertop slab
-    addWorldPart(
-      barGrp,
-      applyBoxMetricUvs(new THREE.BoxGeometry(segLen + 0.14, 0.14, 1.12), 1.8, 1.8),
-      '#ffffff',
-      [sx, barBaseY + 1.75, sz],
-      [0, -aMid + Math.PI / 2, 0],
-      { tex: calacattaTex, strokeW: 0.012, castShadow: true },
-    );
-  }
+  addWorldPart(
+    barGrp,
+    buildCurvedBarArcGeo(uRadius - 0.36, uRadius + 0.36, 1.68, barArcStart, barArcEnd, 36, 0.78, 1.68),
+    '#ffffff',
+    [0, barBaseY + 0.84, uCenterZ],
+    [0, 0, 0],
+    { tex: flutedStoneTex, strokeW: 0.012, castShadow: true },
+  );
+  addWorldPart(
+    barGrp,
+    buildCurvedBarArcGeo(uRadius - 0.56, uRadius + 0.56, 0.14, barArcStart, barArcEnd, 36, 1.8, 1.8),
+    '#ffffff',
+    [0, barBaseY + 1.75, uCenterZ],
+    [0, 0, 0],
+    { tex: calacattaTex, strokeW: 0.012, castShadow: true },
+  );
 
   // Concealed warm amber LED strips (under marble overhang + toe-kick) & brushed-brass wrap-around footrest
   addCustomMatPart(
     barGrp,
-    new THREE.TorusGeometry(uRadius + 0.42, 0.038, 8, 36, Math.PI * 1.12),
+    new THREE.TorusGeometry(uRadius + 0.42, 0.038, 8, 36, barArcSpan),
     warmAmberGlowMat,
     [0, barBaseY + 1.66, uCenterZ],
-    [Math.PI / 2, 0, -Math.PI * 0.06],
+    [Math.PI / 2, 0, barArcStart],
   );
   addCustomMatPart(
     barGrp,
-    new THREE.TorusGeometry(uRadius + 0.38, 0.036, 8, 36, Math.PI * 1.12),
+    new THREE.TorusGeometry(uRadius + 0.38, 0.036, 8, 36, barArcSpan),
     warmAmberGlowMat,
     [0, barBaseY + 0.09, uCenterZ],
-    [Math.PI / 2, 0, -Math.PI * 0.06],
+    [Math.PI / 2, 0, barArcStart],
   );
   addCustomMatPart(
     barGrp,
-    new THREE.TorusGeometry(uRadius + 0.58, 0.036, 8, 36, Math.PI * 1.12),
+    new THREE.TorusGeometry(uRadius + 0.58, 0.036, 8, 36, barArcSpan),
     brushedBrassMat,
     [0, barBaseY + 0.3, uCenterZ],
-    [Math.PI / 2, 0, -Math.PI * 0.06],
+    [Math.PI / 2, 0, barArcStart],
   );
 
   // Tall Calacatta Marble Back Wall (+4.85m) with Brushed Brass Perimeter Frame
@@ -3232,25 +3504,19 @@ export function buildCoastalBeachClub3D(
     addCustomMatPart(barGrp, new THREE.BoxGeometry(0.09, 4.88, 0.5), brushedBrassMat, [trimX, barBaseY + 2.44, -2.78]);
   }
 
-  // Stainless-Steel Bartender Back Counter, Center Prep Island & Sleek POS Terminal
+  // Stainless-Steel Bartender Back Counter (center floor left completely open!) & Sleek POS Terminal
   addCustomMatPart(
     barGrp,
     new THREE.BoxGeometry(6.45, 1.44, 0.96),
     stainlessSteelMat,
     [0, barBaseY + 0.72, -2.02],
   );
-  addCustomMatPart(
-    barGrp,
-    new THREE.BoxGeometry(2.35, 1.38, 1.12),
-    stainlessSteelMat,
-    [0, barBaseY + 0.69, 0.28],
-  );
-  // POS terminal on the right-hand marble counter
+  // POS terminal resting squarely on the preserved right-hand Calacatta marble counter
   addCustomMatPart(
     barGrp,
     new THREE.BoxGeometry(0.48, 0.36, 0.07),
     stainlessSteelMat,
-    [2.18, barBaseY + 2.0, 1.65],
+    [2.48, barBaseY + 2.0, 1.92],
     [-0.28, -0.35, 0],
   );
 
@@ -3278,13 +3544,15 @@ export function buildCoastalBeachClub3D(
   canopyGroup.rotation.x = THREE.MathUtils.degToRad(-6.0);
   barGrp.add(canopyGroup);
 
-  // 2 Tall Brushed-Brass Structural Support Columns with base & top collars
-  for (const colX of [-3.12, 3.12]) {
+  // 2 Tall Brushed-Brass Structural Support Columns shifted cleanly beside the back counter and aligned directly under rib ±3 (-1.68m)
+  const barColXOffset = (3 / 4.2) * (9.75 * 0.5); // +/-3.482m, dead-center beneath longitudinal rib ±3
+  const barColZ = -1.68;
+  for (const colX of [-barColXOffset, barColXOffset]) {
     addCustomMatPart(
       barGrp,
-      new THREE.CylinderGeometry(0.115, 0.13, 5.05, 14),
+      new THREE.CylinderGeometry(0.115, 0.13, 5.14, 14),
       brushedBrassMat,
-      [colX, barBaseY + 2.525, -1.04],
+      [colX, barBaseY + 2.57, barColZ],
       [0, 0, 0],
       { castShadow: true, receiveShadow: true },
     );
@@ -3292,7 +3560,13 @@ export function buildCoastalBeachClub3D(
       barGrp,
       new THREE.CylinderGeometry(0.19, 0.22, 0.16, 14),
       brushedBrassMat,
-      [colX, barBaseY + 0.08, -1.04],
+      [colX, barBaseY + 0.08, barColZ],
+    );
+    addCustomMatPart(
+      barGrp,
+      new THREE.CylinderGeometry(0.17, 0.125, 0.12, 14),
+      brushedBrassMat,
+      [colX, barBaseY + 5.05, barColZ],
     );
   }
 
@@ -3371,10 +3645,11 @@ export function buildCoastalBeachClub3D(
     { castShadow: true, receiveShadow: true },
   );
 
-  // 8 Avatar-Proportioned Luxury Brass & Tan-Leather Barstools (1:1 synced with BEACH_CLUB_COCKTAIL_BAR_SEAT_SPOTS)
+  // 7 Avatar-Proportioned Luxury Brass & Tan-Leather Barstools (1:1 synced with BEACH_CLUB_COCKTAIL_BAR_SEAT_SPOTS; 1 removed in cut wing, pulled back for leg clearance)
   const stoolCount = bar.stoolCount;
   for (let s = 0; s < stoolCount; s++) {
-    const a = 0.14 + (s / (stoolCount - 1)) * (Math.PI - 0.28);
+    const t = stoolCount > 1 ? s / (stoolCount - 1) : 0.5;
+    const a = bar.stoolArcStartRad + t * (bar.stoolArcEndRad - bar.stoolArcStartRad);
     const r = bar.stoolRadiusM;
     const sx = Math.cos(a) * r;
     const sz = Math.sin(a) * r + uCenterZ;
@@ -3449,11 +3724,11 @@ export function buildCoastalBeachClub3D(
   const brassSideTableMatrices: THREE.Matrix4[] = [];
   const cabLampMatrices: THREE.Matrix4[] = [];
 
-  // Avatar-proportioned VIP Cabana Suite height (4.15m pergola clearance for 3.31m avatar!)
-  const cabPergolaH = 4.15;
+  // Avatar-proportioned enlarged VIP Cabana Suite height (4.95m pergola clearance for 3.31m avatar!)
+  const cabPergolaH = 4.95;
   for (const cab of mp.cabanas) {
     const yBase = cab.plinthTopY;
-    // Honed Calacatta Marble Plinth (`0.64m -> 0.76m`)
+    // Enlarged Honed Calacatta Marble Plinth (4.30m x 4.10m, top = -0.40m)
     dummy.position.set(cab.cx, yBase - 0.12, cab.cz);
     dummy.rotation.set(0, 0, 0);
     dummy.scale.set(1, 1, 1);
@@ -3461,10 +3736,10 @@ export function buildCoastalBeachClub3D(
     plinthMatrices.push(dummy.matrix.clone());
 
     for (const [px, pz] of [
-      [-1.46, -1.46],
-      [-1.46, 1.46],
-      [1.46, -1.46],
-      [1.46, 1.46],
+      [-2.0, -1.9],
+      [-2.0, 1.9],
+      [2.0, -1.9],
+      [2.0, 1.9],
     ] as const) {
       dummy.position.set(cab.cx + px, yBase + cabPergolaH * 0.5, cab.cz + pz);
       dummy.rotation.set(0, 0, 0);
@@ -3472,18 +3747,18 @@ export function buildCoastalBeachClub3D(
       dummy.updateMatrix();
       steelPostMatrices.push(dummy.matrix.clone());
     }
-    for (let lv = 0; lv < 10; lv++) {
-      dummy.position.set(cab.cx, yBase + cabPergolaH + 0.02, cab.cz - 1.25 + lv * 0.275);
+    for (let lv = 0; lv < 12; lv++) {
+      dummy.position.set(cab.cx, yBase + cabPergolaH + 0.02, cab.cz - 1.65 + lv * 0.3);
       dummy.rotation.set(0.35, 0, 0);
       dummy.scale.set(1, 1, 1);
       dummy.updateMatrix();
       louverMatrices.push(dummy.matrix.clone());
     }
     for (const [cxOff, czOff] of [
-      [-1.36, -1.38],
-      [-1.36, 1.38],
-      [1.36, -1.38],
-      [1.36, 1.38],
+      [-1.88, -1.78],
+      [-1.88, 1.78],
+      [1.88, -1.78],
+      [1.88, 1.78],
     ] as const) {
       dummy.position.set(cab.cx + cxOff, yBase + cabPergolaH * 0.49, cab.cz + czOff);
       dummy.rotation.set(0, 0, 0);
@@ -3491,36 +3766,36 @@ export function buildCoastalBeachClub3D(
       dummy.updateMatrix();
       curtainMatrices.push(dummy.matrix.clone());
     }
-    // King-size plush double daybed + twin backrest pillows
-    dummy.position.set(cab.cx - 0.38, yBase + 0.21, cab.cz);
+    // Enlarged king-size plush double daybed (2.60m x 2.75m) + twin backrest pillows
+    dummy.position.set(cab.cx - 0.48, yBase + 0.28, cab.cz);
     dummy.rotation.set(0, 0, 0);
     dummy.scale.set(1, 1, 1);
     dummy.updateMatrix();
     daybedBaseMatrices.push(dummy.matrix.clone());
 
-    dummy.position.set(cab.cx - 0.34, yBase + 0.52, cab.cz);
+    dummy.position.set(cab.cx - 0.44, yBase + 0.7, cab.cz);
     dummy.rotation.set(0, 0, 0);
     dummy.scale.set(1, 1, 1);
     dummy.updateMatrix();
     daybedMattressMatrices.push(dummy.matrix.clone());
 
-    for (const pzOff of [-0.46, 0.46]) {
-      dummy.position.set(cab.cx - 0.96, yBase + 0.8, cab.cz + pzOff);
+    for (const pzOff of [-0.62, 0.62]) {
+      dummy.position.set(cab.cx - 1.32, yBase + 1.06, cab.cz + pzOff);
       dummy.rotation.set(0, 0, -0.25);
       dummy.scale.set(1, 1, 1);
       dummy.updateMatrix();
       daybedPillowMatrices.push(dummy.matrix.clone());
     }
 
-    // Geometric brushed-brass side tables + warm amber lanterns
-    for (const tz of [-1.08, 1.08]) {
-      dummy.position.set(cab.cx - 0.85, yBase + 0.31, cab.cz + tz);
+    // Geometric brushed-brass side tables + warm amber lanterns (clear of 2.75m daybed & corner posts)
+    for (const tz of [-1.71, 1.71]) {
+      dummy.position.set(cab.cx - 1.12, yBase + 0.39, cab.cz + tz);
       dummy.rotation.set(0, 0, 0);
       dummy.scale.set(1, 1, 1);
       dummy.updateMatrix();
       brassSideTableMatrices.push(dummy.matrix.clone());
 
-      dummy.position.set(cab.cx - 0.85, yBase + 0.76, cab.cz + tz);
+      dummy.position.set(cab.cx - 1.12, yBase + 0.96, cab.cz + tz);
       dummy.rotation.set(0, 0, 0);
       dummy.scale.set(1, 1, 1);
       dummy.updateMatrix();
@@ -3529,24 +3804,24 @@ export function buildCoastalBeachClub3D(
   }
 
   let instancedBatchCount = 0;
-  buildInstancedBatch(applyBoxMetricUvs(new THREE.BoxGeometry(3.1, 0.24, 3.2), 2.0, 2.0), calacattaMat, plinthMatrices, true);
-  buildInstancedBatch(new THREE.BoxGeometry(0.14, cabPergolaH, 0.14), blackSteelMat, steelPostMatrices, true);
-  buildInstancedBatch(new THREE.BoxGeometry(2.96, 0.06, 0.2), blackSteelMat, louverMatrices, true);
-  buildInstancedBatch(new THREE.CylinderGeometry(0.18, 0.28, cabPergolaH - 0.14, 8), shearCurtainMat, curtainMatrices, false);
-  buildInstancedBatch(new RoundedBoxGeometry(1.78, 0.42, 2.02, 2, 0.04), calacattaMat, daybedBaseMatrices, true);
-  buildInstancedBatch(new RoundedBoxGeometry(1.72, 0.28, 1.94, 2, 0.06), ivoryFabricMat, daybedMattressMatrices, false);
-  buildInstancedBatch(new RoundedBoxGeometry(0.32, 0.44, 0.76, 2, 0.06), whiteFrameMat, daybedPillowMatrices, false);
-  buildInstancedBatch(new THREE.BoxGeometry(0.46, 0.62, 0.46), brushedBrassMat, brassSideTableMatrices, false);
-  buildInstancedBatch(new THREE.CylinderGeometry(0.1, 0.12, 0.28, 8), warmAmberGlowMat, cabLampMatrices, false, false);
+  buildInstancedBatch(applyBoxMetricUvs(new THREE.BoxGeometry(4.3, 0.24, 4.1), 2.0, 2.0), calacattaMat, plinthMatrices, true);
+  buildInstancedBatch(new THREE.BoxGeometry(0.18, cabPergolaH, 0.18), blackSteelMat, steelPostMatrices, true);
+  buildInstancedBatch(new THREE.BoxGeometry(3.96, 0.07, 0.22), blackSteelMat, louverMatrices, true);
+  buildInstancedBatch(new THREE.CylinderGeometry(0.24, 0.36, cabPergolaH - 0.16, 8), shearCurtainMat, curtainMatrices, false);
+  buildInstancedBatch(new RoundedBoxGeometry(2.6, 0.56, 2.75, 2, 0.05), calacattaMat, daybedBaseMatrices, true);
+  buildInstancedBatch(new RoundedBoxGeometry(2.52, 0.36, 2.64, 2, 0.07), ivoryFabricMat, daybedMattressMatrices, false);
+  buildInstancedBatch(new RoundedBoxGeometry(0.44, 0.6, 1.04, 2, 0.07), whiteFrameMat, daybedPillowMatrices, false);
+  buildInstancedBatch(new THREE.BoxGeometry(0.6, 0.78, 0.6), brushedBrassMat, brassSideTableMatrices, false);
+  buildInstancedBatch(new THREE.CylinderGeometry(0.13, 0.16, 0.36, 8), warmAmberGlowMat, cabLampMatrices, false, false);
   instancedBatchCount += 9;
 
-  // Matte-black steel post-and-beam pergola headers with subtle architectural beam overhangs (matches 4-view model sheet!)
+  // Matte-black steel post-and-beam pergola headers with subtle architectural beam overhangs
   for (const cab of mp.cabanas) {
     const headerY = cab.plinthTopY + cabPergolaH + 0.02;
-    addCustomMatPart(staticClubGroup, new THREE.BoxGeometry(3.48, 0.16, 0.15), blackSteelMat, [cab.cx, headerY, cab.cz - 1.46], [0, 0, 0], { castShadow: true });
-    addCustomMatPart(staticClubGroup, new THREE.BoxGeometry(3.48, 0.16, 0.15), blackSteelMat, [cab.cx, headerY, cab.cz + 1.46], [0, 0, 0], { castShadow: true });
-    addCustomMatPart(staticClubGroup, new THREE.BoxGeometry(0.15, 0.16, 3.48), blackSteelMat, [cab.cx - 1.46, headerY, cab.cz], [0, 0, 0], { castShadow: true });
-    addCustomMatPart(staticClubGroup, new THREE.BoxGeometry(0.15, 0.16, 3.48), blackSteelMat, [cab.cx + 1.46, headerY, cab.cz], [0, 0, 0], { castShadow: true });
+    addCustomMatPart(staticClubGroup, new THREE.BoxGeometry(4.68, 0.18, 0.18), blackSteelMat, [cab.cx, headerY, cab.cz - 1.9], [0, 0, 0], { castShadow: true });
+    addCustomMatPart(staticClubGroup, new THREE.BoxGeometry(4.68, 0.18, 0.18), blackSteelMat, [cab.cx, headerY, cab.cz + 1.9], [0, 0, 0], { castShadow: true });
+    addCustomMatPart(staticClubGroup, new THREE.BoxGeometry(0.18, 0.18, 4.46), blackSteelMat, [cab.cx - 2.0, headerY, cab.cz], [0, 0, 0], { castShadow: true });
+    addCustomMatPart(staticClubGroup, new THREE.BoxGeometry(0.18, 0.18, 4.46), blackSteelMat, [cab.cx + 2.0, headerY, cab.cz], [0, 0, 0], { castShadow: true });
   }
 
   // Solid Honed White Calacatta Marble Coping & Ledge along East edge of South Sunken Pod Pool
@@ -3567,7 +3842,7 @@ export function buildCoastalBeachClub3D(
       '#ffffff',
       [sp.cx + localX * cosR, ledgeBaseY + ledgeH * 0.5, sp.cz - localX * sinR],
       [0, sp.rotY, 0],
-      { tex: calacattaTex, strokeW: 0.012, castShadow: true, receiveShadow: true },
+      { tex: calacattaTex, castShadow: true, receiveShadow: true },
     );
   }
 
@@ -4338,6 +4613,33 @@ export function buildCoastalBeachClub3D(
   void palmFrondInst;
   void palmRingInst;
   instancedBatchCount += 4;
+
+  // ============================================================================
+  // 12B. CURATED GLASSHOUSE CAFE POTTED MONSTERAS & FIDDLE-LEAF FIGS ON OAK STANDS
+  //      Styled with createZeroDrawCallPlazaCafeStyler and baked into staticClubGroup (+0 extra draw calls!)
+  // ============================================================================
+  if (mp.glasshousePots.length > 0) {
+    const dummyGlassMat = trackMat(new THREE.MeshBasicMaterial({ color: '#ffffff' }));
+    const plazaCafePotStyler = createZeroDrawCallPlazaCafeStyler(
+      dummyGlassMat,
+      windUniforms,
+      isSoftwareGl,
+    );
+    const glasshousePotsGroup = new THREE.Group();
+    glasshousePotsGroup.name = 'BeachClubGlasshousePottedFlora';
+    for (const potSpec of mp.glasshousePots) {
+      const potNode = buildPottedMonsteraOnStand(
+        plazaCafePotStyler,
+        potSpec.scale,
+        potSpec.variant,
+      );
+      potNode.name = potSpec.id;
+      potNode.position.set(potSpec.x, potSpec.y, potSpec.z);
+      potNode.rotation.y = potSpec.rotY;
+      glasshousePotsGroup.add(potNode);
+    }
+    staticClubGroup.add(glasshousePotsGroup);
+  }
 
   bakeStaticGroupMeshes(staticClubGroup, { minShadowCasterSpan: 0.75 });
 

@@ -436,7 +436,14 @@ export const SocialChatModal: React.FC<SocialChatModalProps> = ({
 }) => {
   useNpcPortraitVersion();
   const [activeTab, setActiveTab] = useState<SocialChatSubTab>(lockedTab ?? initialTab ?? 'public');
-  const effectiveTab: SocialChatSubTab = lockedTab ?? activeTab;
+  const isInboxMergedMode = Boolean(
+    embeddedInPhone && (lockedTab === 'private' || lockedTab === 'letters'),
+  );
+  const effectiveTab: SocialChatSubTab = isInboxMergedMode
+    ? activeTab === 'letters'
+      ? 'letters'
+      : 'private'
+    : (lockedTab ?? activeTab);
   const isStandaloneGlassChat = !embeddedInPhone;
   const isPhoneGlassMode = Boolean((embeddedInPhone && lockedTab) || isStandaloneGlassChat);
   const [letters, setLetters] = useState<CerriaLetter[]>([]);
@@ -906,10 +913,26 @@ export const SocialChatModal: React.FC<SocialChatModalProps> = ({
     [chatMessages, playerName, playerUid],
   );
 
+  const prevPrivatePeerKeyRef = useRef<string | null>(null);
+
   useEffect(() => {
+    const nextPeerKey = validSelectedPrivateUser
+      ? String(
+          validSelectedPrivateUser.nearAccountId ||
+            validSelectedPrivateUser.id ||
+            validSelectedPrivateUser.name,
+        )
+      : null;
+    const didPeerChange = nextPeerKey !== null && nextPeerKey !== prevPrivatePeerKeyRef.current;
+    prevPrivatePeerKeyRef.current = nextPeerKey;
+
     if (selectedPrivateUser && !isRealHumanWhisperTarget(selectedPrivateUser, playerName, playerUid)) {
       onSelectPrivateUser(null);
-    } else if (validSelectedPrivateUser && isOpen && !lockedTab) {
+    } else if (
+      validSelectedPrivateUser &&
+      isOpen &&
+      (!lockedTab || (isInboxMergedMode && didPeerChange))
+    ) {
       setActiveTab('private');
       onClearUnreadPrivate?.();
     }
@@ -918,6 +941,7 @@ export const SocialChatModal: React.FC<SocialChatModalProps> = ({
     validSelectedPrivateUser,
     isOpen,
     lockedTab,
+    isInboxMergedMode,
     playerName,
     playerUid,
     onSelectPrivateUser,
@@ -1212,91 +1236,154 @@ export const SocialChatModal: React.FC<SocialChatModalProps> = ({
             </div>
           </>
         ) : isPhoneGlassMode && lockedTab ? (
-          <div className="flex items-center justify-between gap-2.5 border-b border-white/12 bg-transparent px-3.5 py-2.5 shrink-0">
-            <div className="flex items-center gap-2.5 min-w-0">
-              {lockedTab === 'private' && validSelectedPrivateUser && standalonePeerPortraitUrl ? (
+          <div className="border-b border-white/12 bg-transparent shrink-0">
+            <div className="flex items-center justify-between gap-2.5 px-3.5 py-2.5">
+              <div className="flex items-center gap-2.5 min-w-0">
+                {effectiveTab === 'private' && validSelectedPrivateUser && standalonePeerPortraitUrl ? (
+                  <button
+                    type="button"
+                    data-private-header-profile-btn="true"
+                    onClick={() => {
+                      soundEngine.playUiClick();
+                      onOpenPlayerProfile?.(validSelectedPrivateUser);
+                    }}
+                    title={`View ${simplifyDisplayName(validSelectedPrivateUser.name)}'s profile`}
+                    className="flex items-center gap-2.5 min-w-0 text-left group cursor-pointer"
+                  >
+                    <span className="relative shrink-0">
+                      <img
+                        src={standalonePeerPortraitUrl}
+                        alt={lockedHeaderMeta[effectiveTab].title}
+                        draggable={false}
+                        className="w-8 h-8 rounded-full object-cover object-top ring-1 ring-white/30 group-hover:ring-sky-300 transition-all"
+                      />
+                      {isSelectedPrivatePeerOnline && (
+                        <span className="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-emerald-400 ring-2 ring-[#111622]" />
+                      )}
+                    </span>
+                    <div className="min-w-0">
+                      <div className="text-xs font-bold text-white group-hover:text-sky-200 leading-tight truncate transition-colors">
+                        {lockedHeaderMeta[effectiveTab].title}
+                      </div>
+                      <div className="text-[10px] text-white/65 leading-tight truncate">
+                        {isSelectedPrivatePeerOnline ? 'Online · Tap for profile' : 'Private Whisper'}
+                      </div>
+                    </div>
+                  </button>
+                ) : (
+                  <>
+                    <span
+                      className={`w-7 h-7 rounded-xl bg-gradient-to-br ${lockedHeaderMeta[effectiveTab].badgeBg} shadow-sm flex items-center justify-center shrink-0`}
+                    >
+                      {lockedHeaderMeta[effectiveTab].icon}
+                    </span>
+                    <div className="min-w-0">
+                      <div className="text-xs font-bold text-white leading-tight truncate">
+                        {lockedHeaderMeta[effectiveTab].title}
+                      </div>
+                      <div className="text-[10px] text-white/65 leading-tight truncate">
+                        {lockedHeaderMeta[effectiveTab].subtitle}
+                      </div>
+                    </div>
+                  </>
+                )}
+              </div>
+              {effectiveTab === 'online' && effectivePendingIncomingRequests.length > 0 && (
                 <button
                   type="button"
-                  data-private-header-profile-btn="true"
+                  data-online-header-requests-pill="true"
+                  onClick={() => {
+                    soundEngine.playUiTabSwitch(1);
+                    setOnlineSubView('requests');
+                  }}
+                  className="px-2 py-0.5 rounded-full bg-rose-500 hover:bg-rose-400 text-white text-[10px] font-semibold cursor-pointer transition-colors shrink-0"
+                >
+                  {effectivePendingIncomingRequests.length} req
+                </button>
+              )}
+              {effectiveTab === 'public' && (
+                <button
+                  type="button"
+                  data-public-online-toggle="true"
                   onClick={() => {
                     soundEngine.playUiClick();
-                    onOpenPlayerProfile?.(validSelectedPrivateUser);
+                    setShowPublicOnlinePeers((prev) => !prev);
                   }}
-                  title={`View ${simplifyDisplayName(validSelectedPrivateUser.name)}'s profile`}
-                  className="flex items-center gap-2.5 min-w-0 text-left group cursor-pointer"
+                  className={`px-2.5 py-0.5 rounded-full border text-[9.5px] font-semibold cursor-pointer transition-colors shrink-0 ${
+                    showPublicOnlinePeers
+                      ? 'bg-emerald-400 text-slate-950 border-emerald-300'
+                      : 'bg-white/10 hover:bg-white/18 text-white/85 border-white/15'
+                  }`}
                 >
-                  <span className="relative shrink-0">
-                    <img
-                      src={standalonePeerPortraitUrl}
-                      alt={lockedHeaderMeta[lockedTab].title}
-                      draggable={false}
-                      className="w-8 h-8 rounded-full object-cover object-top ring-1 ring-white/30 group-hover:ring-sky-300 transition-all"
-                    />
-                    {isSelectedPrivatePeerOnline && (
-                      <span className="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-emerald-400 ring-2 ring-[#111622]" />
-                    )}
-                  </span>
-                  <div className="min-w-0">
-                    <div className="text-xs font-bold text-white group-hover:text-sky-200 leading-tight truncate transition-colors">
-                      {lockedHeaderMeta[lockedTab].title}
-                    </div>
-                    <div className="text-[10px] text-white/65 leading-tight truncate">
-                      {isSelectedPrivatePeerOnline ? 'Online · Tap for profile' : 'Private Whisper'}
-                    </div>
-                  </div>
+                  {realHumanOnlinePeers.length} online
                 </button>
-              ) : (
-                <>
-                  <span
-                    className={`w-7 h-7 rounded-xl bg-gradient-to-br ${lockedHeaderMeta[lockedTab].badgeBg} shadow-sm flex items-center justify-center shrink-0`}
-                  >
-                    {lockedHeaderMeta[lockedTab].icon}
-                  </span>
-                  <div className="min-w-0">
-                    <div className="text-xs font-bold text-white leading-tight truncate">
-                      {lockedHeaderMeta[lockedTab].title}
-                    </div>
-                    <div className="text-[10px] text-white/65 leading-tight truncate">
-                      {lockedHeaderMeta[lockedTab].subtitle}
-                    </div>
-                  </div>
-                </>
+              )}
+              {!isInboxMergedMode && effectiveTab === 'letters' && lettersUnreadCount > 0 && (
+                <span className="px-2 py-0.5 rounded-full bg-rose-500 text-white text-[10px] font-semibold shrink-0">
+                  {lettersUnreadCount} new
+                </span>
               )}
             </div>
-            {lockedTab === 'online' && effectivePendingIncomingRequests.length > 0 && (
-              <button
-                type="button"
-                data-online-header-requests-pill="true"
-                onClick={() => {
-                  soundEngine.playUiTabSwitch(1);
-                  setOnlineSubView('requests');
-                }}
-                className="px-2 py-0.5 rounded-full bg-rose-500 hover:bg-rose-400 text-white text-[10px] font-semibold cursor-pointer transition-colors shrink-0"
-              >
-                {effectivePendingIncomingRequests.length} req
-              </button>
-            )}
-            {lockedTab === 'public' && (
-              <button
-                type="button"
-                data-public-online-toggle="true"
-                onClick={() => {
-                  soundEngine.playUiClick();
-                  setShowPublicOnlinePeers((prev) => !prev);
-                }}
-                className={`px-2.5 py-0.5 rounded-full border text-[9.5px] font-semibold cursor-pointer transition-colors shrink-0 ${
-                  showPublicOnlinePeers
-                    ? 'bg-emerald-400 text-slate-950 border-emerald-300'
-                    : 'bg-white/10 hover:bg-white/18 text-white/85 border-white/15'
-                }`}
-              >
-                {realHumanOnlinePeers.length} online
-              </button>
-            )}
-            {lockedTab === 'letters' && lettersUnreadCount > 0 && (
-              <span className="px-2 py-0.5 rounded-full bg-rose-500 text-white text-[10px] font-semibold shrink-0">
-                {lettersUnreadCount} new
-              </span>
+            {isInboxMergedMode && (
+              <div className="px-3.5 pb-2.5">
+                <div
+                  role="tablist"
+                  aria-label="Inbox sections"
+                  className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-white/8 border border-white/12"
+                >
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={effectiveTab === 'private'}
+                    data-inbox-subtab="private"
+                    onClick={() => {
+                      if (effectiveTab !== 'private') {
+                        soundEngine.playUiTabSwitch(-1);
+                        setActiveTab('private');
+                      }
+                      onClearUnreadPrivate?.();
+                    }}
+                    className={`flex items-center justify-center gap-1.5 py-1.5 px-2.5 rounded-lg text-[11px] font-semibold transition-all cursor-pointer ${
+                      effectiveTab === 'private'
+                        ? 'bg-sky-500/30 text-white border border-sky-300/40 shadow-sm'
+                        : 'text-white/65 hover:text-white hover:bg-white/8 border border-transparent'
+                    }`}
+                  >
+                    <MessageCircle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                    <span>Private</span>
+                    {unreadPrivateCount > 0 && effectiveTab !== 'private' && (
+                      <span className="min-w-[16px] h-4 px-1 rounded-full bg-rose-500 text-white text-[9px] font-bold inline-flex items-center justify-center">
+                        {unreadPrivateCount > 9 ? '9+' : unreadPrivateCount}
+                      </span>
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={effectiveTab === 'letters'}
+                    data-inbox-subtab="letters"
+                    onClick={() => {
+                      if (effectiveTab !== 'letters') {
+                        soundEngine.playUiTabSwitch(1);
+                        setActiveTab('letters');
+                      }
+                    }}
+                    className={`flex items-center justify-center gap-1.5 py-1.5 px-2.5 rounded-lg text-[11px] font-semibold transition-all cursor-pointer ${
+                      effectiveTab === 'letters'
+                        ? 'bg-amber-500/30 text-white border border-amber-300/40 shadow-sm'
+                        : 'text-white/65 hover:text-white hover:bg-white/8 border border-transparent'
+                    }`}
+                  >
+                    <Mail className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                    <span>Letters</span>
+                    {lettersUnreadCount > 0 && (
+                      <span className="min-w-[16px] h-4 px-1 rounded-full bg-rose-500 text-white text-[9px] font-bold inline-flex items-center justify-center">
+                        {lettersUnreadCount > 9 ? '9+' : lettersUnreadCount}
+                      </span>
+                    )}
+                  </button>
+                </div>
+              </div>
             )}
           </div>
         ) : (

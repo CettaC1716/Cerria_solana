@@ -111,8 +111,8 @@ function createCurvedPetalGeometry(
   for (let i = 0; i < pos.count; i++) {
     const x = pos.getX(i);
     const y = pos.getY(i);
-    const u = x / (width * 0.5); // -1..1
-    const v = (y + height * 0.5) / height; // 0 (base) .. 1 (tip)
+    const u = THREE.MathUtils.clamp(x / (width * 0.5), -1, 1); // -1..1
+    const v = THREE.MathUtils.clamp((y + height * 0.5) / height, 0, 1); // 0 (base) .. 1 (tip)
     // Taper base and round the petal tip smoothly
     const widthProfile = Math.sin(Math.pow(v, 0.72) * Math.PI * 0.88 + 0.14);
     const nx = x * (0.28 + 0.85 * widthProfile);
@@ -123,6 +123,8 @@ function createCurvedPetalGeometry(
   }
   pos.needsUpdate = true;
   geo.computeVertexNormals();
+  geo.computeBoundingBox();
+  geo.computeBoundingSphere();
   return t.geo(geo);
 }
 

@@ -1,6 +1,13 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import type { CafeMenuItemId } from '../game/cerriaCafeRules';
 import type { CentralPlazaSpecialGiftSpec } from '../game/npcGiftEngine';
+import type { CentralPlazaGiftPreviewKind } from '../game/shopStorefrontCatalogEngine';
+import {
+  getCachedCafeFoodThumbnail,
+  getCachedSpecialGiftThumbnail,
+  renderCafeFoodThumbnailAsync,
+  renderSpecialGiftThumbnailAsync,
+} from './giftAndFood3dThumbnail';
 
 export type GiftVisualKind =
   | 'caramel_latte'
@@ -85,11 +92,92 @@ export interface GiftItemArtworkProps {
   className?: string;
 }
 
+function resolve3dTargetFromVisualKind(
+  kind: GiftVisualKind,
+):
+  | { type: 'gift'; giftKind: CentralPlazaGiftPreviewKind }
+  | { type: 'cafe'; cafeFoodId: CafeMenuItemId }
+  | null {
+  switch (kind) {
+    case 'rose_bouquet':
+    case 'sunflower_bouquet':
+    case 'lavender_bouquet':
+    case 'tea_set':
+      return { type: 'gift', giftKind: kind };
+    case 'macaron':
+      return { type: 'gift', giftKind: 'macaron_box' };
+    case 'truffle':
+      return { type: 'gift', giftKind: 'truffle_box' };
+    case 'caramel_latte':
+      return { type: 'cafe', cafeFoodId: 'latte' };
+    case 'hot_mocha':
+    case 'iced_latte':
+    case 'espresso':
+    case 'croissant':
+    case 'sandwich':
+    case 'cinnamon_roll':
+    case 'donut':
+    case 'muffin':
+      return { type: 'cafe', cafeFoodId: kind };
+    default:
+      return null;
+  }
+}
+
 export const GiftItemArtwork: React.FC<GiftItemArtworkProps> = ({
   kind,
   uid,
   className = 'w-11 h-11 drop-shadow-[0_3px_6px_rgba(0,0,0,0.35)]',
 }) => {
+  const target3d = resolve3dTargetFromVisualKind(kind);
+  const [thumb3dUrl, setThumb3dUrl] = useState<string | null>(() => {
+    if (!target3d) return null;
+    return target3d.type === 'gift'
+      ? getCachedSpecialGiftThumbnail(target3d.giftKind)
+      : getCachedCafeFoodThumbnail(target3d.cafeFoodId);
+  });
+
+  useEffect(() => {
+    if (!target3d) {
+      setThumb3dUrl(null);
+      return;
+    }
+    const cached =
+      target3d.type === 'gift'
+        ? getCachedSpecialGiftThumbnail(target3d.giftKind)
+        : getCachedCafeFoodThumbnail(target3d.cafeFoodId);
+    if (cached) {
+      setThumb3dUrl(cached);
+      return;
+    }
+    setThumb3dUrl(null);
+    let cancelled = false;
+    const promise =
+      target3d.type === 'gift'
+        ? renderSpecialGiftThumbnailAsync(target3d.giftKind)
+        : renderCafeFoodThumbnailAsync(target3d.cafeFoodId);
+    void promise.then((url) => {
+      if (!cancelled && url) {
+        setThumb3dUrl(url);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [kind]);
+
+  if (thumb3dUrl) {
+    return (
+      <img
+        src={thumb3dUrl}
+        alt=""
+        aria-hidden="true"
+        draggable={false}
+        className={`${className} object-contain`}
+      />
+    );
+  }
+
   const safeUid = uid.replace(/[^a-zA-Z0-9_-]/g, '_');
   const g = (name: string) => `gift_${safeUid}_${name}`;
 

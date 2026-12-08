@@ -55,7 +55,11 @@ export type FishWaterZone = 'harbor' | 'lake';
 export function classifyFishKitWaterZone(kitId: string): FishWaterZone {
   const resolved = resolveFishKitId(kitId);
   const spec = CERRIA_FISH_KIT_SPECIES_CATALOG.find((s) => s.speciesId === resolved);
-  return spec?.waterZone === 'central_oasis' ? 'lake' : 'harbor';
+  return spec?.waterZone === 'central_oasis' ||
+    spec?.waterZone === 'forest_river' ||
+    spec?.waterZone === 'forest_lake'
+    ? 'lake'
+    : 'harbor';
 }
 
 const FISH_KIT_BASE_URL = '/assets/fish-kit/fish/';

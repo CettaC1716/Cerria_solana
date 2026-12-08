@@ -2,9 +2,10 @@ import type { CityFeedPost } from './cityFeedService';
 import type { CerriaLetter } from './supabaseClient';
 import { CERRIA_CITY_NAME } from './cerriaBrand';
 import { DEFAULT_RESPITE_USD_ANCHOR } from './solanaConfig';
+import { isFollowingPlayer, type PlayerSocialGraph } from '../game/cerriaSocialGraph';
 
 /**
- * Pure helpers for the Phone Home "City News" widget and canonical
+ * Pure helpers for the Phone Home dynamic banner and canonical
  * balance ordering (RESPITE -> SOL -> CERBUCK -> CERCOIN).
  */
 
@@ -146,4 +147,129 @@ export function buildCityNewsCardSummary(params: {
     badgeLabel: 'Live',
     targetApp: 'city_feed',
   };
+}
+
+export type PhoneHomeBannerAlertKind = 'letter' | 'mission' | 'following_news';
+
+export interface PhoneHomeBannerAlert {
+  kind: PhoneHomeBannerAlertKind;
+  badgeLabel: string;
+  headline: string;
+  subtitle: string;
+  targetApp: 'letters' | 'missions' | 'city_feed';
+}
+
+/**
+ * Picks the most recent City Feed post strictly from accounts the player follows,
+ * excluding the player's own posts and posts already seen when opening City Feed.
+ */
+export function pickLatestFollowedCityFeedPost(params: {
+  posts: ReadonlyArray<CityFeedPost>;
+  socialGraph: PlayerSocialGraph;
+  selfAccountId?: string | null;
+  selfDisplayName?: string | null;
+  lastSeenAtMs?: number;
+}): CityFeedPost | null {
+  if (!params.posts.length || params.socialGraph.following.length === 0) {
+    return null;
+  }
+  const selfAccount = (params.selfAccountId ?? '').trim().toLowerCase();
+  const selfName = (params.selfDisplayName ?? '').trim().toLowerCase();
+  const seenCutoff = params.lastSeenAtMs ?? 0;
+
+  let latest: CityFeedPost | null = null;
+  for (const post of params.posts) {
+    if (!post || !post.text?.trim()) continue;
+    if (seenCutoff > 0 && post.createdAtMs <= seenCutoff) continue;
+
+    const authorId = (post.authorId ?? '').trim().toLowerCase();
+    const authorAccount = (post.authorNearAccount ?? '').trim().toLowerCase();
+    const authorName = (post.authorName ?? '').trim().toLowerCase();
+
+    const isSelf =
+      (selfAccount && (authorAccount === selfAccount || authorId === selfAccount)) ||
+      (selfName && authorName === selfName && authorId.startsWith('local-'));
+    if (isSelf) continue;
+
+    if (!isFollowingPlayer(params.socialGraph, post.authorNearAccount || post.authorId, post.authorName)) {
+      continue;
+    }
+
+    if (!latest || post.createdAtMs > latest.createdAtMs) {
+      latest = post;
+    }
+  }
+  return latest;
+}
+
+/**
+ * Resolves the highest-priority dynamic alert for the compact smartphone home banner:
+ * 1) Unread official Letter -> opens Inbox (Letters tab)
+ * 2) Active / claimable Mission -> opens Missions
+ * 3) Unseen post from a followed user -> opens City Feed
+ * Returns null when nothing urgent is pending (banner shows compact Live Price ticker).
+ */
+export function buildPhoneHomeBannerAlert(params: {
+  latestUnreadLetter?: Pick<CerriaLetter, 'title' | 'createdAt' | 'isRead'> | null;
+  unreadLettersCount?: number;
+  activeMissionTitle?: string | null;
+  actionableMissionsCount?: number;
+  completedMissionsCount?: number;
+  totalMissionsCount?: number;
+  latestFollowedPost?: Pick<CityFeedPost, 'text' | 'authorName' | 'location' | 'createdAtMs'> | null;
+}): PhoneHomeBannerAlert | null {
+  const unreadLetters = Math.max(0, Math.floor(params.unreadLettersCount ?? 0));
+  const unreadLetter =
+    params.latestUnreadLetter && !params.latestUnreadLetter.isRead
+      ? params.latestUnreadLetter
+      : null;
+
+  if (unreadLetter || unreadLetters > 0) {
+    return {
+      kind: 'letter',
+      badgeLabel: unreadLetters > 1 ? `${unreadLetters} Letters` : 'Letter',
+      headline: unreadLetter?.title?.trim() || 'New official city letter',
+      subtitle: unreadLetters > 1 ? `${unreadLetters} unread in Inbox · Tap to read` : 'Unread in Inbox · Tap to read',
+      targetApp: 'letters',
+    };
+  }
+
+  const actionableMissions = Math.max(0, Math.floor(params.actionableMissionsCount ?? 0));
+  const missionTitle = params.activeMissionTitle?.trim() || '';
+  if (missionTitle || actionableMissions > 0) {
+    const completed = Math.max(0, Math.floor(params.completedMissionsCount ?? 0));
+    const total = Math.max(0, Math.floor(params.totalMissionsCount ?? 0));
+    return {
+      kind: 'mission',
+      badgeLabel: actionableMissions > 0 ? 'Claim' : 'Mission',
+      headline:
+        missionTitle ||
+        (actionableMissions === 1
+          ? '1 mission reward ready'
+          : `${actionableMissions} mission rewards ready`),
+      subtitle:
+        actionableMissions > 0
+          ? 'Tap to claim reward in Missions'
+          : total > 0
+            ? `Active mission · ${completed}/${total} done`
+            : 'Active mission · Tap to view',
+      targetApp: 'missions',
+    };
+  }
+
+  const followedPost = params.latestFollowedPost ?? null;
+  if (followedPost && followedPost.text.trim().length > 0) {
+    const author = followedPost.authorName?.trim();
+    const loc = followedPost.location?.trim();
+    const meta = [author, loc].filter(Boolean).join(' · ');
+    return {
+      kind: 'following_news',
+      badgeLabel: 'Following',
+      headline: followedPost.text.trim(),
+      subtitle: meta ? `${meta} · City Feed` : 'New from Following · City Feed',
+      targetApp: 'city_feed',
+    };
+  }
+
+  return null;
 }

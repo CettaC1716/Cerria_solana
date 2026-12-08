@@ -1,13 +1,18 @@
 import React, { useMemo, useState } from 'react';
 import {
   Activity,
+  Briefcase,
   Building2,
   CheckCircle2,
   Compass,
   ExternalLink,
+  Gamepad2,
   MapPin,
   Package,
+  PhoneCall,
+  Play,
   RotateCcw,
+  SkipForward,
   Sparkles,
   Store,
   Users,
@@ -24,8 +29,10 @@ import {
 import { NPC_EMOTION_TAGS, type NpcEmotionTag } from '../game/npcPersonaRegistry';
 import {
   CITY_RENTAL_LOTS,
+  FLAGSHIP_RESERVED_LOT_IDS,
   SHOP_BUILDING_FORMS,
   SHOP_BUILDING_FORM_IDS,
+  getFlagshipShowcaseLotMeta,
   type ShopBuildingFormId,
 } from '../game/cerriaCityRentalLotsRules';
 import {
@@ -35,16 +42,41 @@ import {
 } from '../game/cerriaHouseSceneBuilder';
 import { resolveLotLifecycleStatus, type LotRentalStore } from '../game/shopRentalEngine';
 import {
+  CITIZEN_JOB_CATALOG,
+  EXPRESS_DELIVERY_ORDER_CATALOG,
+  RESIDENCE_INSPECTOR_DISTRICT_ZONES,
+  formatJobTrackerHudSummary,
+  getCitizenJobCatalogEntry,
+  type ActiveCitizenJobState,
+  type CitizenJobKind,
+  type KioskJobId,
+  type ResidenceInspectorDistrictZone,
+} from '../game/cerriaCitizenJobs';
+import { evaluateJobSocialAccess } from '../game/cerriaSocialJobNetwork';
+import {
+  CITY_MILESTONE_MISSIONS,
+  DAILY_MISSIONS_CATALOG,
+  REPEATABLE_DAILY_MISSIONS,
+  summarizeDailyMissions,
+  type DailyMissionId,
+  type DailyMissionsState,
+} from '../game/cerriaDailyMissions';
+import type { JobMinigameKind } from '../game/cerriaJobMinigames';
+import type { CityTransitStationId } from '../game/cerriaRules';
+import {
   QA_CLOSENESS_PRESETS,
+  QA_JOB_MINIGAME_LABELS,
   buildQaNpcClosenessDiagnostic,
   evaluateQaShopLotDiagnostic,
+  resolveQaNextJobObjectiveTarget,
   type QaArenaTelemetrySnapshot,
   type QaBillboardTestPreset,
+  type QaDailyMissionAction,
   type QaDirectorState,
   type QaShopLeaseStatePreset,
 } from '../game/qaDirectorMode';
 
-type QaTabId = 'items' | 'director' | 'shops' | 'sensors';
+type QaTabId = 'items' | 'director' | 'jobs' | 'shops' | 'sensors';
 
 const NPC_DISPLAY_LABELS: Record<NpcId, { name: string; role: string }> = {
   hana: { name: 'Hana', role: 'West Merchant' },
@@ -123,6 +155,19 @@ export interface QaDirectorDrawerProps {
   hideFloatingToggle?: boolean;
   onQaSimulateNewPlayerTour?: (phase: QaNewPlayerSimPhase) => void;
   onQaStopOnboardingTour?: () => void;
+  isFreeCameraPreviewActive?: boolean;
+  onToggleFreeCameraPreview?: (active: boolean) => void;
+  activeCitizenJob: ActiveCitizenJobState;
+  dailyMissionsState: DailyMissionsState;
+  onQaStartCitizenJobInstant: (jobId: KioskJobId, expressOrderId?: string) => void;
+  onQaTriggerCitizenJobCall: (kind: CitizenJobKind, expressOrderId?: string) => void;
+  onQaTeleportToJobObjective: (jobId?: KioskJobId) => void;
+  onQaAdvanceActiveJobStep: () => string;
+  onQaCancelActiveJob: () => void;
+  onQaPreviewJobMinigame: (kind: JobMinigameKind) => void;
+  onQaMutateDailyMission: (action: QaDailyMissionAction) => void;
+  onQaFocusMission: (missionId: DailyMissionId, stationId: CityTransitStationId) => void;
+  onQaOpenMissionsModal: () => void;
 }
 
 export const QaDirectorDrawer: React.FC<QaDirectorDrawerProps> = ({
@@ -160,15 +205,68 @@ export const QaDirectorDrawer: React.FC<QaDirectorDrawerProps> = ({
   hideFloatingToggle = false,
   onQaSimulateNewPlayerTour,
   onQaStopOnboardingTour,
+  isFreeCameraPreviewActive = false,
+  onToggleFreeCameraPreview,
+  activeCitizenJob,
+  dailyMissionsState,
+  onQaStartCitizenJobInstant,
+  onQaTriggerCitizenJobCall,
+  onQaTeleportToJobObjective,
+  onQaAdvanceActiveJobStep,
+  onQaCancelActiveJob,
+  onQaPreviewJobMinigame,
+  onQaMutateDailyMission,
+  onQaFocusMission,
+  onQaOpenMissionsModal,
 }) => {
   const [activeTab, setActiveTab] = useState<QaTabId>('items');
   const [selectedNpc, setSelectedNpc] = useState<NpcId>('mira');
-  const [selectedLotId, setSelectedLotId] = useState<string>(CITY_RENTAL_LOTS[0]?.slotId ?? 'lot-n-01');
+  const [selectedJobId, setSelectedJobId] = useState<KioskJobId>('eco_cleanup');
+  const [selectedExpressOrderId, setSelectedExpressOrderId] = useState<string>(
+    EXPRESS_DELIVERY_ORDER_CATALOG[0]?.orderId ?? 'order_mira_matcha_set',
+  );
+  const [selectedInspectorZone, setSelectedInspectorZone] =
+    useState<ResidenceInspectorDistrictZone>('central_plaza');
+  const [selectedMissionId, setSelectedMissionId] = useState<DailyMissionId>('meet_hana');
+  const [selectedLotId, setSelectedLotId] = useState<string>(
+    CITY_RENTAL_LOTS.find((l) => !FLAGSHIP_RESERVED_LOT_IDS.has(l.slotId))?.slotId ?? 'lot-n-03',
+  );
   const [selectedApartmentId, setSelectedApartmentId] =
     useState<ApartmentBuildingModelId>('spring_courtyard_villa');
   const [lastActionNote, setLastActionNote] = useState<string>('');
 
   const note = (msg: string) => setLastActionNote(msg);
+
+  const selectedJobEntry = useMemo(
+    () => getCitizenJobCatalogEntry(selectedJobId),
+    [selectedJobId],
+  );
+  const selectedJobSocial = useMemo(
+    () => evaluateJobSocialAccess(closenessStore, selectedJobId),
+    [closenessStore, selectedJobId],
+  );
+  const activeJobHud = useMemo(
+    () => formatJobTrackerHudSummary(activeCitizenJob, Date.now()),
+    [activeCitizenJob],
+  );
+  const nextActiveObjective = useMemo(
+    () =>
+      resolveQaNextJobObjectiveTarget(
+        activeCitizenJob,
+        telemetry?.playerX ?? 0,
+        telemetry?.playerZ ?? 0,
+      ),
+    [activeCitizenJob, telemetry?.playerX, telemetry?.playerZ],
+  );
+  const missionsSummary = useMemo(
+    () => summarizeDailyMissions(dailyMissionsState),
+    [dailyMissionsState],
+  );
+  const selectedMissionDef = useMemo(
+    () => DAILY_MISSIONS_CATALOG.find((m) => m.id === selectedMissionId) ?? DAILY_MISSIONS_CATALOG[0],
+    [selectedMissionId],
+  );
+  const selectedMissionProgress = dailyMissionsState.missions[selectedMissionDef.id];
 
   const selectedDiag = useMemo(
     () => buildQaNpcClosenessDiagnostic(closenessStore, selectedNpc),
@@ -188,6 +286,10 @@ export const QaDirectorDrawer: React.FC<QaDirectorDrawerProps> = ({
   const selectedShopDiag = useMemo(
     () => evaluateQaShopLotDiagnostic(lotRentalStore, selectedLotId),
     [lotRentalStore, selectedLotId],
+  );
+  const selectedFlagshipMeta = useMemo(
+    () => getFlagshipShowcaseLotMeta(selectedLotId),
+    [selectedLotId],
   );
 
   const selectedLotRenderMode = telemetry?.shops?.renderModeBySlotId[selectedLotId] ?? 'none';
@@ -275,7 +377,7 @@ export const QaDirectorDrawer: React.FC<QaDirectorDrawerProps> = ({
       </div>
 
       {/* Tabs */}
-      <div className="shrink-0 grid grid-cols-4 border-b border-slate-800 bg-[#0f1624] text-[10px] font-semibold">
+      <div className="shrink-0 grid grid-cols-5 border-b border-slate-800 bg-[#0f1624] text-[10px] font-semibold">
         <button
           type="button"
           onClick={() => setActiveTab('items')}
@@ -299,6 +401,19 @@ export const QaDirectorDrawer: React.FC<QaDirectorDrawerProps> = ({
         >
           <Users className="w-3 h-3 shrink-0" />
           <span>NPCs</span>
+        </button>
+        <button
+          type="button"
+          data-qa-tab="jobs"
+          onClick={() => setActiveTab('jobs')}
+          className={`flex items-center justify-center gap-1 py-2 border-b-2 cursor-pointer transition-colors ${
+            activeTab === 'jobs'
+              ? 'border-violet-400 text-violet-300 bg-[#141d2f]'
+              : 'border-transparent text-slate-400 hover:text-slate-200'
+          }`}
+        >
+          <Briefcase className="w-3 h-3 shrink-0" />
+          <span>Jobs{activeCitizenJob.kind !== 'none' ? ' ●' : ''}</span>
         </button>
         <button
           type="button"
@@ -328,6 +443,50 @@ export const QaDirectorDrawer: React.FC<QaDirectorDrawerProps> = ({
 
       {/* Body */}
       <div className="flex-1 overflow-y-auto p-3 space-y-3 text-xs min-h-0">
+        {/* Always-Visible Editor Free Camera Preview Card */}
+        {onToggleFreeCameraPreview && (
+          <div
+            data-qa-free-camera-card="true"
+            className={`p-2.5 rounded-lg border space-y-1.5 ${
+              isFreeCameraPreviewActive
+                ? 'bg-[#112433] border-sky-400/65'
+                : 'bg-[#131b2c] border-sky-400/35'
+            }`}
+          >
+            <div className="flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <div className="font-bold text-sky-200 flex items-center gap-1.5">
+                  <Compass className="w-3.5 h-3.5 text-sky-400 shrink-0" />
+                  <span>Free Camera Preview (Editor)</span>
+                </div>
+                <div className="text-[10px] text-slate-300">
+                  Left Drag / WASD: Pan · Right Drag: Orbit · Scroll: Zoom
+                </div>
+              </div>
+              <button
+                type="button"
+                data-qa-free-camera-toggle="true"
+                onClick={() => {
+                  const nextActive = !isFreeCameraPreviewActive;
+                  onToggleFreeCameraPreview(nextActive);
+                  note(
+                    nextActive
+                      ? 'Activated Editor Free Camera Preview (pan/orbit/zoom freely across the map).'
+                      : 'Exited Editor Free Camera Preview back to normal player camera.',
+                  );
+                }}
+                className={`px-2.5 py-1.5 rounded text-[10.5px] font-bold border cursor-pointer transition-colors shrink-0 ${
+                  isFreeCameraPreviewActive
+                    ? 'bg-rose-500/25 hover:bg-rose-500/35 text-rose-100 border-rose-400/60'
+                    : 'bg-sky-500/25 hover:bg-sky-500/35 text-sky-100 border-sky-400/60'
+                }`}
+              >
+                {isFreeCameraPreviewActive ? '✕ Exit Free Cam' : '▶ Free Camera'}
+              </button>
+            </div>
+          </div>
+        )}
+
         {/* Always-Visible New Player & Onboarding Tour Simulation Card */}
         {onQaSimulateNewPlayerTour && (
           <div
@@ -807,6 +966,478 @@ export const QaDirectorDrawer: React.FC<QaDirectorDrawerProps> = ({
           </>
         )}
 
+        {activeTab === 'jobs' && (
+          <>
+            {/* 1. Active Job Live Evaluator */}
+            <div className="p-2.5 rounded-lg bg-[#131b2c] border border-violet-500/40 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <div className="font-bold text-violet-200 flex items-center gap-1.5">
+                  <Briefcase className="w-3.5 h-3.5 text-violet-400 shrink-0" />
+                  <span>Active Job Live Evaluator</span>
+                </div>
+                <span className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-slate-900 border border-slate-700 text-slate-300">
+                  {activeCitizenJob.kind === 'none'
+                    ? 'IDLE'
+                    : activeJobHud.badgeLabel || activeCitizenJob.kind}
+                </span>
+              </div>
+
+              {activeCitizenJob.kind === 'none' ? (
+                <div className="text-[10.5px] text-slate-400">
+                  No active citizen job right now. Select any role below to trigger a call or instant start.
+                </div>
+              ) : (
+                <div className="space-y-1.5">
+                  <div className="text-[11px] font-bold text-slate-100 leading-snug">
+                    {activeJobHud.headline}
+                  </div>
+                  <div className="text-[10px] text-slate-300 leading-snug">
+                    {activeJobHud.subline}
+                  </div>
+                  {nextActiveObjective && (
+                    <div className="px-2 py-1 rounded bg-slate-900/90 border border-slate-800 text-[10px] text-sky-200">
+                      Next: <span className="font-bold">{nextActiveObjective.label}</span> ·{' '}
+                      <span className="text-slate-400">{nextActiveObjective.districtLabel}</span>
+                    </div>
+                  )}
+                  <div className="grid grid-cols-3 gap-1.5 pt-0.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onQaTeleportToJobObjective();
+                        note(
+                          nextActiveObjective
+                            ? `Teleported near: ${nextActiveObjective.label}`
+                            : 'Teleported to next objective',
+                        );
+                      }}
+                      className="flex items-center justify-center gap-1 px-2 py-1.5 rounded bg-sky-500/20 hover:bg-sky-500/30 text-sky-100 border border-sky-400/50 text-[10px] font-bold cursor-pointer"
+                    >
+                      <MapPin className="w-3 h-3 shrink-0" />
+                      <span>TP Obj</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const msg = onQaAdvanceActiveJobStep();
+                        note(msg);
+                      }}
+                      className="flex items-center justify-center gap-1 px-2 py-1.5 rounded bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-100 border border-emerald-400/50 text-[10px] font-bold cursor-pointer"
+                    >
+                      <SkipForward className="w-3 h-3 shrink-0" />
+                      <span>Step +1</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onQaCancelActiveJob();
+                        note('Cancelled active citizen job cleanly.');
+                      }}
+                      className="flex items-center justify-center gap-1 px-2 py-1.5 rounded bg-rose-500/15 hover:bg-rose-500/25 text-rose-200 border border-rose-500/40 text-[10px] font-bold cursor-pointer"
+                    >
+                      <X className="w-3 h-3 shrink-0" />
+                      <span>Cancel</span>
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* 2. NPC Jobs Directory (9 Roles - Evaluate One-by-One) */}
+            <div className="p-2.5 rounded-lg bg-[#131b2c] border border-slate-700/80 space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="font-bold text-slate-100">
+                  NPC Jobs ({CITIZEN_JOB_CATALOG.length} Roles · One-by-One)
+                </span>
+                <span className="font-mono text-[10px] text-violet-300">
+                  {selectedJobEntry.employerName}
+                </span>
+              </div>
+
+              <div className="grid grid-cols-3 gap-1">
+                {CITIZEN_JOB_CATALOG.map((job) => {
+                  const isSel = selectedJobId === job.id;
+                  const isRunning = activeCitizenJob.kind === job.id;
+                  return (
+                    <button
+                      key={job.id}
+                      type="button"
+                      onClick={() => setSelectedJobId(job.id)}
+                      className={`px-1.5 py-1.5 rounded text-left border cursor-pointer transition-colors ${
+                        isSel
+                          ? 'bg-violet-500/25 text-white border-violet-400/70'
+                          : isRunning
+                            ? 'bg-emerald-500/15 text-emerald-100 border-emerald-400/50'
+                            : 'bg-slate-900 text-slate-300 border-slate-700 hover:bg-slate-800'
+                      }`}
+                    >
+                      <div className="text-[10px] font-bold truncate leading-tight">
+                        {job.shortTitle}
+                      </div>
+                      <div className="text-[9px] font-mono text-slate-400 truncate leading-tight">
+                        {job.employerName} · {job.categoryLabel}
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* Selected Job Inspector */}
+              <div className="p-2 rounded bg-slate-900/90 border border-slate-800 space-y-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-bold text-[11px] text-white truncate">
+                    {selectedJobEntry.title}
+                  </span>
+                  <span
+                    className={`shrink-0 px-1.5 py-0.5 rounded font-mono text-[9.5px] border ${
+                      selectedJobSocial.isUnlocked
+                        ? 'bg-emerald-500/15 text-emerald-200 border-emerald-500/40'
+                        : 'bg-amber-500/15 text-amber-200 border-amber-500/40'
+                    }`}
+                  >
+                    {selectedJobSocial.contractBadgeLabel}
+                  </span>
+                </div>
+                <div className="text-[10px] text-slate-300 leading-snug">
+                  {selectedJobEntry.description}
+                </div>
+                <div className="flex items-center justify-between text-[10px] font-mono text-slate-400">
+                  <span>{selectedJobEntry.districtLabel}</span>
+                  <span className="text-amber-300 font-bold">
+                    {selectedJobSocial.scaledPayRangeLabel}
+                  </span>
+                </div>
+                <div className="flex flex-wrap gap-1 pt-0.5">
+                  {selectedJobEntry.stepsSummary.map((st, idx) => (
+                    <span
+                      key={st}
+                      className="px-1.5 py-0.5 rounded bg-slate-800/90 text-[9.5px] text-slate-300"
+                    >
+                      {idx + 1}. {st}
+                    </span>
+                  ))}
+                </div>
+
+                {selectedJobId === 'express_delivery' && (
+                  <div className="pt-1.5 border-t border-slate-800 space-y-1">
+                    <div className="text-[9.5px] font-mono text-sky-300 uppercase">
+                      Select Express Order ({EXPRESS_DELIVERY_ORDER_CATALOG.length})
+                    </div>
+                    <div className="grid grid-cols-2 gap-1">
+                      {EXPRESS_DELIVERY_ORDER_CATALOG.map((ord) => (
+                        <button
+                          key={ord.orderId}
+                          type="button"
+                          onClick={() => setSelectedExpressOrderId(ord.orderId)}
+                          className={`px-1.5 py-1 rounded text-left text-[9.5px] border cursor-pointer truncate ${
+                            selectedExpressOrderId === ord.orderId
+                              ? 'bg-sky-500/20 text-sky-100 border-sky-400/60'
+                              : 'bg-slate-950 text-slate-400 border-slate-800 hover:bg-slate-800'
+                          }`}
+                        >
+                          {ord.senderName} → {ord.recipientName}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {selectedJobId === 'residence_inspector' && (
+                  <div className="pt-1.5 border-t border-slate-800 space-y-1">
+                    <div className="text-[9.5px] font-mono text-amber-300 uppercase">
+                      Select Single-District Shift ({RESIDENCE_INSPECTOR_DISTRICT_ZONES.length})
+                    </div>
+                    <div className="grid grid-cols-2 gap-1">
+                      {RESIDENCE_INSPECTOR_DISTRICT_ZONES.map((z) => (
+                        <button
+                          key={z.zoneId}
+                          type="button"
+                          onClick={() => setSelectedInspectorZone(z.zoneId)}
+                          className={`px-1.5 py-1 rounded text-left text-[9.5px] border cursor-pointer truncate ${
+                            selectedInspectorZone === z.zoneId
+                              ? 'bg-amber-500/20 text-amber-100 border-amber-400/60'
+                              : 'bg-slate-950 text-slate-400 border-slate-800 hover:bg-slate-800'
+                          }`}
+                        >
+                          {z.districtLabel} · {z.employerName}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                <div className="grid grid-cols-3 gap-1.5 pt-1">
+                  {selectedJobId === 'cafe_glasshouse' ? (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onQaStartCitizenJobInstant('cafe_glasshouse');
+                          note('Entered Glasshouse Cafe for Barista Shift.');
+                        }}
+                        className="col-span-2 flex items-center justify-center gap-1 px-2 py-1.5 rounded bg-emerald-500/25 hover:bg-emerald-500/35 text-emerald-100 border border-emerald-400/60 text-[10px] font-bold cursor-pointer"
+                      >
+                        <Play className="w-3 h-3 shrink-0" />
+                        <span>Enter Glasshouse Cafe</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onQaTeleportToJobObjective('cafe_glasshouse');
+                          note('Teleported to Glasshouse Cafe door.');
+                        }}
+                        className="flex items-center justify-center gap-1 px-2 py-1.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-600 text-[10px] font-bold cursor-pointer"
+                      >
+                        <MapPin className="w-3 h-3 shrink-0" />
+                        <span>TP Door</span>
+                      </button>
+                    </>
+                  ) : (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onQaTriggerCitizenJobCall(
+                            selectedJobId,
+                            selectedJobId === 'express_delivery'
+                              ? selectedExpressOrderId
+                              : selectedJobId === 'residence_inspector'
+                                ? selectedInspectorZone
+                                : undefined,
+                          );
+                          note(`Triggered ${selectedJobEntry.employerName} incoming call.`);
+                        }}
+                        className="flex items-center justify-center gap-1 px-2 py-1.5 rounded bg-amber-500/20 hover:bg-amber-500/30 text-amber-100 border border-amber-400/50 text-[10px] font-bold cursor-pointer"
+                      >
+                        <PhoneCall className="w-3 h-3 shrink-0" />
+                        <span>Ring Call</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onQaStartCitizenJobInstant(
+                            selectedJobId,
+                            selectedJobId === 'express_delivery'
+                              ? selectedExpressOrderId
+                              : selectedJobId === 'residence_inspector'
+                                ? selectedInspectorZone
+                                : undefined,
+                          );
+                          note(`Started ${selectedJobEntry.shortTitle} directly.`);
+                        }}
+                        className="flex items-center justify-center gap-1 px-2 py-1.5 rounded bg-emerald-500/25 hover:bg-emerald-500/35 text-emerald-100 border border-emerald-400/60 text-[10px] font-bold cursor-pointer"
+                      >
+                        <Play className="w-3 h-3 shrink-0" />
+                        <span>Start Now</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onQaTeleportToJobObjective(selectedJobId);
+                          note(`Teleported to ${selectedJobEntry.employerName}.`);
+                        }}
+                        className="flex items-center justify-center gap-1 px-2 py-1.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-600 text-[10px] font-bold cursor-pointer"
+                      >
+                        <MapPin className="w-3 h-3 shrink-0" />
+                        <span>TP NPC</span>
+                      </button>
+                    </>
+                  )}
+                </div>
+              </div>
+            </div>
+
+            {/* 3. Standalone Minigame Evaluator */}
+            <div className="p-2.5 rounded-lg bg-[#131b2c] border border-slate-700/80 space-y-2">
+              <div className="flex items-center justify-between">
+                <div className="font-bold text-slate-100 flex items-center gap-1.5">
+                  <Gamepad2 className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
+                  <span>Job Minigames Standalone QA ({QA_JOB_MINIGAME_LABELS.length})</span>
+                </div>
+                <span className="text-[10px] text-slate-400">No job save mutation</span>
+              </div>
+              <div className="grid grid-cols-3 gap-1.5">
+                {QA_JOB_MINIGAME_LABELS.map((mg) => (
+                  <button
+                    key={mg.kind}
+                    type="button"
+                    onClick={() => {
+                      onQaPreviewJobMinigame(mg.kind);
+                      note(`Opened standalone preview: ${mg.shortLabel}`);
+                    }}
+                    className="px-2 py-1.5 rounded bg-slate-900 hover:bg-cyan-500/20 text-slate-200 hover:text-cyan-100 border border-slate-700 hover:border-cyan-400/50 text-left cursor-pointer transition-colors"
+                  >
+                    <div className="text-[10px] font-bold truncate">{mg.shortLabel}</div>
+                    <div className="text-[9px] text-slate-400 truncate">{mg.employer}</div>
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* 4. Daily & Milestone Missions (9 Quests - One-by-One) */}
+            <div className="p-2.5 rounded-lg bg-[#131b2c] border border-slate-700/80 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-bold text-slate-100">
+                  Missions ({DAILY_MISSIONS_CATALOG.length} · One-by-One)
+                </span>
+                <span className="font-mono text-[10px] text-emerald-300">
+                  Daily {missionsSummary.dailyCompletedCount}/{missionsSummary.dailyTotalCount} · Mile{' '}
+                  {missionsSummary.milestoneCompletedCount}/{missionsSummary.milestoneTotalCount}
+                </span>
+              </div>
+
+              <div className="grid grid-cols-4 gap-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    onQaOpenMissionsModal();
+                    note('Opened Daily Missions UI.');
+                  }}
+                  className="px-1.5 py-1 rounded bg-sky-500/20 hover:bg-sky-500/30 text-sky-100 border border-sky-400/50 text-[9.5px] font-bold cursor-pointer"
+                >
+                  Open UI
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onQaMutateDailyMission({ type: 'complete_all_daily' });
+                    note('Marked 5/5 repeatable daily missions READY.');
+                  }}
+                  className="px-1.5 py-1 rounded bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-100 border border-emerald-400/50 text-[9.5px] font-bold cursor-pointer"
+                >
+                  Ready 5/5
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onQaMutateDailyMission({ type: 'reset_all_daily' });
+                    note('Reset daily missions to 0/5.');
+                  }}
+                  className="px-1.5 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-600 text-[9.5px] font-bold cursor-pointer"
+                >
+                  Reset 0/5
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onQaMutateDailyMission({ type: 'reset_all' });
+                    note('Reset all 9 missions to 0/9 in QA memory.');
+                  }}
+                  className="px-1.5 py-1 rounded bg-rose-500/15 hover:bg-rose-500/25 text-rose-200 border border-rose-500/40 text-[9.5px] font-bold cursor-pointer"
+                >
+                  Reset 0/9
+                </button>
+              </div>
+
+              {/* 9-Mission List */}
+              <div className="max-h-36 overflow-y-auto space-y-1 pr-0.5">
+                {[...REPEATABLE_DAILY_MISSIONS, ...CITY_MILESTONE_MISSIONS].map((def) => {
+                  const prog = dailyMissionsState.missions[def.id];
+                  const isReady = prog.progress >= def.targetCount && !prog.claimed;
+                  const isClaimed = prog.claimed;
+                  const isSel = selectedMissionId === def.id;
+                  return (
+                    <button
+                      key={def.id}
+                      type="button"
+                      onClick={() => setSelectedMissionId(def.id)}
+                      className={`w-full flex items-center justify-between gap-2 px-2 py-1 rounded text-left border cursor-pointer ${
+                        isSel
+                          ? 'bg-violet-500/20 text-white border-violet-400/60'
+                          : 'bg-slate-900/80 text-slate-300 border-slate-800 hover:bg-slate-800'
+                      }`}
+                    >
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        <span
+                          className={`px-1 rounded text-[8.5px] font-mono uppercase shrink-0 ${
+                            def.category === 'daily'
+                              ? 'bg-sky-500/20 text-sky-300'
+                              : 'bg-amber-500/20 text-amber-300'
+                          }`}
+                        >
+                          {def.category === 'daily' ? 'DAY' : 'MILE'}
+                        </span>
+                        <span className="text-[10px] font-semibold truncate">{def.title}</span>
+                      </div>
+                      <span
+                        className={`shrink-0 font-mono text-[9.5px] px-1.5 rounded ${
+                          isClaimed
+                            ? 'bg-slate-800 text-slate-400'
+                            : isReady
+                              ? 'bg-emerald-500/25 text-emerald-200 font-bold'
+                              : 'bg-slate-950 text-slate-400'
+                        }`}
+                      >
+                        {isClaimed ? 'CLAIMED' : isReady ? 'READY' : `${prog.progress}/${def.targetCount}`}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* Selected Mission Inspector */}
+              <div className="p-2 rounded bg-slate-900/90 border border-slate-800 space-y-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[10.5px] font-bold text-white truncate">
+                    {selectedMissionDef.title}
+                  </span>
+                  <span className="shrink-0 font-mono text-[9.5px] text-amber-300">
+                    +{selectedMissionDef.rewardCerbuck} CB · +{selectedMissionDef.rewardXp} XP
+                  </span>
+                </div>
+                <div className="text-[10px] text-slate-300 leading-snug">
+                  {selectedMissionDef.hintText}
+                </div>
+                <div className="grid grid-cols-3 gap-1.5 pt-0.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onQaFocusMission(
+                        selectedMissionDef.id,
+                        selectedMissionDef.shortcutStationId,
+                      );
+                      note(`Guided to mission: ${selectedMissionDef.title}`);
+                    }}
+                    className="flex items-center justify-center gap-1 px-2 py-1 rounded bg-sky-500/20 hover:bg-sky-500/30 text-sky-100 border border-sky-400/50 text-[10px] font-bold cursor-pointer"
+                  >
+                    <Compass className="w-3 h-3 shrink-0" />
+                    <span>{selectedMissionDef.shortcutLabel}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onQaMutateDailyMission({
+                        type: 'complete_one',
+                        missionId: selectedMissionDef.id,
+                      });
+                      note(`Marked READY (1/1): ${selectedMissionDef.title}`);
+                    }}
+                    className="flex items-center justify-center gap-1 px-2 py-1 rounded bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-100 border border-emerald-400/50 text-[10px] font-bold cursor-pointer"
+                  >
+                    <CheckCircle2 className="w-3 h-3 shrink-0" />
+                    <span>Ready (1/1)</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={selectedMissionProgress.progress === 0 && !selectedMissionProgress.claimed}
+                    onClick={() => {
+                      onQaMutateDailyMission({
+                        type: 'reset_one',
+                        missionId: selectedMissionDef.id,
+                      });
+                      note(`Reset (0/1): ${selectedMissionDef.title}`);
+                    }}
+                    className="flex items-center justify-center gap-1 px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 disabled:opacity-45 text-slate-200 border border-slate-600 text-[10px] font-bold cursor-pointer disabled:cursor-not-allowed"
+                  >
+                    <RotateCcw className="w-3 h-3 shrink-0" />
+                    <span>Reset (0/1)</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+          </>
+        )}
+
         {activeTab === 'shops' && (
           <>
             {/* District Showcase & 3D Bounds Overlay */}
@@ -924,21 +1555,25 @@ export const QaDirectorDrawer: React.FC<QaDirectorDrawerProps> = ({
               </div>
               <div className="grid grid-cols-4 gap-1">
                 {CITY_RENTAL_LOTS.map((lot) => {
+                  const isFlagshipLot = FLAGSHIP_RESERVED_LOT_IDS.has(lot.slotId);
                   const rec = lotRentalStore.rentalsByLotId[lot.slotId] ?? null;
                   const st = resolveLotLifecycleStatus(rec);
                   const hasBldg = Boolean(rec?.placedBuildingFormId) && (st === 'rented' || st === 'grace');
-                  const dotClass = hasBldg
-                    ? 'bg-lime-400'
-                    : st === 'grace'
-                      ? 'bg-amber-400'
-                      : st === 'rented'
-                        ? 'bg-sky-400'
-                        : 'bg-slate-600';
+                  const dotClass = isFlagshipLot
+                    ? 'bg-cyan-400'
+                    : hasBldg
+                      ? 'bg-lime-400'
+                      : st === 'grace'
+                        ? 'bg-amber-400'
+                        : st === 'rented'
+                          ? 'bg-sky-400'
+                          : 'bg-slate-600';
                   const active = selectedLotId === lot.slotId;
                   return (
                     <button
                       key={lot.slotId}
                       type="button"
+                      title={isFlagshipLot ? `${lot.shortCode} · Permanent Flagship Pavilion` : lot.shortCode}
                       onClick={() => setSelectedLotId(lot.slotId)}
                       className={`flex items-center justify-between px-2 py-1 rounded text-[10.5px] font-mono border cursor-pointer transition-colors ${
                         active
@@ -985,50 +1620,60 @@ export const QaDirectorDrawer: React.FC<QaDirectorDrawerProps> = ({
               <div className="flex items-center justify-between">
                 <span className="font-bold text-slate-100">Instant Building Form Swap</span>
                 <span className="text-[10px] font-mono text-slate-400">
-                  {selectedShopDiag?.placedFormId
-                    ? SHOP_FORM_SHORT_LABELS[selectedShopDiag.placedFormId].short
-                    : 'Empty Lot'}
+                  {selectedFlagshipMeta
+                    ? `Flagship · ${selectedFlagshipMeta.shortLabel}`
+                    : selectedShopDiag?.placedFormId
+                      ? SHOP_FORM_SHORT_LABELS[selectedShopDiag.placedFormId].short
+                      : 'Empty Lot'}
                 </span>
               </div>
-              <div className="grid grid-cols-3 gap-1.5">
-                {SHOP_BUILDING_FORM_IDS.map((formId) => {
-                  const isPlaced = selectedShopDiag?.placedFormId === formId;
-                  return (
-                    <button
-                      key={formId}
-                      type="button"
-                      onClick={() => {
-                        onQaPlaceShopBuilding(selectedLotId, formId);
-                        note(
-                          `Placed ${SHOP_BUILDING_FORMS[formId].name} on Lot ${selectedShopDiag?.lotSpec.shortCode ?? selectedLotId}.`,
-                        );
-                      }}
-                      className={`px-2 py-1.5 rounded text-left border cursor-pointer transition-colors ${
-                        isPlaced
-                          ? 'bg-lime-500/20 text-lime-100 border-lime-400/60'
-                          : 'bg-slate-900 text-slate-200 border-slate-700 hover:bg-slate-800'
-                      }`}
-                    >
-                      <div className="text-[10.5px] font-bold leading-tight">
-                        {SHOP_FORM_SHORT_LABELS[formId].short}
-                      </div>
-                      <div className="text-[9.5px] font-mono text-slate-400 mt-0.5">
-                        {SHOP_FORM_SHORT_LABELS[formId].tag}
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
-              <button
-                type="button"
-                onClick={() => {
-                  onQaPlaceShopBuilding(selectedLotId, null);
-                  note(`Cleared placed building on Lot ${selectedShopDiag?.lotSpec.shortCode ?? selectedLotId}.`);
-                }}
-                className="w-full py-1 rounded bg-slate-900 hover:bg-slate-800 text-slate-300 border border-slate-700 text-[10.5px] font-semibold cursor-pointer"
-              >
-                Remove Building (Keep Rental / Test Paving Revert)
-              </button>
+              {selectedFlagshipMeta ? (
+                <div className="rounded bg-cyan-500/10 border border-cyan-400/35 px-2.5 py-2 text-[10.5px] text-cyan-200">
+                  {selectedFlagshipMeta.name} occupies Lot {selectedShopDiag?.lotSpec.shortCode ?? selectedLotId} permanently and cannot be rented or replaced.
+                </div>
+              ) : (
+                <>
+                  <div className="grid grid-cols-3 gap-1.5">
+                    {SHOP_BUILDING_FORM_IDS.map((formId) => {
+                      const isPlaced = selectedShopDiag?.placedFormId === formId;
+                      return (
+                        <button
+                          key={formId}
+                          type="button"
+                          onClick={() => {
+                            onQaPlaceShopBuilding(selectedLotId, formId);
+                            note(
+                              `Placed ${SHOP_BUILDING_FORMS[formId].name} on Lot ${selectedShopDiag?.lotSpec.shortCode ?? selectedLotId}.`,
+                            );
+                          }}
+                          className={`px-2 py-1.5 rounded text-left border cursor-pointer transition-colors ${
+                            isPlaced
+                              ? 'bg-lime-500/20 text-lime-100 border-lime-400/60'
+                              : 'bg-slate-900 text-slate-200 border-slate-700 hover:bg-slate-800'
+                          }`}
+                        >
+                          <div className="text-[10.5px] font-bold leading-tight">
+                            {SHOP_FORM_SHORT_LABELS[formId].short}
+                          </div>
+                          <div className="text-[9.5px] font-mono text-slate-400 mt-0.5">
+                            {SHOP_FORM_SHORT_LABELS[formId].tag}
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onQaPlaceShopBuilding(selectedLotId, null);
+                      note(`Cleared placed building on Lot ${selectedShopDiag?.lotSpec.shortCode ?? selectedLotId}.`);
+                    }}
+                    className="w-full py-1 rounded bg-slate-900 hover:bg-slate-800 text-slate-300 border border-slate-700 text-[10.5px] font-semibold cursor-pointer"
+                  >
+                    Remove Building (Keep Rental / Test Paving Revert)
+                  </button>
+                </>
+              )}
             </div>
 
             {/* Apartment Buildings QA (Glass Modern House & Spring Courtyard Villa) */}
@@ -1124,7 +1769,7 @@ export const QaDirectorDrawer: React.FC<QaDirectorDrawerProps> = ({
               <div className="flex items-center justify-between">
                 <span className="font-bold text-slate-100">Lease Lifecycle State QA</span>
                 <span className="font-mono text-[10px] text-amber-300 uppercase">
-                  {selectedShopDiag?.lifecycleStatus ?? 'available'}
+                  {selectedFlagshipMeta ? 'FLAGSHIP (FIXED)' : selectedShopDiag?.lifecycleStatus ?? 'available'}
                 </span>
               </div>
               <div className="grid grid-cols-5 gap-1">
@@ -1132,11 +1777,17 @@ export const QaDirectorDrawer: React.FC<QaDirectorDrawerProps> = ({
                   <button
                     key={preset.id}
                     type="button"
+                    disabled={Boolean(selectedFlagshipMeta)}
                     onClick={() => {
+                      if (selectedFlagshipMeta) return;
                       onQaSetShopLeasePreset(selectedLotId, preset.id);
                       note(`Set Lot ${selectedShopDiag?.lotSpec.shortCode ?? selectedLotId} lease -> ${preset.label}.`);
                     }}
-                    className="px-1 py-1 rounded bg-slate-900 hover:bg-slate-800 text-slate-200 border border-slate-700 text-[9.5px] font-semibold cursor-pointer"
+                    className={`px-1 py-1 rounded border text-[9.5px] font-semibold ${
+                      selectedFlagshipMeta
+                        ? 'bg-slate-950 text-slate-600 border-slate-800 cursor-not-allowed'
+                        : 'bg-slate-900 hover:bg-slate-800 text-slate-200 border-slate-700 cursor-pointer'
+                    }`}
                   >
                     {preset.label}
                   </button>
