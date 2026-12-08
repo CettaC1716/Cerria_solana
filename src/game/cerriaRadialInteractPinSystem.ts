@@ -374,7 +374,16 @@ export class RadialInteractPinManager {
     root.style.alignItems = 'center';
     root.style.justifyContent = 'flex-end';
     root.style.userSelect = 'none';
+    (root.style as CSSStyleDeclaration & { webkitUserSelect?: string; webkitTouchCallout?: string }).webkitUserSelect = 'none';
+    (root.style as CSSStyleDeclaration & { webkitUserSelect?: string; webkitTouchCallout?: string }).webkitTouchCallout = 'none';
     root.style.touchAction = 'none';
+    root.addEventListener('contextmenu', (ev) => {
+      ev.preventDefault();
+      ev.stopPropagation();
+    });
+    root.addEventListener('selectstart', (ev) => {
+      ev.preventDefault();
+    });
     root.style.willChange = 'transform, opacity';
     root.style.cursor = 'pointer';
 

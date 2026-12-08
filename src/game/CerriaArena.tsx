@@ -968,7 +968,19 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
     const container = mountRef.current;
     if (!container) return;
 
-    // 1. Renderer & Software-WebGL Adaptation
+    // 1. Renderer, Software-WebGL & Mobile/Tablet Detection
+    const isTouchMobileDevice = (() => {
+      if (typeof navigator === 'undefined') return false;
+      if (/Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent || '')) {
+        return true;
+      }
+      const hasTouch = (navigator.maxTouchPoints ?? 0) > 1;
+      const coarse =
+        typeof window !== 'undefined' &&
+        typeof window.matchMedia === 'function' &&
+        window.matchMedia('(pointer: coarse)').matches;
+      return hasTouch || coarse;
+    })();
     const isSoftwareGl = (() => {
       const probeGl = document.createElement('canvas').getContext('webgl2');
       if (!probeGl) return true;
@@ -1005,11 +1017,12 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.08;
-    // Enable real-time soft PCF shadow maps on hardware GPUs (replaces deprecated PCFSoftShadowMap in Three.js r186+); skip shadow pass on CPU software WebGL or Low quality
-    renderer.shadowMap.enabled = initialGraphicsProfile.shadowsEnabled;
+    // Enable real-time soft PCF shadow maps on desktop hardware GPUs; skip double-render shadow pass on CPU software WebGL, Low quality, or Mobile/Tablet
+    const mobileSafeShadowsEnabled = initialGraphicsProfile.shadowsEnabled && !isTouchMobileDevice;
+    renderer.shadowMap.enabled = mobileSafeShadowsEnabled;
     renderer.shadowMap.type = !isSoftwareGl ? THREE.PCFShadowMap : THREE.BasicShadowMap;
     renderer.shadowMap.autoUpdate = false;
-    renderer.shadowMap.needsUpdate = initialGraphicsProfile.shadowsEnabled;
+    renderer.shadowMap.needsUpdate = mobileSafeShadowsEnabled;
 
     renderer.domElement.dataset.cityArenaCanvas = 'true';
     renderer.domElement.style.display = 'block';
@@ -3958,7 +3971,16 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
       windUniforms,
       isSoftwareGl ? 512 : 1024,
     );
-    const curvedPlanetEnv = createCurvedPlanetEnvironment(scene, windUniforms, isSoftwareGl);
+    const curvedPlanetEnv = createCurvedPlanetEnvironment(
+      scene,
+      windUniforms,
+      isSoftwareGl,
+      isTouchMobileDevice,
+    );
+    // Desktop keeps full procedural razor-sharp ground; Mobile uses 1x baked ground + 96x96 grid
+    if (isTouchMobileDevice) {
+      curvedPlanetEnv.bakeGroundAlbedo?.(renderer, true);
+    }
     const underwaterEcology = buildUnderwaterEcology3D(scene, windUniforms, isSoftwareGl);
 
     // 4A. Modern Urban Street Tram (100% Low-Floor LRV — 1 Rangkaian 2 Gerbong) circulating the road network
@@ -4520,7 +4542,7 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
       buildPublicWarzoneCratePadMesh(spec),
     );
     const horizonBackdrop = buildHorizonCliffBackdrop3D(scene, {
-      isSoftwareGl,
+      isSoftwareGl: isSoftwareGl || isTouchMobileDevice,
       leafMaskTexture: loadedBlitzAssets?.treeFoliageTex ?? getSharedFallbackFoliageMaskTexture(),
       windUniforms,
     });
@@ -26477,7 +26499,7 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
       mainCityWorldGroup.visible = realmVis.showMainCityGroup;
       blueBase.baseGroup.visible = realmVis.showWarzoneBases;
       redBase.baseGroup.visible = realmVis.showWarzoneBases;
-      blitzGrassSystem.grassMesh.visible = showOutdoor && !isFullMapOverview;
+      blitzGrassSystem.grassMesh.visible = showOutdoor && !isFullMapOverview && !isTouchMobileDevice;
       blitzGrassSystem.petalMesh.visible = showOutdoor && !isFullMapOverview;
       animeSkyDomeMesh.visible = showOutdoor || isHiddenForestOutdoorEnv;
       animeCloudRingGroup.visible = showOutdoor || isHiddenForestOutdoorEnv;
@@ -36838,13 +36860,32 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
           isSeatedOrPortrait: isSeatedOrPortraitHorizon,
           fogFarM: activeHorizonEffectiveFar,
         });
+        const effectiveDistrictCullRadius =
+          isTouchMobileDevice &&
+          !isFullMapOverview &&
+          npcCameraMode !== 'city_view' &&
+          npcCameraMode !== 'landing_tour'
+            ? districtCullRadius > 0
+              ? Math.min(districtCullRadius, 78)
+              : 78
+            : districtCullRadius;
         curvedPlanetEnv.update(
           planetPivotX,
           planetPivotZ,
           camera.position,
           timeSec,
-          districtCullRadius,
+          effectiveDistrictCullRadius,
         );
+        if (
+          isTouchMobileDevice &&
+          !isFullMapOverview &&
+          npcCameraMode !== 'city_view' &&
+          npcCameraMode !== 'landing_tour'
+        ) {
+          const dxPark = Math.max(-18 - planetPivotX, 0, planetPivotX - 52);
+          const dzPark = Math.max(-28 - planetPivotZ, 0, planetPivotZ - 28);
+          centralPark.group.visible = dxPark * dxPark + dzPark * dzPark <= 88 * 88;
+        }
       }
 
       // Dynamic 24h Time-of-Day & GPU Weather Cycle (center particles on visible camera frustum & scale span to zoom/height)

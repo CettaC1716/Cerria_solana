@@ -411,21 +411,136 @@ export const MobileResponsiveControls: React.FC<MobileResponsiveControlsProps> =
                             : 'CAST'}
                 </button>
               ) : showMobileJoystick ? (
-                <button
-                  type="button"
-                  data-mobile-jump-btn="true"
-                  onPointerDown={(e) => {
-                    e.stopPropagation();
-                    soundEngine.playUiClick();
-                    onTriggerBuddyAction('jump');
-                  }}
-                  aria-label="Jump"
-                  className={`${
-                    isCompactLandscape ? 'w-16 h-16 text-[11.5px]' : 'w-20 h-20 text-[13px]'
-                  } rounded-full bg-[#0284c7]/75 hover:bg-[#0ea5e9]/90 active:scale-90 text-white border-2 border-white/75 font-black uppercase tracking-wider flex items-center justify-center cursor-pointer transition-all shadow-[0_4px_12px_rgba(0,0,0,0.35)]`}
+                <div
+                  className="flex flex-col items-end gap-2 select-none"
+                  style={{ WebkitTouchCallout: 'none', WebkitUserSelect: 'none', touchAction: 'none' }}
+                  onContextMenu={(e) => e.preventDefault()}
                 >
-                  JUMP
-                </button>
+                  {/* Touch Target Cycle (▲ / ▼ = Shift+Tab / Tab) & Hold-to-Interact (USE = KeyE) */}
+                  <div className="flex items-center gap-1.5">
+                    <div className="flex flex-col gap-1">
+                      <button
+                        type="button"
+                        data-mobile-cycle-prev-btn="true"
+                        onContextMenu={(e) => e.preventDefault()}
+                        onPointerDown={(e) => {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          soundEngine.playUiClick();
+                          window.dispatchEvent(
+                            new KeyboardEvent('keydown', {
+                              code: 'Tab',
+                              key: 'Tab',
+                              shiftKey: true,
+                              bubbles: true,
+                              cancelable: true,
+                            }),
+                          );
+                        }}
+                        aria-label="Previous interactable"
+                        className="w-9 h-7 rounded-full bg-slate-900/78 hover:bg-slate-800/90 active:scale-90 text-white border border-white/50 text-[10px] font-black flex items-center justify-center cursor-pointer shadow-[0_2px_8px_rgba(0,0,0,0.4)]"
+                      >
+                        ▲
+                      </button>
+                      <button
+                        type="button"
+                        data-mobile-cycle-next-btn="true"
+                        onContextMenu={(e) => e.preventDefault()}
+                        onPointerDown={(e) => {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          soundEngine.playUiClick();
+                          window.dispatchEvent(
+                            new KeyboardEvent('keydown', {
+                              code: 'Tab',
+                              key: 'Tab',
+                              shiftKey: false,
+                              bubbles: true,
+                              cancelable: true,
+                            }),
+                          );
+                        }}
+                        aria-label="Next interactable"
+                        className="w-9 h-7 rounded-full bg-slate-900/78 hover:bg-slate-800/90 active:scale-90 text-white border border-white/50 text-[10px] font-black flex items-center justify-center cursor-pointer shadow-[0_2px_8px_rgba(0,0,0,0.4)]"
+                      >
+                        ▼
+                      </button>
+                    </div>
+                    <button
+                      type="button"
+                      data-mobile-interact-btn="true"
+                      onContextMenu={(e) => e.preventDefault()}
+                      onPointerDown={(e) => {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        soundEngine.playUiClick();
+                        window.dispatchEvent(
+                          new KeyboardEvent('keydown', {
+                            code: 'KeyE',
+                            key: 'e',
+                            bubbles: true,
+                            cancelable: true,
+                          }),
+                        );
+                      }}
+                      onPointerUp={(e) => {
+                        e.stopPropagation();
+                        window.dispatchEvent(
+                          new KeyboardEvent('keyup', {
+                            code: 'KeyE',
+                            key: 'e',
+                            bubbles: true,
+                            cancelable: true,
+                          }),
+                        );
+                      }}
+                      onPointerCancel={() => {
+                        window.dispatchEvent(
+                          new KeyboardEvent('keyup', {
+                            code: 'KeyE',
+                            key: 'e',
+                            bubbles: true,
+                            cancelable: true,
+                          }),
+                        );
+                      }}
+                      onPointerLeave={() => {
+                        window.dispatchEvent(
+                          new KeyboardEvent('keyup', {
+                            code: 'KeyE',
+                            key: 'e',
+                            bubbles: true,
+                            cancelable: true,
+                          }),
+                        );
+                      }}
+                      aria-label="Interact (Hold or Tap)"
+                      className={`${
+                        isCompactLandscape ? 'w-14 h-14 text-[10.5px]' : 'w-16 h-16 text-[11.5px]'
+                      } rounded-full bg-emerald-600/85 hover:bg-emerald-500/95 active:scale-90 text-white border-2 border-white/80 font-black uppercase tracking-wider flex flex-col items-center justify-center leading-tight cursor-pointer transition-all shadow-[0_4px_12px_rgba(0,0,0,0.4)]`}
+                    >
+                      <span>USE</span>
+                      <span className="text-[8.5px] opacity-80 font-bold">HOLD</span>
+                    </button>
+                  </div>
+
+                  <button
+                    type="button"
+                    data-mobile-jump-btn="true"
+                    onContextMenu={(e) => e.preventDefault()}
+                    onPointerDown={(e) => {
+                      e.stopPropagation();
+                      soundEngine.playUiClick();
+                      onTriggerBuddyAction('jump');
+                    }}
+                    aria-label="Jump"
+                    className={`${
+                      isCompactLandscape ? 'w-16 h-16 text-[11.5px]' : 'w-20 h-20 text-[13px]'
+                    } rounded-full bg-[#0284c7]/75 hover:bg-[#0ea5e9]/90 active:scale-90 text-white border-2 border-white/75 font-black uppercase tracking-wider flex items-center justify-center cursor-pointer transition-all shadow-[0_4px_12px_rgba(0,0,0,0.35)]`}
+                  >
+                    JUMP
+                  </button>
+                </div>
               ) : null}
 
               {canFish && (fishingPhase === 'casting' || fishingPhase === 'nibble') && (

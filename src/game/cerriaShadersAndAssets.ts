@@ -25789,6 +25789,7 @@ export interface CurvedPlanetEnvironment {
   roadsGroup: THREE.Group;
   natureGroup: THREE.Group;
   sunbeamGroup: THREE.Group;
+  bakeGroundAlbedo?: (renderer: THREE.WebGLRenderer, isMobileClient?: boolean) => boolean;
   buildCentralPlazaParkFlowerBatch(
     spots: ReadonlyArray<{
       x: number;
@@ -25835,6 +25836,7 @@ export function createCurvedPlanetEnvironment(
   scene: THREE.Scene,
   windUniforms: BlitzWindUniforms,
   isSoftwareGl: boolean,
+  isMobileClient = false,
 ): CurvedPlanetEnvironment {
   const uPlanetPivot = windUniforms.uPlanetPivot || { value: new THREE.Vector3(0, 0, 12.5) };
   const uCurvatureStrength = windUniforms.uCurvatureStrength || { value: 0.0 };
@@ -25857,8 +25859,8 @@ export function createCurvedPlanetEnvironment(
   windUniforms.uTerrainAccelTex = uTerrainAccelTex;
   windUniforms.uHasTerrainAccel = uHasTerrainAccel;
 
-  // 224x224 = ~100K triangles (1 vertex every 2.4m): identically smooth hills/lakes with 56% less vertex load vs 336x336
-  const segs = isSoftwareGl ? 176 : 224;
+  // Desktop: 224x224 (~100K tris); Mobile: 96x96 (~18K tris — 82% less vertex load!)
+  const segs = isMobileClient ? 96 : isSoftwareGl ? 176 : 224;
   const groundGeo = new THREE.PlaneGeometry(540, 540, segs, segs);
   groundGeo.rotateX(-Math.PI / 2);
 
@@ -26649,6 +26651,12 @@ export function createCurvedPlanetEnvironment(
           surfaceCol = mix(surfaceCol, slopeTerrainCol, coastalSlopeRegion);
         }
 
+        #ifdef CERRIA_GROUND_BAKE_PASS
+          float packedBakeAlpha = centralParkSdf < -0.08 ? 0.0 : (0.12 + 0.88 * clamp(grassMask, 0.0, 1.0));
+          gl_FragColor = vec4(clamp(surfaceCol, 0.0, 1.0), packedBakeAlpha);
+          return;
+        #endif
+
         // Slope shading (subtle 3D coastal hill & cut-cliff directional relief)
         float ndl = clamp(dot(hillNormal, normalize(uLightDirection)) * 0.5 + 0.5, 0.0, 1.0);
         float slopeContrast = mix(0.12, 0.20, max(smoothstep(-0.2, 0.5, embSdf), smoothstep(0.05, 0.25, slopeSteep)));
@@ -26704,6 +26712,180 @@ export function createCurvedPlanetEnvironment(
   groundMesh.frustumCulled = false;
   groundMesh.receiveShadow = true;
   scene.add(groundMesh);
+
+  let bakedGroundRt: THREE.WebGLRenderTarget | null = null;
+  let bakedGroundMat: THREE.ShaderMaterial | null = null;
+
+  const bakeGroundAlbedo = (renderer: THREE.WebGLRenderer, isMobileClient = false): boolean => {
+    try {
+      const maxTex = renderer.capabilities?.maxTextureSize ?? 2048;
+      const targetSize = isSoftwareGl
+        ? 1024
+        : isMobileClient
+          ? Math.min(2048, maxTex)
+          : Math.min(4096, maxTex);
+
+      if (bakedGroundRt) {
+        bakedGroundRt.dispose();
+        bakedGroundRt = null;
+      }
+      bakedGroundRt = new THREE.WebGLRenderTarget(targetSize, targetSize, {
+        minFilter: THREE.LinearMipmapLinearFilter,
+        magFilter: THREE.LinearFilter,
+        format: THREE.RGBAFormat,
+        type: THREE.UnsignedByteType,
+        generateMipmaps: true,
+        depthBuffer: false,
+        stencilBuffer: false,
+      });
+      bakedGroundRt.texture.wrapS = THREE.ClampToEdgeWrapping;
+      bakedGroundRt.texture.wrapT = THREE.ClampToEdgeWrapping;
+      bakedGroundRt.texture.anisotropy = Math.min(
+        isMobileClient ? 4 : 8,
+        renderer.capabilities?.getMaxAnisotropy?.() ?? 1,
+      );
+
+      // Clone uniforms with neutral daylight albedo & cutout disabled during the 1-time offscreen bake
+      const bakeUniforms: Record<string, THREE.IUniform> = {};
+      for (const [k, u] of Object.entries(groundMat.uniforms)) {
+        bakeUniforms[k] = { value: u.value };
+      }
+      bakeUniforms.uGroundLightTint = { value: new THREE.Color('#ffffff') };
+      bakeUniforms.uRainFactor = { value: 0.0 };
+      bakeUniforms.uTimeOfDayNightFactor = { value: 0.0 };
+      bakeUniforms.uCentralPlazaCutout = { value: 0.0 };
+
+      const bakeVert = /* glsl */ `
+        uniform sampler2D uTerrainAccelTex;
+        uniform float uHasTerrainAccel;
+        varying vec3 vFlatWorldPos;
+        varying vec3 vNormalW;
+        ${PLANET_TERRAIN_GLSL_SNIPPET}
+        void main() {
+          vec2 uv01 = position.xy * 0.5 + 0.5;
+          vec2 worldXZ = uv01 * 312.0 - 156.0;
+          float rawElev = getRawGroundElevationWithTrough(worldXZ, 1.0);
+          vFlatWorldPos = vec3(worldXZ.x, rawElev, worldXZ.y);
+          vNormalW = vec3(0.0, 1.0, 0.0);
+          gl_Position = vec4(position.xy, 0.0, 1.0);
+        }
+      `;
+      const bakeFrag = `#define CERRIA_GROUND_BAKE_PASS 1\n${groundMat.fragmentShader}`;
+      const bakeMat = new THREE.ShaderMaterial({
+        uniforms: bakeUniforms,
+        vertexShader: bakeVert,
+        fragmentShader: bakeFrag,
+        fog: false,
+        depthTest: false,
+        depthWrite: false,
+      });
+      const bakeScene = new THREE.Scene();
+      const bakeCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+      // 160x160 grid over 312m = 1.95m spacing (finer than groundGeo's 2.4m!) so lake troughs,
+      // sandy shorelines & coastal cut-cliffs bake with 100% accurate elevation & zero GLSL duplication!
+      const bakeQuadGeo = new THREE.PlaneGeometry(2, 2, 160, 160);
+      const bakeQuad = new THREE.Mesh(bakeQuadGeo, bakeMat);
+      bakeScene.add(bakeQuad);
+
+      const prevTarget = renderer.getRenderTarget();
+      const prevAutoClear = renderer.autoClear;
+      const prevToneMapping = renderer.toneMapping;
+      renderer.autoClear = true;
+      renderer.toneMapping = THREE.NoToneMapping;
+      renderer.setRenderTarget(bakedGroundRt);
+      renderer.clear();
+      renderer.render(bakeScene, bakeCam);
+      renderer.setRenderTarget(prevTarget);
+      renderer.autoClear = prevAutoClear;
+      renderer.toneMapping = prevToneMapping;
+
+      bakeQuadGeo.dispose();
+      bakeMat.dispose();
+
+      // Ultra-light ~45-line runtime fragment shader (replaces 755 lines of per-pixel SDF/fBM GLSL!)
+      bakedGroundMat = new THREE.ShaderMaterial({
+        uniforms: {
+          ...THREE.UniformsUtils.clone(THREE.UniformsLib.fog),
+          uTerrainAccelTex: groundMat.uniforms.uTerrainAccelTex,
+          uHasTerrainAccel: groundMat.uniforms.uHasTerrainAccel,
+          uSculptMap: groundMat.uniforms.uSculptMap,
+          uPlanetPivot: groundMat.uniforms.uPlanetPivot,
+          uDirShadowMap: groundMat.uniforms.uDirShadowMap,
+          uDirShadowMatrix: groundMat.uniforms.uDirShadowMatrix,
+          uHasDirShadow: groundMat.uniforms.uHasDirShadow,
+          uDirShadowMapSize: groundMat.uniforms.uDirShadowMapSize,
+          uLightDirection: groundMat.uniforms.uLightDirection,
+          uGroundLightTint: groundMat.uniforms.uGroundLightTint,
+          uRainFactor: groundMat.uniforms.uRainFactor,
+          uCentralPlazaCutout: groundMat.uniforms.uCentralPlazaCutout,
+          uBakedGroundAlbedoTex: { value: bakedGroundRt.texture },
+        },
+        fog: true,
+        vertexShader: groundMat.vertexShader,
+        fragmentShader: /* glsl */ `
+          uniform sampler2D uBakedGroundAlbedoTex;
+          uniform vec3 uLightDirection;
+          uniform vec3 uGroundLightTint;
+          uniform float uRainFactor;
+          uniform float uCentralPlazaCutout;
+          varying vec3 vFlatWorldPos;
+          varying vec3 vNormalW;
+          #include <fog_pars_fragment>
+
+          ${BLITZ_CAST_SHADOW_GLSL_SNIPPET}
+
+          void main() {
+            vec2 bakedUv = clamp((vFlatWorldPos.xz + 156.0) / 312.0, 0.001, 0.999);
+            vec4 bakedSample = texture2D(uBakedGroundAlbedoTex, bakedUv);
+            if (
+              uCentralPlazaCutout > 0.5 &&
+              bakedSample.a < 0.05 &&
+              vFlatWorldPos.x > -18.0 &&
+              vFlatWorldPos.x < 50.0 &&
+              vFlatWorldPos.z > -26.0 &&
+              vFlatWorldPos.z < 26.0
+            ) {
+              discard;
+            }
+            float grassMask = clamp((bakedSample.a - 0.12) / 0.88, 0.0, 1.0);
+            vec3 surfaceCol = bakedSample.rgb * uGroundLightTint;
+            surfaceCol *= mix(1.0, 0.86, clamp(uRainFactor, 0.0, 1.0));
+
+            vec3 nW = normalize(vNormalW);
+            float ndl = clamp(dot(nW, normalize(uLightDirection)) * 0.5 + 0.5, 0.0, 1.0);
+            surfaceCol *= mix(0.86, 1.04, ndl);
+
+            float castShadow = ${isMobileClient ? 'sampleBlitzCastShadowFast(vFlatWorldPos)' : 'sampleBlitzCastShadow(vFlatWorldPos)'};
+            float shadowStrength = 1.0 - castShadow;
+            if (shadowStrength > 0.005) {
+              float organicShadow = mix(shadowStrength, smoothstep(0.02, 0.98, shadowStrength), 0.32);
+              float grassOrPark = smoothstep(0.15, 0.75, grassMask);
+              vec3 shadowTarget = surfaceCol * mix(vec3(0.50, 0.50, 0.52), vec3(0.48, 0.58, 0.46), grassOrPark);
+              surfaceCol = mix(surfaceCol, shadowTarget, organicShadow * 0.54);
+            }
+
+            gl_FragColor = vec4(surfaceCol, 1.0);
+            #include <tonemapping_fragment>
+            #include <colorspace_fragment>
+            vec3 preGroundFogRgb = gl_FragColor.rgb;
+            #include <fog_fragment>
+            #if defined(USE_FOG) && !defined(FOG_EXP2)
+              if (grassMask > 0.01) {
+                float horizonBlend = smoothstep(fogNear, fogFar, vFogDepth);
+                float grassFogScale = mix(mix(1.0, 0.34, grassMask), 1.0, horizonBlend * horizonBlend);
+                gl_FragColor.rgb = mix(preGroundFogRgb, gl_FragColor.rgb, grassFogScale);
+              }
+            #endif
+          }
+        `,
+      });
+      bindBlitzShadowSamplerShaderDefine(bakedGroundMat);
+      groundMesh.material = bakedGroundMat;
+      return true;
+    } catch {
+      return false;
+    }
+  };
 
   const eastOceanGeo = new THREE.PlaneGeometry(
     235,
@@ -35240,6 +35422,7 @@ export function createCurvedPlanetEnvironment(
     roadsGroup,
     natureGroup,
     sunbeamGroup,
+    bakeGroundAlbedo,
     buildCentralPlazaParkFlowerBatch,
     updateCityTrafficSignals: updateAllSignals,
     updatePlazaTrafficSignals(
@@ -35394,6 +35577,8 @@ export function createCurvedPlanetEnvironment(
       scene.remove(natureGroup);
       groundGeo.dispose();
       groundMat.dispose();
+      if (bakedGroundMat) bakedGroundMat.dispose();
+      if (bakedGroundRt) bakedGroundRt.dispose();
       eastOceanGeo.dispose();
       eastOceanMat.dispose();
       lakeSurfaceGeo.dispose();
