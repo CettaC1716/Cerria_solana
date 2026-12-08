@@ -3345,7 +3345,7 @@ export const NpcMerchantAndHouseModal: React.FC<NpcMerchantAndHouseModalProps> =
                         </div>
                         <p className="text-[11px] leading-snug text-slate-600">
                           {isId
-                            ? 'Kamu bisa lihat isi Model House secara gratis dulu, atau buka Catalog untuk melihat pilihan rumah & harga (100 RESPITE).'
+                            ? 'You can tour the Model House for free first, or open the Catalog to browse homes & pricing (100 RESPITE).'
                             : 'Tour the open Model House for free first, or open the Catalog to compare home styles & prices (100 RESPITE).'}
                         </p>
                         <div
@@ -3447,7 +3447,7 @@ export const NpcMerchantAndHouseModal: React.FC<NpcMerchantAndHouseModalProps> =
                     const tClaim = window.setTimeout(() => {
                       setIsNpcThinking(false);
                       const followUp =
-                        'Sent! Check your Wallet — your +0.05 SOL, +350 CerCoins & +1,000 CerBucks are ready to spend! Open my West Plaza Catalog for your Glass Modern Apartment (200 CerCoins) & Outfits, or tap Swap → RESPITE so I can guide you on getting RESPITE for Electric Scooters & Spring Villas.';
+                        'Claimed! Your +500 CerBucks & +150 CerCoins welcome gift is ready to spend! Open my West Plaza Catalog to browse outfits & items, or open Cerria OS Wallet → Deposit to receive SOL or grab free Devnet test SOL.';
                       setNpcFullText(followUp);
                       setNpcTypedText('');
                       chatScrollEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });

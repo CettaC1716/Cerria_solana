@@ -264,7 +264,7 @@ export async function checkUsernameAvailabilityInSupabase(
                 available: false,
                 cleaned: formatEval.cleaned,
                 ownedByCurrentAccount: false,
-                reason: 'Username sudah dipakai pemain lain. Pilih nama lain.',
+                reason: 'This username is already taken by another player. Please choose another.',
               };
             }
           }
@@ -307,7 +307,7 @@ export async function checkUsernameAvailabilityInSupabase(
             available: false,
             cleaned: formatEval.cleaned,
             ownedByCurrentAccount: false,
-            reason: 'Username sudah terdaftar di Supabase. Gunakan nama lain.',
+            reason: 'This username is already registered. Please choose another.',
           };
         }
 

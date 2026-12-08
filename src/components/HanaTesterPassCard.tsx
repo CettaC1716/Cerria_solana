@@ -284,11 +284,11 @@ export const HanaTesterPassCardArtwork: React.FC<{ className?: string }> = ({
             letterSpacing="1"
             fontFamily="system-ui, -apple-system, sans-serif"
           >
-            TESTER PASS
+            WELCOME GIFT
           </text>
         </g>
 
-        {/* Bottom-Right Bold Ink Gift Value */}
+        {/* Bottom-Right Bold Ink Gift Value (100% real in-game rewards — 0 SOL subsidized) */}
         <g transform="translate(254, 134)">
           <text
             x="0"
@@ -300,20 +300,20 @@ export const HanaTesterPassCardArtwork: React.FC<{ className?: string }> = ({
             letterSpacing="1.1"
             fontFamily="system-ui, -apple-system, sans-serif"
           >
-            GIFT VALUE
+            STARTER GIFT
           </text>
           <text
             x="0"
             y="38"
             fill="#111113"
-            fontSize="24"
+            fontSize="22"
             fontWeight="900"
-            letterSpacing="-0.8"
+            letterSpacing="-0.6"
             fontFamily="system-ui, -apple-system, sans-serif"
           >
-            0.05
-            <tspan fontSize="11" fontWeight="800" dx="2">
-              SOL
+            +500
+            <tspan fontSize="9.5" fontWeight="800" dx="2">
+              CB
             </tspan>
           </text>
           <text
@@ -324,18 +324,18 @@ export const HanaTesterPassCardArtwork: React.FC<{ className?: string }> = ({
             fontWeight="800"
             fontFamily="system-ui, -apple-system, sans-serif"
           >
-            +350 CerCoins
+            +150 CerCoins
           </text>
           <text
             x="0"
             y="70"
             fill="#18181b"
             fillOpacity="0.82"
-            fontSize="9.5"
+            fontSize="9"
             fontWeight="700"
             fontFamily="system-ui, -apple-system, sans-serif"
           >
-            +1,000 CerBucks
+            Free Citizen Pack
           </text>
         </g>
 
@@ -445,7 +445,7 @@ export const HanaTesterPassCard: React.FC<HanaTesterPassCardProps> = ({
         {claimed && (
           <div className="absolute bottom-2 left-2.5 inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[#3b2c66]/92 text-pink-100 border border-pink-200/50 text-[10px] font-extrabold tracking-wide shadow-md">
             <Check className="w-3 h-3 stroke-[3]" aria-hidden="true" />
-            <span>SENT TO WALLET</span>
+            <span>CLAIMED</span>
           </div>
         )}
       </div>

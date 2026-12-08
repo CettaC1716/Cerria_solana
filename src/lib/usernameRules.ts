@@ -68,7 +68,7 @@ export function validateUsernameFormat(raw: string): UsernameFormatValidation {
       valid: false,
       cleaned,
       normalizedKey,
-      reason: `Username minimal ${MIN_USERNAME_LENGTH} huruf (4–8 karakter).`,
+      reason: `Username must be at least ${MIN_USERNAME_LENGTH} characters (${MIN_USERNAME_LENGTH}–${MAX_USERNAME_LENGTH} chars).`,
     };
   }
 
@@ -77,7 +77,7 @@ export function validateUsernameFormat(raw: string): UsernameFormatValidation {
       valid: false,
       cleaned: cleaned.slice(0, MAX_USERNAME_LENGTH),
       normalizedKey: cleaned.slice(0, MAX_USERNAME_LENGTH).toLowerCase(),
-      reason: `Username maksimal ${MAX_USERNAME_LENGTH} huruf (4–8 karakter).`,
+      reason: `Username must be at most ${MAX_USERNAME_LENGTH} characters (${MIN_USERNAME_LENGTH}–${MAX_USERNAME_LENGTH} chars).`,
     };
   }
 
@@ -86,7 +86,7 @@ export function validateUsernameFormat(raw: string): UsernameFormatValidation {
       valid: false,
       cleaned,
       normalizedKey,
-      reason: 'Gunakan huruf, angka, _ atau - tanpa spasi.',
+      reason: 'Use letters, numbers, _ or - without spaces.',
     };
   }
 
@@ -95,7 +95,7 @@ export function validateUsernameFormat(raw: string): UsernameFormatValidation {
       valid: false,
       cleaned,
       normalizedKey,
-      reason: 'Username ini sudah dipakai karakter NPC resmi Cerria.',
+      reason: 'This username is reserved for an official Cerria NPC.',
     };
   }
 

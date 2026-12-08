@@ -1002,7 +1002,7 @@ export const CharacterProfileModal: React.FC<CharacterProfileModalProps> = ({
       soundEngine.playHit();
       setRenameError(
         formatCheck.reason ||
-          `Username harus ${MIN_USERNAME_LENGTH}–${MAX_USERNAME_LENGTH} karakter.`,
+          `Username must be ${MIN_USERNAME_LENGTH}–${MAX_USERNAME_LENGTH} characters.`,
       );
       return;
     }
@@ -1016,7 +1016,7 @@ export const CharacterProfileModal: React.FC<CharacterProfileModalProps> = ({
       if (!availability.available) {
         soundEngine.playHit();
         setRenameError(
-          availability.reason || 'Username sudah dipakai pemain lain. Pilih nama lain.',
+          availability.reason || 'This username is already taken. Please choose another.',
         );
         return;
       }

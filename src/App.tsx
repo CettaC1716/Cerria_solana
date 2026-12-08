@@ -11230,7 +11230,7 @@ export default function App() {
       if (!formatEval.valid) {
         setWalletConnectError(
           formatEval.reason ||
-            `Username harus ${MIN_USERNAME_LENGTH}–${MAX_USERNAME_LENGTH} karakter.`,
+            `Username must be ${MIN_USERNAME_LENGTH}–${MAX_USERNAME_LENGTH} characters.`,
         );
         return;
       }
@@ -11248,7 +11248,7 @@ export default function App() {
         if (!handleEval.valid) {
           setWalletConnectError(
             handleEval.reason ||
-              `Username wallet harus ${MIN_USERNAME_LENGTH}–${MAX_USERNAME_LENGTH} karakter.`,
+              `Wallet username must be ${MIN_USERNAME_LENGTH}–${MAX_USERNAME_LENGTH} characters.`,
           );
           return;
         }
@@ -11260,7 +11260,7 @@ export default function App() {
         );
         if (!uniquenessCheck.available) {
           setWalletConnectError(
-            uniquenessCheck.reason || 'Username sudah terdaftar di Supabase. Pilih nama lain.',
+            uniquenessCheck.reason || 'This username is already registered. Please choose another.',
           );
           return;
         }
@@ -11430,7 +11430,7 @@ export default function App() {
     if (!availability.available) {
       soundEngine.playHit();
       setWalletConnectError(
-        availability.reason || 'Username sudah dipakai pemain lain. Pilih nama lain.',
+        availability.reason || 'This username is already taken. Please choose another.',
       );
       return;
     }

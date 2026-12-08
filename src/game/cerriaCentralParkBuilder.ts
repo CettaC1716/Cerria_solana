@@ -2349,6 +2349,10 @@ export function buildCentralBotanicalPark3D(
 
   void createBlitzStrokeMesh;
 
+  // Share upgraded world materials across identical (color, map, vertexColors, bounce) parts
+  // so `bakeStaticGroupMeshes()` collapses hundreds of static parts into ~15 draw calls!
+  const cachedAddPartMaterials = new Map<string, THREE.Material>();
+
   const addPart = (
     parent: THREE.Object3D,
     geo: THREE.BufferGeometry,
@@ -2366,22 +2370,36 @@ export function buildCentralBotanicalPark3D(
   ): THREE.Mesh => {
     registerGeo(geo);
     const hasVertexColor = Boolean(geo.getAttribute('color'));
-    const mat = new THREE.MeshStandardMaterial({
-      color: opts?.map ? '#ffffff' : colorHex,
-      map: opts?.map ?? null,
-      vertexColors: hasVertexColor,
-      roughness: 0.76,
-      metalness: 0.05,
-    });
-    const m = new THREE.Mesh(geo, mat);
+    const resolvedColor = opts?.map ? '#ffffff' : colorHex;
+    const bounce = opts?.bounce ?? 0.22;
+    const matKey = `${resolvedColor}|${opts?.map?.uuid ?? 'none'}|${hasVertexColor ? 1 : 0}|${bounce.toFixed(3)}`;
+    let sharedMat = cachedAddPartMaterials.get(matKey);
+    if (!sharedMat) {
+      const baseMat = new THREE.MeshStandardMaterial({
+        color: resolvedColor,
+        map: opts?.map ?? null,
+        vertexColors: hasVertexColor,
+        roughness: 0.76,
+        metalness: 0.05,
+      });
+      const probeMesh = new THREE.Mesh(geo, baseMat);
+      upgradeMeshToBlitzWorldMaterial(probeMesh, windUniforms, resolvedColor, bounce);
+      const upgradedMat: THREE.Material =
+        (Array.isArray(probeMesh.material) ? probeMesh.material[0] : probeMesh.material) ?? baseMat;
+      if (upgradedMat !== baseMat) {
+        baseMat.dispose();
+      }
+      registerMat(upgradedMat);
+      cachedAddPartMaterials.set(matKey, upgradedMat);
+      sharedMat = upgradedMat;
+    }
+    const m = new THREE.Mesh(geo, sharedMat);
     m.position.set(pos[0], pos[1], pos[2]);
     m.rotation.set(rot[0], rot[1], rot[2]);
     if (opts?.scale) m.scale.set(opts.scale[0], opts.scale[1], opts.scale[2]);
     m.castShadow = !isSoftwareGl && Boolean(opts?.castShadow);
     m.receiveShadow = !isSoftwareGl && (opts?.receiveShadow ?? true);
     m.frustumCulled = true;
-    upgradeMeshToBlitzWorldMaterial(m, windUniforms, opts?.map ? '#ffffff' : colorHex, opts?.bounce ?? 0.22);
-    mat.dispose();
     parent.add(m);
     return m;
   };
