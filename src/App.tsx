@@ -706,7 +706,10 @@ import {
 } from './lib/supabaseClient';
 import {
   attachPlayerPersistenceSyncListeners,
+  CAUGHT_FISH_HYDRATED_EVENT,
+  clearAccountScopedLocalCaches,
   hydratePlayerPersistenceFromSupabase,
+  PROFILE_PERSISTENCE_DIRTY_EVENT,
 } from './lib/playerPersistenceBridge';
 import {
   MIN_USERNAME_LENGTH,
@@ -4438,9 +4441,16 @@ export default function App() {
   )
     .trim()
     .toLowerCase()}`;
+  const prevFishBucketStorageKeyRef = useRef<string>('');
 
-  // Restore locally caught fish when active wallet / guest key changes
+  // Restore locally caught fish when active wallet / guest key changes.
+  // Strictly carry over unminted fish ONLY when upgrading from 'guest' -> a real wallet,
+  // NEVER across two different wallets or on logout (prevents cross-account fish leakage!).
   useEffect(() => {
+    const prevKey = prevFishBucketStorageKeyRef.current;
+    const isGuestToWalletUpgrade =
+      prevKey === 'bb_caught_fish_bucket_v2:guest' &&
+      activeFishBucketStorageKey !== 'bb_caught_fish_bucket_v2:guest';
     try {
       const raw = window.localStorage.getItem(activeFishBucketStorageKey);
       const parsed: CaughtFishItem[] = raw ? (JSON.parse(raw) as CaughtFishItem[]) : [];
@@ -4448,20 +4458,36 @@ export default function App() {
         ? parsed.filter((f) => f && typeof f.speciesId === 'string' && typeof f.weightKg === 'number')
         : [];
       setCaughtFishBucket((prev) => {
-        // Preserve any unminted fish caught while playing as guest right before registering
+        if (!isGuestToWalletUpgrade) {
+          return validStored.slice(0, 30);
+        }
         const guestCarryOver = prev.filter(
           (f) => !f.isMintedNft && !validStored.some((s) => s.id === f.id),
         );
         return [...guestCarryOver, ...validStored].slice(0, 30);
       });
     } catch {
-      // ignore localStorage read errors
+      setCaughtFishBucket([]);
     } finally {
+      prevFishBucketStorageKeyRef.current = activeFishBucketStorageKey;
       hydratedFishBucketKeyRef.current = activeFishBucketStorageKey;
     }
   }, [activeFishBucketStorageKey]);
 
-  // Persist caught fish bucket per wallet / guest key
+  // Apply remote Supabase-hydrated caught fish bucket when login finishes
+  useEffect(() => {
+    const onFishHydrated = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ walletKey?: string; items?: CaughtFishItem[] }>).detail;
+      if (!detail || detail.walletKey !== activeFishBucketStorageKey || !Array.isArray(detail.items)) {
+        return;
+      }
+      setCaughtFishBucket(detail.items.slice(0, 30));
+    };
+    window.addEventListener(CAUGHT_FISH_HYDRATED_EVENT, onFishHydrated);
+    return () => window.removeEventListener(CAUGHT_FISH_HYDRATED_EVENT, onFishHydrated);
+  }, [activeFishBucketStorageKey]);
+
+  // Persist caught fish bucket per wallet / guest key & trigger Supabase background sync
   useEffect(() => {
     if (hydratedFishBucketKeyRef.current !== activeFishBucketStorageKey) return;
     try {
@@ -4469,6 +4495,9 @@ export default function App() {
         activeFishBucketStorageKey,
         JSON.stringify(caughtFishBucket.slice(0, 30)),
       );
+      if (activeFishBucketStorageKey !== 'bb_caught_fish_bucket_v2:guest') {
+        window.dispatchEvent(new CustomEvent(PROFILE_PERSISTENCE_DIRTY_EVENT));
+      }
     } catch {
       // ignore localStorage quota errors
     }
@@ -13728,6 +13757,8 @@ export default function App() {
       nearGamepassTokenId: null,
     }));
     setPlayerUid("");
+    setCaughtFishBucket([]);
+    clearAccountScopedLocalCaches();
     if (typeof window !== "undefined") {
       try {
         window.localStorage.setItem("bb_explicit_logged_out_v1", "1");

@@ -22217,6 +22217,14 @@ function stepCharCerriaGlbRigController(
   } else if (ctrl.landRecoveryTimer > 0 && !isMoving && hasJumpingDownClip) {
     targetClip = 'jumping_down.001';
     timeScale = 1.15;
+  } else if (
+    rig.activeSocialClipName === 'scooter_bike_idle.001' &&
+    ctrl.clips.has('scooter_bike_idle.001')
+  ) {
+    // Riding an electric scooter always locks the scooter riding pose even while moving
+    // so equipped custom Anim Sets never twist the rider's legs/torso.
+    targetClip = 'scooter_bike_idle.001';
+    timeScale = 1.0;
   } else if (isMoving) {
     if (isWarzoneMode && !carryingCrate && weaponId === 'pistol' && ctrl.clips.has('pistol_run.001')) {
       // PISTOL / HANDGUN LOCOMOTION PACK (Female & Male Characters)

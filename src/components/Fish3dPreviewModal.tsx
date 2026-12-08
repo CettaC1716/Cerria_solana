@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import * as THREE from 'three';
 import { RotateCcw, X } from 'lucide-react';
@@ -6,7 +6,10 @@ import {
   computeLengthCmFromWeightKg,
   findFishSpeciesSpec,
 } from '../game/cerriaFishingMarket';
-import { createCerriaAquaticActorAsync } from '../game/cerriaFishKitBridge';
+import {
+  createCerriaAquaticActorAsync,
+  fitAquaticObjectToExtent,
+} from '../game/cerriaFishKitBridge';
 import { soundEngine } from '../game/audio';
 import {
   buildShorelineProceduralFishGroup,
@@ -89,6 +92,74 @@ interface Fish3dThumbnailProps {
   onInspect: () => void;
 }
 
+const realGlbFishThumbCache = new Map<string, string>();
+const realGlbFishThumbInflight = new Map<string, Promise<string | null>>();
+
+async function renderRealGlbFishThumbnail(speciesId: string): Promise<string | null> {
+  const key = speciesId.trim().toLowerCase();
+  if (!key || typeof document === 'undefined') return null;
+  const cached = realGlbFishThumbCache.get(key);
+  if (cached) return cached;
+  const inflight = realGlbFishThumbInflight.get(key);
+  if (inflight) return inflight;
+
+  const job = (async (): Promise<string | null> => {
+    let renderer: THREE.WebGLRenderer | null = null;
+    try {
+      const actor = await createCerriaAquaticActorAsync(speciesId);
+      if (!actor) return null;
+      const container = new THREE.Group();
+      container.add(actor.object);
+      fitAquaticObjectToExtent(container, actor.object, 1.45);
+      const root = container;
+
+      const canvas = document.createElement('canvas');
+      canvas.width = 240;
+      canvas.height = 160;
+      renderer = new THREE.WebGLRenderer({
+        canvas,
+        alpha: true,
+        antialias: true,
+        preserveDrawingBuffer: true,
+      });
+      renderer.setSize(240, 160, false);
+      renderer.outputColorSpace = THREE.SRGBColorSpace;
+      renderer.toneMapping = THREE.ACESFilmicToneMapping;
+      renderer.toneMappingExposure = 1.15;
+
+      const scene = new THREE.Scene();
+      const hemi = new THREE.HemisphereLight('#ffffff', '#94a3b8', 1.35);
+      const keyLight = new THREE.DirectionalLight('#fffbeb', 1.65);
+      keyLight.position.set(2.5, 3.2, 3.0);
+      const rimLight = new THREE.DirectionalLight('#bae6fd', 0.85);
+      rimLight.position.set(-2.5, 1.5, -2.0);
+      scene.add(hemi, keyLight, rimLight);
+
+      root.rotation.y = Math.PI * 0.14;
+      scene.add(root);
+
+      const cam = new THREE.PerspectiveCamera(34, 240 / 160, 0.1, 20);
+      cam.position.set(0, 0.15, 2.45);
+      cam.lookAt(0, 0, 0);
+      renderer.render(scene, cam);
+
+      const dataUrl = canvas.toDataURL('image/png');
+      realGlbFishThumbCache.set(key, dataUrl);
+      return dataUrl;
+    } catch {
+      return null;
+    } finally {
+      if (renderer) {
+        renderer.dispose();
+      }
+      realGlbFishThumbInflight.delete(key);
+    }
+  })();
+
+  realGlbFishThumbInflight.set(key, job);
+  return job;
+}
+
 export const Fish3dThumbnail: React.FC<Fish3dThumbnailProps> = ({
   speciesId,
   speciesName,
@@ -97,10 +168,33 @@ export const Fish3dThumbnail: React.FC<Fish3dThumbnailProps> = ({
   onInspect,
 }) => {
   const resolvedHex = resolveSpeciesColorHex(speciesId, colorHex);
-  const portraitUrl = useMemo(
+  const fallbackPortraitUrl = useMemo(
     () => getOrRenderFish3dPortraitUrl(speciesId, resolvedHex),
     [speciesId, resolvedHex],
   );
+  const [glbPortraitUrl, setGlbPortraitUrl] = useState<string | null>(
+    () => realGlbFishThumbCache.get(speciesId.trim().toLowerCase()) ?? null,
+  );
+
+  useEffect(() => {
+    let cancelled = false;
+    const key = speciesId.trim().toLowerCase();
+    const cached = realGlbFishThumbCache.get(key);
+    if (cached) {
+      setGlbPortraitUrl(cached);
+      return;
+    }
+    void renderRealGlbFishThumbnail(speciesId).then((url) => {
+      if (!cancelled && url) {
+        setGlbPortraitUrl(url);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [speciesId]);
+
+  const portraitUrl = glbPortraitUrl || fallbackPortraitUrl;
 
   const containerStyle =
     variant === 'studio'

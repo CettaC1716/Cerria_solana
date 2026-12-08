@@ -48,6 +48,47 @@ const PREFERRED_SCOOTER_KEY = 'bb_preferred_scooter_kind_v1';
 const CHAT_BUBBLE_STYLE_KEY = 'bb_chat_bubble_style_v1';
 
 export const PROFILE_PERSISTENCE_DIRTY_EVENT = 'cerria-profile-persistence-dirty';
+export const CAUGHT_FISH_HYDRATED_EVENT = 'cerria-caught-fish-hydrated';
+
+export function getCaughtFishBucketStorageKey(walletAddress: string | null | undefined): string {
+  const clean = (walletAddress || 'guest').trim().toLowerCase();
+  return `bb_caught_fish_bucket_v2:${clean || 'guest'}`;
+}
+
+/**
+ * Clears global (non-wallet-prefixed) account caches on explicit logout so
+ * Account A's avatar, social graph, XP, and hotbar never bleed into Account B.
+ */
+export function clearAccountScopedLocalCaches(): void {
+  if (typeof window === 'undefined' || !window.localStorage) return;
+  const keysToClear = [
+    AVATAR_PHOTO_KEY,
+    STATUS_PHOTO_KEY,
+    STATUS_CAPTION_KEY,
+    ROLE_BADGE_STORAGE_KEY,
+    BUILDING_PROJECT_STORAGE_KEY,
+    SOCIAL_LINKS_STORAGE_KEY,
+    SOCIAL_GRAPH_STORAGE_KEY,
+    PRIVACY_SETTINGS_STORAGE_KEY,
+    TOTAL_XP_KEY,
+    ECO_CLEANED_KEY,
+    KAI_PHONE_KEY,
+    QUICK_HOTBAR_STORAGE_KEY,
+    CITIZEN_FRIENDSHIP_STORAGE_KEY,
+  ];
+  for (const key of keysToClear) {
+    try {
+      window.localStorage.removeItem(key);
+    } catch {
+      // ignore storage errors
+    }
+  }
+  window.dispatchEvent(new CustomEvent(SOCIAL_GRAPH_UPDATED_EVENT, { detail: { ...DEFAULT_PLAYER_SOCIAL_GRAPH } }));
+  window.dispatchEvent(
+    new CustomEvent(PRIVACY_SETTINGS_UPDATED_EVENT, { detail: { ...DEFAULT_PLAYER_PRIVACY_SETTINGS } }),
+  );
+  window.dispatchEvent(new CustomEvent(PROFILE_IDENTITY_UPDATED_EVENT));
+}
 
 function safeGetLocal(key: string): string | null {
   if (typeof window === 'undefined' || !window.localStorage) return null;
@@ -162,6 +203,29 @@ export async function hydratePlayerPersistenceFromSupabase(
       if (prog.kaiPhoneUnlocked === true) {
         safeSetLocal(KAI_PHONE_KEY, '1');
       }
+      if (Array.isArray(prog.caughtFishBucket) && prog.caughtFishBucket.length > 0) {
+        const fishKey = getCaughtFishBucketStorageKey(walletAddress);
+        const existingLocal = safeParseJson<Array<{ id?: string; speciesId?: string; weightKg?: number }>>(
+          safeGetLocal(fishKey),
+        );
+        const remoteFish = prog.caughtFishBucket.filter(
+          (f): f is { id: string; speciesId: string; weightKg: number } =>
+            Boolean(f && typeof f === 'object' && typeof (f as { id?: unknown }).id === 'string' && typeof (f as { speciesId?: unknown }).speciesId === 'string'),
+        );
+        const localFish = Array.isArray(existingLocal) ? existingLocal : [];
+        const mergedById = new Map<string, unknown>();
+        for (const f of remoteFish) mergedById.set(f.id, f);
+        for (const f of localFish) {
+          if (f && typeof f.id === 'string') mergedById.set(f.id, f);
+        }
+        const mergedList = Array.from(mergedById.values()).slice(0, 30);
+        safeSetLocal(fishKey, JSON.stringify(mergedList));
+        window.dispatchEvent(
+          new CustomEvent(CAUGHT_FISH_HYDRATED_EVENT, {
+            detail: { walletKey: fishKey, items: mergedList },
+          }),
+        );
+      }
     }
     if (profile.loadout_prefs && typeof profile.loadout_prefs === 'object') {
       const prefs = profile.loadout_prefs as Record<string, unknown>;
@@ -264,6 +328,9 @@ export async function pushCurrentProfileExtrasToSupabase(
     safeGetLocal(CITIZEN_FRIENDSHIP_STORAGE_KEY),
   );
   const quickHotbar = safeParseJson<unknown[]>(safeGetLocal(QUICK_HOTBAR_STORAGE_KEY));
+  const caughtFishBucket = safeParseJson<unknown[]>(
+    safeGetLocal(getCaughtFishBucketStorageKey(walletAddress)),
+  );
   const totalXpRaw = Number(safeGetLocal(TOTAL_XP_KEY) ?? 0);
   const ecoCleanedRaw = Number(safeGetLocal(ECO_CLEANED_KEY) ?? 0);
 
@@ -281,6 +348,7 @@ export async function pushCurrentProfileExtrasToSupabase(
       ...(citizenFriendship ? { citizenFriendship } : {}),
       ecoCleaned: Number.isFinite(ecoCleanedRaw) ? ecoCleanedRaw : 0,
       kaiPhoneUnlocked: safeGetLocal(KAI_PHONE_KEY) === '1',
+      caughtFishBucket: Array.isArray(caughtFishBucket) ? caughtFishBucket.slice(0, 30) : [],
     },
     loadoutPrefs: {
       ...(quickHotbar ? { quickHotbar } : {}),
