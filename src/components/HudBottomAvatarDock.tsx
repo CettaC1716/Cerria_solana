@@ -51,6 +51,7 @@ import {
   TOGETHERNESS_ACTION_LABELS,
   type PendingDockChip,
 } from '../game/npcTogethernessRegistry';
+import { VerifiedCitizenBadge } from './CitizenPassportCardArtwork';
 
 export interface HudBottomAvatarDockProps {
   playerDisplayName: string;
@@ -71,8 +72,12 @@ export interface HudBottomAvatarDockProps {
   isNpcChatSessionActive?: boolean;
   /** Highlight the dock softly when Hana's onboarding spotlight focuses on it. */
   isTourHighlighted?: boolean;
-  /** Highlight the left vertical utility buttons (Smartphone, Camera, Pose) during onboarding tour. */
+  /** Highlight the utility buttons (Smartphone portrait, Camera, Pose, Bag, Scooter) during onboarding tour. */
   isActionButtonsTourHighlighted?: boolean;
+  /** Highlight specifically the lockscreen smartphone portrait button when introducing how to open the phone. */
+  isSmartphonePortraitTourHighlighted?: boolean;
+  /** Highlight the Bag and Scooter quick-access buttons on the dock when introducing My Things on the smartphone. */
+  isMyThingsShortcutsTourHighlighted?: boolean;
   /** WS27: Live pending togetherness action chip negotiated in chat, rendered in this NPC's profile dock. */
   pendingTogethernessChip?: PendingDockChip | null;
   /** True on first appearance of this category so a one-time small label accompanies the icon. */
@@ -110,23 +115,25 @@ export interface HudBottomAvatarDockProps {
   hotbarSlots?: QuickHotbarSlots;
   hotbarCatalog?: ReadonlyMap<string, QuickHotbarItemDescriptor>;
   onActivateHotbarItem?: (item: QuickHotbarItemDescriptor) => void;
+  /** Verified badge unlocked when Solana Citizen Passport is minted */
+  isSelfVerifiedCitizen?: boolean;
 }
 
 const ROLE_BADGE_NAME_PILL_CLASSES: Record<AnyRoleBadgeId, string> = {
   builder:
-    'bg-orange-500/32 hover:bg-orange-500/42 border-orange-300/65 hover:border-orange-200/85 shadow-[0_8px_24px_rgba(0,0,0,0.35),inset_0_1px_1px_rgba(255,237,213,0.45)]',
+    'bg-[linear-gradient(120deg,#c86d19_0%,#d97b22_30%,#f2a94e_47%,#d4741c_72%,#b85d12_100%)] hover:brightness-105 border-amber-200/75 shadow-[0_8px_20px_rgba(0,0,0,0.38),inset_0_1px_1px_rgba(255,247,237,0.55)]',
   founder:
-    'bg-violet-500/32 hover:bg-violet-500/42 border-violet-300/65 hover:border-violet-200/85 shadow-[0_8px_24px_rgba(0,0,0,0.35),inset_0_1px_1px_rgba(237,233,254,0.45)]',
+    'bg-[linear-gradient(120deg,#5b21b6_0%,#6d28d9_30%,#9f67ff_47%,#6925d1_72%,#4c1d95_100%)] hover:brightness-105 border-violet-200/75 shadow-[0_8px_20px_rgba(0,0,0,0.38),inset_0_1px_1px_rgba(245,243,255,0.55)]',
   artist:
-    'bg-pink-500/32 hover:bg-pink-500/42 border-pink-300/65 hover:border-pink-200/85 shadow-[0_8px_24px_rgba(0,0,0,0.35),inset_0_1px_1px_rgba(252,231,243,0.45)]',
+    'bg-[linear-gradient(120deg,#be185d_0%,#db2777_30%,#f472b6_47%,#d1216f_72%,#9d174d_100%)] hover:brightness-105 border-pink-200/75 shadow-[0_8px_20px_rgba(0,0,0,0.38),inset_0_1px_1px_rgba(253,242,248,0.55)]',
   community:
-    'bg-emerald-500/32 hover:bg-emerald-500/42 border-emerald-300/65 hover:border-emerald-200/85 shadow-[0_8px_24px_rgba(0,0,0,0.35),inset_0_1px_1px_rgba(209,250,229,0.45)]',
+    'bg-[linear-gradient(120deg,#047857_0%,#059669_30%,#34d399_47%,#058c62_72%,#065f46_100%)] hover:brightness-105 border-emerald-200/75 shadow-[0_8px_20px_rgba(0,0,0,0.38),inset_0_1px_1px_rgba(236,253,245,0.55)]',
   investor:
-    'bg-blue-500/32 hover:bg-blue-500/42 border-blue-300/65 hover:border-blue-200/85 shadow-[0_8px_24px_rgba(0,0,0,0.35),inset_0_1px_1px_rgba(219,234,254,0.45)]',
+    'bg-[linear-gradient(120deg,#0a6db2_0%,#0e7ac4_30%,#369ee6_47%,#0c74bc_72%,#075996_100%)] hover:brightness-105 border-sky-200/75 shadow-[0_8px_20px_rgba(0,0,0,0.38),inset_0_1px_1px_rgba(224,242,254,0.55)]',
   merchant:
-    'bg-amber-500/34 hover:bg-amber-500/44 border-amber-300/70 hover:border-amber-200/90 shadow-[0_8px_24px_rgba(0,0,0,0.35),inset_0_1px_1px_rgba(254,243,199,0.5)]',
+    'bg-[linear-gradient(120deg,#c5892b_0%,#d69936_30%,#ecc05b_47%,#cc8e2e_72%,#b27620_100%)] hover:brightness-105 border-amber-100/80 shadow-[0_8px_20px_rgba(0,0,0,0.38),inset_0_1px_1px_rgba(254,243,199,0.6)]',
   npc_citizen:
-    'bg-sky-500/32 hover:bg-sky-500/42 border-sky-300/65 hover:border-sky-200/85 shadow-[0_8px_24px_rgba(0,0,0,0.35),inset_0_1px_1px_rgba(224,242,254,0.45)]',
+    'bg-[linear-gradient(120deg,#0277b5_0%,#0b87c7_30%,#38a8e6_47%,#087ebd_72%,#036299_100%)] hover:brightness-105 border-sky-200/75 shadow-[0_8px_20px_rgba(0,0,0,0.38),inset_0_1px_1px_rgba(224,242,254,0.55)]',
 };
 
 function cleanCharacterName(raw: string): string {
@@ -351,6 +358,8 @@ export const HudBottomAvatarDock: React.FC<HudBottomAvatarDockProps> = ({
   isNpcChatSessionActive = false,
   isTourHighlighted = false,
   isActionButtonsTourHighlighted = false,
+  isSmartphonePortraitTourHighlighted = false,
+  isMyThingsShortcutsTourHighlighted = false,
   pendingTogethernessChip = null,
   showPendingChipLabel = false,
   onTapPendingTogethernessChip,
@@ -384,6 +393,7 @@ export const HudBottomAvatarDock: React.FC<HudBottomAvatarDockProps> = ({
   hotbarSlots,
   hotbarCatalog,
   onActivateHotbarItem,
+  isSelfVerifiedCitizen = false,
 }) => {
   useNpcPortraitVersion();
   const [dockCategory, setDockCategory] = useState<'bag' | 'scooter'>('bag');
@@ -652,7 +662,11 @@ export const HudBottomAvatarDock: React.FC<HudBottomAvatarDockProps> = ({
                     ? 'Close Smartphone'
                     : 'Open Cerria Smartphone (Messages, Map, Missions & Apps)'
             }
-            className="relative w-10 h-11 rounded-[8px] p-[1.5px] bg-[#0c1018] border-[1.5px] border-white/35 shadow-[0_8px_22px_rgba(0,0,0,0.5)] overflow-hidden cursor-pointer outline-none focus:outline-none focus-visible:outline-none transition-transform active:scale-95"
+            className={`relative w-10 h-11 rounded-[8px] p-[1.5px] bg-[#0c1018] border-[1.5px] border-white/35 shadow-[0_8px_22px_rgba(0,0,0,0.5)] overflow-hidden cursor-pointer outline-none focus:outline-none focus-visible:outline-none transition-transform active:scale-95 ${
+              isSmartphonePortraitTourHighlighted || isActionButtonsTourHighlighted
+                ? 'ring-[3px] ring-amber-300 shadow-[0_0_22px_rgba(251,191,36,0.85)]'
+                : ''
+            }`}
           >
             <div className="relative w-full h-full rounded-[6.5px] overflow-hidden">
               <img
@@ -829,25 +843,11 @@ export const HudBottomAvatarDock: React.FC<HudBottomAvatarDockProps> = ({
                 )}
               </button>
             )}
-            {!isNpcChatSessionActive && (
-              <button
-                type="button"
-                data-target-action="close"
-                onClick={() => {
-                  soundEngine.playUiClick();
-                  onClearTargetEntity?.();
-                }}
-                aria-label="Back to own dock"
-                className="w-6 h-6 rounded-full bg-white/10 text-white/80 flex items-center justify-center shrink-0 cursor-pointer"
-              >
-                <X className="w-3 h-3" />
-              </button>
-            )}
           </div>
         ) : (
           <div
             data-dock-character-pill={hasTarget ? 'target' : 'self'}
-            className={`h-10 px-2 rounded-2xl border backdrop-blur-md flex items-center gap-1.5 min-w-0 transition-all ${ROLE_BADGE_NAME_PILL_CLASSES[activeBadgeSpec.id]}`}
+            className={`h-10 px-2 rounded-2xl border flex items-center gap-1.5 min-w-0 transition-all ${ROLE_BADGE_NAME_PILL_CLASSES[activeBadgeSpec.id]}`}
           >
             <button
               type="button"
@@ -859,10 +859,13 @@ export const HudBottomAvatarDock: React.FC<HudBottomAvatarDockProps> = ({
                   onOpenProfile();
                 }
               }}
-              className="min-w-0 max-w-[78px] text-left cursor-pointer"
+              className="min-w-0 max-w-[84px] text-center cursor-pointer"
             >
-              <div className="text-[11px] font-semibold text-white truncate leading-tight">
-                {displayName}
+              <div className="flex items-center justify-center gap-1 min-w-0">
+                <span className="text-[11.5px] font-bold text-white text-center drop-shadow-[0_1px_2px_rgba(0,0,0,0.35)] truncate leading-tight">
+                  {displayName}
+                </span>
+                {!hasTarget && isSelfVerifiedCitizen && <VerifiedCitizenBadge size="xs" />}
               </div>
             </button>
 
@@ -916,8 +919,8 @@ export const HudBottomAvatarDock: React.FC<HudBottomAvatarDockProps> = ({
                 soundEngine.playUiClick();
                 onOpenBag();
               }}
-              title={equippedScooterKind ? 'Cannot open My Things while riding a scooter' : 'Open My Things'}
-              aria-label="Open My Things"
+              title={equippedScooterKind ? 'Cannot open Backpack while riding a scooter' : 'Open Backpack'}
+              aria-label="Open Backpack"
               className={`w-7 h-7 rounded-full border flex items-center justify-center shrink-0 transition-all ${
                 equippedScooterKind
                   ? 'bg-slate-700/40 border-slate-600/40 text-slate-500 opacity-40 cursor-not-allowed pointer-events-none'
@@ -931,6 +934,12 @@ export const HudBottomAvatarDock: React.FC<HudBottomAvatarDockProps> = ({
       </div>
     );
   }
+
+  const isAnyTourSpotlight =
+    isTourHighlighted ||
+    isActionButtonsTourHighlighted ||
+    isSmartphonePortraitTourHighlighted ||
+    isMyThingsShortcutsTourHighlighted;
 
   return (
     <div
@@ -946,21 +955,29 @@ export const HudBottomAvatarDock: React.FC<HudBottomAvatarDockProps> = ({
       }
       className={
         isTabletDock
-          ? 'fixed z-[45] flex flex-col items-end gap-2 pointer-events-none select-none'
-          : 'fixed bottom-3.5 left-1/2 -translate-x-1/2 z-[45] flex flex-col items-center gap-2 pointer-events-none select-none'
+          ? `fixed ${isAnyTourSpotlight ? 'z-[80]' : 'z-[45]'} flex flex-col items-end gap-2 pointer-events-none select-none`
+          : `fixed bottom-3.5 left-1/2 -translate-x-1/2 ${isAnyTourSpotlight ? 'z-[80]' : 'z-[45]'} flex flex-col items-center gap-2 pointer-events-none select-none`
       }
     >
       {/* Main Constant-Width 2-Tier Hero Dock (Scaled slightly on Tablet) */}
       <div
         onPointerDown={(e) => e.stopPropagation()}
-        className={`pointer-events-auto flex items-end gap-2 transition-all ${
+        className={`pointer-events-auto flex items-end gap-2 transition-all duration-300 ${
           isTourHighlighted
             ? 'p-1.5 rounded-3xl ring-[3px] ring-amber-300 shadow-[0_0_28px_rgba(251,191,36,0.65)]'
             : ''
         }`}
       >
         {/* Left: Locked-Smartphone Portrait Card (Opens Smartphone OS when self, or Target Interactions when targeting) */}
-        <div className="relative shrink-0">
+        <div
+          className={`relative shrink-0 transition-all duration-300 ${
+            isSmartphonePortraitTourHighlighted
+              ? '-translate-y-3.5 scale-[1.16] z-30'
+              : isActionButtonsTourHighlighted
+                ? '-translate-y-1.5 scale-[1.06] z-20'
+                : ''
+          }`}
+        >
           <button
             type="button"
             data-dock-portrait-btn="true"
@@ -999,7 +1016,13 @@ export const HudBottomAvatarDock: React.FC<HudBottomAvatarDockProps> = ({
             }
             className={`group relative ${
               isTabletDock ? 'w-[58px] h-[78px] rounded-[8.5px]' : 'w-[72px] h-[94px] rounded-[10px]'
-            } p-[2px] bg-[#0b0e16] border-[1.5px] border-white/38 hover:border-white/65 shadow-[0_12px_34px_rgba(0,0,0,0.58),inset_0_1px_0_rgba(255,255,255,0.28)] overflow-hidden cursor-pointer outline-none focus:outline-none focus-visible:outline-none transition-all active:scale-95`}
+            } p-[2px] bg-[#0b0e16] border-[1.5px] border-white/38 hover:border-white/65 shadow-[0_12px_34px_rgba(0,0,0,0.58),inset_0_1px_0_rgba(255,255,255,0.28)] overflow-hidden cursor-pointer outline-none focus:outline-none focus-visible:outline-none transition-all active:scale-95 ${
+              isSmartphonePortraitTourHighlighted
+                ? 'ring-[3.5px] ring-amber-300 border-amber-200 shadow-[0_20px_48px_rgba(251,191,36,0.75),0_0_24px_rgba(251,191,36,0.92)]'
+                : isActionButtonsTourHighlighted
+                  ? 'ring-[3px] ring-amber-300 shadow-[0_0_26px_rgba(251,191,36,0.88)]'
+                  : ''
+            }`}
           >
             {/* Inner Smartphone Screen Viewport */}
             <div
@@ -1099,21 +1122,36 @@ export const HudBottomAvatarDock: React.FC<HudBottomAvatarDockProps> = ({
               {smartphoneBadgeCount}
             </span>
           )}
+
+          {/* Onboarding spotlight callout pointing directly to the Smartphone Lockscreen Portrait button */}
+          {!targetEntity && (isSmartphonePortraitTourHighlighted || isActionButtonsTourHighlighted) && (
+            <span
+              aria-hidden="true"
+              data-dock-smartphone-tour-callout="true"
+              className="absolute -top-8 left-1/2 -translate-x-1/2 px-2.5 py-0.5 rounded-full bg-amber-300 text-slate-950 text-[10px] font-extrabold uppercase tracking-wider whitespace-nowrap shadow-[0_6px_16px_rgba(251,191,36,0.65)] border border-white/80 pointer-events-none z-30 flex items-center gap-1"
+            >
+              <span>{isSmartphonePortraitTourHighlighted ? 'Tap Phone' : 'Phone'}</span>
+            </span>
+          )}
         </div>
 
-        {/* Right: Constant-Width 2-Tier Frosted Glass Stack */}
+        {/* Right: Constant-Width 2-Tier Frosted Glass Stack (dimmed during dedicated Smartphone Portrait spotlight so the phone card dominates) */}
         <div
-          className={`flex flex-col gap-1.5 shrink-0 ${
+          className={`flex flex-col gap-1.5 shrink-0 transition-all duration-300 ${
             isTabletDock ? 'w-[228px]' : 'w-[252px]'
+          } ${
+            isSmartphonePortraitTourHighlighted
+              ? 'opacity-30 saturate-50 scale-[0.96] pointer-events-none'
+              : ''
           }`}
         >
           {/* TOP TIER: Name Capsule (flex-1, opens Profile) + 4 Independent 3D Tactile App Icons (No outer capsules!) */}
           <div className="w-full h-[38px] flex items-center gap-1">
-            {/* Capsule 1: Character/Target Name Pill (flex-1, clicks open Profile; translucent tint matches active role badge) */}
+            {/* Capsule 1: Character/Target Name Pill (flex-1, clicks open Profile; solid metallic sheen matches active role badge) */}
             <div
               data-dock-character-pill={hasTarget ? 'target' : 'self'}
               data-dock-badge-color={activeBadgeSpec.id}
-              className={`flex-1 min-w-0 h-full px-3 rounded-2xl border backdrop-blur-md flex items-center justify-between gap-1 transition-all ${ROLE_BADGE_NAME_PILL_CLASSES[activeBadgeSpec.id]}`}
+              className={`flex-1 min-w-0 h-full px-3 rounded-2xl border flex items-center justify-between gap-1 transition-all ${ROLE_BADGE_NAME_PILL_CLASSES[activeBadgeSpec.id]}`}
             >
               {targetEntity ? (
                 <>
@@ -1130,17 +1168,18 @@ export const HudBottomAvatarDock: React.FC<HudBottomAvatarDockProps> = ({
                         : `Interact with ${displayName}`
                     }
                     aria-expanded={showTargetInteractionBar}
-                    className="flex-1 min-w-0 w-full h-full flex items-center text-left cursor-pointer"
+                    className="flex-1 min-w-0 w-full h-full flex items-center justify-center text-center cursor-pointer"
                   >
-                    <span className="block w-full text-[11.5px] font-semibold tracking-tight text-white truncate">
+                    <span className="block w-full text-[11.5px] font-bold tracking-tight text-white text-center drop-shadow-[0_1px_2px_rgba(0,0,0,0.35)] truncate">
                       {displayName}
                     </span>
                   </button>
 
                   <div className="flex items-center gap-0.5 shrink-0">
-                    {canCycleTargetEntity && onCycleTargetEntity && !isNpcChatSessionActive && (
+                    {canCycleTargetEntity && onCycleTargetEntity && !isNpcChatSessionActive ? (
                       <button
                         type="button"
+                        data-dock-cycle-target-btn="true"
                         onClick={(e) => {
                           e.stopPropagation();
                           soundEngine.playUiClick();
@@ -1148,26 +1187,28 @@ export const HudBottomAvatarDock: React.FC<HudBottomAvatarDockProps> = ({
                         }}
                         title="Switch nearby character"
                         aria-label="Switch nearby character"
-                        className="w-5 h-5 rounded-full bg-white/[0.1] hover:bg-white/[0.22] text-white/85 hover:text-white flex items-center justify-center cursor-pointer transition-colors"
+                        className="w-5 h-5 rounded-full bg-white/[0.16] hover:bg-white/[0.28] text-white/95 hover:text-white flex items-center justify-center cursor-pointer transition-colors"
                       >
-                        <ChevronRight className="w-3.5 h-3.5" />
+                        <ChevronRight className="w-3.5 h-3.5 stroke-[2.4]" />
                       </button>
-                    )}
-
-                    {(isTargetLocked || showTargetInteractionBar) && onClearTargetEntity && (
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          soundEngine.playUiClick();
-                          onClearTargetEntity();
-                        }}
-                        title="Back to own dock"
-                        aria-label="Back to own dock"
-                        className="w-5 h-5 rounded-full hover:bg-white/15 text-white/60 hover:text-white flex items-center justify-center cursor-pointer transition-colors"
-                      >
-                        <X className="w-3 h-3" />
-                      </button>
+                    ) : (
+                      (isTargetLocked || showTargetInteractionBar) &&
+                      onClearTargetEntity && (
+                        <button
+                          type="button"
+                          data-dock-clear-target-btn="true"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            soundEngine.playUiClick();
+                            onClearTargetEntity();
+                          }}
+                          title="Back to own dock"
+                          aria-label="Back to own dock"
+                          className="w-5 h-5 rounded-full hover:bg-white/20 text-white/80 hover:text-white flex items-center justify-center cursor-pointer transition-colors"
+                        >
+                          <X className="w-3 h-3" />
+                        </button>
+                      )
                     )}
                   </div>
                 </>
@@ -1180,11 +1221,12 @@ export const HudBottomAvatarDock: React.FC<HudBottomAvatarDockProps> = ({
                     onOpenProfile();
                   }}
                   title={`${displayName} · Click to open Character Profile`}
-                  className="flex-1 min-w-0 w-full h-full flex items-center justify-between gap-1 text-left cursor-pointer group"
+                  className="flex-1 min-w-0 w-full h-full flex items-center justify-center gap-1 text-center cursor-pointer group"
                 >
-                  <span className="block min-w-0 flex-1 text-[11.5px] font-semibold tracking-tight text-white/95 group-hover:text-white truncate">
+                  <span className="min-w-0 truncate text-[11.5px] font-bold tracking-tight text-white group-hover:text-white text-center drop-shadow-[0_1px_2px_rgba(0,0,0,0.35)]">
                     {displayName}
                   </span>
+                  {isSelfVerifiedCitizen && <VerifiedCitizenBadge size="xs" />}
                 </button>
               )}
             </div>
@@ -1257,8 +1299,17 @@ export const HudBottomAvatarDock: React.FC<HudBottomAvatarDockProps> = ({
                 <div
                   data-dock-mode-switcher="true"
                   data-dock-mode-switcher-disabled={isModeSwitcherDisabled ? 'true' : 'false'}
-                  className="shrink-0 flex items-center gap-1"
+                  className="relative shrink-0 flex items-center gap-1"
                 >
+                  {isMyThingsShortcutsTourHighlighted && (
+                    <span
+                      aria-hidden="true"
+                      data-dock-my-things-shortcuts-callout="true"
+                      className="absolute -top-7 left-1/2 -translate-x-1/2 px-2 py-0.5 rounded-full bg-amber-300 text-slate-950 text-[9px] font-extrabold uppercase tracking-wider whitespace-nowrap shadow-[0_6px_16px_rgba(251,191,36,0.65)] border border-white/80 pointer-events-none z-30"
+                    >
+                      Quick Access
+                    </span>
+                  )}
                   <button
                     type="button"
                     data-dock-tab-bag="true"
@@ -1275,6 +1326,12 @@ export const HudBottomAvatarDock: React.FC<HudBottomAvatarDockProps> = ({
                       isModeSwitcherDisabled
                         ? 'opacity-40 saturate-0 cursor-not-allowed'
                         : 'cursor-pointer active:scale-95'
+                    } ${
+                      isMyThingsShortcutsTourHighlighted
+                        ? 'ring-[3px] ring-amber-300 shadow-[0_0_22px_rgba(251,191,36,0.88)] -translate-y-1 scale-110 z-20'
+                        : isActionButtonsTourHighlighted
+                          ? 'ring-[3px] ring-amber-300 shadow-[0_0_20px_rgba(251,191,36,0.75)]'
+                          : ''
                     }`}
                   >
                     <Dock3DBagIcon />
@@ -1302,6 +1359,12 @@ export const HudBottomAvatarDock: React.FC<HudBottomAvatarDockProps> = ({
                       isModeSwitcherDisabled
                         ? 'opacity-40 saturate-0 cursor-not-allowed'
                         : 'cursor-pointer active:scale-95'
+                    } ${
+                      isMyThingsShortcutsTourHighlighted
+                        ? 'ring-[3px] ring-amber-300 shadow-[0_0_22px_rgba(251,191,36,0.88)] -translate-y-1 scale-110 z-20'
+                        : isActionButtonsTourHighlighted
+                          ? 'ring-[3px] ring-amber-300 shadow-[0_0_20px_rgba(251,191,36,0.75)]'
+                          : ''
                     }`}
                   >
                     <Dock3DVehicleIcon />
@@ -1517,29 +1580,6 @@ export const HudBottomAvatarDock: React.FC<HudBottomAvatarDockProps> = ({
                   </button>
                 )}
               </div>
-
-              {/* Return to Quick Items (hidden during NPC chat since chat modal already has Close) */}
-              {!isNpcChatSessionActive && (
-                <div className="pl-2 border-l border-white/12 flex items-center">
-                  <button
-                    type="button"
-                    data-target-action="close"
-                    onClick={() => {
-                      soundEngine.playUiClick();
-                      onToggleTargetInteraction?.();
-                    }}
-                    title="Back to Quick Items"
-                    aria-label="Back to Quick Items"
-                    className={`w-8 h-8 rounded-full bg-rose-500/25 hover:bg-rose-500/45 border border-rose-300/45 text-rose-200 hover:text-white flex items-center justify-center transition-all active:scale-95 cursor-pointer ${
-                      tabSelectedActionId === 'close'
-                        ? 'ring-[3px] ring-amber-300 shadow-[0_0_20px_rgba(251,191,36,0.85)] scale-110 -translate-y-0.5'
-                        : ''
-                    }`}
-                  >
-                    <X className="w-3.5 h-3.5 stroke-[2.3]" aria-hidden="true" />
-                  </button>
-                </div>
-              )}
             </div>
           ) : isGuestMode ? null : dockCategory === 'scooter' ? (
             <div
@@ -1605,22 +1645,22 @@ export const HudBottomAvatarDock: React.FC<HudBottomAvatarDockProps> = ({
                     </button>
                   );
                 })}
-
-                {equippedScooterKind && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      soundEngine.playUiClick();
-                      onToggleScooterKind(equippedScooterKind);
-                    }}
-                    title="Dismount Scooter"
-                    aria-label="Dismount Scooter"
-                    className="w-9 h-9 rounded-full bg-gradient-to-br from-rose-500 to-red-600 hover:brightness-110 border border-rose-200/50 text-white shadow-[0_4px_12px_rgba(244,63,94,0.45)] flex items-center justify-center transition-all active:scale-95 cursor-pointer"
-                  >
-                    <Square className="w-3.5 h-3.5 fill-current" aria-hidden="true" />
-                  </button>
-                )}
               </div>
+
+              {equippedScooterKind && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    soundEngine.playUiClick();
+                    onToggleScooterKind(equippedScooterKind);
+                  }}
+                  title="Dismount Scooter"
+                  aria-label="Dismount Scooter"
+                  className="ml-auto shrink-0 w-9 h-9 rounded-full bg-gradient-to-br from-rose-500 to-red-600 hover:brightness-110 border border-rose-200/50 text-white shadow-[0_4px_12px_rgba(244,63,94,0.45)] flex items-center justify-center transition-all active:scale-95 cursor-pointer"
+                >
+                  <Square className="w-3.5 h-3.5 fill-current" aria-hidden="true" />
+                </button>
+              )}
             </div>
           ) : (
             <div

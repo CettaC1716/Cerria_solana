@@ -4144,8 +4144,8 @@ export function buildBlackjackBaccaratTable(
   const chairArmGeo = new THREE.TubeGeometry(chairArmCurve, 14, 0.026, 8, false);
 
   for (const ang of [-0.72, 0.0, 0.72]) {
-    const cx = Math.sin(ang) * 1.58;
-    const cz = -0.24 + Math.cos(ang) * 1.58;
+    const cx = Math.sin(ang) * 1.68;
+    const cz = -0.24 + Math.cos(ang) * 1.68;
     const chair = new THREE.Group();
     chair.position.set(cx, 0, cz);
     chair.rotation.y = ang + Math.PI;
@@ -4414,7 +4414,7 @@ export function buildLuxuryRouletteTable(
 
   for (const rx of [-0.78, -0.25, 0.28]) {
     const stool = new THREE.Group();
-    stool.position.set(rx, 0, 1.04);
+    stool.position.set(rx, 0, 1.16);
     stool.rotation.y = Math.PI;
     addPart(stool, styler, rStoolBaseGeo, '#cbd5e1', 0, 0, 0, 0, {
       metalness: 0.88,

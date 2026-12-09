@@ -389,6 +389,135 @@ export function closeGlowStudioSalonEntryDoor(gltfScene: THREE.Object3D): number
 }
 
 /**
+ * Avatar-proportioned scaling rules for the baked outdoor furniture & props inside
+ * `bites_sips_pavilion.glb` (`BITES_SIPS_PAVILION_GLB_SCALE = 1.48`, avatar height = `3.31m`):
+ * 1. Outdoor side bar counter (`Bar_Support_*`, `Bar_Timber_*`, `Curved_Bar_*`):
+ *    Anchored flush against the `+X` wall (`xPivot = 4.120, y = 0`), scaled `1.48x` deeper in `+X`,
+ *    `1.28x` taller in `+Y` (`1.95m` world bar top height), and `1.15x` longer in `Z`.
+ * 2. Three outdoor round wooden bar stools (`Stool_Legs_*`, `Stool_Seat_*`):
+ *    Each stool (`cz ∈ {-1.05, 0, +1.05}`) is scaled `1.60x` in `XZ` (`0.88m` world seat diameter)
+ *    and `1.30x` in `+Y` (`1.42m` world seat height) and shifted outward to `cx = 5.26, cz ∈ {-1.25, 0, +1.25}`
+ *    alongside the deeper bar counter.
+ * 3. Front coffee bike cart (`Bike_*`):
+ *    Uniformly scaled `1.36x` (preserving circular spoked wheels) around `(-1.80, 0, 3.94)` with `dz = +0.06`
+ *    so it clears the front entry door (`X <= -1.65`) and terracotta flower trough (`Z <= 3.74`).
+ */
+export const BITES_SIPS_OUTDOOR_PROPS_AVATAR_SCALE_SPEC = {
+  barCounter: {
+    wallPivotX: 4.12,
+    scaleX: 1.48,
+    scaleY: 1.28,
+    scaleZ: 1.15,
+  },
+  barStools: {
+    origCenterX: 4.88,
+    targetCenterX: 5.26,
+    origSideAbsZ: 1.05,
+    targetSideAbsZ: 1.25,
+    scaleXZ: 1.6,
+    scaleY: 1.3,
+  },
+  bikeCart: {
+    pivotX: -1.8,
+    pivotZ: 3.94,
+    offsetZ: 0.06,
+    uniformScale: 1.36,
+  },
+} as const;
+
+const BITES_SIPS_BAR_COUNTER_NODE_RE = /^(?:Bar_Support_|Bar_Timber_|Curved_Bar_)/;
+const BITES_SIPS_BAR_STOOL_NODE_RE = /^Stool_(?:Legs|Seat)_/;
+const BITES_SIPS_BIKE_CART_NODE_RE = /^Bike_/;
+
+export function scaleBitesSipsPavilionOutdoorPropGeo(
+  geo: THREE.BufferGeometry,
+  nodeName: string,
+): boolean {
+  const posAttr = geo.getAttribute('position') as THREE.BufferAttribute | undefined;
+  if (!posAttr || posAttr.count < 3) return false;
+  const normAttr = geo.getAttribute('normal') as THREE.BufferAttribute | undefined;
+
+  if (BITES_SIPS_BAR_COUNTER_NODE_RE.test(nodeName)) {
+    const { wallPivotX, scaleX, scaleY, scaleZ } =
+      BITES_SIPS_OUTDOOR_PROPS_AVATAR_SCALE_SPEC.barCounter;
+    for (let i = 0; i < posAttr.count; i++) {
+      const vx = posAttr.getX(i);
+      const vy = posAttr.getY(i);
+      const vz = posAttr.getZ(i);
+      posAttr.setXYZ(
+        i,
+        wallPivotX + (vx - wallPivotX) * scaleX,
+        vy * scaleY,
+        vz * scaleZ,
+      );
+      if (normAttr) {
+        const nx = normAttr.getX(i) / scaleX;
+        const ny = normAttr.getY(i) / scaleY;
+        const nz = normAttr.getZ(i) / scaleZ;
+        const len = Math.hypot(nx, ny, nz) || 1;
+        normAttr.setXYZ(i, nx / len, ny / len, nz / len);
+      }
+    }
+    posAttr.needsUpdate = true;
+    if (normAttr) normAttr.needsUpdate = true;
+    return true;
+  }
+
+  if (BITES_SIPS_BAR_STOOL_NODE_RE.test(nodeName)) {
+    const { origCenterX, targetCenterX, origSideAbsZ, targetSideAbsZ, scaleXZ, scaleY } =
+      BITES_SIPS_OUTDOOR_PROPS_AVATAR_SCALE_SPEC.barStools;
+    for (let i = 0; i + 2 < posAttr.count; i += 3) {
+      const cz = (posAttr.getZ(i) + posAttr.getZ(i + 1) + posAttr.getZ(i + 2)) / 3;
+      const stoolSign = cz < -0.4 ? -1 : cz > 0.4 ? 1 : 0;
+      const origCz = stoolSign * origSideAbsZ;
+      const targetCz = stoolSign * targetSideAbsZ;
+      for (let k = 0; k < 3; k++) {
+        const idx = i + k;
+        const vx = posAttr.getX(idx);
+        const vy = posAttr.getY(idx);
+        const vz = posAttr.getZ(idx);
+        posAttr.setXYZ(
+          idx,
+          targetCenterX + (vx - origCenterX) * scaleXZ,
+          vy * scaleY,
+          targetCz + (vz - origCz) * scaleXZ,
+        );
+        if (normAttr) {
+          const nx = normAttr.getX(idx) / scaleXZ;
+          const ny = normAttr.getY(idx) / scaleY;
+          const nz = normAttr.getZ(idx) / scaleXZ;
+          const len = Math.hypot(nx, ny, nz) || 1;
+          normAttr.setXYZ(idx, nx / len, ny / len, nz / len);
+        }
+      }
+    }
+    posAttr.needsUpdate = true;
+    if (normAttr) normAttr.needsUpdate = true;
+    return true;
+  }
+
+  if (BITES_SIPS_BIKE_CART_NODE_RE.test(nodeName)) {
+    const { pivotX, pivotZ, offsetZ, uniformScale } =
+      BITES_SIPS_OUTDOOR_PROPS_AVATAR_SCALE_SPEC.bikeCart;
+    for (let i = 0; i < posAttr.count; i++) {
+      const vx = posAttr.getX(i);
+      const vy = posAttr.getY(i);
+      const vz = posAttr.getZ(i);
+      posAttr.setXYZ(
+        i,
+        pivotX + (vx - pivotX) * uniformScale,
+        vy * uniformScale,
+        pivotZ + (vz - pivotZ) * uniformScale + offsetZ,
+      );
+    }
+    posAttr.needsUpdate = true;
+    return true;
+  }
+
+  return false;
+}
+
+/**
  * Optimizes an async-loaded Central Plaza GLB building in-place:
  * 1. Injects zero-extra-draw-call luminous glass & practical fixture shaders onto existing materials.
  * 2. Applies polygonOffset Z-fighting guards on flush wall signs, decals, mirrors & window panes.
@@ -562,6 +691,8 @@ export function optimizeCentralPlazaBuildingGlb(
         return;
       }
     }
+
+    scaleBitesSipsPavilionOutdoorPropGeo(g, nodeName);
 
     const sig = buildMaterialSignature(mat, role, castShadow, receiveShadow, renderOrder);
     let bucket = buckets.get(sig);

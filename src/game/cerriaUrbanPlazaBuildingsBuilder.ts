@@ -2584,6 +2584,8 @@ function buildCafeWallSconce(
   ctx.addPart(grp, new THREE.ConeGeometry(0.11, 0.09, 6), '#4a433b', [0, 0.22, 0.18]);
 }
 
+export const BITES_SIPS_BISTRO_TABLE_SET_SCALE = 2.22;
+
 function buildBistroTableWithChairs(
   parent: THREE.Object3D,
   ctx: UrbanPlazaBuildingsContext,
@@ -2593,8 +2595,8 @@ function buildBistroTableWithChairs(
 ): void {
   const grp = new THREE.Group();
   grp.position.set(pos[0], pos[1], pos[2]);
-  // Scale to 1.68x (~0.77m seat, ~1.31m tabletop) matching Glasshouse Cafe outdoor set & 3.30m avatars
-  grp.scale.setScalar(1.68);
+  // Scale to 2.22x (~1.02m seat, ~1.89m backrest top, ~1.69m tabletop) proportional to 3.31m outdoor avatars
+  grp.scale.setScalar(BITES_SIPS_BISTRO_TABLE_SET_SCALE);
   parent.add(grp);
 
   // Weighted cast-iron base, fluted column & marble-cream bistro top with brass rim
@@ -3182,7 +3184,7 @@ export function buildCozyBitesCafePavilionGlb3D(ctx: UrbanPlazaBuildingsContext)
       { lx: 3.35, ly: 0, lz: 3.65, kind: 'monstera', potScale: 1.28 },
       { lx: -4.45, ly: 0, lz: -2.05, kind: 'fiddle', potScale: 1.32 },
       { lx: -4.45, ly: 0, lz: -3.10, kind: 'floral_rose', potScale: 1.22 },
-      { lx: 4.65, ly: 0, lz: 2.55, kind: 'floral_hydrangea', potScale: 1.22 },
+      { lx: 4.72, ly: 0, lz: 2.68, kind: 'floral_hydrangea', potScale: 1.22 },
     ],
   );
   addGlbTroughFloraRows(

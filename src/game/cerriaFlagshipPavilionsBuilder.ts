@@ -49,17 +49,18 @@ export const FLAGSHIP_PAVILIONS_LAYOUT = {
     worldX: -20.0,
     worldY: 0.09,
     worldZ: -70.33,
-    facingYaw: Math.PI / 2,
-    /** Centered directly on Solana's Central Ave front welcome mat in front of the double glass entrance doors */
+    /** Rotated to 0 so the L-shaped glass canopy wraps the South Promenade (+Z) & Central Ave (+X) street corner */
+    facingYaw: 0,
+    /** Centered directly in front of Solana's Central Ave East double glass entrance doors (x = -13.58, z = -70.33) */
     entrancePinWorldX: -11.45,
     entrancePinWorldY: 2.65,
     entrancePinWorldZ: -70.33,
-    /** Centered directly in front of Solana's South doorway (x = -23.5, z = -63.88) */
-    southEntrancePinWorldX: -23.5,
-    southEntrancePinWorldZ: -62.95,
-    /** Centered directly in front of Solana's North double storefront entrance doors (x = -20.0, z = -76.86) */
-    northEntrancePinWorldX: -20.0,
-    northEntrancePinWorldZ: -77.65,
+    /** Centered directly on Solana's South Promenade front welcome mat & double glass doors (x = -20.0, z = -63.91) */
+    southEntrancePinWorldX: -20.0,
+    southEntrancePinWorldZ: -61.78,
+    /** Centered directly in front of Solana's West Courtyard service doorway (x = -26.50, z = -73.83) */
+    westEntrancePinWorldX: -27.45,
+    westEntrancePinWorldZ: -73.83,
   },
   /** Shared South Tram Promenade gathering anchor right in front of the CoinGecko x Solana Gateway Arch */
   districtSidewalkAnchor: {
@@ -72,17 +73,48 @@ export const FLAGSHIP_PAVILIONS_LAYOUT = {
 
 /**
  * Audited Gateway Arch placement recessed cleanly inside the courtyard alley mouth
- * flush with CoinGecko (z = -63.56) & Solana (z = -63.58) south facade planes,
- * leaving the entire South lot apron (z = -63.0..-60.33) and outer public sidewalk
- * (z > -60.33) 100% unobstructed while clearing Solana's courtyard bike rack & bollards.
+ * at z = -65.65, clearing Solana's built-in SW corner planter/tree canopy (z = -63.89..-61.75),
+ * Solana's West courtyard bollard (z = -64.93), and CoinGecko's East service door (z = -68.75..-67.09),
+ * while leaving the entire South lot apron and outer public sidewalk 100% unobstructed.
  */
 export const FLAGSHIP_GATEWAY_ARCH_SPEC = {
   worldX: -30.0,
   worldY: 0.11,
-  worldZ: -63.55,
+  worldZ: -65.65,
   pierOffsetX: 2.82,
   plinthHalfX: 0.39,
   plinthHalfZ: 0.4,
+} as const;
+
+/**
+ * GLB-audited signage placement spec for Lot N-02 (`canopy_storefront_2story.glb`,
+ * glbScale 1.46, groundOffsetY 0.105, facingYaw = 0):
+ * - Frosted glass canopy spans Y = 5.383..6.091m (+Z South Promenade & +X Central Ave faces)
+ * - Canopy steel frame spans Y = 5.171..6.135m
+ * - Diagonal canopy tie-rod wall brackets anchor up to Y = 7.478m (+Z & +X faces)
+ * - 2nd-floor belt trim sits at Y = 6.047..6.281m; window lintels end at Y = 10.340m
+ * - Projecting roof cornice starts at Y = 11.216m
+ * Every framed wall banner (including ±0.11m steel frame) stays strictly clear of
+ * the canopy glass, tie-rod anchors, belt trim, and projecting roof cornice.
+ */
+export const SOLANA_FACADE_SIGNAGE_SPEC = {
+  frameBorderPadM: 0.11,
+  glbBoundsY: {
+    canopyGlassMaxY: 6.091,
+    canopySteelMaxY: 6.135,
+    canopyTieRodMaxY: 7.478,
+    floor2BeltTrimMaxY: 6.281,
+    floor2WindowLintelMaxY: 10.34,
+    corniceMinY: 11.216,
+  },
+  /** Local +Z -> World South Promenade fascia sign between window lintels & roof cornice */
+  frontFascia: { widthM: 9.2, heightM: 0.65, centerY: 10.78, wallOffsetM: 0.08 },
+  /** Local +X -> World Central Ave East Seeker banner above frosted glass canopy & tie-rod anchors */
+  eastSeekerBanner: { widthM: 12.2, heightM: 3.36, centerY: 9.4, wallOffsetM: 0.07 },
+  /** Local -X -> World West Courtyard Solana emblem banner above belt trim & below roof cornice */
+  westSolanaBanner: { widthM: 12.2, heightM: 4.66, centerY: 8.75, wallOffsetM: 0.07 },
+  /** Local -Z -> World North (facing Lot N-06) Solana Mobile banner above belt trim & below roof cornice */
+  northMobileBanner: { widthM: 11.8, heightM: 4.66, centerY: 8.75, wallOffsetM: 0.07 },
 } as const;
 
 export interface FlagshipTreePlanterPlacement {
@@ -99,8 +131,8 @@ export interface FlagshipTreePlanterPlacement {
  * Door-, bollard-, kiosk-, and sidewalk-audited Solana-style architectural concrete
  * tree planter placements for CoinGecko (Lot N-01) and the shared Central Courtyard.
  * - Lot N-02 (Solana) already ships with 5 built-in architectural concrete planters
- *   (3 trees + 2 shrub beds) plus benches, bike racks, and a North double door, so
- *   zero redundant event planters are placed along Solana's perimeter.
+ *   (3 trees including SW corner & West courtyard, plus 2 shrub beds), so zero redundant
+ *   event planters are placed along Solana's perimeter.
  * - Every CoinGecko planter sits between built-in bollards or against blank concrete
  *   walls with >= 1.3m pedestrian clearance and zero overlap with any entrance/service door.
  */
@@ -114,9 +146,8 @@ export const FLAGSHIP_TREE_PLANTER_PLACEMENTS: readonly FlagshipTreePlanterPlace
   // CoinGecko North Blank Wall — tucked cleanly beside the solid concrete wall well clear of NW service door (-45.99..-44.54), kiosk, AC box, and North walkway
   { id: 'cg_north_tree_1', x: -40.2, z: -78.3, rotY: 0.78, scale: 0.86, halfWidthM: 0.64, halfDepthM: 0.64 },
   { id: 'cg_north_tree_2', x: -35.6, z: -78.3, rotY: 2.68, scale: 0.86, halfWidthM: 0.64, halfDepthM: 0.64 },
-  // Shared Central Courtyard — tucked along blank wall segments well clear of CoinGecko East service door (-68.75..-67.09), recessed arch (-63.55), and central walkway
+  // Shared Central Courtyard (CoinGecko East wall) — balances Solana's built-in West courtyard tree at (-27.77, -70.99)
   { id: 'courtyard_west_tree', x: -32.25, z: -74.2, rotY: 1.85, scale: 0.78, halfWidthM: 0.6, halfDepthM: 0.6 },
-  { id: 'courtyard_east_tree', x: -27.75, z: -70.5, rotY: -0.62, scale: 0.78, halfWidthM: 0.6, halfDepthM: 0.6 },
 ] as const;
 
 export interface FlagshipLivePriceItem {
@@ -474,17 +505,17 @@ function createSolanaFullArtMuralTexture(
       {
         imagePath: '/assets/aistudio/images_90878a4e.jpeg',
         width: 1536,
-        height: 768,
+        height: 424,
         fallbackColor: '#090910',
         borderColor: ['#14f195', '#43f0ff', '#ff3cf2'],
         drawFallback: (ctx, W, H) => {
           ctx.textAlign = 'left';
           ctx.fillStyle = '#ffffff';
-          ctx.font = '900 120px "Plus Jakarta Sans", system-ui, sans-serif';
-          ctx.fillText('Seeker', W * 0.1, H * 0.45);
+          ctx.font = '900 104px "Plus Jakarta Sans", system-ui, sans-serif';
+          ctx.fillText('Seeker', W * 0.08, H * 0.46);
           ctx.fillStyle = '#cbd5e1';
-          ctx.font = '700 42px "Plus Jakarta Sans", system-ui, sans-serif';
-          ctx.fillText('The Definitive Web3 Mobile Device', W * 0.1, H * 0.68);
+          ctx.font = '700 38px "Plus Jakarta Sans", system-ui, sans-serif';
+          ctx.fillText('The Definitive Web3 Mobile Device', W * 0.08, H * 0.72);
         },
       },
       disposables,
@@ -495,15 +526,15 @@ function createSolanaFullArtMuralTexture(
       {
         imagePath: '/assets/aistudio/images_95063dd0.png',
         width: 1536,
-        height: 700,
+        height: 606,
         fallbackColor: '#000000',
         borderColor: ['#14f195', '#43f0ff', '#ff3cf2'],
         trimWhiteLetterbox: true,
         drawFallback: (ctx, W, H) => {
-          drawSolanaEmblem(ctx, W * 0.22, H * 0.5, 190);
+          drawSolanaEmblem(ctx, W * 0.22, H * 0.5, 175);
           ctx.textAlign = 'left';
           ctx.fillStyle = '#ffffff';
-          ctx.font = '800 92px "Plus Jakarta Sans", system-ui, sans-serif';
+          ctx.font = '800 88px "Plus Jakarta Sans", system-ui, sans-serif';
           ctx.fillText('Solana Mobile', W * 0.36, H * 0.55);
         },
       },
@@ -514,14 +545,14 @@ function createSolanaFullArtMuralTexture(
     {
       imagePath: '/assets/aistudio/solana-is-changing-what-does-that-mean-f-7457247b_24439f46.png',
       width: 1536,
-      height: 768,
+      height: 586,
       fallbackColor: '#1a1b1f',
       borderColor: ['#14f195', '#43f0ff', '#ff3cf2'],
       drawFallback: (ctx, W, H) => {
-        drawSolanaEmblem(ctx, W * 0.25, H * 0.5, 220);
+        drawSolanaEmblem(ctx, W * 0.25, H * 0.5, 195);
         ctx.textAlign = 'left';
         ctx.fillStyle = '#ffffff';
-        ctx.font = '900 110px "Plus Jakarta Sans", system-ui, sans-serif';
+        ctx.font = '900 102px "Plus Jakarta Sans", system-ui, sans-serif';
         ctx.fillText('SOLANA', W * 0.4, H * 0.56);
       },
     },
@@ -1351,23 +1382,51 @@ export function buildFlagshipPavilions3D(options?: {
   }
 
   const solDecoBatch = createStaticBatcher();
-  // Front upper parapet fascia sign (+Z faces Central Avenue)
-  addFramedWallPanelToBatch(solDecoBatch, 11.8, 0.86, solFasciaMat, [0, 10.92, solWall.halfZ + 0.08], 0);
-  // South-facing full-width upper facade Solana geometric banner
-  addFramedWallPanelToBatch(solDecoBatch, 12.2, 5.4, solMainMuralMat, [-(solWall.halfX + 0.07), 8.45, 0], -Math.PI * 0.5);
-  // West courtyard full-width upper facade Solana Mobile banner
-  addFramedWallPanelToBatch(solDecoBatch, 11.8, 5.4, solMobileMuralMat, [0, 8.45, -(solWall.halfZ + 0.07)], Math.PI);
-  // North-facing full-width upper facade Seeker Web3 Mobile banner
-  addFramedWallPanelToBatch(solDecoBatch, 12.2, 5.4, solSeekerMuralMat, [solWall.halfX + 0.07, 8.45, 0], Math.PI * 0.5);
-  // Tokyo-style projecting vertical neon blade sign on South-East corner
-  addVerticalBladeSignToBatch(solDecoBatch, solBladeMat, [-(solWall.halfX + 0.72), 8.45, solWall.halfZ - 0.55], Math.PI);
+  // Front upper parapet fascia sign (local +Z faces South Tram Promenade), seated strictly between window lintels & roof cornice
+  addFramedWallPanelToBatch(
+    solDecoBatch,
+    SOLANA_FACADE_SIGNAGE_SPEC.frontFascia.widthM,
+    SOLANA_FACADE_SIGNAGE_SPEC.frontFascia.heightM,
+    solFasciaMat,
+    [0, SOLANA_FACADE_SIGNAGE_SPEC.frontFascia.centerY, solWall.halfZ + SOLANA_FACADE_SIGNAGE_SPEC.frontFascia.wallOffsetM],
+    0,
+  );
+  // West courtyard upper facade Solana geometric banner (local -X, above 2nd-floor belt trim & below roof cornice)
+  addFramedWallPanelToBatch(
+    solDecoBatch,
+    SOLANA_FACADE_SIGNAGE_SPEC.westSolanaBanner.widthM,
+    SOLANA_FACADE_SIGNAGE_SPEC.westSolanaBanner.heightM,
+    solMainMuralMat,
+    [-(solWall.halfX + SOLANA_FACADE_SIGNAGE_SPEC.westSolanaBanner.wallOffsetM), SOLANA_FACADE_SIGNAGE_SPEC.westSolanaBanner.centerY, 0],
+    -Math.PI * 0.5,
+  );
+  // North-facing upper facade Solana Mobile banner (local -Z facing Lot N-06, above 2nd-floor belt trim & below roof cornice)
+  addFramedWallPanelToBatch(
+    solDecoBatch,
+    SOLANA_FACADE_SIGNAGE_SPEC.northMobileBanner.widthM,
+    SOLANA_FACADE_SIGNAGE_SPEC.northMobileBanner.heightM,
+    solMobileMuralMat,
+    [0, SOLANA_FACADE_SIGNAGE_SPEC.northMobileBanner.centerY, -(solWall.halfZ + SOLANA_FACADE_SIGNAGE_SPEC.northMobileBanner.wallOffsetM)],
+    Math.PI,
+  );
+  // Central Avenue East upper facade Seeker Web3 Mobile banner (local +X, strictly above frosted glass canopy & tie-rod anchors)
+  addFramedWallPanelToBatch(
+    solDecoBatch,
+    SOLANA_FACADE_SIGNAGE_SPEC.eastSeekerBanner.widthM,
+    SOLANA_FACADE_SIGNAGE_SPEC.eastSeekerBanner.heightM,
+    solSeekerMuralMat,
+    [solWall.halfX + SOLANA_FACADE_SIGNAGE_SPEC.eastSeekerBanner.wallOffsetM, SOLANA_FACADE_SIGNAGE_SPEC.eastSeekerBanner.centerY, 0],
+    Math.PI * 0.5,
+  );
+  // Tokyo-style projecting vertical neon blade sign on South-West corner facing South Promenade (clear of arch & mural)
+  addVerticalBladeSignToBatch(solDecoBatch, solBladeMat, [-(solWall.halfX + 0.72), 8.7, solWall.halfZ - 0.4], Math.PI);
   solDecoBatch.flush(solanaGroup, 'sol_signage_baked');
 
-  // Front paving welcome mat
-  const solWelcomeMat = new THREE.Mesh(track(new THREE.PlaneGeometry(5.6, 2.0)), solMatOverlayMat);
+  // Front paving welcome mat (centered in front of the double glass entrance doors X[-1.53..+1.53], clearing the front bench at X>=+2.50 and yellow tactile strip at Z>=+8.234)
+  const solWelcomeMat = new THREE.Mesh(track(new THREE.PlaneGeometry(4.4, 1.56)), solMatOverlayMat);
   solWelcomeMat.name = 'sol_welcome_mat';
   solWelcomeMat.rotation.x = -Math.PI * 0.5;
-  solWelcomeMat.position.set(0, 0.135, 8.55);
+  solWelcomeMat.position.set(0, 0.135, 7.42);
   solWelcomeMat.matrixAutoUpdate = false;
   solWelcomeMat.updateMatrix();
   solanaGroup.add(solWelcomeMat);
@@ -1544,18 +1603,15 @@ export function buildFlagshipPavilions3D(options?: {
     }
   };
 
-  // 4 criss-crossing courtyard festoon strands strictly behind the recessed Gateway Arch (z <= -64.4)
-  addFestoonStrand(-33.1, 5.2, -64.5, -26.8, 5.2, -66.5, 0.5, 8, true);
-  addFestoonStrand(-33.1, 5.2, -68.4, -26.8, 5.2, -66.6, 0.5, 8, true);
-  addFestoonStrand(-33.1, 5.2, -70.6, -26.8, 5.2, -72.8, 0.5, 8, true);
-  addFestoonStrand(-33.1, 5.2, -75.0, -26.8, 5.2, -73.0, 0.5, 8, true);
+  // 4 criss-crossing courtyard festoon strands strictly behind the recessed Gateway Arch (z <= -66.5)
+  addFestoonStrand(-33.1, 5.2, -66.6, -26.8, 5.2, -68.6, 0.48, 8, true);
+  addFestoonStrand(-33.1, 5.2, -69.6, -26.8, 5.2, -67.8, 0.48, 8, true);
+  addFestoonStrand(-33.1, 5.2, -71.4, -26.8, 5.2, -73.4, 0.48, 8, true);
+  addFestoonStrand(-33.1, 5.2, -75.4, -26.8, 5.2, -73.6, 0.48, 8, true);
 
-  // Front south promenade string lights linking N-01 & N-02 walls cleanly to the recessed Gateway Arch piers
-  const archLeftPierX = FLAGSHIP_GATEWAY_ARCH_SPEC.worldX - FLAGSHIP_GATEWAY_ARCH_SPEC.pierOffsetX;
-  const archRightPierX = FLAGSHIP_GATEWAY_ARCH_SPEC.worldX + FLAGSHIP_GATEWAY_ARCH_SPEC.pierOffsetX;
-  const archZ = FLAGSHIP_GATEWAY_ARCH_SPEC.worldZ;
-  addFestoonStrand(-46.5, 4.35, -63.55, archLeftPierX, 4.9, archZ, 0.54, 10, true);
-  addFestoonStrand(archRightPierX, 4.9, archZ, -13.5, 4.35, -63.55, 0.54, 10, true);
+  // Front south promenade string lights: CoinGecko South facade + Solana South canopy outer soffit (zero wall/tree clipping)
+  addFestoonStrand(-46.5, 4.35, -63.48, -33.3, 4.55, -63.48, 0.5, 10, true);
+  addFestoonStrand(-26.1, 5.12, -61.3, -12.1, 5.12, -61.3, 0.36, 10, true);
 
   // Single InstancedMesh for all overhead festival pennants (1 draw call instead of 24!)
   let pennantInstancedMesh: THREE.InstancedMesh | null = null;
@@ -1620,10 +1676,10 @@ export function buildFlagshipPavilions3D(options?: {
     { x: -48.65, z: -61.35, rotY: Math.PI * 0.5, title: 'LIVE RATES', subtitle: 'RWA & SOL', theme: 'coingecko' },
     { x: -34.02, z: -61.55, rotY: 0, title: 'PARTNER', subtitle: 'PLATFORM', theme: 'coingecko' },
     { x: -31.35, z: -78.65, rotY: Math.PI, title: 'XSTOCKS', subtitle: 'GOLD · USDY', theme: 'coingecko' },
-    // Solana — 4 audited corners cleanly off the yellow tactile paving lines (-11.77..-11.33 & -79.00..-78.56)
+    // Solana — 4 audited corners cleanly off the South/East glass canopy (-10.83, -61.16) & yellow tactile paving lines
     { x: -10.66, z: -79.62, rotY: -Math.PI * 0.5, title: 'SOLANA', subtitle: 'MOBILE', theme: 'solana' },
-    { x: -10.66, z: -61.35, rotY: -Math.PI * 0.5, title: 'SEEKER', subtitle: 'WEB3 PHONE', theme: 'solana' },
-    { x: -25.35, z: -61.35, rotY: 0, title: 'SOLANA PAY', subtitle: 'CHECKOUT', theme: 'solana' },
+    { x: -10.45, z: -60.82, rotY: -Math.PI * 0.5, title: 'SEEKER', subtitle: 'WEB3 PHONE', theme: 'solana' },
+    { x: -25.5, z: -60.72, rotY: 0, title: 'SOLANA PAY', subtitle: 'CHECKOUT', theme: 'solana' },
     { x: -28.45, z: -79.62, rotY: Math.PI, title: 'FLAGSHIP', subtitle: 'STORE', theme: 'solana' },
   ];
 

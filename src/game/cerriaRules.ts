@@ -11672,8 +11672,8 @@ export function stepWarzoneExplosiveBarrelDropTimer(
 
 /** Normalized 1.0x human running speed factor for Infantry & Harvesters (Player & AI) */
 export const INFANTRY_SPEED_BOOST_FACTOR = 1.0;
-/** Normal human Player base foot speed (5.8 m/s running pace, ~7.25 m/s sprint) */
-export const PLAYER_BASE_FOOT_SPEED = Number((5.8 * INFANTRY_SPEED_BOOST_FACTOR).toFixed(4));
+/** Calibrated human Player base foot speed (4.6 m/s running pace, ~5.43 m/s sprint) */
+export const PLAYER_BASE_FOOT_SPEED = Number((4.6 * INFANTRY_SPEED_BOOST_FACTOR).toFixed(4));
 /** Normal human AI Buddy/Harvester base foot speed (5.0 m/s) */
 export const AI_BASE_FOOT_SPEED = Number((5.0 * INFANTRY_SPEED_BOOST_FACTOR).toFixed(4));
 /**
@@ -11731,7 +11731,7 @@ export interface BuddyFootMoveSpeedParams {
 export function computeBuddyFootMoveSpeed(params: BuddyFootMoveSpeedParams): number {
   const baseSpeed = params.isPlayer ? PLAYER_BASE_FOOT_SPEED : AI_BASE_FOOT_SPEED;
   const carryMult = params.carryingCrate ? CRATE_CARRY_SPEED_MULTIPLIER : 1.0;
-  const boostMult = params.isBoosting ? 1.25 : 1.0;
+  const boostMult = params.isBoosting ? 1.18 : 1.0;
   const roadMult = params.onRoadOrZebra ? ROAD_SPEED_BOOST_MULTIPLIER : 1.0;
   return baseSpeed * params.classSpeedMultiplier * carryMult * boostMult * roadMult;
 }
@@ -15635,7 +15635,8 @@ export type CityAmbientNpcActivity =
   | 'fishing'
   | 'sit_relax'
   | 'cafe_hangout'
-  | 'sightseeing';
+  | 'sightseeing'
+  | 'dance_perform';
 
 export interface CityAmbientNpcWaypoint {
   x: number;
@@ -15750,11 +15751,21 @@ export const CITY_AMBIENT_NPC_PRESETS: readonly CityAmbientNpcPreset[] = [
     speedMps: 1.55,
     pauseSecAtWaypoint: 18.0,
     waypoints: [
-      { x: 84.5, z: 22.0, yaw: Math.PI / 2, moveMode: 'walk', activity: 'walk_patrol', label: 'BEACH CLUB ENTRANCE WATCH', durationSec: 18.0 },
-      { x: 86.0, z: 6.0, yaw: Math.PI / 2, moveMode: 'walk', activity: 'walk_patrol', label: 'LOUNGE DECK PATROL', durationSec: 18.0 },
-      { x: 60.0, z: 1.5, yaw: 0.0, moveMode: 'walk', activity: 'walk_patrol', label: 'EAST HARBOR CROSSING CHECK', durationSec: 14.0 },
-      { x: 84.5, z: -11.2, yaw: Math.PI / 2, moveMode: 'walk', activity: 'sightseeing', label: 'CENTER BOARDWALK WATCH', durationSec: 16.0 },
-      { x: 84.5, z: -64.0, yaw: Math.PI / 2, moveMode: 'walk', activity: 'walk_patrol', label: 'NORTH BEACH PERIMETER', durationSec: 18.0 },
+      { x: 84.5, z: -11.2, yaw: Math.PI / 2, moveMode: 'walk', activity: 'sightseeing', label: 'CENTER BOARDWALK WATCH', durationSec: 14.0 },
+      { x: 60.0, z: 1.5, yaw: 0.0, moveMode: 'walk', activity: 'walk_patrol', label: 'EAST HARBOR CROSSING CHECK', durationSec: 10.0 },
+      { x: 86.0, z: 6.0, yaw: Math.PI / 2, moveMode: 'walk', activity: 'walk_patrol', label: 'LOUNGE DECK PATROL', durationSec: 12.0 },
+      { x: 102.0, z: 20.0, yaw: 0.0, moveMode: 'walk', activity: 'walk_patrol', label: 'SOUTH INNER LOUNGE CHECK', durationSec: 10.0 },
+      { x: 92.5, z: 38.0, yaw: 0.0, moveMode: 'walk', activity: 'walk_patrol', label: 'COCKTAIL BAR TERRACE WATCH', durationSec: 12.0 },
+      { x: 84.5, z: 22.0, yaw: Math.PI / 2, moveMode: 'walk', activity: 'walk_patrol', label: 'BEACH CLUB SOUTH PROMENADE', durationSec: 10.0 },
+      { x: 88.0, z: 58.0, yaw: 0.0, moveMode: 'walk', activity: 'walk_patrol', label: 'KAI FISH MARKET BOARDWALK CHECK', durationSec: 12.0 },
+      { x: 108.0, z: 66.0, yaw: -Math.PI / 2, moveMode: 'walk', activity: 'walk_patrol', label: 'KAI EAST PIER DECK PATROL', durationSec: 12.0 },
+      { x: 87.5, z: 86.0, yaw: 0.0, moveMode: 'walk', activity: 'walk_patrol', label: 'SOUTH PERGOLA HARBOR LOOKOUT', durationSec: 10.0 },
+      { x: 84.5, z: -64.0, yaw: Math.PI / 2, moveMode: 'walk', activity: 'walk_patrol', label: 'NORTH BEACH PERIMETER', durationSec: 10.0 },
+      { x: 95.0, z: -92.0, yaw: 0.0, moveMode: 'walk', activity: 'walk_patrol', label: 'NORTH COURTYARD ARRIVAL CHECK', durationSec: 10.0 },
+      { x: 110.0, z: -72.0, yaw: Math.PI / 2, moveMode: 'walk', activity: 'walk_patrol', label: 'NORTH MARBLE PLAZA PATROL', durationSec: 10.0 },
+      { x: 95.5, z: -47.5, yaw: 0.0, moveMode: 'walk', activity: 'walk_patrol', label: 'VIP CABANA MEZZANINE WATCH', durationSec: 10.0 },
+      { x: 122.0, z: -14.2, yaw: 0.0, moveMode: 'walk', activity: 'sightseeing', label: 'OCEAN BEACHFRONT SAND CHECK', durationSec: 14.0 },
+      { x: 111.5, z: -8.5, yaw: Math.PI / 2, moveMode: 'walk', activity: 'walk_patrol', label: 'DJ & SKYLIGHT FLOOR PERIMETER', durationSec: 12.0 },
     ],
   },
   {
@@ -15773,21 +15784,21 @@ export const CITY_AMBIENT_NPC_PRESETS: readonly CityAmbientNpcPreset[] = [
     runOverrideClip: 'nadia_run.001',
     sitOverrideClip: 'nadia_sit.001',
     waypoints: [
-      { x: -81.23, z: -24.85, yaw: Math.PI, moveMode: 'walk', activity: 'sit_relax', label: 'PLAZA BENCH REST', durationSec: 25.0, seatLiftY: 0.07 },
+      { x: -81.23, z: -24.85, yaw: Math.PI, moveMode: 'walk', activity: 'sit_relax', label: 'PLAZA BENCH REST', durationSec: 25.0, seatLiftY: 0.08 },
       { x: -95.6, z: 3.2, yaw: Math.PI, moveMode: 'walk', activity: 'sightseeing', label: 'BROWSING FASHION BOUTIQUE', durationSec: 18.0 },
       { x: -95.65, z: -5.3, yaw: Math.PI, moveMode: 'walk', activity: 'sightseeing', label: 'VIEWING INTERIOR DESIGNS', durationSec: 17.0 },
       { x: -90.55, z: 20.8, yaw: -Math.PI / 2, moveMode: 'walk', activity: 'cafe_hangout', label: 'BUYING CARAMEL LATTE', durationSec: 10.5, holdingCafeItemId: 'latte' },
       { x: -86.55, z: 13.3, yaw: 0.0, moveMode: 'walk', activity: 'cafe_hangout', label: 'SIPPING LATTE AT PATIO', durationSec: 16.5, holdingCafeItemId: 'latte' },
-      { x: -44.2, z: -2.0, yaw: 0.0, moveMode: 'walk', activity: 'sit_relax', label: 'OASIS SCENIC BENCH', durationSec: 26.0, seatLiftY: 0.0 },
+      { x: -46.6, z: -2.0, yaw: 0.0, moveMode: 'walk', activity: 'sit_relax', label: 'OASIS SCENIC BENCH', durationSec: 26.0, seatLiftY: 0.08 },
       { x: -77.2, z: -70.6, yaw: Math.PI, moveMode: 'walk', activity: 'sightseeing', label: 'GRAND CASINO FOYER', durationSec: 17.5 },
-      { x: -78.59, z: -84.6, yaw: 0.0, moveMode: 'walk', activity: 'sit_relax', label: 'CASINO PROMENADE BENCH', durationSec: 26.0, seatLiftY: 0.12 },
+      { x: -78.59, z: -84.6, yaw: 0.0, moveMode: 'walk', activity: 'sit_relax', label: 'CASINO PROMENADE BENCH', durationSec: 26.0, seatLiftY: 0.08 },
     ],
   },
   {
     id: 'citizen_mira',
     displayName: 'Mira',
-    activityLabel: 'BEACH CLUB DANCER',
-    roleTitle: 'Beach Club Dancer',
+    activityLabel: 'BEACH CLUB BARTENDER & DANCER',
+    roleTitle: 'Beach Club Bartender & Dancer',
     gender: 'female',
     baseGlbVariant: 'player',
     teamTint: 'red',
@@ -15801,18 +15812,18 @@ export const CITY_AMBIENT_NPC_PRESETS: readonly CityAmbientNpcPreset[] = [
     speedMps: 1.55,
     pauseSecAtWaypoint: 18.0,
     waypoints: [
-      { x: 84.5, z: 22.0, yaw: Math.PI / 2, moveMode: 'walk', activity: 'sightseeing', label: 'BEACH CLUB WARMUP', durationSec: 16.0 },
-      { x: 86.0, z: 6.0, yaw: Math.PI / 2, moveMode: 'walk', activity: 'walk_patrol', label: 'BEACH CLUB DANCE REHEARSAL', durationSec: 18.0 },
-      { x: 60.0, z: -1.5, yaw: -Math.PI / 2, moveMode: 'walk', activity: 'sightseeing', label: 'EAST HARBOR CROSSING DANCE PROMO', durationSec: 16.0 },
-      { x: 84.5, z: -11.2, yaw: Math.PI / 2, moveMode: 'walk', activity: 'sightseeing', label: 'SUNSET DANCE SET', durationSec: 18.0 },
-      { x: 84.5, z: -64.0, yaw: Math.PI / 2, moveMode: 'walk', activity: 'sightseeing', label: 'NORTH PALM STROLL', durationSec: 16.0 },
+      { x: 99.3, z: 38.2, yaw: 0.0, moveMode: 'walk', activity: 'cafe_hangout', label: 'BARTENDING AT BEACH CLUB COCKTAIL BAR', durationSec: 24.0 },
+      { x: 84.5, z: 22.0, yaw: Math.PI / 2, moveMode: 'walk', activity: 'sightseeing', label: 'BEACH CLUB SOUTH PROMENADE', durationSec: 16.0 },
+      { x: 115.6, z: -3.2, yaw: 0.0, moveMode: 'walk', activity: 'dance_perform', label: 'SKYLIGHT DANCE FLOOR SET', durationSec: 26.0 },
+      { x: 84.5, z: -11.2, yaw: Math.PI / 2, moveMode: 'walk', activity: 'sightseeing', label: 'BEACH CLUB PALM PROMENADE', durationSec: 16.0 },
+      { x: 84.5, z: -64.0, yaw: Math.PI / 2, moveMode: 'walk', activity: 'sightseeing', label: 'BEACH CLUB NORTH PALMS', durationSec: 16.0 },
     ],
   },
   {
     id: 'citizen_bima',
     displayName: 'Bima',
-    activityLabel: 'CITY CITIZEN',
-    roleTitle: 'City Citizen',
+    activityLabel: 'WEST PLAZA SCOOTER HUB',
+    roleTitle: 'Scooter Mechanic & Fleet Tech',
     gender: 'male',
     teamTint: 'red',
     equippedHairUrl: '/assets/outfit/bima/cerria_hair_trend_autumn_edit_2_9582695C.glb',
@@ -15829,15 +15840,15 @@ export const CITY_AMBIENT_NPC_PRESETS: readonly CityAmbientNpcPreset[] = [
     speedMps: 1.65,
     pauseSecAtWaypoint: 18.0,
     waypoints: [
+      { x: -100.25, z: -14.8, yaw: Math.PI, moveMode: 'walk', activity: 'sightseeing', label: 'SCOOTER SHOWROOM TUNE-UP', durationSec: 18.0 },
+      { x: -97.4, z: -12.8, yaw: -Math.PI / 2, moveMode: 'walk', activity: 'sightseeing', label: 'SCOOTER HUB APRON CHECK', durationSec: 16.0 },
       { x: -87.45, z: 16.2, yaw: -Math.PI * 0.45, moveMode: 'walk', activity: 'cafe_hangout', label: 'MORNING ESPRESSO STOP', durationSec: 10.0, holdingCafeItemId: 'espresso' },
-      { x: -54.5, z: -59.0, yaw: Math.PI / 2, moveMode: 'walk', activity: 'sightseeing', label: 'NORTH SHOPPING AVENUE (WEST)', durationSec: 14.0 },
-      { x: 5.5, z: -59.0, yaw: -Math.PI / 2, moveMode: 'walk', activity: 'walk_patrol', label: 'NORTH SHOPPING BOULEVARD', durationSec: 10.0 },
-      { x: -44.2, z: -2.0, yaw: 0.0, moveMode: 'walk', activity: 'sit_relax', label: 'OASIS BENCH BREAK', durationSec: 20.0, seatLiftY: 0.0 },
-      { x: -84.5, z: 58.0, yaw: 0.0, moveMode: 'walk', activity: 'walk_patrol', label: 'SOUTHWEST PROMENADE', durationSec: 10.0 },
-      { x: -52.4, z: 59.0, yaw: Math.PI / 2, moveMode: 'walk', activity: 'sightseeing', label: 'SOUTH SHOPPING AVENUE (WEST)', durationSec: 14.0 },
-      { x: -7.6, z: 59.0, yaw: -Math.PI / 2, moveMode: 'walk', activity: 'walk_patrol', label: 'SOUTH SHOPPING BOULEVARD', durationSec: 10.0 },
-      { x: -80.5, z: 58.0, yaw: 0.0, moveMode: 'walk', activity: 'walk_patrol', label: 'PROMENADE WEST END', durationSec: 10.0 },
-      { x: -86.24, z: -30.41, yaw: 0.0, moveMode: 'walk', activity: 'sit_relax', label: 'CLOCK TOWER REST', durationSec: 20.0, seatLiftY: 0.10 },
+      { x: -52.4, z: -70.3, yaw: Math.PI / 2, moveMode: 'walk', activity: 'sightseeing', label: 'NORTH SHOPPING AVENUE (WEST)', durationSec: 14.0 },
+      { x: 7.6, z: -70.3, yaw: -Math.PI / 2, moveMode: 'walk', activity: 'walk_patrol', label: 'NORTH SHOPPING BOULEVARD', durationSec: 10.0 },
+      { x: -46.6, z: -2.0, yaw: 0.0, moveMode: 'walk', activity: 'sit_relax', label: 'OASIS BENCH BREAK', durationSec: 20.0, seatLiftY: 0.08 },
+      { x: -52.4, z: 70.3, yaw: Math.PI / 2, moveMode: 'walk', activity: 'sightseeing', label: 'SOUTH SHOPPING AVENUE (WEST)', durationSec: 14.0 },
+      { x: -7.6, z: 70.3, yaw: -Math.PI / 2, moveMode: 'walk', activity: 'walk_patrol', label: 'SOUTH SHOPPING BOULEVARD', durationSec: 10.0 },
+      { x: -86.24, z: -30.41, yaw: 0.0, moveMode: 'walk', activity: 'sit_relax', label: 'CLOCK TOWER REST', durationSec: 20.0, seatLiftY: 0.0 },
     ],
   },
   {
@@ -15860,18 +15871,18 @@ export const CITY_AMBIENT_NPC_PRESETS: readonly CityAmbientNpcPreset[] = [
     waypoints: [
       { x: -90.55, z: 22.15, yaw: -Math.PI / 2, moveMode: 'walk', activity: 'cafe_hangout', label: 'ENTERING GLASSHOUSE CAFE', durationSec: 12.0 },
       { x: -87.45, z: 16.2, yaw: -Math.PI * 0.45, moveMode: 'walk', activity: 'cafe_hangout', label: 'GLASSHOUSE CAFE TERRACE', durationSec: 16.0, holdingCafeItemId: 'iced_latte' },
-      { x: -81.23, z: -16.05, yaw: Math.PI, moveMode: 'walk', activity: 'sit_relax', label: 'WEST PLAZA BENCH SNACK', durationSec: 24.0, seatLiftY: 0.07, holdingCafeItemId: 'iced_latte' },
+      { x: -81.23, z: -16.05, yaw: Math.PI, moveMode: 'walk', activity: 'sit_relax', label: 'WEST PLAZA BENCH SNACK', durationSec: 24.0, seatLiftY: 0.08, holdingCafeItemId: 'iced_latte' },
       { x: -86.55, z: 15.2, yaw: 0.0, moveMode: 'walk', activity: 'cafe_hangout', label: 'GLASSHOUSE PATIO', durationSec: 16.0 },
-      { x: -81.23, z: -17.65, yaw: Math.PI, moveMode: 'walk', activity: 'sit_relax', label: 'WEST PLAZA BENCH BREAK', durationSec: 24.0, seatLiftY: 0.07 },
-      { x: -86.24, z: -30.41, yaw: 0.0, moveMode: 'walk', activity: 'sit_relax', label: 'WEST PLAZA CLOCK TOWER', durationSec: 22.0, seatLiftY: 0.10 },
-      { x: -44.2, z: -2.0, yaw: 0.0, moveMode: 'walk', activity: 'sit_relax', label: 'OASIS LAKE BENCH BREAK', durationSec: 20.0, seatLiftY: 0.0 },
+      { x: -81.23, z: -17.65, yaw: Math.PI, moveMode: 'walk', activity: 'sit_relax', label: 'WEST PLAZA BENCH BREAK', durationSec: 24.0, seatLiftY: 0.08 },
+      { x: -86.24, z: -30.41, yaw: 0.0, moveMode: 'walk', activity: 'sit_relax', label: 'WEST PLAZA CLOCK TOWER', durationSec: 22.0, seatLiftY: 0.0 },
+      { x: -46.6, z: -2.0, yaw: 0.0, moveMode: 'walk', activity: 'sit_relax', label: 'OASIS LAKE BENCH BREAK', durationSec: 20.0, seatLiftY: 0.08 },
     ],
   },
   {
     id: 'citizen_kenji',
     displayName: 'Kenji',
-    activityLabel: 'CITY CITIZEN',
-    roleTitle: 'City Citizen',
+    activityLabel: 'CENTRAL PARK & OASIS',
+    roleTitle: 'Park Steward & Scenic Guide',
     gender: 'male',
     teamTint: 'red',
     clothingTintHex: '#dc2626',
@@ -15883,13 +15894,13 @@ export const CITY_AMBIENT_NPC_PRESETS: readonly CityAmbientNpcPreset[] = [
     runOverrideClip: 'kenji_run.001',
     sitOverrideClip: 'kenji_sit.001',
     waypoints: [
-      { x: 7.6, z: -59.0, yaw: -Math.PI / 2, moveMode: 'walk', activity: 'sightseeing', label: 'NORTH SHOPPING BOULEVARD', durationSec: 14.0 },
+      { x: -46.6, z: -2.0, yaw: 0.0, moveMode: 'walk', activity: 'sit_relax', label: 'OASIS LAKE NORTH PATH', durationSec: 20.0, seatLiftY: 0.08 },
+      { x: 3.2, z: -23.4, yaw: 0.0, moveMode: 'walk', activity: 'sightseeing', label: 'HALTE SAKURA GARDEN CARE', durationSec: 16.0 },
+      { x: 16.4, z: -8.2, yaw: Math.PI / 2, moveMode: 'walk', activity: 'sightseeing', label: 'CENTRAL PARK HYDRANGEAS', durationSec: 16.0 },
       { x: 37.0, z: -4.5, yaw: -Math.PI / 2, moveMode: 'walk', activity: 'cafe_hangout', label: 'CENTRAL PLAZA CROISSANT', durationSec: 10.0, holdingCafeItemId: 'croissant' },
-      { x: -44.2, z: 2.0, yaw: 0.0, moveMode: 'walk', activity: 'sit_relax', label: 'OASIS LAKE BENCH', durationSec: 20.0, seatLiftY: 0.0 },
-      { x: -84.5, z: 58.0, yaw: 0.0, moveMode: 'walk', activity: 'walk_patrol', label: 'SOUTHWEST PROMENADE', durationSec: 10.0 },
-      { x: -52.4, z: 59.0, yaw: Math.PI / 2, moveMode: 'walk', activity: 'sightseeing', label: 'SOUTH SHOPPING AVENUE (WEST)', durationSec: 14.0 },
-      { x: -7.6, z: 59.0, yaw: Math.PI / 2, moveMode: 'walk', activity: 'sightseeing', label: 'SOUTH SHOPPING BOULEVARD', durationSec: 14.0 },
-      { x: -80.5, z: 58.0, yaw: 0.0, moveMode: 'walk', activity: 'walk_patrol', label: 'PROMENADE WEST END', durationSec: 10.0 },
+      { x: 54.0, z: 6.0, yaw: -Math.PI / 2, moveMode: 'walk', activity: 'sightseeing', label: 'EAST OASIS LANTERN CHECK', durationSec: 14.0 },
+      { x: -7.6, z: 70.3, yaw: Math.PI / 2, moveMode: 'walk', activity: 'sightseeing', label: 'SOUTH SHOPPING BOULEVARD', durationSec: 14.0 },
+      { x: -46.6, z: 2.0, yaw: 0.0, moveMode: 'walk', activity: 'sit_relax', label: 'OASIS LAKE BENCH', durationSec: 20.0, seatLiftY: 0.08 },
     ],
   },
 ];
@@ -15924,7 +15935,7 @@ export const CAFE_MIRA_INTERIOR_PRESET: CityAmbientNpcPreset = {
     { x: -0.20, z: -3.22, yaw: -Math.PI / 2, moveMode: 'walk', activity: 'cafe_hangout', label: 'AT BARISTA COUNTER', durationSec: 11.0 },
     { x: 0.96, z: -3.15, yaw: -Math.PI / 2, moveMode: 'walk', activity: 'cafe_hangout', label: 'CHECKING PASTRY DISPLAY', durationSec: 8.0 },
     { x: 2.65, z: -3.22, yaw: -Math.PI / 2, moveMode: 'walk', activity: 'cafe_hangout', label: 'STEPPING TO CAFE FLOOR', durationSec: 0.35 },
-    { x: 4.46, z: 1.55, yaw: 0.0, moveMode: 'walk', activity: 'sit_relax', label: 'RESTING AT EAST BISTRO', durationSec: 12.0, seatLiftY: 0.19 },
+    { x: 4.36, z: 1.55, yaw: 0.0, moveMode: 'walk', activity: 'sit_relax', label: 'RESTING AT EAST BISTRO', durationSec: 12.0, seatLiftY: 0.085 },
     { x: 2.60, z: 3.10, yaw: -Math.PI * 0.3, moveMode: 'walk', activity: 'sightseeing', label: 'CHECKING CONSERVATORY TABLES', durationSec: 7.0 },
     { x: 0.0, z: 4.35, yaw: -Math.PI / 2, moveMode: 'walk', activity: 'cafe_hangout', label: 'STEPPING OUT TO WEST PLAZA', durationSec: 0.8 },
   ],
@@ -16132,6 +16143,8 @@ function computeAmbientDwellYawOffset(
       return Math.sin(elapsedSec * 0.34) * 0.07;
     case 'cafe_hangout':
       return Math.sin(elapsedSec * 0.42) * 0.18 + Math.sin(elapsedSec * 0.19) * 0.07;
+    case 'dance_perform':
+      return Math.sin(elapsedSec * 0.35) * 0.06;
     default:
       // Unhurried multi-angle scan so browsing shop windows and displays looks natural.
       return Math.sin(elapsedSec * 0.38) * 0.32 + Math.sin(elapsedSec * 0.17) * 0.16;

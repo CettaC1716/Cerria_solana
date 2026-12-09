@@ -212,6 +212,7 @@ export const BEACH_CLUB_MASTERPLAN = {
     { id: 'stair_vip_bar_s', minX: 96.4, maxX: 100.2, minZ: 25.4, maxZ: 30.6, axis: 'x', fromElevY: 0.64, toElevY: -0.56, steps: 6 },
     // Box 1 Mid Lagoon & South Lounge (-0.56m) -> Box 1 Oceanfront Infinity Terrace (-0.96m / -1.00m)
     { id: 'stair_mid_ocean_n', minX: 110.4, maxX: 112.0, minZ: -17.4, maxZ: -11.2, axis: 'x', fromElevY: -0.56, toElevY: -0.96, steps: 3 },
+    { id: 'stair_dj_dance_deck', minX: 112.0, maxX: 113.6, minZ: -11.2, maxZ: 7.4, axis: 'x', fromElevY: -0.56, toElevY: -0.96, steps: 4 },
     { id: 'stair_mid_ocean_s', minX: 105.2, maxX: 106.4, minZ: 7.4, maxZ: 44.8, axis: 'x', fromElevY: -0.56, toElevY: -1.0, steps: 3 },
     // Box 1 Seaward Terrace / North Calacatta Plaza / North Jetty Bridge -> Box 2 Golden Sunset Beach Sand (-2.00m, recessed marble stairs!)
     { id: 'stair_beach_n', minX: 117.0, maxX: 120.6, minZ: -77.8, maxZ: -74.8, axis: 'x', fromElevY: -0.56, toElevY: -2.0, steps: 6 },
@@ -230,13 +231,13 @@ export const BEACH_CLUB_MASTERPLAN = {
     elevY: 0.72,
   },
 
-  // 5. Translucent Glowing Glass Skylight Dance Deck directly IN FRONT (East +X) of the Grand DJ Building (-0.48m)
+  // 5. Flush Translucent Glowing Glass Skylight Dance Deck directly IN FRONT (East +X) of DJ Plaza (-0.96m flush in Central Marble Dance Terrace)
   skylightDanceFloor: {
-    minX: 112.0,
+    minX: 114.0,
     maxX: 120.2,
     minZ: -9.6,
     maxZ: 3.2,
-    elevY: -0.48,
+    elevY: -0.96,
   },
 
   // 6. Grand Luxury DJ Performance Building (facing East +X toward the beach & Skylight Dance Floor, with 2.3m rear corridor!)
@@ -355,12 +356,12 @@ export const BEACH_CLUB_MASTERPLAN = {
     } as BeachClubOrientedRect,
   },
 
-  // 9. Raised Timber Sunbed Peninsula (-0.56m, flush with Marble Plaza) & Cross-Water Timber Jetty Bridge (-0.56m -> stair_beach_jetty) in Box 1
+  // 9. Raised Timber Sunbed Peninsula (-0.56m, flush with Marble Plaza & crosswalk at z=-17.6) & Cross-Water Timber Jetty Bridge (-0.56m -> stair_beach_jetty) in Box 1
   sunbedPeninsula: {
     minX: 105.0,
     maxX: 112.2,
     minZ: -45.6,
-    maxZ: -17.4,
+    maxZ: -17.6,
     elevY: -0.56,
   },
   northJettyBridge: {
@@ -371,9 +372,9 @@ export const BEACH_CLUB_MASTERPLAN = {
     elevY: -0.56,
   },
 
-  // 10. 5 Avatar-Proportioned Luxury VIP Cabana Suites on the -0.56m Timber Sunbed Peninsula (4.30m x 4.10m)
+  // 10. 4 Spacious Avatar-Proportioned Luxury VIP Cabana Suites on the -0.56m Timber Sunbed Peninsula (4.30m x 4.10m, 2.70m breezeways)
   cabanas: [
-    ...[-42.8, -37.0, -31.2, -25.4, -19.6].map(
+    ...[-41.8, -35.0, -28.2, -21.4].map(
       (z, idx): BeachClubCabanaSpec => ({
         id: `beach_club_cabana_n_${idx}`,
         cx: 108.6,
@@ -413,17 +414,18 @@ export const BEACH_CLUB_MASTERPLAN = {
   beachSets: [] as readonly BeachClubBeachSetSpec[],
 
   // 13. Crisscross Catenary Festoon Bulb Garlands (all pole bases planted cleanly on dry deck/sand — zero poles in water or cabanas!)
+  // Raised mast heights (6.0m West mezzanine/bar side, 5.25m East seaward/peninsula side) so sagging wires & bulbs clear 3.31m standing & barstool-seated avatars!
   festoonSpans: [
-    { id: 'festoon_s_1', ax: 92.4, ay: 4.5, az: 10.5, bx: 121.8, by: 3.35, bz: 17.5, sagM: 1.0, bulbCount: 16 },
-    { id: 'festoon_s_2', ax: 121.8, ay: 3.35, az: 10.5, bx: 92.4, by: 4.5, bz: 22.0, sagM: 1.05, bulbCount: 16 },
-    { id: 'festoon_s_3', ax: 92.4, ay: 4.5, az: 22.0, bx: 121.8, by: 3.35, bz: 32.0, sagM: 1.0, bulbCount: 16 },
-    { id: 'festoon_s_4', ax: 121.8, ay: 3.35, az: 25.0, bx: 92.4, by: 4.5, bz: 31.2, sagM: 1.0, bulbCount: 16 },
-    { id: 'festoon_s_5', ax: 92.4, ay: 4.5, az: 31.2, bx: 121.8, by: 3.35, bz: 41.5, sagM: 0.95, bulbCount: 15 },
+    { id: 'festoon_s_1', ax: 92.4, ay: 6.0, az: 10.5, bx: 121.8, by: 5.25, bz: 17.5, sagM: 1.0, bulbCount: 16 },
+    { id: 'festoon_s_2', ax: 121.8, ay: 5.25, az: 10.5, bx: 92.4, by: 6.0, bz: 22.0, sagM: 1.05, bulbCount: 16 },
+    { id: 'festoon_s_3', ax: 92.4, ay: 6.0, az: 22.0, bx: 121.8, by: 5.25, bz: 32.0, sagM: 1.0, bulbCount: 16 },
+    { id: 'festoon_s_4', ax: 121.8, ay: 5.25, az: 25.0, bx: 92.4, by: 6.0, bz: 31.2, sagM: 1.0, bulbCount: 16 },
+    { id: 'festoon_s_5', ax: 92.4, ay: 6.0, az: 31.2, bx: 121.8, by: 5.25, bz: 41.5, sagM: 0.95, bulbCount: 15 },
     // North Sunbed Peninsula festoon canopy: West poles in VIP breezeways (x=95.8), East poles on dry Sunbed Peninsula (x=111.8)!
-    { id: 'festoon_n_1', ax: 95.8, ay: 4.5, az: -22.0, bx: 111.8, by: 3.4, bz: -18.5, sagM: 0.95, bulbCount: 16 },
-    { id: 'festoon_n_2', ax: 95.8, ay: 4.5, az: -36.8, bx: 111.8, by: 3.4, bz: -30.5, sagM: 0.95, bulbCount: 16 },
-    { id: 'festoon_n_3', ax: 111.8, ay: 3.4, az: -43.0, bx: 95.8, by: 4.5, bz: -50.8, sagM: 1.0, bulbCount: 16 },
-    { id: 'festoon_n_4', ax: 95.8, ay: 4.5, az: -65.8, bx: 111.8, by: 3.4, bz: -60.0, sagM: 0.95, bulbCount: 16 },
+    { id: 'festoon_n_1', ax: 95.8, ay: 6.0, az: -22.0, bx: 111.8, by: 5.25, bz: -18.5, sagM: 0.95, bulbCount: 16 },
+    { id: 'festoon_n_2', ax: 95.8, ay: 6.0, az: -36.8, bx: 111.8, by: 5.25, bz: -31.6, sagM: 0.95, bulbCount: 16 },
+    { id: 'festoon_n_3', ax: 111.8, ay: 5.25, az: -44.6, bx: 95.8, by: 6.0, bz: -50.8, sagM: 1.0, bulbCount: 16 },
+    { id: 'festoon_n_4', ax: 95.8, ay: 6.0, az: -65.8, bx: 111.8, by: 5.25, bz: -60.0, sagM: 0.95, bulbCount: 16 },
   ] as readonly BeachClubFestoonSpanSpec[],
 
   // 14. Twin Promenade Coconut Palms + Courtyard & Island Palms (seated accurately on tiered ground, clear of all stairs & jetty!)
@@ -442,11 +444,11 @@ export const BEACH_CLUB_MASTERPLAN = {
         rotY: idx * 1.15,
       });
     });
-    const eastZs = [-90, -82, -72, -62, -52, -42, -32, -22, -10, 0, 10, 20, 34, 41];
+    const eastZs = [-90, -82, -72, -62, -52, -42, -32, -22, -10, 0, 10, 18.5, 34, 41];
     eastZs.forEach((z, idx) => {
       list.push({
         id: `bc_palm_e_${idx}`,
-        x: 90.6,
+        x: 89.35,
         z,
         baseY: 0.02,
         scale: 1.12 + (idx % 3) * 0.07,
@@ -455,12 +457,12 @@ export const BEACH_CLUB_MASTERPLAN = {
         rotY: 0.5 + idx * 1.05,
       });
     });
-    // Accent island palms on tiered decks (clear of all stair landings and northJettyBridge!)
+    // Accent island palms on tiered decks + relocated promenade palm (all clear of stairs, glass rails & planters!)
     list.push(
       { id: 'bc_palm_island_s1', x: 102.6, z: 22.8, baseY: -0.56, scale: 1.16, leanX: 0.08, leanZ: 0.05, rotY: 0.4 },
       { id: 'bc_palm_island_s2', x: 102.0, z: 16.8, baseY: -0.56, scale: 1.1, leanX: -0.05, leanZ: -0.06, rotY: 2.1 },
-      { id: 'bc_palm_bar_1', x: 93.2, z: 23.2, baseY: 0.64, scale: 1.12, leanX: 0.06, leanZ: 0.04, rotY: 1.4 },
-      { id: 'bc_palm_pen_1', x: 108.6, z: -50.4, baseY: -0.56, scale: 1.14, leanX: 0.04, leanZ: 0.05, rotY: 2.5 },
+      { id: 'bc_palm_bar_1', x: 89.35, z: 24.4, baseY: 0.02, scale: 1.12, leanX: -0.04, leanZ: 0.04, rotY: 1.4 },
+      { id: 'bc_palm_pen_1', x: 108.6, z: -51.0, baseY: -0.56, scale: 1.14, leanX: 0.04, leanZ: 0.05, rotY: 2.5 },
       { id: 'bc_palm_n_courtyard', x: 95.6, z: -83.2, baseY: 0.64, scale: 1.2, leanX: 0.04, leanZ: -0.05, rotY: 3.1 },
     );
     return list as readonly BeachClubPalmSpec[];
@@ -498,11 +500,10 @@ export const BEACH_CLUB_MASTERPLAN = {
     { id: 'bc_pot_marble_plaza_ne', x: 119.2, y: -0.56, z: -72.6, scale: 1.68, rotY: -0.8, variant: 'fiddle' },
     { id: 'bc_pot_marble_plaza_se', x: 119.2, y: -0.56, z: -52.2, scale: 1.68, rotY: -1.2, variant: 'monstera' },
 
-    // Zone D: 5 VIP Cabana Suites on Timber Sunbed Peninsula (-0.56m, tucked in the 1.7m inter-cabana column bays at x=106.55)
-    { id: 'bc_pot_cabana_bay_1', x: 106.55, y: -0.56, z: -39.9, scale: 1.56, rotY: 1.57, variant: 'monstera' },
-    { id: 'bc_pot_cabana_bay_2', x: 106.55, y: -0.56, z: -34.1, scale: 1.56, rotY: 1.57, variant: 'fiddle' },
-    { id: 'bc_pot_cabana_bay_3', x: 106.55, y: -0.56, z: -28.3, scale: 1.56, rotY: 1.57, variant: 'monstera' },
-    { id: 'bc_pot_cabana_bay_4', x: 106.55, y: -0.56, z: -22.5, scale: 1.56, rotY: 1.57, variant: 'fiddle' },
+    // Zone D: 4 VIP Cabana Suites on Timber Sunbed Peninsula (-0.56m, centered in the 3 wide 2.70m inter-cabana bays at x=106.55)
+    { id: 'bc_pot_cabana_bay_1', x: 106.55, y: -0.56, z: -38.4, scale: 1.56, rotY: 1.57, variant: 'monstera' },
+    { id: 'bc_pot_cabana_bay_2', x: 106.55, y: -0.56, z: -31.6, scale: 1.56, rotY: 1.57, variant: 'fiddle' },
+    { id: 'bc_pot_cabana_bay_3', x: 106.55, y: -0.56, z: -24.8, scale: 1.56, rotY: 1.57, variant: 'monstera' },
 
     // Zone E: Grand Luxury DJ Performance Stage Front Outer Corners (-0.04m raised stage deck)
     { id: 'bc_pot_dj_stage_n', x: 109.0, y: -0.04, z: -9.45, scale: 1.68, rotY: 1.3, variant: 'monstera' },
@@ -875,7 +876,7 @@ export const BEACH_CLUB_COCKTAIL_BAR_SEAT_SPOTS: readonly BeachClubSeatSpotSpec[
       x: Number(wx.toFixed(2)),
       z: Number(wz.toFixed(2)),
       yaw: Number(yaw.toFixed(4)),
-      seatLiftY: 0.34,
+      seatLiftY: 0.41,
       indicatorHeightY: 1.58,
       standUpX: Number((wx - fwdX * standOutDist).toFixed(2)),
       standUpZ: Number((wz - fwdZ * standOutDist).toFixed(2)),

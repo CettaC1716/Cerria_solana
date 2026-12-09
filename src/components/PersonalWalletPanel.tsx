@@ -20,7 +20,6 @@ import {
 import { HanaSvgPortrait } from './HanaSvgPortrait';
 import {
   CurrencyEmbossedEmblem,
-  WALLET_CARD_BEVEL_SHADOW,
   WALLET_CARD_THEMES,
   WalletCurrencyCardStack,
 } from './WalletCurrencyCardStack';
@@ -40,6 +39,7 @@ import {
 } from '../lib/solanaConfig';
 import {
   BALANCE_PEEK_DURATION_MS,
+  MASKED_BALANCE_TEXT,
   buildOrderedWalletBalances,
   type WalletCurrencyId,
 } from '../lib/phoneHomeCityNews';
@@ -220,6 +220,7 @@ export const PersonalWalletPanel: React.FC<PersonalWalletPanelProps> = ({
   );
 
   const [isBalanceVisible, setIsBalanceVisible] = useState<boolean>(() => !hideBalancesDefault);
+  const [selectedCardId, setSelectedCardId] = useState<WalletCurrencyId>('RESPITE');
   const [copiedAddress, setCopiedAddress] = useState<boolean>(false);
   const [activeReviewTxId, setActiveReviewTxId] = useState<string | null>(null);
   const [isSendDrawerOpen, setIsSendDrawerOpen] = useState<boolean>(false);
@@ -392,6 +393,14 @@ export const PersonalWalletPanel: React.FC<PersonalWalletPanelProps> = ({
     [respiteBalance, solBalance, usdcBalance, effectiveSolUsdPrice, cerbuckBalance, cercoinBalance],
   );
 
+  const totalPortfolioUsd = useMemo(
+    () =>
+      Math.max(0, solBalance * effectiveSolUsdPrice) +
+      Math.max(0, respiteToUsd(respiteBalance)) +
+      Math.max(0, usdcBalance),
+    [solBalance, effectiveSolUsdPrice, respiteBalance, usdcBalance],
+  );
+
   const toggleBalancePeek = () => {
     soundEngine.playUiClick();
     if (peekTimerRef.current !== null) {
@@ -522,8 +531,8 @@ export const PersonalWalletPanel: React.FC<PersonalWalletPanelProps> = ({
   );
 
   const shellClass = embeddedInPhone
-    ? 'relative w-full h-full flex-1 flex flex-col bg-transparent text-white overflow-hidden min-h-0'
-    : 'relative flex-1 flex flex-col rounded-[28px] bg-gradient-to-b from-[#171d2c]/88 via-[#111622]/86 to-[#0c101a]/90 border border-white/22 shadow-[inset_0_1px_0_rgba(255,255,255,0.16),0_24px_64px_rgba(0,0,0,0.58)] text-white overflow-hidden min-h-0';
+    ? 'relative w-full h-full flex-1 flex flex-col bg-[#0d1217] border-t border-white/[0.10] text-[#dfe5ec] overflow-hidden min-h-0'
+    : 'relative flex-1 flex flex-col rounded-[28px] bg-[#0d1217] border border-white/[0.12] shadow-[0_24px_64px_rgba(0,0,0,0.7)] text-[#dfe5ec] overflow-hidden min-h-0';
 
   if (!isUnlocked) {
     const title =
@@ -542,10 +551,10 @@ export const PersonalWalletPanel: React.FC<PersonalWalletPanelProps> = ({
     return (
       <div data-personal-wallet-modal={embeddedInPhone ? 'true' : undefined} className={shellClass}>
         {!embeddedInPhone && onClose && (
-          <div className="flex items-center justify-between gap-2 border-b border-white/12 shrink-0 px-5 py-3">
-            <div className="flex items-center gap-2 text-xs font-semibold text-white/90">
-              <Lock className="w-3.5 h-3.5 text-amber-300" aria-hidden="true" />
-              <span>Wallet</span>
+          <div className="flex items-center justify-between gap-2 border-b border-white/[0.09] bg-[#13191f] shrink-0 px-4 py-2.5">
+            <div className="flex items-center gap-2 text-xs font-bold text-[#dfe5ec]">
+              <Lock className="w-3.5 h-3.5 text-[#5cce14]" aria-hidden="true" />
+              <span>Cerria Wallet</span>
             </div>
             <button
               type="button"
@@ -554,7 +563,7 @@ export const PersonalWalletPanel: React.FC<PersonalWalletPanelProps> = ({
                 onClose();
               }}
               aria-label="Close Wallet"
-              className="w-7 h-7 rounded-full bg-[#22293b] hover:bg-[#2c354c] border border-white/15 text-white/85 hover:text-white flex items-center justify-center transition-colors cursor-pointer"
+              className="w-7 h-7 rounded-lg bg-[#19212a] hover:bg-white/10 border border-white/[0.12] text-[#8796a6] hover:text-[#dfe5ec] flex items-center justify-center transition-colors cursor-pointer"
             >
               <X className="w-3.5 h-3.5" aria-hidden="true" />
             </button>
@@ -570,16 +579,16 @@ export const PersonalWalletPanel: React.FC<PersonalWalletPanelProps> = ({
           <div className="text-center space-y-1.5 pt-0.5 max-w-[260px]">
             <div className="relative w-12 h-12 mx-auto flex items-center justify-center">
               <CurrencyEmbossedEmblem currency="RESPITE" className="w-11 h-11" />
-              <span className="absolute -bottom-0.5 -right-0.5 w-5 h-5 rounded-full bg-[#1a2234] border border-white/25 flex items-center justify-center shadow">
-                <Lock className="w-2.5 h-2.5 text-amber-300" aria-hidden="true" />
+              <span className="absolute -bottom-0.5 -right-0.5 w-5 h-5 rounded-md bg-[#13191f] border border-white/[0.16] flex items-center justify-center shadow">
+                <Lock className="w-2.5 h-2.5 text-[#5cce14]" aria-hidden="true" />
               </span>
             </div>
             <div>
-              <h2 className="text-sm font-bold tracking-tight text-white">{title}</h2>
-              <p className="text-[10.5px] text-white/60 leading-snug mt-0.5">{subtitle}</p>
+              <h2 className="text-sm font-bold tracking-tight text-[#dfe5ec]">{title}</h2>
+              <p className="text-[10.5px] text-[#8796a6] leading-snug mt-0.5">{subtitle}</p>
             </div>
             {activePendingCount > 0 && hasPin && (
-              <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#2b2418] border border-amber-300/45 text-[10px] font-semibold text-amber-200">
+              <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md bg-[#261f12] border border-[#f5b13d]/40 text-[10px] font-semibold text-[#f7d08a]">
                 <span>
                   {activePendingCount}{' '}
                   {activePendingCount === 1 ? 'request waiting' : 'requests waiting'}
@@ -602,10 +611,10 @@ export const PersonalWalletPanel: React.FC<PersonalWalletPanelProps> = ({
                     key={idx}
                     className={`w-3 h-3 rounded-full transition-all duration-150 border ${
                       filled
-                        ? 'bg-violet-400 border-purple-200 scale-115 shadow-[0_0_12px_rgba(167,139,250,0.75)]'
+                        ? 'bg-[#5cce14] border-[#a9e87e] scale-115 shadow-[0_0_12px_rgba(92,206,20,0.65)]'
                         : isOptionalSlot
-                          ? 'bg-[#1a2030] border-white/18'
-                          : 'bg-[#232b3e] border-white/32'
+                          ? 'bg-[#0a0e12] border-white/[0.12]'
+                          : 'bg-[#13191f] border-white/[0.24]'
                     }`}
                   />
                 );
@@ -615,14 +624,14 @@ export const PersonalWalletPanel: React.FC<PersonalWalletPanelProps> = ({
             {pinError && (
               <div
                 role="alert"
-                className="px-3 py-1 rounded-full bg-[#361c24] border border-rose-400/45 text-[10.5px] font-medium text-rose-200 text-center"
+                className="px-3 py-1 rounded-lg bg-[#2a1419] border border-[#f0616d]/40 text-[10.5px] font-medium text-[#f7a8b0] text-center"
               >
                 {pinError}
               </div>
             )}
           </div>
 
-          {/* Solid Matte Circular Keypad (100% opaque — high contrast over translucent phone) */}
+          {/* Solid Matte Obsidian Keypad */}
           <div className="grid grid-cols-3 gap-x-5 gap-y-2.5">
             {['1', '2', '3', '4', '5', '6', '7', '8', '9'].map((digit) => (
               <button
@@ -634,12 +643,7 @@ export const PersonalWalletPanel: React.FC<PersonalWalletPanelProps> = ({
                   soundEngine.playSoftTap();
                   appendPinDigit(digit);
                 }}
-                style={{
-                  background: 'linear-gradient(180deg, #2b344a 0%, #1f2638 100%)',
-                  boxShadow:
-                    'inset 0 1px 0 rgba(255,255,255,0.22), inset 0 -2px 0 rgba(0,0,0,0.45), 0 4px 10px rgba(0,0,0,0.38)',
-                }}
-                className="w-[50px] h-[50px] rounded-full hover:brightness-115 active:scale-92 border border-white/18 text-lg font-bold font-mono text-white flex items-center justify-center transition-all cursor-pointer disabled:opacity-50"
+                className="w-[50px] h-[50px] rounded-full bg-[#13191f] hover:bg-[#19212a] active:scale-92 border border-white/[0.12] text-lg font-bold font-mono text-[#dfe5ec] flex items-center justify-center transition-all cursor-pointer disabled:opacity-50"
               >
                 {digit}
               </button>
@@ -652,11 +656,7 @@ export const PersonalWalletPanel: React.FC<PersonalWalletPanelProps> = ({
                 setPinDraft('');
                 setPinError(null);
               }}
-              style={{
-                boxShadow:
-                  'inset 0 1px 0 rgba(255,255,255,0.12), 0 3px 8px rgba(0,0,0,0.32)',
-              }}
-              className="w-[50px] h-[50px] rounded-full bg-[#1a2030] hover:bg-[#252d42] active:scale-92 border border-white/15 text-[11px] font-semibold text-white/80 hover:text-white flex items-center justify-center transition-all cursor-pointer disabled:opacity-40"
+              className="w-[50px] h-[50px] rounded-full bg-[#0a0e12] hover:bg-[#13191f] active:scale-92 border border-white/[0.10] text-[11px] font-semibold text-[#8796a6] hover:text-[#dfe5ec] flex items-center justify-center transition-all cursor-pointer disabled:opacity-40"
             >
               Clear
             </button>
@@ -668,12 +668,7 @@ export const PersonalWalletPanel: React.FC<PersonalWalletPanelProps> = ({
                 soundEngine.playSoftTap();
                 appendPinDigit('0');
               }}
-              style={{
-                background: 'linear-gradient(180deg, #2b344a 0%, #1f2638 100%)',
-                boxShadow:
-                  'inset 0 1px 0 rgba(255,255,255,0.22), inset 0 -2px 0 rgba(0,0,0,0.45), 0 4px 10px rgba(0,0,0,0.38)',
-              }}
-              className="w-[50px] h-[50px] rounded-full hover:brightness-115 active:scale-92 border border-white/18 text-lg font-bold font-mono text-white flex items-center justify-center transition-all cursor-pointer disabled:opacity-50"
+              className="w-[50px] h-[50px] rounded-full bg-[#13191f] hover:bg-[#19212a] active:scale-92 border border-white/[0.12] text-lg font-bold font-mono text-[#dfe5ec] flex items-center justify-center transition-all cursor-pointer disabled:opacity-50"
             >
               0
             </button>
@@ -685,20 +680,16 @@ export const PersonalWalletPanel: React.FC<PersonalWalletPanelProps> = ({
                 backspacePin();
               }}
               aria-label="Delete digit"
-              style={{
-                boxShadow:
-                  'inset 0 1px 0 rgba(255,255,255,0.12), 0 3px 8px rgba(0,0,0,0.32)',
-              }}
-              className="w-[50px] h-[50px] rounded-full bg-[#1a2030] hover:bg-[#252d42] active:scale-92 border border-white/15 text-white/85 hover:text-white flex items-center justify-center transition-all cursor-pointer disabled:opacity-40"
+              className="w-[50px] h-[50px] rounded-full bg-[#0a0e12] hover:bg-[#13191f] active:scale-92 border border-white/[0.10] text-[#8796a6] hover:text-[#dfe5ec] flex items-center justify-center transition-all cursor-pointer disabled:opacity-40"
             >
               <Delete className="w-4 h-4" aria-hidden="true" />
             </button>
           </div>
 
-          {/* Compact Solid Matte Session Pill + Unlock CTA */}
+          {/* Compact Obsidian Session Selector + Unlock CTA */}
           <div className="w-full max-w-[244px] space-y-2">
             {pinStep !== 'create' && (
-              <div className="flex items-center justify-center gap-1.5 text-[10.5px] text-white/80 select-none">
+              <div className="flex items-center justify-center gap-1.5 text-[10.5px] text-[#becbda] select-none">
                 <label className="inline-flex items-center gap-1.5 cursor-pointer">
                   <input
                     type="checkbox"
@@ -707,7 +698,7 @@ export const PersonalWalletPanel: React.FC<PersonalWalletPanelProps> = ({
                       soundEngine.playSoftTap();
                       setKeepSessionUnlocked(e.target.checked);
                     }}
-                    className="w-3.5 h-3.5 rounded accent-violet-400 cursor-pointer"
+                    className="w-3.5 h-3.5 rounded accent-[#5cce14] cursor-pointer"
                   />
                   <span>Stay unlocked</span>
                 </label>
@@ -719,10 +710,10 @@ export const PersonalWalletPanel: React.FC<PersonalWalletPanelProps> = ({
                     setSessionDurationId(e.target.value as WalletPinSessionDurationId);
                   }}
                   aria-label="PIN unlock session duration"
-                  className="px-2.5 py-0.5 rounded-full bg-[#22293b] border border-white/15 text-[10.5px] font-semibold text-white outline-none cursor-pointer disabled:opacity-45"
+                  className="px-2 py-0.5 rounded-lg bg-[#13191f] border border-white/[0.12] text-[10.5px] font-semibold text-[#dfe5ec] outline-none cursor-pointer disabled:opacity-45"
                 >
                   {WALLET_PIN_SESSION_DURATION_OPTIONS.map((opt) => (
-                    <option key={opt.id} value={opt.id} className="bg-[#141925] text-white">
+                    <option key={opt.id} value={opt.id} className="bg-[#0d1217] text-[#dfe5ec]">
                       {opt.label}
                     </option>
                   ))}
@@ -738,10 +729,10 @@ export const PersonalWalletPanel: React.FC<PersonalWalletPanelProps> = ({
                 soundEngine.playUiClick();
                 void submitPinStep();
               }}
-              className={`w-full py-2.5 px-4 rounded-full text-xs transition-all ${
+              className={`w-full py-2.5 px-4 rounded-xl text-xs transition-all ${
                 !isVerifyingPin && pinDraft.length >= WALLET_PIN_MIN_LENGTH
-                  ? 'bg-white hover:bg-purple-50 text-slate-950 font-extrabold shadow-md cursor-pointer'
-                  : 'bg-[#1f2638] text-white/40 border border-white/12 font-semibold cursor-not-allowed'
+                  ? 'bg-[#4bcc00] hover:bg-[#5cce14] text-[#0b2a00] font-bold cursor-pointer'
+                  : 'bg-[#13191f] text-[#5b6876] border border-white/[0.09] font-semibold cursor-not-allowed'
               }`}
             >
               {isVerifyingPin
@@ -777,7 +768,7 @@ export const PersonalWalletPanel: React.FC<PersonalWalletPanelProps> = ({
                         setPasskeyBusy(false);
                       }
                     }}
-                    className="w-full py-2 px-4 rounded-full bg-emerald-500/18 hover:bg-emerald-500/28 border border-emerald-400/40 text-emerald-200 font-semibold text-xs transition-colors cursor-pointer"
+                    className="w-full py-2 px-4 rounded-xl bg-[#4bcc00]/15 hover:bg-[#4bcc00]/25 border border-[#5cce14]/35 text-[#a9e87e] font-semibold text-xs transition-colors cursor-pointer"
                   >
                     {passkeyBusy ? 'Verifying Passkey...' : 'Unlock with Passkey (Face ID / Touch ID)'}
                   </button>
@@ -811,12 +802,12 @@ export const PersonalWalletPanel: React.FC<PersonalWalletPanelProps> = ({
                         setPasskeyBusy(false);
                       }
                     }}
-                    className="w-full py-1.5 px-3 rounded-full bg-white/[0.06] hover:bg-white/[0.12] border border-white/14 text-white/80 text-[11px] font-medium transition-colors cursor-pointer"
+                    className="w-full py-1.5 px-3 rounded-lg bg-[#13191f] hover:bg-[#19212a] border border-white/[0.10] text-[#becbda] text-[11px] font-medium transition-colors cursor-pointer"
                   >
                     {passkeyBusy ? 'Setting up Passkey...' : '+ Enable Passkey (Face ID / Touch ID)'}
                   </button>
                 ) : (
-                  <div className="flex items-center justify-between px-2 text-[10.5px] text-emerald-300/85">
+                  <div className="flex items-center justify-between px-2 text-[10.5px] text-[#5cce14]">
                     <span>✓ Passkey active for Unlock &amp; Confirm</span>
                     <button
                       type="button"
@@ -824,7 +815,7 @@ export const PersonalWalletPanel: React.FC<PersonalWalletPanelProps> = ({
                         clearWalletPasskey(walletId);
                         setPasskeyConfigured(false);
                       }}
-                      className="text-white/45 hover:text-rose-300 underline cursor-pointer"
+                      className="text-[#8796a6] hover:text-[#f0616d] underline cursor-pointer"
                     >
                       Remove
                     </button>
@@ -959,29 +950,36 @@ export const PersonalWalletPanel: React.FC<PersonalWalletPanelProps> = ({
 
   return (
     <div data-personal-wallet-modal={embeddedInPhone ? 'true' : undefined} className={shellClass}>
-      {/* PINNED TOP HEADER: Solid Matte Address Pill + Show/Hide + Lock (NO Duplicate Tabs!) */}
+      {/* PINNED TOP HEADER: Obsidian Bar matching TokenCheckPhoneApp */}
       <div
-        className={`flex items-center gap-1.5 shrink-0 ${
-          embeddedInPhone ? 'px-3 pt-2.5 pb-2' : 'px-4 pt-3.5 pb-2.5'
+        className={`flex items-center gap-1.5 shrink-0 border-b border-white/[0.09] bg-[#13191f] ${
+          embeddedInPhone ? 'px-3 py-2' : 'px-4 py-2.5'
         }`}
       >
+        <img
+          src="/assets/aistudio/cerria_logo.webp"
+          alt="Cerria Wallet"
+          draggable={false}
+          className="w-6 h-6 rounded-lg object-cover shrink-0 border border-white/[0.12]"
+        />
+
         <div
           data-wallet-uid-and-username-card="true"
-          className="flex-1 min-w-0 flex items-center justify-between gap-1.5 px-2.5 py-1.5 rounded-full bg-[#1c2231] border border-white/14"
+          className="flex-1 min-w-0 flex items-center justify-between gap-1.5 px-2 py-1 rounded-lg bg-[#0a0e12] border border-white/[0.12]"
         >
           <div className="min-w-0 flex items-center gap-1.5">
             <span
-              className={`w-2 h-2 rounded-full shrink-0 ${
+              className={`w-1.5 h-1.5 rounded-full shrink-0 ${
                 walletConnected && walletId
                   ? isReadOnlyWallet
-                    ? 'bg-amber-400'
-                    : 'bg-emerald-400'
-                  : 'bg-slate-400'
+                    ? 'bg-[#f5b13d]'
+                    : 'bg-[#5cce14]'
+                  : 'bg-[#5b6876]'
               }`}
             />
             <span
               data-wallet-active-uid="true"
-              className="text-[11px] font-mono font-semibold text-white/95 truncate"
+              className="text-[11px] font-mono font-semibold text-[#dfe5ec] truncate"
               title={walletConnected && walletId ? walletId : connectedGoogleEmail || 'Not connected'}
             >
               {displayWalletLabel}
@@ -1004,12 +1002,12 @@ export const PersonalWalletPanel: React.FC<PersonalWalletPanelProps> = ({
                   }}
                   title="Copy wallet address"
                   aria-label="Copy wallet address"
-                  className="w-6 h-6 rounded-full bg-[#273046] hover:bg-[#323d59] text-white/90 border border-white/12 flex items-center justify-center transition-colors cursor-pointer"
+                  className="w-5 h-5 rounded-md bg-[#19212a] hover:bg-white/10 text-[#becbda] hover:text-[#dfe5ec] border border-white/[0.10] flex items-center justify-center transition-colors cursor-pointer"
                 >
                   {copiedAddress ? (
-                    <Check className="w-3 h-3 text-emerald-300" aria-hidden="true" />
+                    <Check className="w-3 h-3 text-[#5cce14]" aria-hidden="true" />
                   ) : (
-                    <Copy className="w-3 h-3" aria-hidden="true" />
+                    <Copy className="w-2.5 h-2.5" aria-hidden="true" />
                   )}
                 </button>
                 <button
@@ -1019,7 +1017,7 @@ export const PersonalWalletPanel: React.FC<PersonalWalletPanelProps> = ({
                     soundEngine.playUiClick();
                     onOpenWalletSelector();
                   }}
-                  className="px-2 py-0.5 rounded-full bg-[#273046] hover:bg-[#323d59] text-white/90 border border-white/12 font-semibold text-[9.5px] transition-colors cursor-pointer"
+                  className="px-2 py-0.5 rounded-md bg-[#19212a] hover:bg-white/10 text-[#dfe5ec] border border-white/[0.10] font-semibold text-[9.5px] transition-colors cursor-pointer"
                 >
                   {isReadOnlyWallet ? 'Connect' : 'Manage'}
                 </button>
@@ -1032,7 +1030,7 @@ export const PersonalWalletPanel: React.FC<PersonalWalletPanelProps> = ({
                   soundEngine.playUiClick();
                   onOpenWalletSelector();
                 }}
-                className="px-2.5 py-0.5 rounded-full bg-emerald-400 hover:bg-emerald-300 text-slate-950 font-bold text-[10px] transition-colors cursor-pointer"
+                className="px-2 py-0.5 rounded-md bg-[#4bcc00] hover:bg-[#5cce14] text-[#0b2a00] font-bold text-[10px] transition-colors cursor-pointer"
               >
                 Connect
               </button>
@@ -1046,7 +1044,7 @@ export const PersonalWalletPanel: React.FC<PersonalWalletPanelProps> = ({
           onClick={toggleBalancePeek}
           aria-label={isBalanceVisible ? 'Hide balances' : 'Show balances briefly'}
           title={isBalanceVisible ? 'Hide balances' : 'Show balances'}
-          className="w-8 h-8 rounded-full bg-[#1c2231] hover:bg-[#273046] border border-white/14 text-white/85 hover:text-white flex items-center justify-center transition-colors cursor-pointer shrink-0"
+          className="w-7 h-7 rounded-lg bg-[#19212a] hover:bg-white/10 border border-white/[0.12] text-[#becbda] hover:text-[#dfe5ec] flex items-center justify-center transition-colors cursor-pointer shrink-0"
         >
           {isBalanceVisible ? (
             <EyeOff className="w-3.5 h-3.5" aria-hidden="true" />
@@ -1081,13 +1079,13 @@ export const PersonalWalletPanel: React.FC<PersonalWalletPanelProps> = ({
               ? 'Transaction Protection Active'
               : 'Set Up Transaction Protection (Passkey / 2FA)'
           }
-          className={`w-8 h-8 rounded-full border flex items-center justify-center transition-colors cursor-pointer shrink-0 ${
+          className={`w-7 h-7 rounded-lg border flex items-center justify-center transition-colors cursor-pointer shrink-0 ${
             privyBridge.hasPrivyPasskeyLinked || passkeyConfigured
-              ? 'bg-emerald-500/20 border-emerald-400/50 text-emerald-300 hover:bg-emerald-500/30'
-              : 'bg-[#1c2231] hover:bg-[#273046] border-white/14 text-white/85 hover:text-white'
+              ? 'bg-[#4bcc00]/15 border-[#5cce14]/45 text-[#5cce14] hover:bg-[#4bcc00]/25'
+              : 'bg-[#19212a] hover:bg-white/10 border-white/[0.12] text-[#becbda] hover:text-[#dfe5ec]'
           }`}
         >
-          <ShieldCheck className="w-4 h-4" aria-hidden="true" />
+          <ShieldCheck className="w-3.5 h-3.5" aria-hidden="true" />
         </button>
 
         {!embeddedInPhone && onClose && (
@@ -1097,32 +1095,30 @@ export const PersonalWalletPanel: React.FC<PersonalWalletPanelProps> = ({
               soundEngine.playUiCancel();
               onClose();
             }}
-            className="w-8 h-8 rounded-full bg-[#1c2231] hover:bg-[#273046] border border-white/14 text-white/85 hover:text-rose-300 flex items-center justify-center transition-colors cursor-pointer shrink-0"
+            className="w-7 h-7 rounded-lg bg-[#19212a] hover:bg-white/10 border border-white/[0.12] text-[#8796a6] hover:text-[#f0616d] flex items-center justify-center transition-colors cursor-pointer shrink-0"
             aria-label="Close Wallet"
           >
-            <X className="w-4 h-4 stroke-[2.2]" aria-hidden="true" />
+            <X className="w-3.5 h-3.5 stroke-[2.2]" aria-hidden="true" />
           </button>
         )}
       </div>
 
-      {/* FIXED-HEIGHT MIDDLE VIEWPORT (never shifts header or bottom dock!) */}
+      {/* MIDDLE VIEWPORT */}
       <div
-        className={`flex-1 min-h-0 flex flex-col ${
-          activeBottomTab === 'history' || pendingTxs.length > 0
-            ? 'overflow-y-auto no-scrollbar'
-            : 'overflow-hidden'
-        } ${embeddedInPhone ? 'px-3 py-1' : 'px-4 py-2'}`}
+        className={`flex-1 min-h-0 flex flex-col overflow-y-auto no-scrollbar ${
+          embeddedInPhone ? 'px-3 py-2.5' : 'px-4 py-3'
+        }`}
       >
         {activeBottomTab === 'wallet' ? (
-          <div className="flex-1 min-h-0 flex flex-col justify-center space-y-2.5">
+          <div className="flex-1 min-h-0 flex flex-col justify-between gap-2.5">
             {/* PENDING REQUESTS */}
             {pendingTxs.length > 0 && (
               <div data-wallet-pending-section="true" className="space-y-1.5">
                 <div className="flex items-center justify-between px-0.5">
-                  <span className="text-[10.5px] font-semibold uppercase tracking-wider text-amber-200">
+                  <span className="text-[10px] font-semibold uppercase tracking-wider text-[#f5b13d]">
                     Waiting for Confirmation
                   </span>
-                  <span className="text-[10px] font-semibold text-white/60">
+                  <span className="text-[10px] font-mono tabular-nums text-[#8796a6]">
                     {activePendingCount} active
                   </span>
                 </div>
@@ -1135,32 +1131,32 @@ export const PersonalWalletPanel: React.FC<PersonalWalletPanelProps> = ({
                     <div
                       key={tx.id}
                       data-wallet-pending-tx-card={tx.id}
-                      className={`rounded-2xl p-2.5 border space-y-1.5 ${
+                      className={`rounded-xl p-2.5 border space-y-1.5 ${
                         expired
-                          ? 'bg-[#2c1922] border-rose-400/35'
-                          : 'bg-[#2a2417] border-amber-300/40'
+                          ? 'bg-[#211317] border-[#f0616d]/35'
+                          : 'bg-[#13191f] border-[#f5b13d]/35'
                       }`}
                     >
                       <div className="flex items-start justify-between gap-2">
                         <div className="min-w-0">
-                          <div className="text-xs font-semibold text-white truncate">
+                          <div className="text-xs font-semibold text-[#dfe5ec] truncate">
                             {summary.actionLabel}
                           </div>
-                          <div className="text-[10px] text-white/65 truncate mt-0.5">
-                            To: <span className="font-mono">{summary.recipientLabel}</span>
+                          <div className="text-[10px] text-[#8796a6] truncate mt-0.5">
+                            To: <span className="font-mono text-[#becbda]">{summary.recipientLabel}</span>
                           </div>
                         </div>
                         {summary.amountLabel && (
-                          <span className="px-2 py-0.5 rounded-full bg-[#1a2030] border border-white/15 text-[10px] font-mono font-semibold text-emerald-300 shrink-0">
+                          <span className="px-2 py-0.5 rounded-md bg-[#0a0e12] border border-white/[0.10] text-[10px] font-mono font-semibold text-[#5cce14] shrink-0">
                             {summary.amountLabel}
                           </span>
                         )}
                       </div>
 
-                      <div className="flex items-center justify-between gap-2 pt-1 border-t border-white/10">
+                      <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-white/[0.08]">
                         <span
-                          className={`inline-flex items-center gap-1 text-[10px] font-medium ${
-                            expired ? 'text-rose-200' : 'text-amber-200'
+                          className={`inline-flex items-center gap-1 text-[10px] font-medium font-mono tabular-nums ${
+                            expired ? 'text-[#f0616d]' : 'text-[#f5b13d]'
                           }`}
                         >
                           <Clock className="w-3 h-3" aria-hidden="true" />
@@ -1176,7 +1172,7 @@ export const PersonalWalletPanel: React.FC<PersonalWalletPanelProps> = ({
                               soundEngine.playUiClick();
                               onRejectPendingTx(tx.id);
                             }}
-                            className="px-3 py-1 rounded-full bg-[#273046] hover:bg-[#323d59] text-white text-[10.5px] font-semibold cursor-pointer transition-colors"
+                            className="px-2.5 py-1 rounded-lg bg-[#19212a] hover:bg-white/10 text-[#dfe5ec] border border-white/[0.10] text-[10.5px] font-semibold cursor-pointer transition-colors"
                           >
                             Dismiss
                           </button>
@@ -1188,7 +1184,7 @@ export const PersonalWalletPanel: React.FC<PersonalWalletPanelProps> = ({
                               soundEngine.playUiClick();
                               setActiveReviewTxId(tx.id);
                             }}
-                            className="px-3 py-1 rounded-full bg-emerald-400 hover:bg-emerald-300 text-slate-950 text-[10.5px] font-bold cursor-pointer transition-colors"
+                            className="px-3 py-1 rounded-lg bg-[#4bcc00] hover:bg-[#5cce14] text-[#0b2a00] text-[10.5px] font-bold cursor-pointer transition-colors"
                           >
                             Review
                           </button>
@@ -1200,38 +1196,107 @@ export const PersonalWalletPanel: React.FC<PersonalWalletPanelProps> = ({
               </div>
             )}
 
-            {/* INTERACTIVE 4-CARD EMBOSSED STACK */}
-            <div data-wallet-balances-section="true">
+            {/* COMPACT OBSIDIAN PORTFOLIO & 4-CURRENCY OVERVIEW STRIP */}
+            <div className="rounded-xl bg-[#13191f] border border-white/[0.09] overflow-hidden shrink-0">
+              <div className="px-3 py-2 border-b border-white/[0.08] flex items-center justify-between gap-2">
+                <div className="min-w-0 flex items-baseline gap-2">
+                  <span className="text-[10px] font-medium text-[#8796a6]">Portfolio</span>
+                  <span className="text-[15px] font-bold font-mono tabular-nums text-[#dfe5ec] leading-none">
+                    {isBalanceVisible
+                      ? `$${totalPortfolioUsd.toLocaleString(undefined, {
+                          minimumFractionDigits: 2,
+                          maximumFractionDigits: 2,
+                        })}`
+                      : MASKED_BALANCE_TEXT}
+                  </span>
+                </div>
+                <span className="inline-flex items-center gap-1.5 text-[10px] font-medium text-[#8796a6] shrink-0">
+                  <span
+                    className={`w-1.5 h-1.5 rounded-full ${
+                      isDevnetCluster ? 'bg-[#f5b13d]' : 'bg-[#5cce14]'
+                    }`}
+                  />
+                  <span>{networkLabel}</span>
+                </span>
+              </div>
+
+              <div className="grid grid-cols-4 divide-x divide-white/[0.07] bg-[#0a0e12]/55">
+                {orderedBalances.map((row) => {
+                  const isActiveCard = selectedCardId === row.id;
+                  const shortLabel =
+                    row.id === 'CERBUCK'
+                      ? 'CerBucks'
+                      : row.id === 'CERCOIN'
+                        ? 'CerCoins'
+                        : row.id;
+                  return (
+                    <button
+                      key={row.id}
+                      type="button"
+                      onClick={() => {
+                        soundEngine.playSoftTap();
+                        setSelectedCardId(row.id);
+                      }}
+                      className={`px-1.5 py-2 text-center transition-colors cursor-pointer relative ${
+                        isActiveCard
+                          ? 'bg-[#19212a] text-[#dfe5ec]'
+                          : 'hover:bg-white/[0.03] text-[#becbda]'
+                      }`}
+                    >
+                      <div
+                        className={`text-[9px] leading-none truncate ${
+                          isActiveCard ? 'text-[#5cce14] font-semibold' : 'text-[#8796a6]'
+                        }`}
+                      >
+                        {shortLabel}
+                      </div>
+                      <div className="mt-1 text-[11px] font-bold font-mono tabular-nums text-[#dfe5ec] truncate leading-none">
+                        {isBalanceVisible ? row.formattedAmount : '••••'}
+                      </div>
+                      {isActiveCard && (
+                        <span
+                          aria-hidden="true"
+                          className="absolute inset-x-2 bottom-0 h-[2px] rounded-full bg-[#5cce14]"
+                        />
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* PRESERVED INTERACTIVE 4-CARD EMBOSSED STACK (RESPITE · SOL · CerBucks · CerCoins) */}
+            <div data-wallet-balances-section="true" className="my-auto">
               <WalletCurrencyCardStack
                 balances={orderedBalances}
                 isBalanceVisible={isBalanceVisible}
                 roleSubtitles={CURRENCY_ROLE_SUBTITLE}
+                frontId={selectedCardId}
+                onSelectFrontId={setSelectedCardId}
               />
             </div>
           </div>
         ) : activeBottomTab === 'deposit' ? (
           <div
             data-wallet-deposit-panel="true"
-            className="flex-1 min-h-0 flex flex-col justify-between gap-2.5 py-0.5 overflow-y-auto"
+            className="flex-1 min-h-0 flex flex-col justify-between gap-2.5"
           >
             {/* HERO: CENTERED RECEIVE SOL QR CARD */}
-            <div className="rounded-[20px] bg-white/[0.06] border border-white/12 px-3.5 py-3 flex flex-col items-center text-center">
-              <div className="w-full flex items-center justify-between gap-2">
-                <span className="text-[12.5px] font-bold tracking-tight text-white">
+            <div className="rounded-xl bg-[#13191f] border border-white/[0.09] px-3.5 py-3 flex flex-col items-center text-center">
+              <div className="w-full flex items-center justify-between gap-2 pb-2 border-b border-white/[0.08]">
+                <span className="text-[12.5px] font-bold tracking-tight text-[#dfe5ec]">
                   Receive SOL
                 </span>
                 <span
-                  className={`text-[9.5px] font-semibold px-2 py-0.5 rounded-md ${
-                    isDevnetCluster
-                      ? 'bg-amber-500/20 text-amber-300 border border-amber-400/30'
-                      : 'bg-emerald-500/18 text-emerald-300 border border-emerald-400/28'
+                  className={`text-[10px] font-semibold font-mono ${
+                    isDevnetCluster ? 'text-[#f5b13d]' : 'text-[#5cce14]'
                   }`}
                 >
                   {isDevnetCluster ? 'Solana Devnet' : 'Solana Mainnet'}
                 </span>
               </div>
 
-              <div className="my-2.5 w-[168px] h-[168px] rounded-2xl bg-white p-2.5 flex items-center justify-center shadow-[0_12px_30px_rgba(0,0,0,0.36)]">
+              <div className="my-2.5 w-[164px] h-[164px] rounded-xl bg-white p-2.5 flex items-center justify-center shadow-[0_12px_28px_rgba(0,0,0,0.45)]">
                 {depositQrDataUri ? (
                   <img
                     src={depositQrDataUri}
@@ -1255,16 +1320,16 @@ export const PersonalWalletPanel: React.FC<PersonalWalletPanelProps> = ({
                     setCopiedAddress(true);
                     window.setTimeout(() => setCopiedAddress(false), 1800);
                   }}
-                  className="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-black/35 hover:bg-black/50 border border-white/12 text-white cursor-pointer transition-colors"
+                  className="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-[#0a0e12] hover:bg-[#19212a] border border-white/[0.12] text-[#dfe5ec] cursor-pointer transition-colors"
                 >
                   <span className="text-[11.5px] font-mono font-semibold tracking-tight truncate">
                     {displayWalletLabel}
                   </span>
                   <span
-                    className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[10px] font-bold shrink-0 ${
+                    className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold shrink-0 ${
                       copiedAddress
-                        ? 'bg-emerald-500/25 text-emerald-200'
-                        : 'bg-white/12 text-white/90'
+                        ? 'bg-[#4bcc00]/20 text-[#5cce14]'
+                        : 'bg-[#19212a] text-[#becbda]'
                     }`}
                   >
                     {copiedAddress ? (
@@ -1287,24 +1352,24 @@ export const PersonalWalletPanel: React.FC<PersonalWalletPanelProps> = ({
                     soundEngine.playUiClick();
                     onOpenWalletSelector();
                   }}
-                  className="w-full py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-[11.5px] font-bold cursor-pointer transition-colors"
+                  className="w-full py-2.5 rounded-xl bg-[#4bcc00] hover:bg-[#5cce14] text-[#0b2a00] text-[11.5px] font-bold cursor-pointer transition-colors"
                 >
                   Connect Wallet
                 </button>
               )}
 
-              <p className="text-[9.5px] text-white/50 mt-2 leading-tight">
+              <p className="text-[9.5px] text-[#8796a6] mt-2 leading-tight">
                 Only send SOL or SPL tokens on Solana to this address
               </p>
             </div>
 
             {/* COMPACT BUY SOL / FAUCET SECTION */}
-            <div className="rounded-[18px] bg-white/[0.04] border border-white/10 p-2.5 space-y-2 shrink-0">
+            <div className="rounded-xl bg-[#13191f] border border-white/[0.09] p-2.5 space-y-2 shrink-0">
               <div className="flex items-center justify-between px-0.5 text-[10.5px]">
-                <span className="font-semibold text-white/75">
+                <span className="font-semibold text-[#becbda]">
                   {isDevnetCluster ? 'Get Free Test SOL' : 'Buy SOL'}
                 </span>
-                <span className="font-mono text-emerald-300 font-medium">
+                <span className="font-mono tabular-nums text-[#5cce14] font-semibold">
                   1 SOL ≈ ${effectiveSolUsdPrice.toFixed(2)}
                 </span>
               </div>
@@ -1316,17 +1381,17 @@ export const PersonalWalletPanel: React.FC<PersonalWalletPanelProps> = ({
                     disabled={fundingBusy}
                     data-wallet-devnet-airdrop-btn="true"
                     onClick={() => void handleRequestDevnetAirdrop()}
-                    className="w-full py-2 px-3 rounded-xl bg-white hover:bg-slate-100 disabled:opacity-60 text-slate-950 flex items-center justify-between gap-2 text-left cursor-pointer shadow-sm transition-all"
+                    className="w-full py-2.5 px-3 rounded-xl bg-[#4bcc00] hover:bg-[#5cce14] disabled:opacity-60 text-[#0b2a00] flex items-center justify-between gap-2 text-left cursor-pointer transition-colors"
                   >
                     <div className="min-w-0">
                       <div className="text-[11.5px] font-bold">
                         {fundingBusy ? 'Sending Devnet SOL...' : 'Get Free Devnet SOL'}
                       </div>
-                      <div className="text-[9.5px] text-slate-600 truncate">
+                      <div className="text-[9.5px] text-[#0b2a00]/80 font-medium truncate">
                         1-click Solana Devnet airdrop to your wallet
                       </div>
                     </div>
-                    <span className="text-[9.5px] font-bold bg-slate-900/10 text-slate-800 px-2 py-0.5 rounded-md shrink-0">
+                    <span className="text-[9.5px] font-bold bg-[#0b2a00]/15 text-[#0b2a00] px-2 py-0.5 rounded-md shrink-0">
                       Free
                     </span>
                   </button>
@@ -1334,20 +1399,20 @@ export const PersonalWalletPanel: React.FC<PersonalWalletPanelProps> = ({
                     <div
                       className={`px-2.5 py-1.5 rounded-lg border text-[10px] ${
                         fundingNotice.startsWith('✓')
-                          ? 'bg-emerald-500/15 border-emerald-400/35 text-emerald-200'
-                          : 'bg-amber-500/15 border-amber-400/30 text-amber-200'
+                          ? 'bg-[#4bcc00]/15 border-[#5cce14]/35 text-[#a9e87e]'
+                          : 'bg-[#261f12] border-[#f5b13d]/35 text-[#f7d08a]'
                       }`}
                     >
                       {fundingNotice}
                     </div>
                   )}
-                  <div className="flex items-center justify-between px-0.5 pt-0.5 text-[10px] text-white/55">
+                  <div className="flex items-center justify-between px-0.5 pt-0.5 text-[10px] text-[#8796a6]">
                     <span>Backup faucet:</span>
                     <a
                       href="https://faucet.solana.com"
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1 text-amber-200 hover:text-amber-100 font-semibold"
+                      className="inline-flex items-center gap-1 text-[#f5b13d] hover:text-[#f7d08a] font-semibold"
                     >
                       <span>faucet.solana.com</span>
                       <ExternalLink className="w-2.5 h-2.5" aria-hidden="true" />
@@ -1360,32 +1425,32 @@ export const PersonalWalletPanel: React.FC<PersonalWalletPanelProps> = ({
                     type="button"
                     disabled={fundingBusy}
                     onClick={() => void handleOpenPrivyFunding()}
-                    className="w-full py-2 px-3 rounded-xl bg-white hover:bg-slate-100 disabled:opacity-60 text-slate-950 flex items-center justify-between gap-2 text-left cursor-pointer shadow-sm transition-all"
+                    className="w-full py-2.5 px-3 rounded-xl bg-[#4bcc00] hover:bg-[#5cce14] disabled:opacity-60 text-[#0b2a00] flex items-center justify-between gap-2 text-left cursor-pointer transition-colors"
                   >
                     <div className="min-w-0">
                       <div className="text-[11.5px] font-bold">
                         {fundingBusy ? 'Opening Funding...' : 'Buy with Card / Apple Pay'}
                       </div>
-                      <div className="text-[9.5px] text-slate-600 truncate">
+                      <div className="text-[9.5px] text-[#0b2a00]/80 font-medium truncate">
                         Privy Funding · MoonPay &amp; Coinbase Pay
                       </div>
                     </div>
-                    <span className="text-[9.5px] font-bold bg-slate-900/10 text-slate-800 px-2 py-0.5 rounded-md shrink-0">
+                    <span className="text-[9.5px] font-bold bg-[#0b2a00]/15 text-[#0b2a00] px-2 py-0.5 rounded-md shrink-0">
                       Instant
                     </span>
                   </button>
 
                   <div className="flex items-center justify-between gap-2 px-0.5 pt-0.5 text-[10px]">
-                    <span className="text-white/45">Or buy via</span>
+                    <span className="text-[#8796a6]">Or buy via</span>
                     <div className="flex items-center gap-1.5">
                       <a
                         href="https://jup.ag/onboard/onramp"
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-white/[0.07] hover:bg-white/[0.15] border border-white/10 text-white/85 hover:text-white font-semibold transition-colors"
+                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#0a0e12] hover:bg-[#19212a] border border-white/[0.10] text-[#dfe5ec] font-semibold transition-colors"
                       >
                         <span>Jupiter</span>
-                        <ExternalLink className="w-2.5 h-2.5 text-emerald-300" aria-hidden="true" />
+                        <ExternalLink className="w-2.5 h-2.5 text-[#5cce14]" aria-hidden="true" />
                       </a>
                       <a
                         href={
@@ -1395,7 +1460,7 @@ export const PersonalWalletPanel: React.FC<PersonalWalletPanelProps> = ({
                         }
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-white/[0.07] hover:bg-white/[0.15] border border-white/10 text-white/85 hover:text-white font-semibold transition-colors"
+                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#0a0e12] hover:bg-[#19212a] border border-white/[0.10] text-[#dfe5ec] font-semibold transition-colors"
                       >
                         <span>MoonPay</span>
                         <ExternalLink className="w-2.5 h-2.5 text-purple-300" aria-hidden="true" />
@@ -1406,7 +1471,7 @@ export const PersonalWalletPanel: React.FC<PersonalWalletPanelProps> = ({
               )}
 
               {!isDevnetCluster && fundingNotice && (
-                <div className="px-2.5 py-1.5 rounded-lg bg-amber-500/15 border border-amber-400/30 text-[10px] text-amber-200">
+                <div className="px-2.5 py-1.5 rounded-lg bg-[#261f12] border border-[#f5b13d]/35 text-[10px] text-[#f7d08a]">
                   {fundingNotice}
                 </div>
               )}
@@ -1415,61 +1480,44 @@ export const PersonalWalletPanel: React.FC<PersonalWalletPanelProps> = ({
         ) : activeBottomTab === 'send' ? (
           <div
             data-wallet-send-sol-card="true"
-            className="flex-1 min-h-0 flex flex-col justify-between py-0.5"
+            className="flex-1 min-h-0 flex flex-col justify-between gap-2.5"
           >
-            <div
-              style={{
-                background: WALLET_CARD_THEMES.SOL.background,
-                boxShadow: WALLET_CARD_BEVEL_SHADOW,
-              }}
-              className="rounded-[20px] p-4 space-y-3 border border-white/12"
-            >
+            <div className="rounded-xl bg-[#13191f] border border-white/[0.10] p-3 space-y-2.5">
               <div className="flex items-center justify-between text-[10.5px]">
-                <span className="font-extrabold uppercase tracking-[0.12em] text-emerald-300">
-                  Send · SOL (On-Chain)
+                <span className="font-bold uppercase tracking-[0.08em] text-[#5cce14]">
+                  Send SOL · On-Chain
                 </span>
-                <span className="font-mono text-white/85">
-                  Bal: {solBalance.toFixed(4)} SOL
+                <span className="font-mono tabular-nums text-[#8796a6]">
+                  Bal: <strong className="text-[#dfe5ec]">{solBalance.toFixed(4)}</strong> SOL
                 </span>
               </div>
 
-              <div className="flex items-center justify-between gap-2">
-                <input
-                  type="number"
-                  step="0.005"
-                  min={0.0001}
-                  value={respiteTransferAmount}
-                  onChange={(e) => onChangeRespiteTransferAmount(e.target.value)}
-                  placeholder="0.01"
-                  className="w-full bg-transparent text-[30px] font-black font-mono tabular-nums text-white placeholder:text-white/40 leading-none focus:outline-none"
-                />
-                <CurrencyEmbossedEmblem currency="SOL" className="w-12 h-12" />
-              </div>
-
-              <div className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-black/30 border border-white/15">
-                <span className="text-[10px] font-bold text-white/65 shrink-0 w-7">To</span>
-                <input
-                  type="text"
-                  value={respiteTransferRecipient}
-                  onChange={(e) => onChangeRespiteTransferRecipient(e.target.value)}
-                  placeholder="Solana wallet address (e.g. 7xKp...9mQz)"
-                  className="w-full bg-transparent text-xs font-mono text-white placeholder:text-white/45 focus:outline-none"
-                />
-              </div>
-
-              {onChangeRespiteTransferNote && (
-                <div className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-black/30 border border-white/15">
-                  <span className="text-[10px] font-bold text-white/65 shrink-0 w-7">Note</span>
+              {/* Recessed Amount Input Box */}
+              <div className="space-y-1">
+                <label
+                  htmlFor="wallet-send-sol-amount"
+                  className="block text-[10px] font-semibold text-[#8796a6]"
+                >
+                  Amount
+                </label>
+                <div className="flex items-center gap-2 rounded-lg bg-[#0a0e12] border border-white/[0.16] hover:border-white/[0.26] focus-within:border-[#5cce14] focus-within:ring-2 focus-within:ring-[#5cce14]/25 px-3 py-2 transition-colors">
                   <input
-                    type="text"
-                    maxLength={140}
-                    value={respiteTransferNote}
-                    onChange={(e) => onChangeRespiteTransferNote(e.target.value)}
-                    placeholder="Optional memo for recipient..."
-                    className="w-full bg-transparent text-[11.5px] text-white placeholder:text-white/45 focus:outline-none"
+                    id="wallet-send-sol-amount"
+                    type="number"
+                    inputMode="decimal"
+                    step="0.005"
+                    min={0.0001}
+                    value={respiteTransferAmount}
+                    onChange={(e) => onChangeRespiteTransferAmount(e.target.value)}
+                    placeholder="0.00"
+                    className="w-full min-w-0 bg-transparent text-[22px] font-bold font-mono tabular-nums text-[#dfe5ec] placeholder:text-[#5b6876] leading-snug py-0.5 focus:outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
                   />
+                  <div className="inline-flex items-center gap-1.5 pl-1.5 pr-2.5 py-1 rounded-lg bg-[#19212a] border border-white/[0.10] shrink-0">
+                    <CurrencyEmbossedEmblem currency="SOL" className="w-5 h-5" />
+                    <span className="text-xs font-bold text-[#dfe5ec]">SOL</span>
+                  </div>
                 </div>
-              )}
+              </div>
 
               <div className="flex items-center gap-1.5">
                 {['0.01', '0.05', '0.1'].map((presetStr) => {
@@ -1482,10 +1530,10 @@ export const PersonalWalletPanel: React.FC<PersonalWalletPanelProps> = ({
                         soundEngine.playUiClick();
                         onChangeRespiteTransferAmount(presetStr);
                       }}
-                      className={`flex-1 py-1.5 rounded-full text-[10.5px] font-mono font-bold transition-colors cursor-pointer ${
+                      className={`flex-1 py-1.5 rounded-md text-[10.5px] font-mono font-bold transition-colors cursor-pointer border ${
                         active
-                          ? 'bg-white text-slate-950'
-                          : 'bg-black/30 hover:bg-black/45 text-white/90 border border-white/15'
+                          ? 'bg-[#19212a] border-[#5cce14]/70 text-[#5cce14]'
+                          : 'bg-[#0a0e12] hover:bg-[#19212a] text-[#becbda] border-white/[0.10]'
                       }`}
                     >
                       {presetStr}
@@ -1499,19 +1547,44 @@ export const PersonalWalletPanel: React.FC<PersonalWalletPanelProps> = ({
                     const safeMax = Math.max(0.001, Math.floor((solBalance - 0.005) * 10000) / 10000);
                     onChangeRespiteTransferAmount(safeMax.toFixed(4));
                   }}
-                  className="flex-1 py-1.5 rounded-full text-[10.5px] font-bold transition-colors cursor-pointer bg-black/30 hover:bg-black/45 text-emerald-300 border border-emerald-400/30"
+                  className="flex-1 py-1.5 rounded-md text-[10.5px] font-bold transition-colors cursor-pointer bg-[#0a0e12] hover:bg-[#19212a] text-[#5cce14] border border-[#5cce14]/40"
                 >
                   Max
                 </button>
               </div>
+
+              <div className="flex items-center gap-2 px-3 py-2 rounded-lg bg-[#0a0e12] border border-white/[0.14] focus-within:border-[#5cce14] focus-within:ring-2 focus-within:ring-[#5cce14]/20 transition-colors">
+                <span className="text-[10px] font-bold text-[#8796a6] shrink-0 w-7">To</span>
+                <input
+                  type="text"
+                  value={respiteTransferRecipient}
+                  onChange={(e) => onChangeRespiteTransferRecipient(e.target.value)}
+                  placeholder="Solana wallet address (e.g. 7xKp...9mQz)"
+                  className="w-full bg-transparent text-xs font-mono text-[#dfe5ec] placeholder:text-[#5b6876] focus:outline-none"
+                />
+              </div>
+
+              {onChangeRespiteTransferNote && (
+                <div className="flex items-center gap-2 px-3 py-2 rounded-lg bg-[#0a0e12] border border-white/[0.14] focus-within:border-[#5cce14] focus-within:ring-2 focus-within:ring-[#5cce14]/20 transition-colors">
+                  <span className="text-[10px] font-bold text-[#8796a6] shrink-0 w-7">Note</span>
+                  <input
+                    type="text"
+                    maxLength={140}
+                    value={respiteTransferNote}
+                    onChange={(e) => onChangeRespiteTransferNote(e.target.value)}
+                    placeholder="Optional memo for recipient..."
+                    className="w-full bg-transparent text-[11.5px] text-[#dfe5ec] placeholder:text-[#5b6876] focus:outline-none"
+                  />
+                </div>
+              )}
             </div>
 
             {respiteTransferStatus && (
               <div
                 className={`px-3 py-2 rounded-xl border text-[11px] font-medium ${
                   respiteTransferStatus.type === 'success'
-                    ? 'bg-[#162d26] border-emerald-400/40 text-emerald-200'
-                    : 'bg-[#331a23] border-rose-400/40 text-rose-200'
+                    ? 'bg-[#4bcc00]/15 border-[#5cce14]/35 text-[#a9e87e]'
+                    : 'bg-[#2a1419] border-[#f0616d]/35 text-[#f7a8b0]'
                 }`}
               >
                 <div>{respiteTransferStatus.text}</div>
@@ -1520,7 +1593,7 @@ export const PersonalWalletPanel: React.FC<PersonalWalletPanelProps> = ({
                     href={getSolscanTxUrl(respiteTransferStatus.txHash)}
                     target="_blank"
                     rel="noreferrer"
-                    className="underline text-sky-300 break-all"
+                    className="underline text-[#5cce14] break-all"
                   >
                     View on Solscan ↗
                   </a>
@@ -1529,9 +1602,9 @@ export const PersonalWalletPanel: React.FC<PersonalWalletPanelProps> = ({
             )}
 
             <div className="space-y-1.5">
-              <div className="flex items-center justify-between px-1 text-[10px] text-white/60">
+              <div className="flex items-center justify-between px-1 text-[10px] text-[#8796a6]">
                 <span>Native {networkLabel} transfer</span>
-                <span>Fee: &lt; $0.001</span>
+                <span className="font-mono tabular-nums">Fee: &lt; $0.001</span>
               </div>
               <button
                 type="button"
@@ -1539,11 +1612,11 @@ export const PersonalWalletPanel: React.FC<PersonalWalletPanelProps> = ({
                   soundEngine.playUiClick();
                   void onSendRespite();
                 }}
-                className="w-full py-2.5 px-4 rounded-2xl bg-gradient-to-r from-[#9945FF] via-[#3B82F6] to-[#14F195] hover:brightness-110 text-slate-950 font-black text-xs shadow-sm transition-all cursor-pointer"
+                className="w-full py-2.5 px-4 rounded-xl bg-[#4bcc00] hover:bg-[#5cce14] text-[#0b2a00] font-bold text-xs transition-colors cursor-pointer"
               >
                 Send {Number(respiteTransferAmount) > 0 ? respiteTransferAmount : ''} SOL ↗
               </button>
-              <p className="text-[9.5px] text-center text-white/45">
+              <p className="text-[9.5px] text-center text-[#5b6876]">
                 Only native SOL is sent on-chain. RESPITE is an in-game credit.
               </p>
             </div>
@@ -1551,17 +1624,17 @@ export const PersonalWalletPanel: React.FC<PersonalWalletPanelProps> = ({
         ) : activeBottomTab === 'exchange' ? (
           <div
             data-wallet-exchange-panel="true"
-            className="flex-1 min-h-0 flex flex-col justify-between py-0.5"
+            className="flex-1 min-h-0 flex flex-col justify-between gap-2"
           >
-            <div className="space-y-1.5">
+            <div className="space-y-2">
               {/* HANA COMPACT SWAP GUIDE (optional dismissible banner) */}
               {shouldShowHanaSwapGuide && (
                 <div
                   data-wallet-hana-swap-guide="true"
-                  className="rounded-xl bg-[#1a2830] border border-emerald-400/35 px-2.5 py-2 flex items-center gap-2"
+                  className="rounded-xl bg-[#13191f] border border-[#5cce14]/35 px-2.5 py-2 flex items-center gap-2"
                 >
                   <HanaSvgPortrait className="w-7 h-7 shrink-0" />
-                  <p className="text-[10px] text-white/90 leading-snug flex-1 min-w-0">
+                  <p className="text-[10px] text-[#dfe5ec] leading-snug flex-1 min-w-0">
                     Pick <strong>SOL</strong> or <strong>USDC</strong> below (keep ~0.01 SOL for
                     fees), then tap <strong>Swap Now</strong>!
                   </p>
@@ -1572,15 +1645,15 @@ export const PersonalWalletPanel: React.FC<PersonalWalletPanelProps> = ({
                       setSwapGuideDismissed(true);
                       onDismissSwapGuide?.();
                     }}
-                    className="px-2 py-0.5 rounded-full bg-[#273945] text-[9.5px] font-semibold text-white/85 hover:text-white cursor-pointer shrink-0"
+                    className="px-2 py-0.5 rounded-md bg-[#19212a] hover:bg-white/10 border border-white/[0.10] text-[9.5px] font-semibold text-[#dfe5ec] cursor-pointer shrink-0"
                   >
                     Got it
                   </button>
                 </div>
               )}
 
-              {/* NEUTRAL SOLID PAIR SWITCHER (white crisp text, zero loud gradient) */}
-              <div className="grid grid-cols-2 gap-1 p-0.5 rounded-xl bg-[#1c2231] border border-white/12">
+              {/* OBSIDIAN SEGMENTED PAIR SWITCHER */}
+              <div className="grid grid-cols-2 gap-1 p-0.5 rounded-lg bg-[#13191f] border border-white/[0.08]">
                 <button
                   type="button"
                   data-wallet-exchange-mode="sol_respite"
@@ -1589,10 +1662,10 @@ export const PersonalWalletPanel: React.FC<PersonalWalletPanelProps> = ({
                     setExchangeMode('sol_respite');
                     setExchangeFeedback(null);
                   }}
-                  className={`py-1.5 px-2 rounded-[10px] text-[10.5px] font-bold transition-colors cursor-pointer ${
+                  className={`py-1.5 px-2 rounded-md text-[10.5px] font-semibold transition-colors cursor-pointer ${
                     exchangeMode === 'sol_respite'
-                      ? 'bg-[#313b54] text-white border border-white/15 shadow-xs'
-                      : 'text-white/60 hover:text-white'
+                      ? 'bg-[#19212a] text-[#dfe5ec] border border-white/[0.10]'
+                      : 'text-[#8796a6] hover:text-[#dfe5ec] border border-transparent'
                   }`}
                 >
                   SOL / USDC ↔ RESPITE
@@ -1605,10 +1678,10 @@ export const PersonalWalletPanel: React.FC<PersonalWalletPanelProps> = ({
                     setExchangeMode('cerbuck_cercoin');
                     setExchangeFeedback(null);
                   }}
-                  className={`py-1.5 px-2 rounded-[10px] text-[10.5px] font-bold transition-colors cursor-pointer ${
+                  className={`py-1.5 px-2 rounded-md text-[10.5px] font-semibold transition-colors cursor-pointer ${
                     exchangeMode === 'cerbuck_cercoin'
-                      ? 'bg-[#313b54] text-white border border-white/15 shadow-xs'
-                      : 'text-white/60 hover:text-white'
+                      ? 'bg-[#19212a] text-[#dfe5ec] border border-white/[0.10]'
+                      : 'text-[#8796a6] hover:text-[#dfe5ec] border border-transparent'
                   }`}
                 >
                   CerBucks → CerCoins
@@ -1617,10 +1690,10 @@ export const PersonalWalletPanel: React.FC<PersonalWalletPanelProps> = ({
 
               {exchangeFeedback && (
                 <div
-                  className={`px-2.5 py-1.5 rounded-xl border text-[10.5px] font-medium flex items-center justify-between gap-2 ${
+                  className={`px-2.5 py-1.5 rounded-lg border text-[10.5px] font-medium flex items-center justify-between gap-2 ${
                     exchangeFeedback.type === 'success'
-                      ? 'bg-[#162d26] border-emerald-400/40 text-emerald-200'
-                      : 'bg-[#331a23] border-rose-400/40 text-rose-200'
+                      ? 'bg-[#4bcc00]/15 border-[#5cce14]/35 text-[#a9e87e]'
+                      : 'bg-[#2a1419] border-[#f0616d]/35 text-[#f7a8b0]'
                   }`}
                 >
                   <span className="truncate">{exchangeFeedback.text}</span>
@@ -1629,7 +1702,7 @@ export const PersonalWalletPanel: React.FC<PersonalWalletPanelProps> = ({
                       href={getSolscanTxUrl(exchangeFeedback.txHash)}
                       target="_blank"
                       rel="noreferrer"
-                      className="underline text-sky-300 text-[10px] shrink-0"
+                      className="underline text-[#5cce14] text-[10px] shrink-0"
                     >
                       Solscan ↗
                     </a>
@@ -1638,210 +1711,203 @@ export const PersonalWalletPanel: React.FC<PersonalWalletPanelProps> = ({
               )}
 
               {exchangeMode === 'sol_respite' ? (
-                <div data-wallet-sol-respite-swap-card="true" className="space-y-1.5">
-                  {/* TOP CARD: YOU PAY (IDENTICAL 76px HEIGHT) */}
-                  <div
-                    style={{
-                      background: WALLET_CARD_THEMES[swapFromCurrency].background,
-                      boxShadow: WALLET_CARD_BEVEL_SHADOW,
-                    }}
-                    className="h-[76px] rounded-[18px] px-3.5 py-2 flex flex-col justify-between"
-                  >
-                    <div className="flex items-center justify-between text-[10px]">
-                      <span className="font-extrabold uppercase tracking-[0.12em] text-white/80">
-                        You Pay · {swapFromLabel}
-                      </span>
-                      <span className="font-mono text-white/80">
+                <div data-wallet-sol-respite-swap-card="true" className="space-y-2">
+                  {/* TOP CARD: YOU PAY (UNMISTAKABLE RECESSED NUMBER INPUT) */}
+                  <div className="rounded-xl bg-[#13191f] border border-white/[0.10] p-3 space-y-2">
+                    <div className="flex items-center justify-between text-[10.5px]">
+                      <label
+                        htmlFor="wallet-swap-amount-input"
+                        className="font-semibold text-[#8796a6]"
+                      >
+                        You Pay
+                      </label>
+                      <span className="font-mono tabular-nums text-[#8796a6]">
                         Bal:{' '}
-                        {isUsdcToRespite
-                          ? usdcBalance.toFixed(2)
-                          : isSolToRespite
-                            ? solBalance.toFixed(3)
-                            : respiteBalance.toLocaleString()}
+                        <strong className="text-[#dfe5ec]">
+                          {isUsdcToRespite
+                            ? usdcBalance.toFixed(2)
+                            : isSolToRespite
+                              ? solBalance.toFixed(3)
+                              : respiteBalance.toLocaleString()}
+                        </strong>{' '}
+                        {swapFromLabel}
                       </span>
                     </div>
-                    <div className="flex items-center justify-between gap-2">
+
+                    <div className="flex items-center gap-2 rounded-lg bg-[#0a0e12] border border-white/[0.16] hover:border-white/[0.26] focus-within:border-[#5cce14] focus-within:ring-2 focus-within:ring-[#5cce14]/25 px-3 py-2 transition-colors">
                       <input
+                        id="wallet-swap-amount-input"
                         type="number"
+                        inputMode="decimal"
                         step={isUsdcToRespite ? '1' : isSolToRespite ? '0.005' : '10'}
                         min={isUsdcToRespite ? 1 : isSolToRespite ? 0.001 : 10}
                         value={swapAmountStr}
                         onChange={(e) => setSwapAmountStr(e.target.value)}
-                        className="w-full bg-transparent text-[24px] font-black font-mono tabular-nums text-white leading-none focus:outline-none"
+                        placeholder="0.00"
+                        className="w-full min-w-0 bg-transparent text-[22px] font-bold font-mono tabular-nums text-[#dfe5ec] placeholder:text-[#5b6876] leading-snug py-0.5 focus:outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
                       />
-                      <CurrencyEmbossedEmblem currency={swapFromCurrency} className="w-10 h-10" />
+                      <div className="inline-flex items-center gap-1.5 pl-1.5 pr-2.5 py-1 rounded-lg bg-[#19212a] border border-white/[0.10] shrink-0">
+                        <CurrencyEmbossedEmblem currency={swapFromCurrency} className="w-5 h-5" />
+                        <span className="text-xs font-bold text-[#dfe5ec]">{swapFromLabel}</span>
+                      </div>
                     </div>
-                  </div>
 
-                  {/* MIDDLE CONTROL ROW: 1-WAY TOP-UP LABEL + PRESETS */}
-                  <div className="flex items-center justify-between gap-1.5">
-                    <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#1c2231] border border-emerald-400/30 text-[9.5px] font-extrabold text-emerald-300 shrink-0">
-                      SOL → RESPITE
-                    </span>
-
-                    <div className="flex items-center gap-1 justify-end flex-1">
-                      {['0.005', '0.01', '0.05', '0.1'].map((preset) => (
+                    <div className="flex items-center justify-between gap-1.5 pt-0.5">
+                      <span className="text-[10px] font-mono tabular-nums text-[#8796a6] shrink-0">
+                        {swapUsdEstimate > 0 ? `≈ $${swapUsdEstimate.toFixed(2)}` : 'Enter amount'}
+                      </span>
+                      <div className="flex items-center gap-1 justify-end">
+                        {['0.005', '0.01', '0.05', '0.1'].map((preset) => (
+                          <button
+                            key={preset}
+                            type="button"
+                            onClick={() => {
+                              soundEngine.playUiClick();
+                              setSwapDirection('sol_to_respite');
+                              setSwapAmountStr(preset);
+                            }}
+                            className={`px-1.5 py-1 rounded-md text-[9.5px] font-mono font-bold transition-colors cursor-pointer border ${
+                              swapAmountStr === preset
+                                ? 'bg-[#19212a] border-[#5cce14]/70 text-[#5cce14]'
+                                : 'bg-[#0a0e12] hover:bg-[#19212a] text-[#becbda] border-white/[0.10]'
+                            }`}
+                          >
+                            {preset}
+                          </button>
+                        ))}
                         <button
-                          key={preset}
                           type="button"
                           onClick={() => {
                             soundEngine.playUiClick();
                             setSwapDirection('sol_to_respite');
-                            setSwapAmountStr(preset);
+                            const safeMax = Math.max(
+                              0.005,
+                              Math.floor((solBalance - 0.01) * 1000) / 1000,
+                            );
+                            setSwapAmountStr(safeMax.toFixed(3));
                           }}
-                          className={`px-2 py-1 rounded-full text-[9.5px] font-mono font-bold transition-colors cursor-pointer ${
-                            swapAmountStr === preset
-                              ? 'bg-white text-slate-950'
-                              : 'bg-[#1c2231] hover:bg-[#273046] text-white/85 border border-white/14'
-                          }`}
+                          className="px-1.5 py-1 rounded-md text-[9.5px] font-bold bg-[#0a0e12] hover:bg-[#19212a] border border-[#5cce14]/40 text-[#5cce14] cursor-pointer transition-colors"
                         >
-                          {preset}
+                          Max
                         </button>
-                      ))}
-                      <button
-                        type="button"
-                        onClick={() => {
-                          soundEngine.playUiClick();
-                          setSwapDirection('sol_to_respite');
-                          const safeMax = Math.max(
-                            0.005,
-                            Math.floor((solBalance - 0.01) * 1000) / 1000,
-                          );
-                          setSwapAmountStr(safeMax.toFixed(3));
-                        }}
-                        className="px-2 py-1 rounded-full text-[9.5px] font-extrabold bg-[#19352c] hover:bg-[#214539] border border-emerald-400/40 text-emerald-200 cursor-pointer transition-colors"
-                      >
-                        Max
-                      </button>
+                      </div>
                     </div>
                   </div>
 
-                  {/* BOTTOM CARD: YOU RECEIVE (IDENTICAL 76px HEIGHT) */}
-                  <div
-                    style={{
-                      background: WALLET_CARD_THEMES[swapToCurrency].background,
-                      boxShadow: WALLET_CARD_BEVEL_SHADOW,
-                    }}
-                    className="h-[76px] rounded-[18px] px-3.5 py-2 flex flex-col justify-between"
-                  >
-                    <div className="flex items-center justify-between text-[10px]">
-                      <span className="font-extrabold uppercase tracking-[0.12em] text-white/85">
-                        You Receive · {swapToLabel}
-                      </span>
-                      <span className="font-mono text-white/85">
+                  {/* BOTTOM CARD: YOU RECEIVE (CLEAR READ-ONLY OUTPUT) */}
+                  <div className="rounded-xl bg-[#13191f] border border-white/[0.09] p-3 space-y-2">
+                    <div className="flex items-center justify-between text-[10.5px]">
+                      <span className="font-semibold text-[#8796a6]">You Receive</span>
+                      <span className="font-mono tabular-nums text-[#8796a6]">
                         Bal:{' '}
-                        {isSolToRespite || isUsdcToRespite
-                          ? respiteBalance.toLocaleString()
-                          : solBalance.toFixed(3)}
+                        <strong className="text-[#dfe5ec]">
+                          {isSolToRespite || isUsdcToRespite
+                            ? respiteBalance.toLocaleString()
+                            : solBalance.toFixed(3)}
+                        </strong>{' '}
+                        {swapToLabel}
                       </span>
                     </div>
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="text-[24px] font-black font-mono tabular-nums text-white leading-none truncate">
+
+                    <div className="flex items-center justify-between gap-2 rounded-lg bg-[#0a0e12]/55 border border-white/[0.07] px-3 py-2">
+                      <div className="text-[22px] font-bold font-mono tabular-nums text-[#a78bfa] leading-snug py-0.5 truncate">
                         {swapOutText}
                       </div>
-                      <CurrencyEmbossedEmblem currency={swapToCurrency} className="w-10 h-10" />
+                      <div className="inline-flex items-center gap-1.5 pl-1.5 pr-2.5 py-1 rounded-lg bg-[#19212a] border border-white/[0.08] shrink-0">
+                        <CurrencyEmbossedEmblem currency={swapToCurrency} className="w-5 h-5" />
+                        <span className="text-xs font-bold text-[#dfe5ec]">{swapToLabel}</span>
+                      </div>
                     </div>
                   </div>
 
-                  {/* COMPACT FOOTER: LIVE COINGECKO RATE + SOLANA FEE */}
-                  <div className="flex items-center justify-between gap-1 px-1 text-[9.5px] text-white/75">
-                    <span className="font-mono truncate">
+                  {/* COMPACT OBSIDIAN RATE STRIP */}
+                  <div className="rounded-lg bg-[#13191f] border border-white/[0.08] px-3 py-2 space-y-0.5">
+                    <div className="text-[10px] font-mono text-[#becbda] truncate">
                       {isUsdcToRespite
                         ? `1 RESPITE = $${DEFAULT_RESPITE_USD_ANCHOR.toFixed(2)} · 100 RESPITE = $1 USDC`
-                        : `1 RESPITE = $${DEFAULT_RESPITE_USD_ANCHOR.toFixed(2)} · 1 SOL ≈ ${solToRespiteRate.toLocaleString()} RESPITE (Live CoinGecko)`}
-                    </span>
-                  </div>
-                  <div className="flex items-center justify-between px-1 gap-1">
-                    <span className="text-[9.5px] text-white/55 truncate">
+                        : `1 RESPITE = $${DEFAULT_RESPITE_USD_ANCHOR.toFixed(2)} · 1 SOL ≈ ${solToRespiteRate.toLocaleString()} RESPITE`}
+                    </div>
+                    <div className="text-[9.5px] text-[#8796a6] truncate">
                       {swapUsdEstimate > 0
                         ? `≈ $${swapUsdEstimate.toFixed(2)} USD · Real ${networkLabel} tx`
                         : `Real ${networkLabel} tx · Fee < $0.001`}
-                    </span>
+                    </div>
                   </div>
                 </div>
               ) : (
-                <div data-wallet-cerbuck-cercoin-exchange-card="true" className="space-y-1.5">
-                  {/* TOP CARD: CERBUCKS (IDENTICAL 76px HEIGHT) */}
-                  <div
-                    style={{
-                      background: WALLET_CARD_THEMES.CERBUCK.background,
-                      boxShadow: WALLET_CARD_BEVEL_SHADOW,
-                    }}
-                    className="h-[76px] rounded-[18px] px-3.5 py-2 flex flex-col justify-between"
-                  >
-                    <div className="flex items-center justify-between text-[10px]">
-                      <span className="font-extrabold uppercase tracking-[0.12em] text-white/85">
-                        You Exchange · CerBucks
-                      </span>
-                      <span className="font-mono text-white/90">
-                        Have: {cerbuckBalance.toLocaleString()}
+                <div data-wallet-cerbuck-cercoin-exchange-card="true" className="space-y-2">
+                  {/* TOP CARD: CERBUCKS */}
+                  <div className="rounded-xl bg-[#13191f] border border-white/[0.10] p-3 space-y-2">
+                    <div className="flex items-center justify-between text-[10.5px]">
+                      <span className="font-semibold text-[#8796a6]">You Exchange</span>
+                      <span className="font-mono tabular-nums text-[#8796a6]">
+                        Have: <strong className="text-[#dfe5ec]">{cerbuckBalance.toLocaleString()}</strong>
                       </span>
                     </div>
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="text-[24px] font-black font-mono tabular-nums text-white leading-none">
+
+                    <div className="flex items-center justify-between gap-2 rounded-lg bg-[#0a0e12] border border-white/[0.14] px-3 py-2">
+                      <div className="text-[22px] font-bold font-mono tabular-nums text-[#34d399] leading-snug py-0.5 truncate">
                         {cerbuckTotalCost.toLocaleString()}
                       </div>
-                      <CurrencyEmbossedEmblem currency="CERBUCK" className="w-10 h-10" />
+                      <div className="inline-flex items-center gap-1.5 pl-1.5 pr-2.5 py-1 rounded-lg bg-[#19212a] border border-white/[0.10] shrink-0">
+                        <CurrencyEmbossedEmblem currency="CERBUCK" className="w-5 h-5" />
+                        <span className="text-xs font-bold text-[#dfe5ec]">CerBucks</span>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center justify-between gap-1.5 pt-0.5">
+                      <span className="text-[10px] font-mono font-bold text-[#f5b13d] shrink-0">
+                        Instant convert
+                      </span>
+                      <div className="flex items-center gap-1 justify-end">
+                        {([25, 50, 75, 100] as const).map((pct) => (
+                          <button
+                            key={pct}
+                            type="button"
+                            data-cerbuck-exchange-pct={pct}
+                            onClick={() => {
+                              soundEngine.playUiClick();
+                              setCerbuckExchangePct(pct);
+                            }}
+                            className={`px-2 py-1 rounded-md text-[10px] font-mono font-bold transition-colors cursor-pointer border ${
+                              cerbuckExchangePct === pct
+                                ? 'bg-[#19212a] border-[#f5b13d]/70 text-[#f5b13d]'
+                                : 'bg-[#0a0e12] hover:bg-[#19212a] text-[#becbda] border-white/[0.10]'
+                            }`}
+                          >
+                            {pct === 100 ? 'MAX' : `${pct}%`}
+                          </button>
+                        ))}
+                      </div>
                     </div>
                   </div>
 
-                  {/* MIDDLE CONTROL ROW: INSTANT + PERCENTAGE PRESETS */}
-                  <div className="flex items-center justify-between gap-1.5">
-                    <span className="px-2.5 py-1 rounded-full bg-[#1c2231] border border-white/15 text-[10px] font-extrabold text-amber-300 shrink-0">
-                      ↓ Instant
-                    </span>
-                    <div className="flex items-center gap-1 justify-end flex-1">
-                      {([25, 50, 75, 100] as const).map((pct) => (
-                        <button
-                          key={pct}
-                          type="button"
-                          data-cerbuck-exchange-pct={pct}
-                          onClick={() => {
-                            soundEngine.playUiClick();
-                            setCerbuckExchangePct(pct);
-                          }}
-                          className={`px-2.5 py-1 rounded-full text-[10px] font-mono font-bold transition-colors cursor-pointer ${
-                            cerbuckExchangePct === pct
-                              ? 'bg-white text-emerald-950'
-                              : 'bg-[#1c2231] hover:bg-[#273046] text-white/85 border border-white/14'
-                          }`}
-                        >
-                          {pct === 100 ? 'MAX' : `${pct}%`}
-                        </button>
-                      ))}
+                  {/* BOTTOM CARD: CERCOINS */}
+                  <div className="rounded-xl bg-[#13191f] border border-white/[0.09] p-3 space-y-2">
+                    <div className="flex items-center justify-between text-[10.5px]">
+                      <span className="font-semibold text-[#8796a6]">You Receive</span>
+                      <span className="font-mono tabular-nums text-[#8796a6]">
+                        Now: <strong className="text-[#dfe5ec]">{cercoinBalance.toLocaleString()}</strong>
+                      </span>
                     </div>
-                  </div>
 
-                  {/* BOTTOM CARD: CERCOINS (IDENTICAL 76px HEIGHT) */}
-                  <div
-                    style={{
-                      background: WALLET_CARD_THEMES.CERCOIN.background,
-                      boxShadow: WALLET_CARD_BEVEL_SHADOW,
-                    }}
-                    className="h-[76px] rounded-[18px] px-3.5 py-2 flex flex-col justify-between"
-                  >
-                    <div className="flex items-center justify-between text-[10px]">
-                      <span className="font-extrabold uppercase tracking-[0.12em] text-white/90">
-                        You Receive · CerCoins
-                      </span>
-                      <span className="font-mono text-white/90">
-                        Now: {cercoinBalance.toLocaleString()}
-                      </span>
-                    </div>
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="text-[24px] font-black font-mono tabular-nums text-white leading-none">
+                    <div className="flex items-center justify-between gap-2 rounded-lg bg-[#0a0e12]/55 border border-white/[0.07] px-3 py-2">
+                      <div className="text-[22px] font-bold font-mono tabular-nums text-[#fbbf24] leading-snug py-0.5 truncate">
                         +{cercoinTotalOut.toLocaleString()}
                       </div>
-                      <CurrencyEmbossedEmblem currency="CERCOIN" className="w-10 h-10" />
+                      <div className="inline-flex items-center gap-1.5 pl-1.5 pr-2.5 py-1 rounded-lg bg-[#19212a] border border-white/[0.08] shrink-0">
+                        <CurrencyEmbossedEmblem currency="CERCOIN" className="w-5 h-5" />
+                        <span className="text-xs font-bold text-[#dfe5ec]">CerCoins</span>
+                      </div>
                     </div>
                   </div>
 
-                  {/* COMPACT FOOTER: RATE + NO FEE */}
-                  <div className="flex items-center justify-between px-1 text-[10px] text-white/65">
-                    <span className="font-mono">
+                  {/* COMPACT OBSIDIAN RATE STRIP */}
+                  <div className="rounded-lg bg-[#13191f] border border-white/[0.08] px-3 py-2 flex items-center justify-between text-[10px] text-[#8796a6]">
+                    <span className="font-mono text-[#becbda]">
                       {cerbuckCostFor10Cercoin} CerBucks = 10 CerCoins
                     </span>
-                    <span className="text-emerald-300">No fee</span>
+                    <span className="text-[#5cce14] font-semibold">No fee</span>
                   </div>
                 </div>
               )}
@@ -1911,11 +1977,7 @@ export const PersonalWalletPanel: React.FC<PersonalWalletPanelProps> = ({
                     setIsSwappingSol(false);
                   }
                 }}
-                className={`w-full py-2.5 px-4 rounded-2xl disabled:opacity-45 text-slate-950 font-black text-xs shadow-sm transition-colors cursor-pointer ${
-                  isSolToRespite || isUsdcToRespite
-                    ? 'bg-gradient-to-r from-[#9945FF] via-[#03E1FF] to-[#14F195] hover:brightness-105'
-                    : 'bg-gradient-to-r from-[#14F195] to-teal-300 hover:brightness-105'
-                }`}
+                className="w-full py-2.5 px-4 rounded-xl bg-[#4bcc00] hover:bg-[#5cce14] disabled:opacity-45 text-[#0b2a00] font-bold text-xs transition-colors cursor-pointer"
               >
                 {isSwappingSol
                   ? 'Swapping on Solana...'
@@ -1934,7 +1996,7 @@ export const PersonalWalletPanel: React.FC<PersonalWalletPanelProps> = ({
                     text: `Exchanged ${cerbuckTotalCost.toLocaleString()} CerBucks for +${cercoinTotalOut} CerCoins!`,
                   });
                 }}
-                className="w-full py-2.5 px-4 rounded-2xl bg-gradient-to-r from-amber-300 to-amber-400 hover:brightness-105 disabled:opacity-40 text-slate-950 font-black text-xs shadow-sm transition-colors cursor-pointer"
+                className="w-full py-2.5 px-4 rounded-xl bg-[#f5b13d] hover:bg-[#f7bf59] disabled:opacity-40 text-[#1a1200] font-bold text-xs transition-colors cursor-pointer"
               >
                 {cerbuckBalance < cerbuckTotalCost
                   ? `Need ${cerbuckTotalCost.toLocaleString()} CerBucks`
@@ -1943,10 +2005,10 @@ export const PersonalWalletPanel: React.FC<PersonalWalletPanelProps> = ({
             )}
           </div>
         ) : (
-          <div data-wallet-history-panel="true" className="space-y-2.5 py-0.5">
+          <div data-wallet-history-panel="true" className="space-y-2.5">
             {/* COMPACT HISTORY HEADER + REFRESH */}
             <div className="flex items-center justify-between px-0.5">
-              <span className="text-[11px] font-semibold uppercase tracking-wider text-white/60">
+              <span className="text-[11px] font-semibold uppercase tracking-wider text-[#8796a6]">
                 Recent Activity
               </span>
               <button
@@ -1956,13 +2018,13 @@ export const PersonalWalletPanel: React.FC<PersonalWalletPanelProps> = ({
                   soundEngine.playUiClick();
                   onRefreshHistory();
                 }}
-                className="px-2.5 py-1 rounded-full bg-[#1c2231] hover:bg-[#273046] text-white/90 border border-white/14 font-semibold text-[10px] transition-colors cursor-pointer shrink-0"
+                className="px-2.5 py-1 rounded-lg bg-[#13191f] hover:bg-[#19212a] text-[#dfe5ec] border border-white/[0.10] font-semibold text-[10px] transition-colors cursor-pointer shrink-0"
               >
                 {isLoadingHistory ? 'Loading...' : '↻ Refresh'}
               </button>
             </div>
 
-            {/* SOLID NEUTRAL FILTER PILLS (canonical order: ALL, RESPITE, SOL, CERBUCK, CERCOIN) */}
+            {/* OBSIDIAN FILTER CHIPS (canonical order: ALL, RESPITE, SOL, CERBUCK, CERCOIN) */}
             <div className="flex items-center gap-1 flex-wrap">
               {(['ALL', 'RESPITE', 'SOL', 'CERBUCK', 'CERCOIN'] as const).map((filterKey) => (
                 <button
@@ -1973,10 +2035,10 @@ export const PersonalWalletPanel: React.FC<PersonalWalletPanelProps> = ({
                     soundEngine.playUiClick();
                     onChangeHistoryFilter(filterKey);
                   }}
-                  className={`px-2.5 py-1 rounded-full text-[10px] font-bold cursor-pointer transition-colors ${
+                  className={`px-2.5 py-1 rounded-lg text-[10px] font-semibold cursor-pointer transition-colors border ${
                     historyFilter === filterKey
-                      ? 'bg-[#313b54] text-white border border-white/20 shadow-xs'
-                      : 'bg-[#1c2231] hover:bg-[#252d40] text-white/60 border border-white/12'
+                      ? 'bg-[#19212a] text-[#dfe5ec] border-[#5cce14]/65'
+                      : 'bg-[#13191f] hover:bg-[#19212a] text-[#8796a6] border-white/[0.09]'
                   }`}
                 >
                   {filterKey === 'ALL'
@@ -1991,26 +2053,26 @@ export const PersonalWalletPanel: React.FC<PersonalWalletPanelProps> = ({
             </div>
 
             {isLoadingHistory && filteredHistory.length === 0 ? (
-              <div className="p-5 rounded-2xl bg-[#1a2030] border border-white/12 text-center text-xs font-medium text-white/65">
+              <div className="p-5 rounded-xl bg-[#13191f] border border-white/[0.09] text-center text-xs font-medium text-[#8796a6]">
                 Loading history...
               </div>
             ) : filteredHistory.length === 0 ? (
               <div
                 data-wallet-history-empty="true"
-                className="p-6 rounded-2xl bg-[#1a2030] border border-white/12 text-center space-y-1"
+                className="p-6 rounded-xl bg-[#13191f] border border-white/[0.09] text-center space-y-1"
               >
-                <div className="text-xs font-semibold text-white">No activity yet</div>
-                <div className="text-[11px] text-white/55">
+                <div className="text-xs font-semibold text-[#dfe5ec]">No activity yet</div>
+                <div className="text-[11px] text-[#8796a6]">
                   Exchanges, shop purchases, and transfers will appear here.
                 </div>
               </div>
             ) : (
-              <div className="divide-y divide-white/[0.08] rounded-[18px] bg-[#1a2030] border border-white/12 overflow-hidden">
+              <div className="divide-y divide-white/[0.07] rounded-xl bg-[#13191f] border border-white/[0.09] overflow-hidden">
                 {filteredHistory.map((tx) => {
                   const isPositive = tx.amountText.trim().startsWith('+');
                   const amountTone = isPositive
                     ? WALLET_CARD_THEMES[tx.badgeCurrency].amountTextTone
-                    : 'text-white/90';
+                    : 'text-[#dfe5ec]';
                   const formattedDate = (() => {
                     try {
                       const d = new Date(tx.created_at);
@@ -2034,10 +2096,10 @@ export const PersonalWalletPanel: React.FC<PersonalWalletPanelProps> = ({
                     >
                       <CurrencyEmbossedEmblem currency={tx.badgeCurrency} className="w-8 h-8" />
                       <div className="min-w-0 flex-1">
-                        <div className="text-xs font-bold text-white truncate">
+                        <div className="text-xs font-bold text-[#dfe5ec] truncate">
                           {tx.reasoning_summary || tx.item_id || tx.actionLabel}
                         </div>
-                        <div className="text-[10px] text-white/50 flex items-center gap-1.5 flex-wrap">
+                        <div className="text-[10px] text-[#8796a6] flex items-center gap-1.5 flex-wrap">
                           <span>{formattedDate}</span>
                           {(tx.tx_signature || tx.near_tx_hash) && (
                             <>
@@ -2046,7 +2108,7 @@ export const PersonalWalletPanel: React.FC<PersonalWalletPanelProps> = ({
                                 href={getSolscanTxUrl(tx.tx_signature || tx.near_tx_hash || '')}
                                 target="_blank"
                                 rel="noreferrer"
-                                className="text-sky-300 hover:text-sky-200 hover:underline font-medium"
+                                className="text-[#5cce14] hover:text-[#7ee03e] hover:underline font-medium"
                               >
                                 Solscan ↗
                               </a>
@@ -2068,12 +2130,16 @@ export const PersonalWalletPanel: React.FC<PersonalWalletPanelProps> = ({
         )}
       </div>
 
-      {/* SINGLE PERSISTENT BOTTOM NAVIGATION DOCK (solid matte — zero duplicate tabs!) */}
-      <div className={`shrink-0 ${embeddedInPhone ? 'px-3 pt-2 pb-2.5' : 'px-4 pt-2 pb-3.5'}`}>
+      {/* SINGLE PERSISTENT OBSIDIAN BOTTOM NAVIGATION DOCK */}
+      <div
+        className={`shrink-0 border-t border-white/[0.09] bg-[#0a0e12] ${
+          embeddedInPhone ? 'px-3 py-2' : 'px-4 py-2.5'
+        }`}
+      >
         <div
           role="tablist"
           aria-label="Wallet Sections"
-          className="grid grid-cols-5 gap-1 p-1 rounded-2xl bg-[#1c2231] border border-white/14"
+          className="grid grid-cols-5 gap-1 p-1 rounded-xl bg-[#13191f] border border-white/[0.08]"
         >
           <button
             type="button"
@@ -2086,16 +2152,16 @@ export const PersonalWalletPanel: React.FC<PersonalWalletPanelProps> = ({
               setIsDepositDrawerOpen(false);
               onSelectTab('wallet');
             }}
-            className={`relative py-1.5 rounded-xl flex flex-col items-center justify-center gap-1 transition-all cursor-pointer ${
+            className={`relative py-1.5 rounded-lg flex flex-col items-center justify-center gap-1 transition-all cursor-pointer ${
               activeBottomTab === 'wallet'
-                ? 'bg-[#313b54] text-white border border-white/18 shadow-sm'
-                : 'text-white/55 hover:text-white/90 border border-transparent'
+                ? 'bg-[#19212a] text-[#5cce14] border border-white/[0.10]'
+                : 'text-[#8796a6] hover:text-[#dfe5ec] border border-transparent'
             }`}
           >
             <CreditCard className="w-4 h-4 stroke-[2]" aria-hidden="true" />
             <span className="text-[9.5px] font-bold leading-none">Cards</span>
             {activePendingCount > 0 && (
-              <span className="absolute top-1 right-1 min-w-[14px] h-3.5 px-1 rounded-full bg-rose-500 text-white text-[8.5px] font-bold flex items-center justify-center">
+              <span className="absolute top-1 right-1 min-w-[14px] h-3.5 px-1 rounded-full bg-[#f0616d] text-white text-[8.5px] font-bold flex items-center justify-center">
                 {activePendingCount}
               </span>
             )}
@@ -2112,10 +2178,10 @@ export const PersonalWalletPanel: React.FC<PersonalWalletPanelProps> = ({
               setIsDepositDrawerOpen(true);
               if (activeTab !== 'wallet') onSelectTab('wallet');
             }}
-            className={`py-1.5 rounded-xl flex flex-col items-center justify-center gap-1 transition-all cursor-pointer ${
+            className={`py-1.5 rounded-lg flex flex-col items-center justify-center gap-1 transition-all cursor-pointer ${
               activeBottomTab === 'deposit'
-                ? 'bg-[#313b54] text-white border border-white/18 shadow-sm'
-                : 'text-white/55 hover:text-white/90 border border-transparent'
+                ? 'bg-[#19212a] text-[#5cce14] border border-white/[0.10]'
+                : 'text-[#8796a6] hover:text-[#dfe5ec] border border-transparent'
             }`}
           >
             <ArrowDownToLine className="w-4 h-4 stroke-[2]" aria-hidden="true" />
@@ -2135,10 +2201,10 @@ export const PersonalWalletPanel: React.FC<PersonalWalletPanelProps> = ({
               setExchangeFeedback(null);
               onSelectTab('exchange');
             }}
-            className={`py-1.5 rounded-xl flex flex-col items-center justify-center gap-1 transition-all cursor-pointer ${
+            className={`py-1.5 rounded-lg flex flex-col items-center justify-center gap-1 transition-all cursor-pointer ${
               activeBottomTab === 'exchange'
-                ? 'bg-[#313b54] text-white border border-white/18 shadow-sm'
-                : 'text-white/55 hover:text-white/90 border border-transparent'
+                ? 'bg-[#19212a] text-[#5cce14] border border-white/[0.10]'
+                : 'text-[#8796a6] hover:text-[#dfe5ec] border border-transparent'
             }`}
           >
             <ArrowLeftRight className="w-4 h-4 stroke-[2]" aria-hidden="true" />
@@ -2156,10 +2222,10 @@ export const PersonalWalletPanel: React.FC<PersonalWalletPanelProps> = ({
               setIsSendDrawerOpen(true);
               if (activeTab !== 'wallet') onSelectTab('wallet');
             }}
-            className={`py-1.5 rounded-xl flex flex-col items-center justify-center gap-1 transition-all cursor-pointer ${
+            className={`py-1.5 rounded-lg flex flex-col items-center justify-center gap-1 transition-all cursor-pointer ${
               activeBottomTab === 'send'
-                ? 'bg-[#313b54] text-white border border-white/18 shadow-sm'
-                : 'text-white/55 hover:text-white/90 border border-transparent'
+                ? 'bg-[#19212a] text-[#5cce14] border border-white/[0.10]'
+                : 'text-[#8796a6] hover:text-[#dfe5ec] border border-transparent'
             }`}
           >
             <Send className="w-4 h-4 stroke-[2]" aria-hidden="true" />
@@ -2177,10 +2243,10 @@ export const PersonalWalletPanel: React.FC<PersonalWalletPanelProps> = ({
               setIsDepositDrawerOpen(false);
               onSelectTab('history');
             }}
-            className={`py-1.5 rounded-xl flex flex-col items-center justify-center gap-1 transition-all cursor-pointer ${
+            className={`py-1.5 rounded-lg flex flex-col items-center justify-center gap-1 transition-all cursor-pointer ${
               activeBottomTab === 'history'
-                ? 'bg-[#313b54] text-white border border-white/18 shadow-sm'
-                : 'text-white/55 hover:text-white/90 border border-transparent'
+                ? 'bg-[#19212a] text-[#5cce14] border border-white/[0.10]'
+                : 'text-[#8796a6] hover:text-[#dfe5ec] border border-transparent'
             }`}
           >
             <History className="w-4 h-4 stroke-[2]" aria-hidden="true" />

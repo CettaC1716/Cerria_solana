@@ -132,7 +132,24 @@ export const BIMA_PERSONA: NpcPersonaPack = registerNpcPersona({
       shiftKind: 'work',
       waypointId: 'scooter_showroom_front',
       anchorId: 'scooter_showroom_front',
-      activityLabel: 'tuning electric scooters outside the West Plaza Scooter Showroom',
+      activityLabel: 'tuning electric scooters outside the West Plaza Scooter Hub',
+      patrolStops: [
+        {
+          anchorId: 'scooter_showroom_front',
+          durationSec: 22,
+          activityLabel: 'tuning electric scooters outside the West Plaza Scooter Showroom',
+        },
+        {
+          anchorId: 'scooter_hub_dock',
+          durationSec: 22,
+          activityLabel: 'checking battery charge and tire PSI at the Scooter Hub Dock',
+        },
+        {
+          anchorId: 'plaza_bench_north',
+          durationSec: 20,
+          activityLabel: 'reviewing West Plaza scooter dispatch notes',
+        },
+      ],
     },
     {
       window: 'afternoon',
@@ -142,6 +159,23 @@ export const BIMA_PERSONA: NpcPersonaPack = registerNpcPersona({
       waypointId: 'north_shops_nw_walk',
       anchorId: 'north_shops_nw_walk',
       activityLabel: 'checking parked scooters along the North Shopping Avenue',
+      patrolStops: [
+        {
+          anchorId: 'north_shops_nw_walk',
+          durationSec: 18,
+          activityLabel: 'checking parked scooters along North Shopping Avenue (West)',
+        },
+        {
+          anchorId: 'north_shops_center_walk',
+          durationSec: 16,
+          activityLabel: 'inspecting mobility lanes on North Shopping Boulevard',
+        },
+        {
+          anchorId: 'north_shops_ne_walk',
+          durationSec: 16,
+          activityLabel: 'checking North Shopping East scooter bays',
+        },
+      ],
     },
     {
       window: 'afternoon',
@@ -150,7 +184,24 @@ export const BIMA_PERSONA: NpcPersonaPack = registerNpcPersona({
       shiftKind: 'work',
       waypointId: 'central_plaza_north_walk',
       anchorId: 'central_plaza_north_walk',
-      activityLabel: 'cutting through Central Plaza on his afternoon fleet check',
+      activityLabel: 'patrolling Central Plaza scooter routes on his afternoon fleet check',
+      patrolStops: [
+        {
+          anchorId: 'central_plaza_west_gate',
+          durationSec: 14,
+          activityLabel: 'checking the West-to-Central Plaza scooter route',
+        },
+        {
+          anchorId: 'central_plaza_north_walk',
+          durationSec: 18,
+          activityLabel: 'cutting through Central Plaza on his afternoon fleet check',
+        },
+        {
+          anchorId: 'oasis_bench_north',
+          durationSec: 20,
+          activityLabel: 'taking a quick fleet breather by Oasis Lake',
+        },
+      ],
     },
     {
       window: 'afternoon',
@@ -160,6 +211,23 @@ export const BIMA_PERSONA: NpcPersonaPack = registerNpcPersona({
       waypointId: 'south_shops_sw_walk',
       anchorId: 'south_shops_sw_walk',
       activityLabel: 'wandering along the South Shopping Avenue inspecting scooter lanes',
+      patrolStops: [
+        {
+          anchorId: 'south_shops_sw_walk',
+          durationSec: 18,
+          activityLabel: 'checking parked scooters along South Shopping Avenue (West)',
+        },
+        {
+          anchorId: 'south_shops_center_walk',
+          durationSec: 16,
+          activityLabel: 'patrolling South Shopping Boulevard scooter lanes',
+        },
+        {
+          anchorId: 'south_shops_se_walk',
+          durationSec: 16,
+          activityLabel: 'finishing his South Shopping East fleet check',
+        },
+      ],
     },
     {
       window: 'evening',

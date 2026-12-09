@@ -2,10 +2,13 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import {
+  BITES_SIPS_OUTDOOR_PROPS_AVATAR_SCALE_SPEC,
   createPlazaBuildingGlowUniforms,
   optimizeCentralPlazaBuildingGlb,
+  scaleBitesSipsPavilionOutdoorPropGeo,
 } from './cerriaCentralPlazaGlbOptimizer';
 import {
+  BITES_SIPS_BISTRO_TABLE_SET_SCALE,
   BITES_SIPS_PAVILION_GLB_SCALE,
   CENTRAL_PLAZA_GLB_MOUNT_Y,
   VINTAGE_CAFE_GLB_ORIGIN_SHIFT_X,
@@ -145,6 +148,63 @@ test('Central Plaza building scales clear the 3.31m outdoor avatar & screenshot 
   assert.ok(nwBench);
   assert.equal(nwBench.rotY, 0);
   assert.ok(nwBench.z <= -10.0);
+});
+
+test('Bites & Sips outdoor bistro table, chairs, bar counter, bar stools, and coffee bike cart scale proportionally to the 3.31m avatar', () => {
+  // 1. Outdoor bistro table & bentwood chairs (BITES_SIPS_BISTRO_TABLE_SET_SCALE = 2.22)
+  const chairSeatWorldM = 0.46 * BITES_SIPS_BISTRO_TABLE_SET_SCALE;
+  const chairBackTopWorldM = 0.85 * BITES_SIPS_BISTRO_TABLE_SET_SCALE;
+  const tableTopWorldM = 0.762 * BITES_SIPS_BISTRO_TABLE_SET_SCALE;
+  assert.ok(chairSeatWorldM >= 0.98 && chairSeatWorldM <= 1.15, `Bistro chair seat height (${chairSeatWorldM}m) must match 3.31m avatar knee height`);
+  assert.ok(chairBackTopWorldM >= 1.8 && chairBackTopWorldM <= 2.05, `Bistro chair backrest (${chairBackTopWorldM}m) must reach avatar chest height`);
+  assert.ok(tableTopWorldM >= 1.62 && tableTopWorldM <= 1.82, `Bistro tabletop (${tableTopWorldM}m) must sit at avatar waist height`);
+
+  const makeBoxGeo = (minX: number, maxX: number, minY: number, maxY: number, minZ: number, maxZ: number) => {
+    const g = new THREE.BoxGeometry(maxX - minX, maxY - minY, maxZ - minZ).toNonIndexed();
+    g.translate((minX + maxX) * 0.5, (minY + maxY) * 0.5, (minZ + maxZ) * 0.5);
+    return g;
+  };
+
+  // 2. Outdoor side bar counter (Bar_Timber_Wood_Honey_Oak: X[4.12..4.66], Y[0.96..1.03], Z[-1.65..1.65])
+  const barGeo = makeBoxGeo(4.12, 4.66, 0.96, 1.03, -1.65, 1.65);
+  assert.equal(scaleBitesSipsPavilionOutdoorPropGeo(barGeo, 'Bar_Timber_Wood_Honey_Oak'), true);
+  barGeo.computeBoundingBox();
+  const barBox = barGeo.boundingBox!;
+  assert.ok(Math.abs(barBox.min.x - BITES_SIPS_OUTDOOR_PROPS_AVATAR_SCALE_SPEC.barCounter.wallPivotX) < 1e-5, 'Bar inner edge must stay anchored flush against +X wall (4.12)');
+  const barTopWorldM = barBox.max.y * BITES_SIPS_PAVILION_GLB_SCALE;
+  assert.ok(barTopWorldM >= 1.9 && barTopWorldM <= 2.1, `Enlarged bar counter top (${barTopWorldM}m) must sit at standing elbow height for 3.31m avatar`);
+  assert.ok(barBox.max.y < 2.0, 'Enlarged bar counter must stay well below wall lantern (Y = 2.03)');
+
+  // 3. Three round wooden bar stools (Stool_Seat_Wood_Honey_Oak at cz = -1.05, 0, +1.05)
+  const stool1Geo = makeBoxGeo(4.695, 5.065, 0.68, 0.74, -1.24, -0.86);
+  const stool2Geo = makeBoxGeo(4.695, 5.065, 0.68, 0.74, -0.19, 0.19);
+  assert.equal(scaleBitesSipsPavilionOutdoorPropGeo(stool1Geo, 'Stool_Seat_Wood_Honey_Oak'), true);
+  assert.equal(scaleBitesSipsPavilionOutdoorPropGeo(stool2Geo, 'Stool_Seat_Wood_Honey_Oak'), true);
+  stool1Geo.computeBoundingBox();
+  stool2Geo.computeBoundingBox();
+  const s1Box = stool1Geo.boundingBox!;
+  const s2Box = stool2Geo.boundingBox!;
+  const stoolDiameterWorldM = (s2Box.max.x - s2Box.min.x) * BITES_SIPS_PAVILION_GLB_SCALE;
+  const stoolHeightWorldM = s2Box.max.y * BITES_SIPS_PAVILION_GLB_SCALE;
+  assert.ok(stoolDiameterWorldM >= 0.84, `Enlarged bar stool seat diameter (${stoolDiameterWorldM}m) must fit avatar hips`);
+  assert.ok(stoolHeightWorldM >= 1.38 && stoolHeightWorldM < barTopWorldM - 0.4, `Enlarged bar stool height (${stoolHeightWorldM}m) must sit cleanly below bar top (${barTopWorldM}m)`);
+  assert.ok(s2Box.min.x > barBox.max.x + 0.02, 'Enlarged bar stools must sit cleanly outside the deeper bar counter edge without clipping');
+  assert.ok(s2Box.min.z > s1Box.max.z + 0.4, 'Adjacent enlarged bar stools must keep comfortable spacing');
+
+  // 4. Front coffee bike cart (Bike_Tire_Tire_Rubber_Dark: X[-1.856..-0.124], Y[-0.021..0.621], Z[3.934..4.666])
+  const bikeGeo = makeBoxGeo(-1.856, 0.02, 0.0, 1.38, 3.934, 4.666);
+  assert.equal(scaleBitesSipsPavilionOutdoorPropGeo(bikeGeo, 'Bike_Crate_Wood_Dark_Oak'), true);
+  bikeGeo.computeBoundingBox();
+  const bikeBox = bikeGeo.boundingBox!;
+  const bikeHeightWorldM = bikeBox.max.y * BITES_SIPS_PAVILION_GLB_SCALE;
+  assert.ok(bikeHeightWorldM >= 2.7, `Enlarged coffee bike cart height (${bikeHeightWorldM}m) must match 3.31m avatar scale`);
+  assert.ok(bikeBox.min.x >= -1.9, `Bike cart left edge (${bikeBox.min.x}) must stay clear of front entry door approach (X[-2.75..-1.65])`);
+  assert.ok(bikeBox.min.z >= 3.95, `Bike cart rear edge (${bikeBox.min.z}) must stay clear of ground flower trough (Z <= 3.74)`);
+
+  barGeo.dispose();
+  stool1Geo.dispose();
+  stool2Geo.dispose();
+  bikeGeo.dispose();
 });
 
 test('Vintage Cafe Storefront_Vintage_Red walls & Window_Frame_Charcoal trim stay true color at Dusk and Night', async () => {

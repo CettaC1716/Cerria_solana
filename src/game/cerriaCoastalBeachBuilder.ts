@@ -2259,61 +2259,240 @@ export function buildSouthEastCoastalBeachfront3D<TWind>(
   // =========================================================================
   const lifeguardGrp = new THREE.Group();
   lifeguardGrp.name = 'CoastalLifeguardWatchtower';
-  lifeguardGrp.position.set(123.6, -2.0, 95.2);
+  lifeguardGrp.position.set(115.8, -1.0, 91.2);
   lifeguardGrp.rotation.y = Math.PI;
-  lifeguardGrp.scale.setScalar(1.58);
+  lifeguardGrp.scale.setScalar(2.05);
   seBeachGroup.add(lifeguardGrp);
 
-  const lgStiltGeo = makeRoundedBoxGeo(0.20, 2.35, 0.20, 0.035, 2);
-  for (const lx of [-0.95, 0.95]) {
-    for (const lz of [-0.95, 0.95]) {
-      addBeachPart(lifeguardGrp, lgStiltGeo, COL_DRIFTWOOD, [lx, 1.15, lz], [lz * 0.08, 0, -lx * 0.08], 0.014, coastalTimberTex);
+  // 6A-1. Strictly vertical timber stilt legs (zero slant), sand footing collars, horizontal tie girders & flush X-bracing
+  const lgStiltGeo = makeRoundedBoxGeo(0.22, 2.58, 0.22, 0.035, 2);
+  const lgFootingCollarGeo = makeRoundedBoxGeo(0.34, 0.18, 0.34, 0.035, 2);
+  for (const lx of [-1.36, 1.36]) {
+    for (const lz of [-1.36, 1.36]) {
+      addBeachPart(lifeguardGrp, lgStiltGeo, COL_DRIFTWOOD, [lx, 1.01, lz], [0, 0, 0], 0, coastalTimberTex);
+      addBeachPart(lifeguardGrp, lgFootingCollarGeo, COL_DRIFTWOOD_DARK, [lx, 0.09, lz], [0, 0, 0], 0, coastalTimberTex);
     }
   }
-  const lgBraceGeo = makeRoundedBoxGeo(2.15, 0.12, 0.08, 0.02, 2);
-  for (const sideZ of [-0.95, 0.95]) {
-    addBeachPart(lifeguardGrp, lgBraceGeo, COL_DRIFTWOOD_DARK, [0, 1.18, sideZ - 0.024], [0, 0, 0.68], 0.011, coastalTimberTex);
-    addBeachPart(lifeguardGrp, lgBraceGeo, COL_DRIFTWOOD_DARK, [0, 1.18, sideZ + 0.024], [0, 0, -0.68], 0.011, coastalTimberTex);
+  const lgPerimeterGirderXGeo = makeRoundedBoxGeo(2.96, 0.16, 0.18, 0.03, 2);
+  const lgPerimeterGirderZGeo = makeRoundedBoxGeo(0.18, 0.16, 2.96, 0.03, 2);
+  for (const beamY of [0.64, 2.14]) {
+    for (const sideZ of [-1.36, 1.36]) {
+      addBeachPart(lifeguardGrp, lgPerimeterGirderXGeo, COL_DRIFTWOOD_DARK, [0, beamY, sideZ], [0, 0, 0], 0, coastalTimberTex);
+    }
+    for (const sideX of [-1.36, 1.36]) {
+      addBeachPart(lifeguardGrp, lgPerimeterGirderZGeo, COL_DRIFTWOOD_DARK, [sideX, beamY, 0], [0, 0, 0], 0, coastalTimberTex);
+    }
   }
-  addBeachPart(lifeguardGrp, makeRoundedBoxGeo(2.85, 0.16, 2.95, 0.04, 2), '#c89d6c', [0, 2.28, 0.10], [0, 0, 0], 0, coastalTimberTex);
-  // Continuous 45°-mitered U-shaped veranda handrail around Watchtower deck (flipped to open toward -Z)
-  const lgURailGeo = makeUShapedSillExtrudeGeo(2.82, 2.90, 0.12, 0.085, 0.018);
-  lgURailGeo.rotateY(Math.PI);
-  addBeachPart(lifeguardGrp, lgURailGeo, '#f5efe4', [0, 3.05, 0.10], [0, 0, 0], 0, coastalWeatherboardTex);
-  const lgRailPostGeo = makeRoundedBoxGeo(0.12, 0.78, 0.12, 0.025, 2);
-  for (const rx of [-1.35, 1.35]) {
-    addBeachPart(lifeguardGrp, lgRailPostGeo, COL_DRIFTWOOD, [rx, 2.68, 1.48], [0, 0, 0], 0, coastalTimberTex);
+  const lgBraceXGeo = makeRoundedBoxGeo(2.78, 0.11, 0.08, 0.02, 2);
+  const lgBraceZGeo = makeRoundedBoxGeo(0.08, 0.11, 2.78, 0.02, 2);
+  for (const sideZ of [-1.36, 1.36]) {
+    addBeachPart(lifeguardGrp, lgBraceXGeo, COL_DRIFTWOOD_DARK, [0, 1.39, sideZ - 0.03], [0, 0, 0.515], 0, coastalTimberTex);
+    addBeachPart(lifeguardGrp, lgBraceXGeo, COL_DRIFTWOOD_DARK, [0, 1.39, sideZ + 0.03], [0, 0, -0.515], 0, coastalTimberTex);
   }
-  addBeachPart(lifeguardGrp, makeRoundedBoxGeo(1.95, 2.05, 1.95, 0.04, 2), '#f5efe4', [0, 3.38, -0.18], [0, 0, 0], 0, coastalWeatherboardTex);
-  addBeachPart(lifeguardGrp, makeRoundedBoxGeo(2.02, 0.68, 2.02, 0.035, 2), '#38485c', [0, 3.68, -0.18], [0, 0, 0], 0.011);
-  const lgRoofPanelGeo = makeRoundedBoxGeo(2.55, 0.12, 1.55, 0.03, 2);
-  for (const rSide of [-1, 1] as const) {
-    addBeachPart(lifeguardGrp, lgRoofPanelGeo, '#5aa7c7', [0, 4.56, -0.18 + rSide * 0.62], [rSide * 0.42, 0, 0], 0.014);
+  for (const sideX of [-1.36, 1.36]) {
+    addBeachPart(lifeguardGrp, lgBraceZGeo, COL_DRIFTWOOD_DARK, [sideX - 0.03, 1.39, 0], [0.515, 0, 0], 0, coastalTimberTex);
+    addBeachPart(lifeguardGrp, lgBraceZGeo, COL_DRIFTWOOD_DARK, [sideX + 0.03, 1.39, 0], [-0.515, 0, 0], 0, coastalTimberTex);
   }
-  addBeachPart(lifeguardGrp, makeRoundedBoxGeo(2.60, 0.12, 0.20, 0.04, 2), '#3d7e9e', [0, 4.86, -0.18], [0, 0, 0], 0.012);
 
-  const lgLadderRailGeo = makeRoundedBoxGeo(0.10, 2.85, 0.14, 0.025, 2);
-  const lgLadderStepGeo = makeRoundedBoxGeo(0.78, 0.07, 0.18, 0.022, 2);
-  for (const railX of [-0.42, 0.42]) {
-    addBeachPart(lifeguardGrp, lgLadderRailGeo, COL_DRIFTWOOD, [railX, 1.18, 2.15], [-0.58, 0, 0], 0.011, coastalTimberTex);
+  // 6A-2. Walkable observation deck platform & perimeter fascia trim
+  addBeachPart(lifeguardGrp, makeRoundedBoxGeo(3.24, 0.16, 3.24, 0.04, 2), '#c89d6c', [0, 2.28, 0], [0, 0, 0], 0, coastalTimberTex);
+  addBeachPart(lifeguardGrp, makeRoundedBoxGeo(3.30, 0.08, 3.30, 0.03, 2), '#b88b5b', [0, 2.22, 0], [0, 0, 0], 0, coastalTimberTex);
+
+  // 6A-3. Complete 4-sided architectural veranda guardrail (newel posts + post caps + top & bottom rails + vertical balusters)
+  const lgNewelPostGeo = makeRoundedBoxGeo(0.13, 0.96, 0.13, 0.025, 2);
+  const lgNewelCapGeo = makeRoundedBoxGeo(0.165, 0.055, 0.165, 0.018, 2);
+  const lgNewelCoords: [number, number][] = [
+    [-1.50, -1.50],
+    [0.0, -1.50],
+    [1.50, -1.50],
+    [-1.50, 0.0],
+    [1.50, 0.0],
+    [-1.50, 1.50],
+    [-0.48, 1.50],
+    [0.48, 1.50],
+    [1.50, 1.50],
+  ];
+  for (const [nx, nz] of lgNewelCoords) {
+    addBeachPart(lifeguardGrp, lgNewelPostGeo, COL_DRIFTWOOD, [nx, 2.78, nz], [0, 0, 0], 0, coastalTimberTex);
+    addBeachPart(lifeguardGrp, lgNewelCapGeo, COL_DRIFTWOOD_DARK, [nx, 3.28, nz], [0, 0, 0], 0, coastalTimberTex);
   }
-  for (let step = 0; step < 6; step++) {
-    addBeachPart(lifeguardGrp, lgLadderStepGeo, '#c89d6c', [0, 0.34 + step * 0.34, 2.82 - step * 0.23], [0, 0, 0], 0.009, coastalTimberTex);
+
+  // Full-span South (z = -1.50), East (x = -1.50), and West (x = +1.50) top handrails & bottom toe-rails
+  const lgTopRailFullXGeo = makeRoundedBoxGeo(3.12, 0.085, 0.11, 0.022, 2);
+  const lgBotRailFullXGeo = makeRoundedBoxGeo(3.04, 0.065, 0.085, 0.018, 2);
+  const lgTopRailFullZGeo = makeRoundedBoxGeo(0.11, 0.085, 3.12, 0.022, 2);
+  const lgBotRailFullZGeo = makeRoundedBoxGeo(0.085, 0.065, 3.04, 0.018, 2);
+  addBeachPart(lifeguardGrp, lgTopRailFullXGeo, '#f5efe4', [0, 3.20, -1.50], [0, 0, 0], 0, coastalWeatherboardTex);
+  addBeachPart(lifeguardGrp, lgBotRailFullXGeo, COL_DRIFTWOOD, [0, 2.46, -1.50], [0, 0, 0], 0, coastalTimberTex);
+  for (const sideX of [-1.50, 1.50]) {
+    addBeachPart(lifeguardGrp, lgTopRailFullZGeo, '#f5efe4', [sideX, 3.20, 0], [0, 0, 0], 0, coastalWeatherboardTex);
+    addBeachPart(lifeguardGrp, lgBotRailFullZGeo, COL_DRIFTWOOD, [sideX, 2.46, 0], [0, 0, 0], 0, coastalTimberTex);
+  }
+  // North (z = +1.50) left & right guardrail wings flanking the [-0.48, +0.48] stair entry opening
+  const lgTopRailWingXGeo = makeRoundedBoxGeo(1.12, 0.085, 0.11, 0.022, 2);
+  const lgBotRailWingXGeo = makeRoundedBoxGeo(1.06, 0.065, 0.085, 0.018, 2);
+  for (const wingX of [-0.99, 0.99]) {
+    addBeachPart(lifeguardGrp, lgTopRailWingXGeo, '#f5efe4', [wingX, 3.20, 1.50], [0, 0, 0], 0, coastalWeatherboardTex);
+    addBeachPart(lifeguardGrp, lgBotRailWingXGeo, COL_DRIFTWOOD, [wingX, 2.46, 1.50], [0, 0, 0], 0, coastalTimberTex);
+  }
+  // Vertical balusters along all 4 sides of the veranda deck
+  const lgBalusterGeo = makeRoundedBoxGeo(0.055, 0.72, 0.055, 0.014, 2);
+  for (const bPos of [-1.22, -0.94, -0.66, -0.34, 0.34, 0.66, 0.94, 1.22]) {
+    addBeachPart(lifeguardGrp, lgBalusterGeo, '#f5efe4', [bPos, 2.83, -1.50], [0, 0, 0], 0, coastalWeatherboardTex);
+    addBeachPart(lifeguardGrp, lgBalusterGeo, '#f5efe4', [-1.50, 2.83, bPos], [0, 0, 0], 0, coastalWeatherboardTex);
+    addBeachPart(lifeguardGrp, lgBalusterGeo, '#f5efe4', [1.50, 2.83, bPos], [0, 0, 0], 0, coastalWeatherboardTex);
+  }
+  for (const wingBalX of [-1.24, -0.99, -0.74, 0.74, 0.99, 1.24]) {
+    addBeachPart(lifeguardGrp, lgBalusterGeo, '#f5efe4', [wingBalX, 2.83, 1.50], [0, 0, 0], 0, coastalWeatherboardTex);
+  }
+
+  // 6A-4. Enlarged Watchtower Cabin House with Corner Pilasters, Framed Doors, and Panoramic Lookout Windows
+  const cabZ = -0.10;
+  addBeachPart(lifeguardGrp, makeRoundedBoxGeo(2.14, 0.12, 2.14, 0.03, 2), COL_DRIFTWOOD_DARK, [0, 2.40, cabZ], [0, 0, 0], 0, coastalTimberTex);
+  addBeachPart(lifeguardGrp, makeRoundedBoxGeo(2.04, 2.24, 2.04, 0.04, 2), '#f5efe4', [0, 3.48, cabZ], [0, 0, 0], 0, coastalWeatherboardTex);
+  addBeachPart(lifeguardGrp, makeRoundedBoxGeo(2.14, 0.14, 2.14, 0.03, 2), COL_DRIFTWOOD, [0, 4.54, cabZ], [0, 0, 0], 0, coastalTimberTex);
+  const lgCornerPilasterGeo = makeRoundedBoxGeo(0.12, 2.24, 0.12, 0.025, 2);
+  for (const px of [-0.99, 0.99]) {
+    for (const pz of [-0.99, 0.99]) {
+      addBeachPart(lifeguardGrp, lgCornerPilasterGeo, COL_DRIFTWOOD, [px, 3.48, cabZ + pz], [0, 0, 0], 0, coastalTimberTex);
+    }
+  }
+
+  // North Facade (local +Z = cabZ + 1.02 = +0.92, facing entry stairs): Framed Coastal Lifeguard Cabin Entry Door
+  const doorJambZGeo = makeRoundedBoxGeo(0.09, 1.62, 0.09, 0.02, 2);
+  for (const djx of [-0.41, 0.41]) {
+    addBeachPart(lifeguardGrp, doorJambZGeo, COL_DRIFTWOOD_DARK, [djx, 3.19, cabZ + 1.03], [0, 0, 0], 0, coastalTimberTex);
+  }
+  addBeachPart(lifeguardGrp, makeRoundedBoxGeo(0.96, 0.10, 0.11, 0.022, 2), COL_DRIFTWOOD_DARK, [0, 4.02, cabZ + 1.04], [0, 0, 0], 0, coastalTimberTex);
+  addBeachPart(lifeguardGrp, makeRoundedBoxGeo(0.92, 0.07, 0.14, 0.02, 2), COL_DRIFTWOOD_DARK, [0, 2.39, cabZ + 1.05], [0, 0, 0], 0, coastalTimberTex);
+  addBeachPart(lifeguardGrp, makeRoundedBoxGeo(0.74, 1.56, 0.06, 0.018, 2), '#5aa7c7', [0, 3.19, cabZ + 1.02], [0, 0, 0], 0.008);
+  addBeachPart(lifeguardGrp, makeRoundedBoxGeo(0.56, 0.54, 0.065, 0.016, 2), '#f5efe4', [0, 2.76, cabZ + 1.025], [0, 0, 0], 0, coastalWeatherboardTex);
+  addBeachPart(lifeguardGrp, makeRoundedBoxGeo(0.52, 0.56, 0.065, 0.016, 2), '#38485c', [0, 3.54, cabZ + 1.025], [0, 0, 0], 0.007);
+  addBeachPart(lifeguardGrp, makeRoundedBoxGeo(0.54, 0.045, 0.07, 0.01, 2), '#f5efe4', [0, 3.54, cabZ + 1.03], [0, 0, 0], 0, coastalWeatherboardTex);
+  addBeachPart(lifeguardGrp, makeRoundedBoxGeo(0.045, 0.56, 0.07, 0.01, 2), '#f5efe4', [0, 3.54, cabZ + 1.03], [0, 0, 0], 0, coastalWeatherboardTex);
+  addBeachPart(lifeguardGrp, makeRoundedBoxGeo(0.05, 0.16, 0.06, 0.014, 2), '#d4af37', [0.28, 3.14, cabZ + 1.055], [0, 0, 0], 0.005);
+
+  // West Facade (local +X = +1.02, facing boardwalk & camera): Framed Coastal Veranda Door + Side Lookout Window
+  for (const djz of [-0.66, 0.08]) {
+    addBeachPart(lifeguardGrp, doorJambZGeo, COL_DRIFTWOOD_DARK, [1.03, 3.19, cabZ + djz], [0, 0, 0], 0, coastalTimberTex);
+  }
+  addBeachPart(lifeguardGrp, makeRoundedBoxGeo(0.11, 0.10, 0.88, 0.022, 2), COL_DRIFTWOOD_DARK, [1.04, 4.02, cabZ - 0.29], [0, 0, 0], 0, coastalTimberTex);
+  addBeachPart(lifeguardGrp, makeRoundedBoxGeo(0.14, 0.07, 0.84, 0.02, 2), COL_DRIFTWOOD_DARK, [1.05, 2.39, cabZ - 0.29], [0, 0, 0], 0, coastalTimberTex);
+  addBeachPart(lifeguardGrp, makeRoundedBoxGeo(0.06, 1.56, 0.68, 0.018, 2), '#5aa7c7', [1.02, 3.19, cabZ - 0.29], [0, 0, 0], 0.008);
+  addBeachPart(lifeguardGrp, makeRoundedBoxGeo(0.065, 0.54, 0.50, 0.016, 2), '#f5efe4', [1.025, 2.76, cabZ - 0.29], [0, 0, 0], 0, coastalWeatherboardTex);
+  addBeachPart(lifeguardGrp, makeRoundedBoxGeo(0.065, 0.56, 0.48, 0.016, 2), '#38485c', [1.025, 3.54, cabZ - 0.29], [0, 0, 0], 0.007);
+  addBeachPart(lifeguardGrp, makeRoundedBoxGeo(0.07, 0.045, 0.50, 0.01, 2), '#f5efe4', [1.03, 3.54, cabZ - 0.29], [0, 0, 0], 0, coastalWeatherboardTex);
+  addBeachPart(lifeguardGrp, makeRoundedBoxGeo(0.07, 0.56, 0.045, 0.01, 2), '#f5efe4', [1.03, 3.54, cabZ - 0.29], [0, 0, 0], 0, coastalWeatherboardTex);
+  addBeachPart(lifeguardGrp, makeRoundedBoxGeo(0.06, 0.16, 0.05, 0.014, 2), '#d4af37', [1.055, 3.14, cabZ - 0.04], [0, 0, 0], 0.005);
+
+  // West Side Lookout Window (local +X = +1.02, z = cabZ + 0.52)
+  addBeachPart(lifeguardGrp, makeRoundedBoxGeo(0.07, 0.74, 0.62, 0.02, 2), COL_DRIFTWOOD_DARK, [1.02, 3.62, cabZ + 0.52], [0, 0, 0], 0, coastalTimberTex);
+  addBeachPart(lifeguardGrp, makeRoundedBoxGeo(0.08, 0.62, 0.50, 0.016, 2), '#38485c', [1.025, 3.62, cabZ + 0.52], [0, 0, 0], 0.007);
+  addBeachPart(lifeguardGrp, makeRoundedBoxGeo(0.12, 0.065, 0.68, 0.018, 2), COL_DRIFTWOOD, [1.04, 3.24, cabZ + 0.52], [0, 0, 0], 0, coastalTimberTex);
+
+  // East Ocean-Facing (local -X = -1.02) & South Bay-Facing (local -Z = cabZ - 1.02) Panoramic Lookout Windows + Visors
+  addBeachPart(lifeguardGrp, makeRoundedBoxGeo(0.07, 0.82, 1.48, 0.02, 2), COL_DRIFTWOOD_DARK, [-1.02, 3.66, cabZ], [0, 0, 0], 0, coastalTimberTex);
+  addBeachPart(lifeguardGrp, makeRoundedBoxGeo(0.08, 0.70, 1.34, 0.018, 2), '#38485c', [-1.025, 3.66, cabZ], [0, 0, 0], 0.008);
+  addBeachPart(lifeguardGrp, makeRoundedBoxGeo(0.12, 0.07, 1.56, 0.018, 2), COL_DRIFTWOOD, [-1.04, 3.24, cabZ], [0, 0, 0], 0, coastalTimberTex);
+  for (const mulZ of [-0.42, 0.0, 0.42]) {
+    addBeachPart(lifeguardGrp, makeRoundedBoxGeo(0.09, 0.70, 0.045, 0.01, 2), '#f5efe4', [-1.03, 3.66, cabZ + mulZ], [0, 0, 0], 0, coastalWeatherboardTex);
+  }
+  addBeachPart(lifeguardGrp, makeRoundedBoxGeo(0.28, 0.055, 1.56, 0.016, 2), '#5aa7c7', [-1.14, 4.12, cabZ], [0, 0, 0.28], 0.008);
+
+  addBeachPart(lifeguardGrp, makeRoundedBoxGeo(1.48, 0.82, 0.07, 0.02, 2), COL_DRIFTWOOD_DARK, [0, 3.66, cabZ - 1.02], [0, 0, 0], 0, coastalTimberTex);
+  addBeachPart(lifeguardGrp, makeRoundedBoxGeo(1.34, 0.70, 0.08, 0.018, 2), '#38485c', [0, 3.66, cabZ - 1.025], [0, 0, 0], 0.008);
+  addBeachPart(lifeguardGrp, makeRoundedBoxGeo(1.56, 0.07, 0.12, 0.018, 2), COL_DRIFTWOOD, [0, 3.24, cabZ - 1.04], [0, 0, 0], 0, coastalTimberTex);
+  for (const mulX of [-0.42, 0.0, 0.42]) {
+    addBeachPart(lifeguardGrp, makeRoundedBoxGeo(0.045, 0.70, 0.09, 0.01, 2), '#f5efe4', [mulX, 3.66, cabZ - 1.03], [0, 0, 0], 0, coastalWeatherboardTex);
+  }
+  addBeachPart(lifeguardGrp, makeRoundedBoxGeo(1.56, 0.055, 0.28, 0.016, 2), '#5aa7c7', [0, 4.12, cabZ - 1.14], [-0.28, 0, 0], 0.008);
+
+  // 6A-5. Gabled Turquoise Roof with Gable Pediment Infill, Eave Fascia Trim, and Ridge Cap
+  const lgGableLowerGeo = makeRoundedBoxGeo(2.04, 0.22, 1.38, 0.03, 2);
+  const lgGableUpperGeo = makeRoundedBoxGeo(2.04, 0.20, 0.72, 0.025, 2);
+  addBeachPart(lifeguardGrp, lgGableLowerGeo, '#f5efe4', [0, 4.68, cabZ], [0, 0, 0], 0, coastalWeatherboardTex);
+  addBeachPart(lifeguardGrp, lgGableUpperGeo, '#f5efe4', [0, 4.86, cabZ], [0, 0, 0], 0, coastalWeatherboardTex);
+
+  const lgRoofPanelGeo = makeRoundedBoxGeo(2.68, 0.12, 1.62, 0.03, 2);
+  const lgRoofFasciaGeo = makeRoundedBoxGeo(2.70, 0.08, 0.08, 0.02, 2);
+  for (const rSide of [-1, 1] as const) {
+    addBeachPart(lifeguardGrp, lgRoofPanelGeo, '#5aa7c7', [0, 4.76, cabZ + rSide * 0.64], [rSide * 0.42, 0, 0], 0.012);
+    addBeachPart(lifeguardGrp, lgRoofFasciaGeo, '#f5efe4', [0, 4.46, cabZ + rSide * 1.36], [0, 0, 0], 0, coastalWeatherboardTex);
+  }
+  addBeachPart(lifeguardGrp, makeRoundedBoxGeo(2.74, 0.13, 0.22, 0.04, 2), '#3d7e9e', [0, 5.08, cabZ], [0, 0, 0], 0.011);
+
+  // 6A-6. Front Entry Staircase with Side Stringers, Bottom Newel Posts, Aligned Handrails, Fitting Balusters, and 7 Horizontal Steps
+  const stairTopZ = 1.50;
+  const stairBotZ = 3.12;
+  const stairTopHandY = 3.20;
+  const stairBotHandY = 0.98;
+  const stairDz = stairBotZ - stairTopZ; // 1.62
+  const stairDy = stairTopHandY - stairBotHandY; // 2.22
+  const stairHypot = Math.hypot(stairDz, stairDy); // ~2.748
+  const stairPitchX = -Math.atan2(stairDz, stairDy); // exact +Y -> (-Z, +Y) upward pitch
+  const stairMidZ = (stairTopZ + stairBotZ) * 0.5; // 2.31
+  const stairHandMidY = (stairTopHandY + stairBotHandY) * 0.5; // 2.09
+  const stairRailDrop = 0.94; // vertical offset between handrail center & stringer center
+
+  const lgStairStringerGeo = makeRoundedBoxGeo(0.11, stairHypot + 0.16, 0.24, 0.025, 2);
+  const lgStairHandrailGeo = makeRoundedBoxGeo(0.095, stairHypot + 0.06, 0.095, 0.022, 2);
+  const lgStairBottomPostGeo = makeRoundedBoxGeo(0.13, 1.08, 0.13, 0.025, 2);
+  const lgStairBalusterGeo = makeRoundedBoxGeo(0.055, stairRailDrop - 0.02, 0.055, 0.014, 2);
+  const lgLadderStepGeo = makeRoundedBoxGeo(0.86, 0.075, 0.24, 0.022, 2);
+  for (const railX of [-0.48, 0.48]) {
+    addBeachPart(
+      lifeguardGrp,
+      lgStairStringerGeo,
+      COL_DRIFTWOOD_DARK,
+      [railX, stairHandMidY - stairRailDrop, stairMidZ],
+      [stairPitchX, 0, 0],
+      0,
+      coastalTimberTex,
+    );
+    addBeachPart(
+      lifeguardGrp,
+      lgStairHandrailGeo,
+      '#f5efe4',
+      [railX, stairHandMidY, stairMidZ],
+      [stairPitchX, 0, 0],
+      0,
+      coastalWeatherboardTex,
+    );
+    addBeachPart(lifeguardGrp, lgStairBottomPostGeo, COL_DRIFTWOOD, [railX, 0.48, stairBotZ], [0, 0, 0], 0, coastalTimberTex);
+    addBeachPart(lifeguardGrp, lgNewelCapGeo, COL_DRIFTWOOD_DARK, [railX, 1.04, stairBotZ], [0, 0, 0], 0, coastalTimberTex);
+    for (const sFrac of [0.18, 0.38, 0.58, 0.78]) {
+      const bz = stairTopZ + sFrac * stairDz;
+      const by = stairHandMidY - stairRailDrop * 0.5 + (0.5 - sFrac) * stairDy;
+      addBeachPart(lifeguardGrp, lgStairBalusterGeo, '#f5efe4', [railX, by, bz], [0, 0, 0], 0, coastalWeatherboardTex);
+    }
+  }
+  for (let step = 0; step < 7; step++) {
+    addBeachPart(
+      lifeguardGrp,
+      lgLadderStepGeo,
+      '#c89d6c',
+      [0, 0.28 + step * 0.30, 2.96 - step * 0.22],
+      [0, 0, 0],
+      0,
+      coastalTimberTex,
+    );
   }
   const torpedoBuoyGeo = makeTorpedoRescueBuoyGeo();
   torpedoBuoyGeo.userData.preserveCustomUv = true;
-  addBeachPart(lifeguardGrp, torpedoBuoyGeo, '#ef4444', [1.44, 2.75, 0.45], [0.35, 0, 0], 0.009);
+  addBeachPart(lifeguardGrp, torpedoBuoyGeo, '#ef4444', [1.56, 2.82, 0.65], [0.35, 0, 0], 0.009);
 
   // 6B. Resort Slatted Teak Sun Loungers (`beach_lounger_1..7`) — preserves bed top y_local = 0.39 (world 0.741m)
-  const loungerRailGeo = makeRoundedBoxGeo(0.09, 0.10, 1.48, 0.025, 2);
+  //     Zero wheels; front/rear legs connected cleanly into side rails, lower stretchers & angled backrest struts.
+  const loungerRailGeo = makeRoundedBoxGeo(0.09, 0.10, 1.54, 0.025, 2);
   const loungerBedSlatGeo = makeRoundedBoxGeo(0.115, 0.08, 1.44, 0.022, 2);
   const loungerCrossBeamGeo = makeRoundedBoxGeo(0.84, 0.07, 0.09, 0.02, 2);
   const loungerBackRailGeo = makeRoundedBoxGeo(0.08, 0.08, 0.86, 0.022, 2);
   const loungerBackSlatGeo = makeRoundedBoxGeo(0.115, 0.06, 0.82, 0.018, 2);
   const loungerBackCapGeo = makeRoundedBoxGeo(0.86, 0.08, 0.09, 0.028, 2);
-  const loungerLegGeo = makeRoundedBoxGeo(0.09, 0.32, 0.09, 0.022, 2);
-  const loungerWheelRimGeo = makeBullnoseDiscGeo(0.13, 0.055, 20, 0.015);
-  const loungerWheelHubGeo = makeBullnoseDiscGeo(0.045, 0.068, 14, 0.01);
+  const loungerLegGeo = makeRoundedBoxGeo(0.09, 0.35, 0.09, 0.022, 2);
+  const loungerSideStretcherGeo = makeRoundedBoxGeo(0.065, 0.065, 1.30, 0.018, 2);
+  const loungerCrossStretcherGeo = makeRoundedBoxGeo(0.80, 0.065, 0.065, 0.018, 2);
+  const loungerBackPropGeo = makeRoundedBoxGeo(0.065, 0.54, 0.065, 0.016, 2);
 
   const buildTimberSunLounger = (wx: number, wz: number, rotY: number) => {
     const lGrp = new THREE.Group();
@@ -2324,9 +2503,9 @@ export function buildSouthEastCoastalBeachfront3D<TWind>(
 
     // Side rails & cross-bearers
     for (const rx of [-0.395, 0.395]) {
-      addBeachPart(lGrp, loungerRailGeo, '#b68959', [rx, 0.34, 0.25], [0, 0, 0], 0.011, coastalTimberTex);
+      addBeachPart(lGrp, loungerRailGeo, '#b68959', [rx, 0.34, 0.22], [0, 0, 0], 0.011, coastalTimberTex);
     }
-    for (const cz of [-0.42, 0.24, 0.90]) {
+    for (const cz of [-0.42, 0.24, 0.86]) {
       addBeachPart(lGrp, loungerCrossBeamGeo, COL_DRIFTWOOD_DARK, [0, 0.305, cz], [0, 0, 0], 0.008, coastalTimberTex);
     }
     // 5 rounded-edge longitudinal bed slats (top surface flush at y_local = 0.39 -> world 0.741m)
@@ -2347,13 +2526,23 @@ export function buildSouthEastCoastalBeachfront3D<TWind>(
       const sx = -0.26 + i * 0.13;
       addBeachPart(backGrp, loungerBackSlatGeo, '#d5af80', [sx, 0.01, 0], [0, 0, 0], 0.008, coastalTimberTex);
     }
-    // 4 chamfered legs + turned wooden rear wheels with bronze axle caps
-    for (const lx of [-0.38, 0.38]) {
-      addBeachPart(lGrp, loungerLegGeo, COL_DRIFTWOOD_DARK, [lx, 0.16, 0.82], [0, 0, 0], 0.008, coastalTimberTex);
-      addBeachPart(lGrp, loungerLegGeo, COL_DRIFTWOOD_DARK, [lx, 0.16, -0.52], [0, 0, 0], 0.008, coastalTimberTex);
-      const wxOff = lx + (lx < 0 ? -0.065 : 0.065);
-      addBeachPart(lGrp, loungerWheelRimGeo, COL_DRIFTWOOD_DARK, [wxOff, 0.14, -0.68], [0, 0, Math.PI / 2], 0.008, coastalTimberTex);
-      addBeachPart(lGrp, loungerWheelHubGeo, '#475569', [wxOff, 0.14, -0.68], [0, 0, Math.PI / 2], 0.006);
+    // 4 chamfered legs mortised directly under the side rails + connecting side/cross stretchers + backrest support struts
+    for (const lx of [-0.395, 0.395]) {
+      addBeachPart(lGrp, loungerLegGeo, COL_DRIFTWOOD_DARK, [lx, 0.175, 0.86], [0, 0, 0], 0.008, coastalTimberTex);
+      addBeachPart(lGrp, loungerLegGeo, COL_DRIFTWOOD_DARK, [lx, 0.175, -0.42], [0, 0, 0], 0.008, coastalTimberTex);
+      addBeachPart(lGrp, loungerSideStretcherGeo, COL_DRIFTWOOD_DARK, [lx, 0.14, 0.22], [0, 0, 0], 0.008, coastalTimberTex);
+      addBeachPart(
+        lGrp,
+        loungerBackPropGeo,
+        COL_DRIFTWOOD_DARK,
+        [lx, 0.485, -0.62],
+        [-Math.atan2(0.40, 0.31), 0, 0],
+        0.008,
+        coastalTimberTex,
+      );
+    }
+    for (const sz of [-0.42, 0.86]) {
+      addBeachPart(lGrp, loungerCrossStretcherGeo, COL_DRIFTWOOD_DARK, [0, 0.14, sz], [0, 0, 0], 0.008, coastalTimberTex);
     }
   };
 
@@ -2422,18 +2611,18 @@ export function buildSouthEastCoastalBeachfront3D<TWind>(
     }
   };
 
-  // Placements matching world colliders and seat interaction spots (+16m seaward on widened sand)
+  // Placements matching world colliders and seat interaction spots (clustered in North beach sunbathing zone)
   buildTimberSunLounger(116.2, 54.0, Math.PI / 2 - 0.12);
   buildTimberSunLounger(116.2, 57.2, Math.PI / 2 - 0.08);
   buildTimberSunLounger(116.2, 60.4, Math.PI / 2 - 0.05);
-  buildTimberSunLounger(117.0, 77.5, Math.PI / 2 + 0.08);
-  buildTimberSunLounger(117.0, 80.8, Math.PI / 2 + 0.12);
-  buildTimberSunLounger(116.2, 91.5, Math.PI / 2 - 0.10);
-  buildTimberSunLounger(116.2, 94.8, Math.PI / 2 - 0.06);
+  buildTimberSunLounger(116.2, 63.8, Math.PI / 2 + 0.06);
+  buildTimberSunLounger(116.2, 67.0, Math.PI / 2 + 0.10);
+  buildTimberSunLounger(116.2, 70.2, Math.PI / 2 - 0.08);
+  buildTimberSunLounger(116.2, 73.4, Math.PI / 2 - 0.04);
 
-  buildAdirondackBeachChair(112.2, 81.8, Math.PI / 2 + 0.15);
-  buildAdirondackBeachChair(112.2, 85.0, Math.PI / 2 + 0.05);
-  buildAdirondackBeachChair(112.2, 88.2, Math.PI / 2 - 0.10);
+  buildAdirondackBeachChair(110.8, 57.0, Math.PI / 2 + 0.15);
+  buildAdirondackBeachChair(110.8, 61.0, Math.PI / 2 + 0.05);
+  buildAdirondackBeachChair(110.8, 65.0, Math.PI / 2 - 0.10);
   buildAdirondackBeachChair(113.5, 49.5, Math.PI / 2 - 0.20);
 
   // =========================================================================
@@ -2519,8 +2708,8 @@ export function buildSouthEastCoastalBeachfront3D<TWind>(
       0.25,
       0.14,
     );
-    const pilingXs = [-3.45, -1.0, 1.5, 4.55] as const;
-    const pilingZs = [-3.75, -1.25, 1.25, 3.75] as const;
+    const pilingXs = [dMinX + 0.25, -4.4, -1.2, 1.9, dMaxX - 0.25] as const;
+    const pilingZs = [dMinZ + 0.25, -1.15, 1.45, dMaxZ - 0.25] as const;
     for (const px of pilingXs) {
       for (const pz of pilingZs) {
         addBeachPart(stiltCabinGrp, stiltPilingGeo, '#dfc0a0', [px, -0.55, pz], [0, 0, 0], 0, coastalTimberDark, {
@@ -2537,7 +2726,7 @@ export function buildSouthEastCoastalBeachfront3D<TWind>(
       addBeachPart(stiltCabinGrp, girderWEGeo, '#dfc0a0', [dMidX, 0.72, pz], [0, 0, 0], 0, coastalTimberDark);
     }
     const girderNSGeo = makeRoundedBoxGeo(0.22, 0.22, dD - 0.16, 0.03, 2);
-    for (const px of [-3.45, 4.55]) {
+    for (const px of [dMinX + 0.25, dMaxX - 0.25]) {
       addBeachPart(stiltCabinGrp, girderNSGeo, '#dfc0a0', [px, 0.72, dMidZ], [0, 0, 0], 0, coastalTimberDark);
     }
 
@@ -2558,12 +2747,13 @@ export function buildSouthEastCoastalBeachfront3D<TWind>(
       );
       braceMesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.normalize());
     };
+    const southOuterPilingX = dMaxX - 0.25;
     for (let i = 0; i + 1 < pilingZs.length; i++) {
-      addDiagonalBrace(4.525, -0.22, pilingZs[i], 4.525, 0.58, pilingZs[i + 1]);
-      addDiagonalBrace(4.575, 0.58, pilingZs[i], 4.575, -0.22, pilingZs[i + 1]);
+      addDiagonalBrace(southOuterPilingX - 0.025, -0.22, pilingZs[i], southOuterPilingX - 0.025, 0.58, pilingZs[i + 1]);
+      addDiagonalBrace(southOuterPilingX + 0.025, 0.58, pilingZs[i], southOuterPilingX + 0.025, -0.22, pilingZs[i + 1]);
     }
     for (let i = 0; i + 1 < pilingXs.length; i++) {
-      for (const sideZ of [-3.75, 3.75] as const) {
+      for (const sideZ of [dMinZ + 0.25, dMaxZ - 0.25] as const) {
         addDiagonalBrace(pilingXs[i], -0.18, sideZ - 0.025, pilingXs[i + 1], 0.58, sideZ - 0.025);
         addDiagonalBrace(pilingXs[i], 0.58, sideZ + 0.025, pilingXs[i + 1], -0.18, sideZ + 0.025);
       }
@@ -2601,11 +2791,11 @@ export function buildSouthEastCoastalBeachfront3D<TWind>(
       coastalTimberDark,
     );
 
-    // 7C. 4-Step Timber Staircase Descending West to Golden Beach Sand (world x = 103.5 .. 104.7)
+    // 7C. 4-Step Timber Staircase Descending North to Golden Beach Sand
     const stairTreadGeo = makeRoundedBoxGeo(0.35, 0.075, stW - 0.08, 0.022, 2);
     for (let s = 0; s < 4; s++) {
       const topY = (s + 1) * (deckY / 4);
-      const sx = -4.75 + s * 0.30;
+      const sx = dMinX - 1.05 + s * 0.30;
       addBeachPart(
         stiltCabinGrp,
         stairTreadGeo,
@@ -2633,10 +2823,10 @@ export function buildSouthEastCoastalBeachfront3D<TWind>(
     const lowerNewelGeo = makeRoundedBoxGeo(0.17, 2.28, 0.17, 0.03, 2);
     const postCapGeo = makeRoundedBoxGeo(0.22, 0.07, 0.22, 0.022, 2);
     for (const szSide of [stMinZ + 0.02, stMaxZ - 0.02]) {
-      addBeachPart(stiltCabinGrp, stringerGeo, '#dfc0a0', [-4.30, deckY * 0.44, szSide], [0, 0, stairSlopeAngle], 0, coastalTimberDark);
-      addBeachPart(stiltCabinGrp, lowerNewelGeo, '#dfc0a0', [-4.90, 0.77, szSide], [0, 0, 0], 0, coastalTimberDark);
-      addBeachPart(stiltCabinGrp, postCapGeo, '#b8926e', [-4.90, 1.93, szSide], [0, 0, 0], 0, coastalTimberDark);
-      addBeachPart(stiltCabinGrp, stairHandrailGeo, '#f5e2cc', [-4.26, deckY * 0.5 + 1.86, szSide], [0, 0, stairSlopeAngle], 0, coastalTimberTex);
+      addBeachPart(stiltCabinGrp, stringerGeo, '#dfc0a0', [dMinX - 0.60, deckY * 0.44, szSide], [0, 0, stairSlopeAngle], 0, coastalTimberDark);
+      addBeachPart(stiltCabinGrp, lowerNewelGeo, '#dfc0a0', [dMinX - 1.20, 0.77, szSide], [0, 0, 0], 0, coastalTimberDark);
+      addBeachPart(stiltCabinGrp, postCapGeo, '#b8926e', [dMinX - 1.20, 1.93, szSide], [0, 0, 0], 0, coastalTimberDark);
+      addBeachPart(stiltCabinGrp, stairHandrailGeo, '#f5e2cc', [dMinX - 0.56, deckY * 0.5 + 1.86, szSide], [0, 0, stairSlopeAngle], 0, coastalTimberTex);
     }
 
     // 7D. Veranda Perimeter Railings (1.85m chest-height guard vs 3.30m avatar; Newel Posts, Top/Bottom Rails & Balusters)
@@ -2704,11 +2894,89 @@ export function buildSouthEastCoastalBeachfront3D<TWind>(
     const railEdgeXMax = dMaxX - 0.12;
     const railEdgeZMin = dMinZ + 0.12;
     const railEdgeZMax = dMaxZ - 0.12;
-    buildCabinRailingRun(railEdgeXMin, railEdgeZMin, railEdgeXMax, railEdgeZMin);
+    const pierLocalMinX = c.pierMinZ - c.centerZ; // -4.8
+    const pierLocalMaxX = c.pierMaxZ - c.centerZ; // -1.0
+    const pierLocalMidX = (pierLocalMinX + pierLocalMaxX) * 0.5;
+    const pierLocalW = pierLocalMaxX - pierLocalMinX; // 3.8m width
+    const pierLocalMinZ = c.centerX - c.pierMaxX; // -14.0 (worldX = 145.6)
+    const pierLocalMaxZ = dMinZ; // -4.0 (worldX = 135.6)
+    const pierLocalMidZ = (pierLocalMinZ + pierLocalMaxZ) * 0.5; // -9.0
+    const pierLocalLenZ = pierLocalMaxZ - pierLocalMinZ; // 10.0m length into sea
+
+    // East seaward railing splits cleanly around the open entrance to the rail-free wooden fishing pier
+    buildCabinRailingRun(railEdgeXMin, railEdgeZMin, pierLocalMinX + 0.04, railEdgeZMin);
+    buildCabinRailingRun(pierLocalMaxX - 0.04, railEdgeZMin, railEdgeXMax, railEdgeZMin);
     buildCabinRailingRun(railEdgeXMax, railEdgeZMin, railEdgeXMax, railEdgeZMax);
     buildCabinRailingRun(railEdgeXMax, railEdgeZMax, railEdgeXMin, railEdgeZMax);
     buildCabinRailingRun(railEdgeXMin, railEdgeZMin, railEdgeXMin, stMinZ + 0.02);
     buildCabinRailingRun(railEdgeXMin, stMaxZ - 0.02, railEdgeXMin, railEdgeZMax);
+
+    // 7D-2. Rail-Free Overwater Wooden Fishing Pier ("Dermaga Kayu Tanpa Pagar Spot Mancing", 10.0m x 3.8m)
+    const pierPilingZs = [-6.35, -8.85, -11.35, -13.75] as const;
+    const pierPilingXs = [pierLocalMinX + 0.24, pierLocalMaxX - 0.24] as const;
+    const pierCrossGirderGeo = makeRoundedBoxGeo(pierLocalW - 0.14, 0.22, 0.22, 0.028, 2);
+    for (const pz of pierPilingZs) {
+      for (const px of pierPilingXs) {
+        addBeachPart(stiltCabinGrp, stiltPilingGeo, '#dfc0a0', [px, -0.55, pz], [0, 0, 0], 0, coastalTimberDark, {
+          bumpScale: 0.034,
+          roughness: 0.9,
+        });
+        addBeachPart(stiltCabinGrp, stiltCollarGeo, '#b8926e', [px, 0.62, pz], [0, 0, 0], 0, coastalTimberDark);
+      }
+      addBeachPart(stiltCabinGrp, pierCrossGirderGeo, '#dfc0a0', [pierLocalMidX, 0.72, pz], [0, 0, 0], 0, coastalTimberDark);
+      addDiagonalBrace(pierPilingXs[0], -0.22, pz, pierPilingXs[1], 0.56, pz);
+      addDiagonalBrace(pierPilingXs[1], -0.22, pz, pierPilingXs[0], 0.56, pz);
+    }
+    const pierLongGirderGeo = makeRoundedBoxGeo(0.20, 0.22, pierLocalLenZ - 0.12, 0.028, 2);
+    for (const px of pierPilingXs) {
+      addBeachPart(stiltCabinGrp, pierLongGirderGeo, '#dfc0a0', [px, 0.72, pierLocalMidZ], [0, 0, 0], 0, coastalTimberDark);
+    }
+    for (let i = 0; i + 1 < pierPilingZs.length; i++) {
+      for (const px of pierPilingXs) {
+        addDiagonalBrace(px, -0.20, pierPilingZs[i], px, 0.56, pierPilingZs[i + 1]);
+      }
+    }
+    // Walkable weathered timber plank pier deck (flush at deckY, zero railings/fences for unobstructed 270-deg fishing)
+    addBeachPart(
+      stiltCabinGrp,
+      makeRoundedBoxGeo(pierLocalW - 0.36, 0.14, pierLocalLenZ - 0.18, 0.02, 2),
+      '#ffffff',
+      [pierLocalMidX, deckY - 0.072, pierLocalMidZ - 0.06],
+      [0, 0, 0],
+      0,
+      boardwalkDeckTex,
+      { bumpScale: 0.032, roughness: 0.86 },
+    );
+    addBeachPart(
+      stiltCabinGrp,
+      makeMitredFrameExtrudeGeo(pierLocalW, pierLocalLenZ + 0.08, 0.20, 0.15, 0.018),
+      '#f5e2cc',
+      [pierLocalMidX, deckY - 0.066, pierLocalMidZ - 0.04],
+      [0, 0, 0],
+      0,
+      coastalTimberTex,
+    );
+    addBeachPart(
+      stiltCabinGrp,
+      makeMitredFrameExtrudeGeo(pierLocalW - 0.10, pierLocalLenZ, 0.08, 0.22, 0.012),
+      '#dfc0a0',
+      [pierLocalMidX, deckY - 0.25, pierLocalMidZ - 0.04],
+      [0, 0, 0],
+      0,
+      coastalTimberDark,
+    );
+    // Low-profile 0.09m timber wheel-guard curb strips along the pier edges (no fence/railing!) + mooring cleats at seaward tip
+    const pierEdgeCurbGeo = makeRoundedBoxGeo(0.12, 0.085, pierLocalLenZ - 0.36, 0.018, 2);
+    for (const px of [pierLocalMinX + 0.11, pierLocalMaxX - 0.11]) {
+      addBeachPart(stiltCabinGrp, pierEdgeCurbGeo, '#dfc0a0', [px, deckY + 0.042, pierLocalMidZ - 0.04], [0, 0, 0], 0, coastalTimberDark);
+      // Low marine mooring cleat near seaward tip of fishing pier
+      addCabinAccentMesh(
+        stiltCabinGrp,
+        makeRoundedBoxGeo(0.10, 0.08, 0.32, 0.012, 1),
+        { color: '#334155', roughness: 0.48, metalness: 0.62 },
+        [px, deckY + 0.11, pierLocalMinZ + 0.55],
+      );
+    }
 
     // 7E. Cabin Body: Solid Core + 14 Layered 3D Horizontal Clapboard Courses + Corner Timber Columns + Gables
     const wallH = 5.18; // Eave top Y = 0.96 + 5.18 = 6.14m (fits 4.05m door + lintel cleanly for 3.30m outdoor Buddy)
@@ -2932,9 +3200,12 @@ export function buildSouthEastCoastalBeachfront3D<TWind>(
       }
     };
 
-    // West Porch Window (south of Blue Door), South Veranda Window, East Ocean Picture Window
-    addCabinWindow(cabMinX - 0.03, deckY + 2.38, 0.88, -Math.PI / 2, 1.05, 1.32, true);
-    addCabinWindow(cabMidX, deckY + 2.42, cabMaxZ + 0.03, 0, 1.68, 1.36, true);
+    // North Porch Window (south of Blue Door), Twin West & East Coastal Windows on widened facades, South Ocean Picture Window
+    addCabinWindow(cabMinX - 0.03, deckY + 2.38, stMidZ + 1.55, -Math.PI / 2, 1.15, 1.32, true);
+    addCabinWindow(cabMidX - 1.35, deckY + 2.42, cabMaxZ + 0.03, 0, 1.52, 1.36, true);
+    addCabinWindow(cabMidX + 1.35, deckY + 2.42, cabMaxZ + 0.03, 0, 1.52, 1.36, true);
+    addCabinWindow(cabMidX - 1.35, deckY + 2.42, cabMinZ - 0.03, Math.PI, 1.52, 1.36, true);
+    addCabinWindow(cabMidX + 1.35, deckY + 2.42, cabMinZ - 0.03, Math.PI, 1.52, 1.36, true);
     addCabinWindow(cabMaxX + 0.03, deckY + 2.42, cabMidZ, Math.PI / 2, 1.82, 1.44, true);
 
     // 7H. Terracotta-Cedar Wood Shingle Roof, Overhang Eaves, Exposed Rafter Tails & Brick Chimney
@@ -3016,7 +3287,8 @@ export function buildSouthEastCoastalBeachfront3D<TWind>(
     );
 
     const roofTopBattenGeo = makeRoundedBoxGeo(0.10, 0.055, roofSlopeW - 0.10, 0.014, 1);
-    for (const bxOff of [-1.85, -0.62, 0.62, 1.85]) {
+    for (const bxFrac of [-0.42, -0.21, 0.0, 0.21, 0.42]) {
+      const bxOff = roofLenX * bxFrac;
       for (const zSide of [-1, 1] as const) {
         addBeachPart(
           stiltCabinGrp,
@@ -3899,27 +4171,28 @@ function populateSurfboardRentalRackGroup(
     { x: 1.40, h: 2.68, w: 0.52, mainCol: '#f8fafc', stripeCol: '#38bdf8', padCol: '#3b82f6', hasWaveArt: true },
   ];
 
-  const leashGeo = new THREE.TorusGeometry(0.14, 0.025, 10, 20);
+  const leashGeo = new THREE.TorusGeometry(0.15, 0.024, 10, 20);
   leashGeo.rotateX(Math.PI / 2);
   const finGeo = makeRoundedBoxGeo(0.03, 0.22, 0.16, 0.01, 1);
 
   for (const sb of surfboardsSpec) {
     const sbGrp = new THREE.Group();
-    sbGrp.position.set(sb.x, 0.28, 0.22);
-    sbGrp.rotation.x = -0.24;
+    sbGrp.position.set(sb.x, 0.295, 0.40);
+    sbGrp.rotation.x = -0.152;
     surfRackGrp.add(sbGrp);
 
+    const boardCenterY = sb.h * 0.465 + 0.02;
     const boardGeo = makeSculptedSurfboardGeo(sb.w, sb.h, 0.056, sb.isSwallowTail);
-    addBeachPart(sbGrp, boardGeo, sb.mainCol, [0, sb.h * 0.52 + 0.10, 0], [0, 0, 0], 0.014);
-    addBeachPart(sbGrp, makeRoundedBoxGeo(sb.w * 0.28, sb.h * 0.78, 0.098, 0.015, 1), sb.stripeCol, [0, sb.h * 0.52 + 0.10, 0.006], [0, 0, 0], 0);
+    addBeachPart(sbGrp, boardGeo, sb.mainCol, [0, boardCenterY, 0], [0, 0, 0], 0.014);
+    addBeachPart(sbGrp, makeRoundedBoxGeo(sb.w * 0.28, sb.h * 0.78, 0.096, 0.015, 1), sb.stripeCol, [0, boardCenterY, 0], [0, 0, 0], 0);
     if (sb.hasWaveArt) {
-      addBeachPart(sbGrp, makeRoundedBoxGeo(sb.w * 0.62, sb.h * 0.34, 0.10, 0.02, 1), '#38bdf8', [0, sb.h * 0.32 + 0.10, 0.008], [0, 0, 0], 0);
+      addBeachPart(sbGrp, makeRoundedBoxGeo(sb.w * 0.62, sb.h * 0.34, 0.098, 0.02, 1), '#38bdf8', [0, boardCenterY - sb.h * 0.20, 0], [0, 0, 0], 0);
     }
-    addBeachPart(sbGrp, makeRoundedBoxGeo(sb.w * 0.50, 0.40, 0.04, 0.012, 1), sb.padCol, [0, 0.42, 0.048], [0, 0, 0], 0.007);
+    addBeachPart(sbGrp, makeRoundedBoxGeo(sb.w * 0.50, 0.40, 0.04, 0.012, 1), sb.padCol, [0, 0.26, 0.048], [0, 0, 0], 0.007);
     for (const fx of [-0.12, 0.12]) {
-      addBeachPart(sbGrp, finGeo, '#e2e8f0', [fx, 0.38, -0.08], [0.35, 0, 0], 0.007);
+      addBeachPart(sbGrp, finGeo, '#e2e8f0', [fx, 0.24, -0.08], [0.35, 0, 0], 0.007);
     }
-    addBeachPart(surfRackGrp, leashGeo, '#1e293b', [sb.x + 0.08, 0.32, 0.36], [0, 0.3, 0], 0.006);
+    addBeachPart(surfRackGrp, leashGeo, '#1e293b', [sb.x, 0.31, 0.40], [0, 0, 0], 0.006);
   }
 
   const signBoardGeo = makeRoundedBoxGeo(0.72, 0.42, 0.06, 0.016, 2);

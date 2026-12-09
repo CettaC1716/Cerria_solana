@@ -1079,7 +1079,7 @@ export const LotRentalModal: React.FC<LotRentalModalProps> = ({
               </div>
               <p className="text-xs text-white/55 leading-relaxed">
                 {placedBuildingOwned
-                  ? 'Linked to your owned Shop Building NFT. Removing or ending the lease returns it to My Things.'
+                  ? 'Linked to your owned Shop Building asset. Removing or ending the lease returns it to your Backpack.'
                   : 'Placed on this commercial plot. Removing it frees the plot for another blueprint.'}
               </p>
               <button

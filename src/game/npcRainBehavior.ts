@@ -141,6 +141,17 @@ export const RAIN_SHELTER_SPOTS: readonly RainShelterSpot[] = [
       { x: 87.5, z: 90.0, yaw: 0 },
     ],
   },
+  {
+    id: 'beach_club_cocktail_bar_cover',
+    label: 'Beach Club Cocktail Bar Canopy',
+    district: 'east_beach',
+    coverCenter: { x: 98.8, z: 38.2 },
+    coverRadiusM: 2.5,
+    bays: [
+      { x: 99.3, z: 38.2, yaw: 0.0 },
+      { x: 98.4, z: 40.0, yaw: 0.0 },
+    ],
+  },
 ] as const;
 
 const BAY_INDEX_BY_NPC: Readonly<Record<string, 0 | 1>> = {
@@ -218,6 +229,13 @@ export function isNpcPostLockedForRain(rawNpcId: string, worldClockHour: number)
   if (canonical === 'kai') {
     const scheduled = resolveNpcScheduledWaypoint('kai', worldClockHour);
     return (scheduled?.slot.shiftKind ?? 'work') === 'work';
+  }
+  if (canonical === 'mira') {
+    const scheduled = resolveNpcScheduledWaypoint('mira', worldClockHour);
+    return (
+      scheduled?.anchor.id === 'beach_club_cocktail_bar' &&
+      (scheduled.slot.shiftKind ?? 'work') === 'work'
+    );
   }
   return false;
 }

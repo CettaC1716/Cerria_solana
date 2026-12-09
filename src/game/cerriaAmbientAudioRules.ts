@@ -9,6 +9,13 @@ import {
   evaluateHillVillaPlateauSdf,
 } from './cerriaCoastalHillsRules';
 import {
+  HIDDEN_FOREST_CAMPFIRE_SPEC,
+  HIDDEN_FOREST_WATERFALL_SPEC,
+  evaluateHiddenForestWaterSdf,
+  isPointOnHiddenForestBridge,
+  isPointOnHiddenForestPier,
+} from './cerriaHiddenForestRules';
+import {
   evaluateBlitzGrassMask,
   evaluateEastCoastalSandyMask,
   evaluateHaltePlatformSdf,
@@ -25,6 +32,7 @@ export type FootstepSurfaceType = 'sand' | 'grass' | 'wood' | 'stone_road' | 'wa
 
 export type AmbientEnvironmentMode =
   | 'outdoor'
+  | 'hidden_forest'
   | 'house_interior'
   | 'cafe_interior'
   | 'casino_interior';
@@ -44,6 +52,15 @@ export interface AmbientSoundscapeMix {
   oceanSurfGain: number;
   oceanFoamCutoffHz: number;
   lakeWaterGain: number;
+  waterfallGain: number;
+  waterfallCutoffHz: number;
+  forestStreamGain: number;
+  forestBreezeGain: number;
+  campfireGain: number;
+  campfireCrackleRatePerMin: number;
+  nightCricketGain: number;
+  owlRatePerMin: number;
+  owlGain: number;
   rainBedGain: number;
   rainLowPassHz: number;
   songbirdRatePerMin: number;
@@ -51,6 +68,7 @@ export interface AmbientSoundscapeMix {
   seagullRatePerMin: number;
   seagullGain: number;
   uiDuckMultiplier: number;
+  bgmDuckMultiplier: number;
   nightFactor01: number;
 }
 
@@ -109,6 +127,22 @@ export function classifyFootstepSurface(
   if (environmentMode === 'house_interior') return 'wood';
   if (environmentMode === 'cafe_interior' || environmentMode === 'casino_interior') {
     return 'stone_road';
+  }
+  if (environmentMode === 'hidden_forest') {
+    if (
+      isPointOnHiddenForestBridge(worldX, worldZ, 0.25) ||
+      isPointOnHiddenForestPier(worldX, worldZ, 0.2)
+    ) {
+      return 'wood';
+    }
+    const { waterSdf } = evaluateHiddenForestWaterSdf(worldX, worldZ);
+    if (waterSdf < -0.15) {
+      return 'water';
+    }
+    if (waterSdf <= 1.65) {
+      return 'sand';
+    }
+    return 'grass';
   }
 
   // 1. Finns-Style Tropical Beach Club (pools, timber DJ stage/bridge, marble/terrazzo decks, sand)
@@ -210,17 +244,101 @@ export function computeAmbientNightFactor(timeOfDayHours: number): number {
 /**
  * Computes spatial ambient mix weights tailored to listener position, weather, time-of-day,
  * and UI focus:
+ * - Hidden Forest Hollow -> spatial waterfall cascade, babbling stream/lake, canopy wind rustle,
+ *   lakeside campfire crackle, lush daytime woodland songbirds, and nighttime cricket chorus + owl hoots
  * - Beach / Harbor / Coastal Hills -> rhythmic ocean surf (`oceanSurfGain`) + sparse seagulls
  * - NW Oasis Lake / Central Park / Hilltop Plateaus -> serene water trickle + stereo songbirds
  * - Indoors / UI Modals / City Overview -> gentle low-pass warmth & UI volume ducking
  */
 export function computeAmbientSoundscapeMix(input: AmbientSoundscapeInput): AmbientSoundscapeMix {
-  const isIndoor = input.environmentMode !== 'outdoor';
+  const isHiddenForest = input.environmentMode === 'hidden_forest';
+  const isIndoor = !isHiddenForest && input.environmentMode !== 'outdoor';
   const rain = clamp01(input.rainIntensity01);
   const nightFactor01 = computeAmbientNightFactor(input.timeOfDayHours);
   const isDuckedView = Boolean(input.isUiModalOpen || input.isCityView || input.isFullMapOverview);
 
   const uiDuckMultiplier = isIndoor ? 0.38 : isDuckedView ? 0.56 : 1.0;
+
+  if (isHiddenForest) {
+    // 1. Spatial Waterfall Cascade & Plunge Pool at North cliff (-11.5, -33.2 .. -37.5)
+    const distToPlungePool = Math.hypot(
+      input.listenerX - HIDDEN_FOREST_WATERFALL_SPEC.plungePoolX,
+      input.listenerZ - HIDDEN_FOREST_WATERFALL_SPEC.plungePoolZ,
+    );
+    const waterfallProximity = 1.0 - smoothstep01(4.5, 58.0, distToPlungePool);
+    const waterfallCloseBoost = 1.0 - smoothstep01(3.0, 22.0, distToPlungePool);
+    const waterfallGain = clamp01(0.14 + waterfallProximity * 0.56 + waterfallCloseBoost * 0.3);
+    const waterfallCutoffHz = isDuckedView
+      ? 1150
+      : Math.round(1250 + waterfallProximity * 850 + waterfallCloseBoost * 650);
+
+    // 2. Winding Forest River, Emerald Lake & East Outflow Rapids Trickle
+    const { waterSdf, riverSdf, outflowRiverSdf } = evaluateHiddenForestWaterSdf(
+      input.listenerX,
+      input.listenerZ,
+    );
+    const distToWater = Math.max(0, waterSdf);
+    const distToMovingStream = Math.max(0, Math.min(riverSdf, outflowRiverSdf));
+    const waterProximity = 1.0 - smoothstep01(1.0, 24.0, distToWater);
+    const streamProximity = 1.0 - smoothstep01(1.0, 18.0, distToMovingStream);
+    const forestStreamGain = clamp01(0.18 + waterProximity * 0.48 + streamProximity * 0.34);
+    const lakeWaterGain = clamp01(forestStreamGain * 0.92);
+
+    // 3. Soft Woodland Canopy Breeze (rustling pine, oak, and birch leaves across the valley)
+    const forestBreezeGain = clamp01(0.38 + rain * 0.22);
+
+    // 4. Spatial Lakeside Campfire Crackling & Warm Ember Bed (-13.5, 24.5)
+    const distToCampfire = Math.hypot(
+      input.listenerX - HIDDEN_FOREST_CAMPFIRE_SPEC.x,
+      input.listenerZ - HIDDEN_FOREST_CAMPFIRE_SPEC.z,
+    );
+    const campfireProximity = 1.0 - smoothstep01(1.8, 22.0, distToCampfire);
+    const campfireWeatherScale = clamp01(1.0 - rain * 0.65);
+    const campfireGain = clamp01(campfireProximity * campfireWeatherScale * 0.92);
+    const campfireCrackleRatePerMin = campfireProximity > 0.05
+      ? (18.0 + campfireProximity * 42.0) * campfireWeatherScale
+      : 0.0;
+
+    // 5. Lush Daytime Woodland Songbirds vs Nocturnal Cricket Chorus & Distant Owl Hoots
+    const activeForest = input.isFullMapOverview ? 0.0 : 1.0;
+    const birdWeatherScale = clamp01(1.0 - rain * 1.35) * (1.0 - nightFactor01 * 0.92);
+    const songbirdRatePerMin = 15.5 * birdWeatherScale * activeForest;
+    const songbirdGain = 0.92 * birdWeatherScale * activeForest;
+
+    const nightWeatherScale = clamp01(1.0 - rain * 0.85);
+    const nightCricketGain = clamp01(nightFactor01 * nightWeatherScale * activeForest * 0.85);
+    const owlRatePerMin =
+      nightFactor01 > 0.25 ? nightFactor01 * nightWeatherScale * activeForest * 4.2 : 0.0;
+    const owlGain =
+      nightFactor01 > 0.25 ? clamp01(nightFactor01 * nightWeatherScale * activeForest * 0.82) : 0.0;
+
+    const rainBedGain = clamp01(rain * 0.76);
+    const rainLowPassHz = isDuckedView ? 1280 : 2250;
+
+    return {
+      oceanSurfGain: 0,
+      oceanFoamCutoffHz: 950,
+      lakeWaterGain,
+      waterfallGain,
+      waterfallCutoffHz,
+      forestStreamGain,
+      forestBreezeGain,
+      campfireGain,
+      campfireCrackleRatePerMin,
+      nightCricketGain,
+      owlRatePerMin,
+      owlGain,
+      rainBedGain,
+      rainLowPassHz,
+      songbirdRatePerMin,
+      songbirdGain,
+      seagullRatePerMin: 0,
+      seagullGain: 0,
+      uiDuckMultiplier,
+      bgmDuckMultiplier: 0.16,
+      nightFactor01,
+    };
+  }
 
   // Distance to East Ocean coastline (waterSdf <= 0 at shoreline, positive heading inland west)
   const { waterSdf } = evaluateSeHarborSdf(input.listenerX, input.listenerZ);
@@ -280,6 +398,15 @@ export function computeAmbientSoundscapeMix(input: AmbientSoundscapeInput): Ambi
     oceanSurfGain,
     oceanFoamCutoffHz,
     lakeWaterGain,
+    waterfallGain: 0,
+    waterfallCutoffHz: 1200,
+    forestStreamGain: 0,
+    forestBreezeGain: 0,
+    campfireGain: 0,
+    campfireCrackleRatePerMin: 0,
+    nightCricketGain: 0,
+    owlRatePerMin: 0,
+    owlGain: 0,
     rainBedGain,
     rainLowPassHz,
     songbirdRatePerMin,
@@ -287,6 +414,7 @@ export function computeAmbientSoundscapeMix(input: AmbientSoundscapeInput): Ambi
     seagullRatePerMin,
     seagullGain,
     uiDuckMultiplier,
+    bgmDuckMultiplier: 1.0,
     nightFactor01,
   };
 }

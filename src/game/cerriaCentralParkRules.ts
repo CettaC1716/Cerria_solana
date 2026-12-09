@@ -281,19 +281,22 @@ export const CENTRAL_PARK_BOTANICAL_BEDS: readonly CentralParkBotanicalClusterSp
     beds.push({ id: `park_flora_${species}_${idx++}`, species, x, z, yaw, scale, colorVariant });
   };
 
-  // Water Lily Pond & Timber Pergola Scenic Rear & Side Borders (anchored to relocated pond behind North Halte)
+  // Water Lily Pond & Timber Pergola Ground Floral Ring encircling the full 360° well perimeter directly on the grass
   const pp = CENTRAL_PARK_MASTERPLAN.pergolaPond;
-  for (const [dx, dz, sp, cv] of [
-    [-4.6, -0.8, 'hydrangea', 0],
-    [-4.4, -2.6, 'english_lavender', 1],
-    [-2.2, -3.7, 'english_rose', 0],
-    [2.2, -3.7, 'english_rose', 2],
-    [3.4, -2.5, 'english_lavender', 0],
-    [3.0, 2.9, 'hydrangea', 2],
-  ] as const) {
-    const px = Number((pp.centerX + dx).toFixed(2));
-    const pz = Number((pp.centerZ + dz).toFixed(2));
-    push(sp, px, pz, px * 0.5, 0.98, cv);
+  const wellSpeciesCycle: readonly CentralParkBotanicalClusterSpec['species'][] = [
+    'hydrangea',
+    'english_lavender',
+    'english_rose',
+  ];
+  const wellFlowerCount = 28;
+  for (let i = 0; i < wellFlowerCount; i++) {
+    const ang = (i / wellFlowerCount) * Math.PI * 2;
+    const r = 3.84 + (i % 2) * 0.08;
+    const px = Number((pp.centerX + Math.cos(ang) * r).toFixed(2));
+    const pz = Number((pp.centerZ + Math.sin(ang) * r).toFixed(2));
+    const sp = wellSpeciesCycle[i % wellSpeciesCycle.length];
+    const cv = ((i + Math.floor(i / 3)) % 3) as 0 | 1 | 2;
+    push(sp, px, pz, ang + Math.PI * 0.5, 0.96 + (i % 3) * 0.04, cv);
   }
 
   // Boutique Tower (now Vintage Cafe) & Cafe Pavilion Side Borders.
@@ -355,9 +358,9 @@ export const CENTRAL_PARK_PROP_RELOCATION_MANIFEST: readonly CentralParkPropRelo
   { id: 598, kind: 'river_rock', fromX: 48.0, fromZ: -8.5, toX: -37.2, toZ: -11.8, toRotY: 0.7, reason: 'Moved boulder to NW Oasis lakeside shore' },
   { id: 599, kind: 'river_rock', fromX: 48.0, fromZ: 8.5, toX: -37.2, toZ: 11.8, toRotY: -0.7, reason: 'Moved boulder to SW Oasis lakeside shore' },
   { id: 521, kind: 'bench', fromX: 2.0, fromZ: -29.5, toX: 4.5, toZ: -29.8, toRotY: -Math.PI / 2, reason: 'Shifted park bench east of relocated Wisteria Pergola Pond behind North Halte' },
-  { id: 558, kind: 'river_rock', fromX: 2.0, fromZ: -32.0, toX: -6.2, toZ: -31.8, toRotY: 0.8, reason: 'Shifted park boulder west of relocated Wisteria Pergola Pond behind North Halte' },
-  { id: 356, kind: 'flower_cluster', fromX: -4.5, fromZ: -29.5, toX: -5.8, toZ: -29.5, toRotY: 1.35, reason: 'Shifted park flowers cleanly beside relocated Wisteria Pergola Pond apron' },
-  { id: 358, kind: 'flower_cluster', fromX: 5.0, fromZ: -30.5, toX: 9.2, toZ: -30.5, toRotY: 0.85, reason: 'Cleared flower cluster out from underneath relocated bench #521 onto open east lawn' },
+  { id: 558, kind: 'river_rock', fromX: 2.0, fromZ: -32.0, toX: -7.4, toZ: -28.0, toRotY: 0.55, reason: 'Placed Zen accent boulder cleanly clear of Wisteria Pergola Pond floral beds' },
+  { id: 356, kind: 'flower_cluster', fromX: -4.5, fromZ: -29.5, toX: -6.6, toZ: -26.8, toRotY: 0.90, reason: 'Paired flower vignette neatly beside Zen boulder #558 clear of pond planter rings' },
+  { id: 358, kind: 'flower_cluster', fromX: 5.0, fromZ: -30.5, toX: 7.6, toZ: -28.2, toRotY: 0.85, reason: 'Placed flower cluster aesthetically on east lawn clear of bench #521' },
 ];
 
 /**
@@ -430,10 +433,9 @@ export const CENTRAL_PARK_SEAT_SPOTS: readonly CentralParkSeatSpotSpec[] = (() =
       x: Number((bench.x + fwdX * frontShift).toFixed(2)),
       z: Number((bench.z + fwdZ * frontShift).toFixed(2)),
       yaw: Number(yaw.toFixed(4)),
-      // Seat tops above the plaza floor: wave 0.78 + 0.02 base = 0.80 (required
-      // lift ~0.00 against the 0.63 pelvis calibration + 0.178 chair ease);
-      // classic teak ~0.83 (required ~0.02-0.04).
-      seatLiftY: bench.style === 'solid_wave' ? 0.0 : 0.04,
+      // Exact seat tops above the plaza floor against canonical seated contact Y (0.78m):
+      // solid_wave stone top ~0.795m -> +0.015; classic_teak slats top ~0.846m -> +0.066.
+      seatLiftY: bench.style === 'solid_wave' ? 0.015 : 0.066,
       indicatorHeightY: 1.32,
       standUpX: Number((bench.x + fwdX * 1.35).toFixed(2)),
       standUpZ: Number((bench.z + fwdZ * 1.35).toFixed(2)),

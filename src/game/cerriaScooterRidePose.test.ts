@@ -2,10 +2,14 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
+  SCOOTER_SPEED_CONFIG,
+  advancePushKickCyclePhase,
   computeKickScooterRidePose,
   computePushKickScooterAccelRate,
+  computeScooterRideMaxSpeedMps,
   computeScooterRiderRigPose,
   kickScooterStrideLengthM,
+  resolvePushKickScooterCruiseState,
 } from './cerriaScooterRidePose';
 import {
   SCOOTER_HANDLEBAR_SPECS,
@@ -72,7 +76,7 @@ test('dips the body mid-push and folds the leg during recovery', () => {
 test('lengthens the stride with speed within bounds', () => {
   closeTo(kickScooterStrideLengthM(0), 2.4, 1e-9);
   closeTo(kickScooterStrideLengthM(4), 3.22, 1e-9);
-  closeTo(kickScooterStrideLengthM(20), 4.6, 1e-9);
+  closeTo(kickScooterStrideLengthM(20), 7.6, 1e-9);
 });
 
 test('electric_scooter_bike rig pose matches 2x saddle, floorboard, and steered handlebar grips', () => {
@@ -178,7 +182,7 @@ test('push_kick_scooter rig pose locks left foot on deck and grounds push stroke
   const highSpeedCruise = computeScooterRiderRigPose({
     kind: 'push_kick_scooter',
     distanceM: stride * 0.22,
-    speedMps: 6.5,
+    speedMps: SCOOTER_SPEED_CONFIG.push_kick_scooter.cruiseMaxMps,
     mountBlend: 1,
     isThrottleActive: true,
   });
@@ -186,11 +190,11 @@ test('push_kick_scooter rig pose locks left foot on deck and grounds push stroke
   closeTo(highSpeedCruise.rightFootSoleBodyLocal.y + highSpeedCruise.seatLiftY, 0.228, 1e-3);
   assert.ok(highSpeedCruise.rightFootSoleBodyLocal.z < -0.2);
 
-  // Medium speed (4.5 m/s) keeps actively pushing instead of cutting off prematurely
+  // Medium speed (4.8 m/s, still accelerating toward 7.2 m/s) keeps actively pushing
   const mediumSpeedPush = computeScooterRiderRigPose({
     kind: 'push_kick_scooter',
     distanceM: stride * 0.22,
-    speedMps: 4.5,
+    speedMps: 4.8,
     mountBlend: 1,
     isThrottleActive: true,
   });
@@ -218,43 +222,269 @@ test('electric_scooter_bike uses straight zero-sweep grip axes matching push_kic
   closeTo(bikeStraight.rightGripBarAxisLocal.z, kickStraight.rightGripBarAxisLocal.z, 1e-6);
 });
 
-test('push_kick_scooter speed ramps across multiple kick cycles from rest to high-speed deck tuck', () => {
+test('scooter speed hierarchy clearly outpaces on-foot sprinting off-road and on asphalt roads', () => {
+  const footSprintOffRoad = 4.6 * 1.18; // 5.428 m/s
+  const footSprintRoad = footSprintOffRoad * 1.2; // 6.5136 m/s
+  const pushOffRoad = computeScooterRideMaxSpeedMps({
+    kind: 'push_kick_scooter',
+    isBoosting: false,
+    onRoadOrZebra: false,
+  });
+  const pushRoad = computeScooterRideMaxSpeedMps({
+    kind: 'push_kick_scooter',
+    isBoosting: false,
+    onRoadOrZebra: true,
+  });
+  const pushBoostRoad = computeScooterRideMaxSpeedMps({
+    kind: 'push_kick_scooter',
+    isBoosting: true,
+    onRoadOrZebra: true,
+  });
+  const bikeOffRoad = computeScooterRideMaxSpeedMps({
+    kind: 'electric_scooter_bike',
+    isBoosting: false,
+    onRoadOrZebra: false,
+  });
+  const bikeBoostRoad = computeScooterRideMaxSpeedMps({
+    kind: 'electric_scooter_bike',
+    isBoosting: true,
+    onRoadOrZebra: true,
+  });
+
+  assert.ok(pushOffRoad > footSprintOffRoad * 1.25, `push cruise (${pushOffRoad}) must beat off-road sprint (${footSprintOffRoad})`);
+  assert.ok(pushRoad > footSprintRoad * 1.18, `push road cruise (${pushRoad}) must beat road sprint (${footSprintRoad})`);
+  assert.ok(pushBoostRoad > pushRoad, 'boost push speed exceeds normal road cruise');
+  assert.ok(bikeOffRoad > pushOffRoad * 1.25, 'electric scooter exceeds push kick scooter');
+  assert.ok(bikeBoostRoad > pushBoostRoad, 'electric scooter boost exceeds push scooter boost');
+});
+
+test('push_kick_scooter speed ramps via kick impulses, tucks at constant cruise, and re-pushes on speed step-up', () => {
   let speed = 0;
   let distance = 0;
   let isCruisingCoast = false;
+  let pushActivity = 0;
   let prevCycle = -1;
   let kickStrokes = 0;
   let elapsedSec = 0;
   const dt = 1 / 60;
-  const maxSpeed = 6.5;
+  const cruiseMax = computeScooterRideMaxSpeedMps({
+    kind: 'push_kick_scooter',
+    isBoosting: false,
+    onRoadOrZebra: false,
+  });
 
-  while (elapsedSec < 5.0 && !isCruisingCoast) {
+  // Verify ground-contact surge delivers stronger accel than leg-recovery swing
+  const contactStride = kickScooterStrideLengthM(4.0);
+  const contactAccel = computePushKickScooterAccelRate({
+    speedMps: 4.0,
+    rideTargetMps: cruiseMax,
+    rideMaxSpeedMps: cruiseMax,
+    pushDistanceM: contactStride * 0.22,
+    isCruisingCoast: false,
+    isBoosting: false,
+    hasDirectionalInput: true,
+  });
+  const recoveryAccel = computePushKickScooterAccelRate({
+    speedMps: 4.0,
+    rideTargetMps: cruiseMax,
+    rideMaxSpeedMps: cruiseMax,
+    pushDistanceM: contactStride * 0.72,
+    isCruisingCoast: false,
+    isBoosting: false,
+    hasDirectionalInput: true,
+  });
+  assert.ok(contactAccel > recoveryAccel * 2.5, 'kick contact must surge much harder than leg recovery');
+
+  // Phase 1: Accelerate from 0 -> constant cruise speed (10.2 m/s)
+  while (elapsedSec < 6.0 && !isCruisingCoast) {
+    const cruiseState = resolvePushKickScooterCruiseState({
+      speedMps: speed,
+      rideTargetMps: cruiseMax,
+      pushDistanceM: distance,
+      pushActivity,
+      wasCruisingCoast: isCruisingCoast,
+      isThrottleActive: true,
+      isBraking: false,
+    });
+    isCruisingCoast = cruiseState.isCruisingCoast;
+    const actStep = cruiseState.targetPushActivity > pushActivity ? dt / 0.14 : dt / 0.26;
+    pushActivity =
+      cruiseState.targetPushActivity > pushActivity
+        ? Math.min(1, pushActivity + actStep)
+        : Math.max(0, pushActivity - actStep);
+
     const accel = computePushKickScooterAccelRate({
       speedMps: speed,
-      rideTargetMps: maxSpeed,
-      rideMaxSpeedMps: maxSpeed,
+      rideTargetMps: cruiseMax,
+      rideMaxSpeedMps: cruiseMax,
       pushDistanceM: distance,
       isCruisingCoast,
       isBoosting: false,
       hasDirectionalInput: true,
     });
-    speed = Math.min(maxSpeed, speed + accel * dt);
+    speed = Math.min(cruiseMax, speed + accel * dt);
     distance += speed * dt;
     elapsedSec += dt;
 
     const stride = kickScooterStrideLengthM(Math.max(1.0, speed));
     const cycleIdx = Math.floor(distance / stride);
     const phase = (((distance % stride) + stride) % stride) / stride;
-    if (cycleIdx !== prevCycle && phase >= 0.04 && phase <= 0.38 && speed > 0.35) {
+    if (!isCruisingCoast && cycleIdx !== prevCycle && phase >= 0.04 && phase <= 0.38 && speed > 0.35) {
       prevCycle = cycleIdx;
       kickStrokes++;
     }
-    if (!isCruisingCoast && speed >= 5.3 && phase >= 0.42) {
-      isCruisingCoast = true;
-    }
   }
 
-  assert.equal(isCruisingCoast, true, 'rider eventually reaches cruising speed and tucks onto deck');
-  assert.ok(elapsedSec >= 2.2 && elapsedSec <= 4.2, `expected multi-second ramp, got ${elapsedSec.toFixed(2)}s`);
-  assert.ok(kickStrokes >= 2, `expected multiple visible kick strokes during acceleration, got ${kickStrokes}`);
+  assert.equal(isCruisingCoast, true, 'rider reaches constant cruise speed and tucks both feet onto deck');
+  assert.ok(elapsedSec >= 2.0 && elapsedSec <= 4.5, `expected multi-second kick ramp, got ${elapsedSec.toFixed(2)}s`);
+  assert.ok(kickStrokes >= 3, `expected 3+ visible kick strokes during ramp, got ${kickStrokes}`);
+
+  // Settle at constant cruise speed with foot tucked (pushActivity -> 0)
+  for (let i = 0; i < 45; i++) {
+    speed = Math.min(cruiseMax, speed + 2.4 * dt);
+    pushActivity = Math.max(0, pushActivity - dt / 0.26);
+    distance += speed * dt;
+  }
+  assert.equal(pushActivity, 0, 'foot stays fully tucked on deck during constant cruise');
+
+  // Phase 2: Press Shift boost (10.2 -> 12.8 m/s) -> must immediately re-engage kick push, then tuck again!
+  const boostMax = computeScooterRideMaxSpeedMps({
+    kind: 'push_kick_scooter',
+    isBoosting: true,
+    onRoadOrZebra: false,
+  });
+  const stepUpState = resolvePushKickScooterCruiseState({
+    speedMps: speed,
+    rideTargetMps: boostMax,
+    pushDistanceM: distance,
+    pushActivity,
+    wasCruisingCoast: true,
+    isThrottleActive: true,
+    isBraking: false,
+  });
+  assert.equal(stepUpState.isCruisingCoast, false, 'speed step-up must exit deck tuck to kick-push again');
+  assert.equal(stepUpState.targetPushActivity, 1, 'speed step-up activates push leg');
+  assert.equal(stepUpState.shouldAlignFreshKickPhase, true, 'fresh kick aligns to start of ground contact');
+
+  isCruisingCoast = stepUpState.isCruisingCoast;
+  let boostElapsed = 0;
+  while (boostElapsed < 3.0 && !isCruisingCoast) {
+    const accel = computePushKickScooterAccelRate({
+      speedMps: speed,
+      rideTargetMps: boostMax,
+      rideMaxSpeedMps: boostMax,
+      pushDistanceM: distance,
+      isCruisingCoast,
+      isBoosting: true,
+      hasDirectionalInput: true,
+    });
+    speed = Math.min(boostMax, speed + accel * dt);
+    distance += speed * dt;
+    boostElapsed += dt;
+    pushActivity = Math.min(1, pushActivity + dt / 0.14);
+    const nextState = resolvePushKickScooterCruiseState({
+      speedMps: speed,
+      rideTargetMps: boostMax,
+      pushDistanceM: distance,
+      pushActivity,
+      wasCruisingCoast: isCruisingCoast,
+      isThrottleActive: true,
+      isBraking: false,
+    });
+    isCruisingCoast = nextState.isCruisingCoast;
+  }
+  assert.equal(isCruisingCoast, true, 'rider tucks both feet back onto deck once boost speed stabilizes');
+  assert.ok(speed >= boostMax * 0.94, `expected stabilized boost speed, got ${speed.toFixed(2)}`);
+});
+
+test('push_kick_scooter advances monotonically front-to-back without reversal/jitter and widens stride with speed', () => {
+  // Even after riding 120m+, accelerating from 1 -> 7.2 m/s must NEVER reverse push phase
+  let phase = 42.0;
+  let speed = 1.0;
+  const dt = 1 / 60;
+  for (let i = 0; i < 180; i++) {
+    const prevPhase = phase;
+    speed = Math.min(7.2, speed + 3.5 * dt);
+    phase = advancePushKickCyclePhase({
+      currentPhase: phase,
+      speedMps: speed,
+      dtSec: dt,
+      isActivelyPushing: true,
+    });
+    assert.ok(phase > prevPhase, `phase must advance strictly forward (${prevPhase} -> ${phase})`);
+  }
+
+  // Ground contact (0 -> 0.44) must sweep strictly from FRONT (+Z) to BACK (-Z) on asphalt y=0
+  const slowStart = computeScooterRiderRigPose({
+    kind: 'push_kick_scooter',
+    distanceM: 0,
+    pushPhase: 0.02,
+    speedMps: 1.5,
+    mountBlend: 1,
+    isThrottleActive: true,
+    pushActivity: 1,
+  });
+  const slowEnd = computeScooterRiderRigPose({
+    kind: 'push_kick_scooter',
+    distanceM: 0,
+    pushPhase: 0.42,
+    speedMps: 1.5,
+    mountBlend: 1,
+    isThrottleActive: true,
+    pushActivity: 1,
+  });
+  assert.ok(slowStart.rightFootSoleBodyLocal.z > 0.25, 'push starts planted clearly in FRONT (+Z)');
+  assert.ok(slowEnd.rightFootSoleBodyLocal.z < -0.5, 'push sweeps cleanly to BACK (-Z)');
+  closeTo(slowStart.rightFootSoleBodyLocal.y + slowStart.seatLiftY, 0, 1e-3);
+  closeTo(slowEnd.rightFootSoleBodyLocal.y + slowEnd.seatLiftY, 0, 1e-3);
+
+  // Higher speed produces a significantly wider push sweep than slow speed
+  const fastStart = computeScooterRiderRigPose({
+    kind: 'push_kick_scooter',
+    distanceM: 0,
+    pushPhase: 0.02,
+    speedMps: 8.0,
+    mountBlend: 1,
+    isThrottleActive: true,
+    pushActivity: 1,
+  });
+  const fastEnd = computeScooterRiderRigPose({
+    kind: 'push_kick_scooter',
+    distanceM: 0,
+    pushPhase: 0.42,
+    speedMps: 8.0,
+    mountBlend: 1,
+    isThrottleActive: true,
+    pushActivity: 1,
+  });
+  const slowSpan = slowStart.rightFootSoleBodyLocal.z - slowEnd.rightFootSoleBodyLocal.z;
+  const fastSpan = fastStart.rightFootSoleBodyLocal.z - fastEnd.rightFootSoleBodyLocal.z;
+  assert.ok(fastSpan > slowSpan * 1.25, `expected wider sweep at fast speed (${fastSpan.toFixed(2)} vs ${slowSpan.toFixed(2)})`);
+
+  // Zero step discontinuity (no vertical or torso jolt) across phase=0.0 and phase=0.44
+  for (const boundary of [0.0, 0.44]) {
+    const before = computeScooterRiderRigPose({
+      kind: 'push_kick_scooter',
+      distanceM: 0,
+      pushPhase: (boundary - 0.001 + 1) % 1,
+      speedMps: 5.0,
+      mountBlend: 1,
+      isThrottleActive: true,
+      pushActivity: 1,
+    });
+    const after = computeScooterRiderRigPose({
+      kind: 'push_kick_scooter',
+      distanceM: 0,
+      pushPhase: boundary + 0.001,
+      speedMps: 5.0,
+      mountBlend: 1,
+      isThrottleActive: true,
+      pushActivity: 1,
+    });
+    assert.ok(Math.abs(after.dipY - before.dipY) < 0.005, `smooth dipY across boundary ${boundary}`);
+    assert.ok(
+      Math.abs(after.torsoPitchRad - before.torsoPitchRad) < 0.005,
+      `smooth torsoPitchRad across boundary ${boundary}`,
+    );
+  }
 });

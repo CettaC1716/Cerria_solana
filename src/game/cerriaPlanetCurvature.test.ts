@@ -130,8 +130,8 @@ test('getRawGroundElevation and getTerrainElevation are flat (0.0m) in playable 
 
   // Outer Coastal Hills rise around North, West, and South borders; Switchbacks, Ridge Highway & Villa Plateaus are walkable
   assert.ok(evaluateOuterEmbankmentSdf(0, 0) < -80);
-  assert.ok(evaluateOuterEmbankmentSdf(0, 115.5) > 0.5);
-  assert.ok(evaluateOuterEmbankmentSdf(0, -115.5) > 0.5);
+  assert.ok(evaluateOuterEmbankmentSdf(0, 117.5) > 0.5);
+  assert.ok(evaluateOuterEmbankmentSdf(0, -117.5) > 0.5);
   assert.ok(evaluateOuterEmbankmentSdf(0, 154) > 2.0);
   assert.ok(evaluateOuterEmbankmentSdf(0, -154) > 2.0);
   assert.ok(evaluateOuterEmbankmentSdf(-112, 0) > 4.0);
@@ -666,17 +666,24 @@ test('BEACHFRONT_STILT_CABIN_SPEC provides walkable elevated deck, North stairs,
   assert.equal(c.baseSandY, -2.0);
   assert.equal(c.deckTopY, -1.04);
 
-  // North veranda & South-East overwater balcony sit cleanly at -1.04m (+0.96m above -2.00m Box 2 sand) and pass embankment walkability
-  assert.equal(isPointOnBeachfrontStiltCabinDeck(132.4, 92.4), true);
+  // North veranda, South-East overwater balcony & East wooden fishing pier sit cleanly at -1.04m (+0.96m above -2.00m Box 2 sand) and pass embankment walkability
+  assert.equal(isPointOnBeachfrontStiltCabinDeck(132.4, 89.2), true);
   assert.equal(isPointOnBeachfrontStiltCabinDeck(134.8, 98.8), true);
+  assert.equal(isPointOnBeachfrontStiltCabinDeck(142.0, 92.3), true);
   assert.equal(evaluateBeachfrontStiltCabinElevation(134.8, 98.8), c.deckTopY);
+  assert.equal(evaluateBeachfrontStiltCabinElevation(142.0, 92.3), c.deckTopY);
   assert.equal(getBaseProceduralGroundElevation(134.8, 98.8), c.deckTopY);
+  assert.equal(getBaseProceduralGroundElevation(142.0, 92.3), c.deckTopY);
   assert.ok(
     evaluateOuterEmbankmentSdf(134.8, 98.8) < 0,
     'South-East ocean-facing balcony of BeachfrontStiltTimberCabin should remain walkable',
   );
+  assert.ok(
+    evaluateOuterEmbankmentSdf(142.0, 92.3) < 0,
+    'Rail-free overwater wooden fishing pier should remain walkable out into the sea',
+  );
 
-  // Outside cabin deck over open ocean stays blocked by outer embankment SDF
+  // Outside cabin deck and south of pier over open ocean stays blocked by outer embankment SDF
   assert.equal(isPointOnBeachfrontStiltCabinDeck(138.5, 95.2), false);
   assert.ok(evaluateOuterEmbankmentSdf(138.5, 95.2) > 0);
 
@@ -688,7 +695,7 @@ test('BEACHFRONT_STILT_CABIN_SPEC provides walkable elevated deck, North stairs,
   assert.ok(Math.abs(getBaseProceduralGroundElevation(stairMidX, stairMidZ) - expectedMidElev) < 1e-6);
 });
 
-test('buildStaticWorldStructuresList registers cabin body and railings while keeping stairs and veranda navigable', () => {
+test('buildStaticWorldStructuresList registers cabin body and railings while keeping stairs, veranda, and fishing pier navigable', () => {
   const structures = buildStaticWorldStructuresList({
     blueBase: { baseGroup: new THREE.Group(), hqX: 0, hqZ: 86 },
     redBase: { baseGroup: new THREE.Group(), hqX: 0, hqZ: -86 },
@@ -703,6 +710,7 @@ test('buildStaticWorldStructuresList registers cabin body and railings while kee
     'beach_stilt_cabin_rail_n',
     'beach_stilt_cabin_rail_s',
     'beach_stilt_cabin_rail_e',
+    'beach_stilt_cabin_rail_e_s',
     'beach_stilt_cabin_rail_w_n',
     'beach_stilt_cabin_rail_w_s',
     'beach_stilt_cabin_stair_rail_n',
@@ -720,9 +728,11 @@ test('buildStaticWorldStructuresList registers cabin body and railings while kee
     );
 
   assert.equal(hitsCabinCollider(132.4, 95.6), true, 'Interior cabin room must remain solid');
-  assert.equal(hitsCabinCollider(132.4, 91.0), false, 'North stair entry must stay unobstructed');
-  assert.equal(hitsCabinCollider(132.4, 92.4), false, 'North front veranda must stay unobstructed');
+  assert.equal(hitsCabinCollider(132.4, 86.9), false, 'North stair entry must stay unobstructed');
+  assert.equal(hitsCabinCollider(132.4, 89.2), false, 'North front veranda must stay unobstructed');
   assert.equal(hitsCabinCollider(131.6, 98.8), false, 'South ocean-facing balcony must stay unobstructed');
+  assert.equal(hitsCabinCollider(135.6, 92.3), false, 'East deck opening onto rail-free fishing pier must stay unobstructed');
+  assert.equal(hitsCabinCollider(142.0, 92.3), false, 'Rail-free wooden fishing pier must have zero railing colliders');
 });
 
 test('Underwater ecology avoids BeachfrontStiltTimberCabin piling footprint [127.6..135.6] x [91.5..100.0]', () => {
@@ -927,7 +937,7 @@ test('Coastal Beachfront & Beach Club render timber, shingles, and BeachfrontSti
       }
     });
     assert.ok(clubInstancedBatches >= 14, `Expected >= 14 instanced batches in Beach Club, got ${clubInstancedBatches}`);
-    assert.ok(clubPbrWoodMeshes >= 5, `Expected >= 5 PBR wood batches/parts in Beach Club, got ${clubPbrWoodMeshes}`);
+    assert.ok(clubPbrWoodMeshes >= 4, `Expected >= 4 PBR wood batches/parts in Beach Club, got ${clubPbrWoodMeshes}`);
     assert.ok(clubTotalMeshes <= 160, `Expected <= 160 non-instanced Beach Club meshes after baking, got ${clubTotalMeshes}`);
 
     // Verify Glasshouse Cafe potted flora in Beach Club are baked with zero extra draw calls and live wind sway

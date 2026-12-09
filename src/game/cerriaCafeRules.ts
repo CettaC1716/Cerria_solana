@@ -292,14 +292,15 @@ export interface CafeInteriorSeatSpot {
 
 // Character facing follows fwd = (cos yaw, -sin yaw) while Bentwood Rattan Chairs open
 // along local +Z, so a chair rotated by chairYaw opens at yaw = chairYaw - Math.PI / 2:
-// east/left-wing chairs (x=4.46, chairYaw=+PI/2 -> table at x=5.28) face +X (yaw=0);
-// west chairs (x=-4.62, chairYaw=-PI/2 -> table at x=-5.45) face -X (yaw=Math.PI).
+// east/left-wing chairs (x=4.36, chairYaw=+PI/2 -> table at x=5.28) face +X (yaw=0);
+// west chairs (x=-4.52, chairYaw=-PI/2 -> table at x=-5.45) face -X (yaw=Math.PI).
+// Seat top is 0.475m -> indoor 0.55x scale calibrated seatLiftY = 0.475/0.55 - 0.78 ≈ 0.085.
 export const CAFE_INTERIOR_SEAT_SPOTS: ReadonlyArray<CafeInteriorSeatSpot> = [
-  { id: 'cafe_east_bistro_1', x: 4.46, z: -0.85, yaw: 0, seatLiftY: 0.19, indicatorHeightY: 0.73 },
-  { id: 'cafe_east_bistro_2', x: 4.46, z: 1.55, yaw: 0, seatLiftY: 0.19, indicatorHeightY: 0.73 },
-  { id: 'cafe_west_bistro_1', x: -4.62, z: -0.65, yaw: Math.PI, seatLiftY: 0.19, indicatorHeightY: 0.73 },
-  { id: 'cafe_west_bistro_2', x: -4.62, z: 1.85, yaw: Math.PI, seatLiftY: 0.19, indicatorHeightY: 0.73 },
-  { id: 'cafe_left_wing_1', x: 4.46, z: 7.45, yaw: 0, seatLiftY: 0.19, indicatorHeightY: 0.73 },
+  { id: 'cafe_east_bistro_1', x: 4.36, z: -0.85, yaw: 0, seatLiftY: 0.085, indicatorHeightY: 0.73 },
+  { id: 'cafe_east_bistro_2', x: 4.36, z: 1.55, yaw: 0, seatLiftY: 0.085, indicatorHeightY: 0.73 },
+  { id: 'cafe_west_bistro_1', x: -4.52, z: -0.65, yaw: Math.PI, seatLiftY: 0.085, indicatorHeightY: 0.73 },
+  { id: 'cafe_west_bistro_2', x: -4.52, z: 1.85, yaw: Math.PI, seatLiftY: 0.085, indicatorHeightY: 0.73 },
+  { id: 'cafe_left_wing_1', x: 4.36, z: 7.45, yaw: 0, seatLiftY: 0.085, indicatorHeightY: 0.73 },
 ];
 
 export const CAFE_CHAIR_STAND_UP_STEP_M = 0.74;
@@ -2249,6 +2250,23 @@ export const CAFE_TARI_COUNTER_SIDE_BACK = {
   z: -3.22,
 } as const;
 
+export function isTariCafeWorkShiftHour(worldClockHour: number): boolean {
+  if (!Number.isFinite(worldClockHour)) return true;
+  const normalized = ((worldClockHour % 24) + 24) % 24;
+  return (normalized >= 6 && normalized < 13) || (normalized >= 16 && normalized < 19);
+}
+
+export function shouldTariBeInsideCafeNow(params: {
+  worldClockHour: number;
+  tariCafeShiftCompleted: boolean;
+  isServingOrder?: boolean;
+}): boolean {
+  if (!params.tariCafeShiftCompleted || params.isServingOrder) {
+    return true;
+  }
+  return isTariCafeWorkShiftHour(params.worldClockHour);
+}
+
 export function shouldOutdoorTariEnterCafe(params: {
   tariInsideCafe: boolean;
   npcX: number;
@@ -2284,10 +2302,12 @@ export function shouldIndoorTariExitCafe(params: {
   isInteractingWithPlayer: boolean;
   isServingOrder: boolean;
   cafeWorkShiftActive: boolean;
+  holdInsideForWorkOrOnboarding?: boolean;
 }): boolean {
   if (
     !params.tariInsideCafe ||
     params.cafeWorkShiftActive ||
+    params.holdInsideForWorkOrOnboarding ||
     params.isInteractingWithPlayer ||
     params.isServingOrder
   ) {
@@ -2586,12 +2606,12 @@ export interface HouseStaticFurniturePlacement {
  *   flanking `nightstand`s, `bench`, `rug`, `plant2`) inside their dedicated rooms.
  */
 export const GLASS_MODERN_STATIC_FURNITURE_PLACEMENTS: ReadonlyArray<HouseStaticFurniturePlacement> = [
-  // Dining Zone (SW open bay, clear of Kit_Cab_West, Sofa Chaise, Pouf, and MainDoor)
-  { type: 'dining', x: -3.15, z: 2.55, y: 0, ry: 0 },
-  { type: 'chair', x: -3.6, z: 1.84, y: 0, ry: 0 },
-  { type: 'chair', x: -2.7, z: 1.84, y: 0, ry: 0 },
-  { type: 'chair', x: -3.6, z: 3.28, y: 0, ry: Math.PI },
-  { type: 'chair', x: -2.7, z: 3.28, y: 0, ry: Math.PI },
+  // Dining Zone (SW open bay, clear of Kit_Cab_West, Sofa Chaise, Pouf, Col_Wall_South_L, and MainDoor; chairs pulled back for knee clearance)
+  { type: 'dining', x: -3.15, z: 2.465, y: 0, ry: 0 },
+  { type: 'chair', x: -3.6, z: 1.64, y: 0, ry: 0 },
+  { type: 'chair', x: -2.7, z: 1.64, y: 0, ry: 0 },
+  { type: 'chair', x: -3.6, z: 3.29, y: 0, ry: Math.PI },
+  { type: 'chair', x: -2.7, z: 3.29, y: 0, ry: Math.PI },
   { type: 'snake', x: -4.88, z: 3.25, y: 0, ry: 0 },
   // Bedroom Zone (NE room `x [0.96..5.14], z [-3.54..0.64]`, uses GLB Wardrobe)
   { type: 'bed', x: 3.35, z: -2.38, y: 0, ry: 0 },
@@ -2602,17 +2622,17 @@ export const GLASS_MODERN_STATIC_FURNITURE_PLACEMENTS: ReadonlyArray<HouseStatic
   { type: 'plant2', x: 4.8, z: 0.3, y: 0, ry: 0 },
   // Study Nook (along Part_Center_N `x = 0.84`, North of Bedroom Door `z = -0.80`)
   { type: 'desk', x: 0.44, z: -1.78, y: 0, ry: -Math.PI / 2 },
-  { type: 'taskchair', x: -0.24, z: -1.78, y: 0, ry: Math.PI / 2 },
+  { type: 'taskchair', x: -0.34, z: -1.78, y: 0, ry: Math.PI / 2 },
   { type: 'bookcase', x: 0.64, z: -3.02, y: 0, ry: -Math.PI / 2 },
   // SE Foyer Reading Corner (clear of MainDoor & Bathroom Door)
   { type: 'armchair', x: 0.2, z: 2.92, y: 0, ry: (-3 * Math.PI) / 4 },
   // Living Room Set (facing TV Unit at `(-4.79, 0.22)` on West Wall)
-  { type: 'sofa', x: -2.22, z: 0.1, y: 0, ry: -Math.PI / 2 },
-  { type: 'coffee', x: -3.32, z: -0.16, y: 0, ry: 0 },
+  { type: 'sofa', x: -2.22, z: 0.04, y: 0, ry: -Math.PI / 2 },
+  { type: 'coffee', x: -3.42, z: -0.16, y: 0, ry: 0 },
   { type: 'rug', x: -3.2, z: 0.28, y: 0, ry: Math.PI / 2 },
   { type: 'lamp', x: -1.45, z: -1.05, y: 0, ry: -Math.PI / 3 },
   { type: 'side', x: -1.98, z: -1.72, y: 0, ry: 0 },
-  { type: 'pouf', x: -4.08, z: -0.88, y: 0, ry: 0 },
+  { type: 'pouf', x: -4.08, z: -0.92, y: 0, ry: 0 },
 ];
 
 export const GLASS_MODERN_BACK_SHELF_PLACEMENT = {
@@ -2646,13 +2666,13 @@ export const SPRING_VILLA_STATIC_FURNITURE_PLACEMENTS: ReadonlyArray<HouseStatic
   { type: 'bookcase', x: 6.2, z: 9.28, y: 0.2, ry: Math.PI },
   { type: 'plant2', x: 11.75, z: 1.35, y: 0.2, ry: 0 },
   { type: 'snake', x: 11.75, z: 8.75, y: 0.2, ry: 0 },
-  // 1F North-West L-Wing Garden Dining & Sunroom (Y = 0.20)
+  // 1F North-West L-Wing Garden Dining & Sunroom (Y = 0.20; chairs pulled back for knee clearance)
   { type: 'rug', x: -8.4, z: -5.2, y: 0.2, ry: 0 },
   { type: 'dining', x: -8.4, z: -5.2, y: 0.2, ry: 0 },
-  { type: 'chair', x: -8.85, z: -6.02, y: 0.2, ry: 0 },
-  { type: 'chair', x: -7.95, z: -6.02, y: 0.2, ry: 0 },
-  { type: 'chair', x: -8.85, z: -4.38, y: 0.2, ry: Math.PI },
-  { type: 'chair', x: -7.95, z: -4.38, y: 0.2, ry: Math.PI },
+  { type: 'chair', x: -8.85, z: -6.08, y: 0.2, ry: 0 },
+  { type: 'chair', x: -7.95, z: -6.08, y: 0.2, ry: 0 },
+  { type: 'chair', x: -8.85, z: -4.32, y: 0.2, ry: Math.PI },
+  { type: 'chair', x: -7.95, z: -4.32, y: 0.2, ry: Math.PI },
   { type: 'bookcase', x: -12.28, z: -5.2, y: 0.2, ry: Math.PI / 2 },
   { type: 'armchair', x: -11.0, z: -8.25, y: 0.2, ry: Math.PI / 4 },
   { type: 'side', x: -10.05, z: -8.75, y: 0.2, ry: 0 },
@@ -2675,7 +2695,7 @@ export const SPRING_VILLA_STATIC_FURNITURE_PLACEMENTS: ReadonlyArray<HouseStatic
   // 2F East Study & Private Lounge (Y = 4.00)
   { type: 'rug', x: 8.2, z: 6.5, y: 4.0, ry: 0 },
   { type: 'desk', x: 8.2, z: 6.8, y: 4.0, ry: 0 },
-  { type: 'taskchair', x: 8.2, z: 7.52, y: 4.0, ry: Math.PI },
+  { type: 'taskchair', x: 8.2, z: 7.58, y: 4.0, ry: Math.PI },
   { type: 'bookcase', x: 12.25, z: 5.2, y: 4.0, ry: -Math.PI / 2 },
   { type: 'armchair', x: 5.35, z: 7.9, y: 4.0, ry: Math.PI / 4 },
   { type: 'side', x: 4.5, z: 8.55, y: 4.0, ry: 0 },
@@ -2715,30 +2735,30 @@ interface HouseSeatLocalSpec {
 
 const HOUSE_SEAT_LOCAL_SPECS: Record<string, ReadonlyArray<HouseSeatLocalSpec>> = {
   sofa: [
-    { suffix: 'left', kind: 'sofa', lx: -0.76, lz: 0.14, seatLiftY: 0.14, indicatorHeightY: 0.92, standUpDist: 0.85 },
-    { suffix: 'mid', kind: 'sofa', lx: 0.01, lz: 0.14, seatLiftY: 0.14, indicatorHeightY: 0.92, standUpDist: 0.85 },
-    { suffix: 'chaise', kind: 'sofa', lx: 0.875, lz: 0.48, seatLiftY: 0.14, indicatorHeightY: 0.92, standUpDist: 0.88 },
+    { suffix: 'left', kind: 'sofa', lx: -0.76, lz: 0.16, seatLiftY: 0.01, indicatorHeightY: 0.92, standUpDist: 0.85 },
+    { suffix: 'mid', kind: 'sofa', lx: 0.01, lz: 0.16, seatLiftY: 0.01, indicatorHeightY: 0.92, standUpDist: 0.85 },
+    { suffix: 'chaise', kind: 'sofa', lx: 0.875, lz: 0.50, seatLiftY: 0.01, indicatorHeightY: 0.92, standUpDist: 0.88 },
   ],
   tactical_sofa_lounge: [
-    { suffix: 'left', kind: 'sofa', lx: -0.76, lz: 0.14, seatLiftY: 0.14, indicatorHeightY: 0.92, standUpDist: 0.85 },
-    { suffix: 'mid', kind: 'sofa', lx: 0.01, lz: 0.14, seatLiftY: 0.14, indicatorHeightY: 0.92, standUpDist: 0.85 },
-    { suffix: 'chaise', kind: 'sofa', lx: 0.875, lz: 0.48, seatLiftY: 0.14, indicatorHeightY: 0.92, standUpDist: 0.88 },
+    { suffix: 'left', kind: 'sofa', lx: -0.76, lz: 0.16, seatLiftY: 0.01, indicatorHeightY: 0.92, standUpDist: 0.85 },
+    { suffix: 'mid', kind: 'sofa', lx: 0.01, lz: 0.16, seatLiftY: 0.01, indicatorHeightY: 0.92, standUpDist: 0.85 },
+    { suffix: 'chaise', kind: 'sofa', lx: 0.875, lz: 0.50, seatLiftY: 0.01, indicatorHeightY: 0.92, standUpDist: 0.88 },
   ],
   armchair: [
-    { suffix: 'seat', kind: 'armchair', lx: 0, lz: 0.08, seatLiftY: 0.14, indicatorHeightY: 0.88, standUpDist: 0.8 },
+    { suffix: 'seat', kind: 'armchair', lx: 0, lz: 0.10, seatLiftY: 0.01, indicatorHeightY: 0.88, standUpDist: 0.8 },
   ],
   chair: [
-    { suffix: 'seat', kind: 'chair', lx: 0, lz: 0.02, seatLiftY: 0.18, indicatorHeightY: 0.92, standUpDist: 0.68 },
+    { suffix: 'seat', kind: 'chair', lx: 0, lz: 0.04, seatLiftY: 0.115, indicatorHeightY: 0.92, standUpDist: 0.68 },
   ],
   bench: [
-    { suffix: 'left', kind: 'bench', lx: -0.38, lz: 0.02, seatLiftY: 0.16, indicatorHeightY: 0.78, standUpDist: 0.68 },
-    { suffix: 'right', kind: 'bench', lx: 0.38, lz: 0.02, seatLiftY: 0.16, indicatorHeightY: 0.78, standUpDist: 0.68 },
+    { suffix: 'left', kind: 'bench', lx: -0.38, lz: 0.02, seatLiftY: 0.055, indicatorHeightY: 0.78, standUpDist: 0.68 },
+    { suffix: 'right', kind: 'bench', lx: 0.38, lz: 0.02, seatLiftY: 0.055, indicatorHeightY: 0.78, standUpDist: 0.68 },
   ],
   taskchair: [
-    { suffix: 'seat', kind: 'taskchair', lx: 0, lz: 0.04, seatLiftY: 0.2, indicatorHeightY: 0.95, standUpDist: 0.72 },
+    { suffix: 'seat', kind: 'taskchair', lx: 0, lz: 0.06, seatLiftY: 0.145, indicatorHeightY: 0.95, standUpDist: 0.72 },
   ],
   arcade_blitz_cab: [
-    { suffix: 'chair', kind: 'taskchair', lx: 0, lz: 0.51, extraRy: Math.PI, seatLiftY: 0.2, indicatorHeightY: 0.95, standUpDist: 0.72 },
+    { suffix: 'chair', kind: 'taskchair', lx: 0, lz: 0.64, extraRy: Math.PI, seatLiftY: 0.145, indicatorHeightY: 0.95, standUpDist: 0.72 },
   ],
 };
 
@@ -2819,6 +2839,120 @@ export function resolveHouseVisitSeatSpots(params: {
       ...buildHouseSeatSpotsForFurnitureItem({
         idPrefix: `placed_${item.instanceId}`,
         catalogId: item.catalogId,
+        x: item.sx ?? item.x,
+        z: item.sz ?? item.z,
+        y: baseFloorY,
+        ry: item.sry ?? item.ry,
+      }),
+    );
+  }
+  return spots;
+}
+
+export interface HouseBedSleepSpot {
+  id: string;
+  x: number;
+  z: number;
+  floorY: number;
+  yaw: number;
+  sleepLiftY: number;
+  indicatorX: number;
+  indicatorZ: number;
+  indicatorHeightY: number;
+  wakeX: number;
+  wakeZ: number;
+}
+
+/**
+ * Generates left & right pillow sleep spots in apartment local coordinates for
+ * any bed placement (Glass Modern 1F, Spring Courtyard Villa 2F, or placed `bed`).
+ * Bed headboard sits along local `-Z` and foot along local `+Z`, so a laying avatar
+ * facing `yaw = ry - Math.PI / 2` rests head toward the pillows and feet toward the footboard.
+ */
+export function buildHouseBedSleepSpotsForBedItem(params: {
+  idPrefix: string;
+  x: number;
+  z: number;
+  y?: number;
+  ry: number;
+}): HouseBedSleepSpot[] {
+  const cos = Math.cos(params.ry);
+  const sin = Math.sin(params.ry);
+  const floorY = params.y ?? 0;
+  const yaw = params.ry - Math.PI / 2;
+  const sides: ReadonlyArray<{ suffix: 'left' | 'right'; lx: number }> = [
+    { suffix: 'left', lx: -0.52 },
+    { suffix: 'right', lx: 0.52 },
+  ];
+  const lz = 0.16;
+  const indicatorLz = 0.14;
+  const wakeLz = 2.18;
+  return sides.map(({ suffix, lx }) => {
+    const wx = params.x + lx * cos + lz * sin;
+    const wz = params.z - lx * sin + lz * cos;
+    const ix = params.x + lx * cos + indicatorLz * sin;
+    const iz = params.z - lx * sin + indicatorLz * cos;
+    const wakeX = params.x + lx * cos + wakeLz * sin;
+    const wakeZ = params.z - lx * sin + wakeLz * cos;
+    return {
+      id: `${params.idPrefix}_${suffix}`,
+      x: Number(wx.toFixed(4)),
+      z: Number(wz.toFixed(4)),
+      floorY,
+      yaw,
+      sleepLiftY: 1.0,
+      indicatorX: Number(ix.toFixed(4)),
+      indicatorZ: Number(iz.toFixed(4)),
+      indicatorHeightY: 1.06,
+      wakeX: Number(wakeX.toFixed(4)),
+      wakeZ: Number(wakeZ.toFixed(4)),
+    };
+  });
+}
+
+export function resolveHouseVisitBedSleepSpots(params: {
+  modelId: HouseVisitModelId;
+  isSampleHouse: boolean;
+  placedItems?: ReadonlyArray<{
+    instanceId: string;
+    catalogId: string;
+    sx?: number;
+    sz?: number;
+    sry?: number;
+    x: number;
+    z: number;
+    ry: number;
+  }>;
+}): HouseBedSleepSpot[] {
+  const spots: HouseBedSleepSpot[] = [];
+  if (params.isSampleHouse) {
+    const statics =
+      params.modelId === 'spring_courtyard_villa'
+        ? SPRING_VILLA_STATIC_FURNITURE_PLACEMENTS
+        : GLASS_MODERN_STATIC_FURNITURE_PLACEMENTS;
+    statics.forEach((item, idx) => {
+      if (item.type !== 'bed') return;
+      const idPrefix =
+        params.modelId === 'glass_modern' && idx === 6
+          ? 'bed'
+          : `static_${params.modelId}_${idx}_bed`;
+      spots.push(
+        ...buildHouseBedSleepSpotsForBedItem({
+          idPrefix,
+          x: item.x,
+          z: item.z,
+          y: item.y,
+          ry: item.ry,
+        }),
+      );
+    });
+  }
+  const baseFloorY = params.modelId === 'spring_courtyard_villa' ? 0.2 : 0;
+  for (const item of params.placedItems ?? []) {
+    if (item.catalogId !== 'bed') continue;
+    spots.push(
+      ...buildHouseBedSleepSpotsForBedItem({
+        idPrefix: `placed_${item.instanceId}_bed`,
         x: item.sx ?? item.x,
         z: item.sz ?? item.z,
         y: baseFloorY,

@@ -1650,6 +1650,10 @@ export function buildDynamicWeatherSystem3D(params: {
         if (hillRoadS.x <= 4.10 && hillRoadS.y > 0.005) {
           return max(0.045, hillRoadS.y + 0.045);
         }
+        vec3 swTrailS = evalSwHillDirtTrail(p);
+        if (swTrailS.x <= 2.35 && swTrailS.y > 0.02) {
+          return max(0.045, swTrailS.y + 0.045);
+        }
         // West Elevated Plaza (+2.50m) & Urban Staircase (-87.55 .. -79.15)
         if (p.x >= -110.85 && p.x <= -78.70 && abs(p.y) <= 38.10) {
           if (p.x >= -87.60 && abs(p.y) <= 10.05) {

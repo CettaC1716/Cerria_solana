@@ -125,7 +125,34 @@ export const KENJI_PERSONA: NpcPersonaPack = registerNpcPersona({
       startHour: 6,
       endHour: 10,
       shiftKind: 'work',
-      activityLabel: 'tending the morning garden beds and quiet paths around Oasis Lake',
+      activityLabel: 'tending the morning garden beds, hydrangeas, and park paths across Oasis Lake and Central Park',
+      patrolStops: [
+        {
+          anchorId: 'oasis_bench_north',
+          durationSec: 20,
+          activityLabel: 'checking West Oasis Lake paths and morning greenery',
+        },
+        {
+          anchorId: 'halte_sakura_garden',
+          durationSec: 18,
+          activityLabel: 'sweeping fallen blossoms at Halte Sakura Garden',
+        },
+        {
+          anchorId: 'central_park_hydrangea_nw',
+          durationSec: 18,
+          activityLabel: 'watering Northwest Central Park hydrangea planters',
+        },
+        {
+          anchorId: 'central_park_north_lantern',
+          durationSec: 16,
+          activityLabel: 'inspecting North Lawn garden lanterns in Central Park',
+        },
+        {
+          anchorId: 'central_park_hydrangea_ne',
+          durationSec: 18,
+          activityLabel: 'tending Northeast Central Park hydrangea beds',
+        },
+      ],
     },
     {
       window: 'morning',
@@ -142,18 +169,35 @@ export const KENJI_PERSONA: NpcPersonaPack = registerNpcPersona({
       waypointId: 'south_shops_center_walk',
       anchorId: 'south_shops_center_walk',
       startHour: 13,
-      endHour: 16,
+      endHour: 15.5,
       shiftKind: 'off_duty',
       activityLabel: 'browsing storefronts along the South Shopping Boulevard',
     },
     {
       window: 'afternoon',
-      waypointId: 'south_shops_se_walk',
-      anchorId: 'south_shops_se_walk',
-      startHour: 16,
+      waypointId: 'central_park_east_lantern',
+      anchorId: 'central_park_east_lantern',
+      startHour: 15.5,
       endHour: 18,
-      shiftKind: 'off_duty',
-      activityLabel: 'strolling along the east end of the South Shopping District',
+      shiftKind: 'work',
+      activityLabel: 'completing afternoon garden care and lantern rounds across Central Park and Oasis Lake',
+      patrolStops: [
+        {
+          anchorId: 'central_park_east_lantern',
+          durationSec: 18,
+          activityLabel: 'checking East Oasis promenade garden lanterns',
+        },
+        {
+          anchorId: 'central_park_hydrangea_nw',
+          durationSec: 18,
+          activityLabel: 'checking afternoon soil moisture at Central Park',
+        },
+        {
+          anchorId: 'oasis_bench_south',
+          durationSec: 20,
+          activityLabel: 'resting briefly along South Oasis Lake paths',
+        },
+      ],
     },
     {
       window: 'evening',
@@ -170,8 +214,8 @@ export const KENJI_PERSONA: NpcPersonaPack = registerNpcPersona({
       anchorId: 'oasis_bench_south',
       startHour: 21,
       endHour: 6,
-      shiftKind: 'work',
-      activityLabel: 'enjoying the quiet night reflection by Oasis Lake',
+      shiftKind: 'off_duty',
+      activityLabel: 'enjoying the quiet night lantern reflections by Oasis Lake',
     },
   ],
   giftPreferences: {

@@ -10,12 +10,28 @@ import {
   COASTAL_HILL_ROAD_HALF_WIDTH,
   COASTAL_HILL_WALKABLE_HALF_WIDTH,
   HILL_VILLA_PLATEAUS,
+  NW_HILL_DIRT_TRAIL_POINTS,
+  SW_HILL_DIRT_TRAIL_LEFT_BRANCH_POINTS,
+  SW_HILL_DIRT_TRAIL_RIGHT_BRANCH_POINTS,
+  SW_HILL_DIRT_TRAIL_SEGMENTS,
+  SW_HILL_DIRT_TRAIL_STEM_POINTS,
+  SW_HILL_DIRT_TRAIL_VISUAL_HALF_WIDTH,
+  SW_HILL_DIRT_TRAIL_WALKABLE_HALF_WIDTH,
   buildCoastalHillGlslSnippet,
   evaluateCoastalHillRoadSample,
   evaluateHillVillaDrivewayApronSdf,
   evaluateHillVillaPlateauSdf,
+  evaluateSwHillDirtTrailApronSdf,
+  evaluateSwHillDirtTrailSample,
   isPointInCoastalHillDrivewayGap,
 } from './cerriaCoastalHillsRules';
+import {
+  evaluateBlitzGrassMask,
+  evaluateOuterEmbankmentSdf,
+  evaluateRoadNetworkSdf,
+  getBaseProceduralGroundElevation,
+  getTerrainElevation,
+} from './cerriaPlanetCurvature';
 
 test('Coastal switchbacks maintain gentle <= 9.8% grades, N/S mirror symmetry, and seawall clearance', () => {
   const half = COASTAL_HILL_HALF_CONTROL_POINTS;
@@ -139,23 +155,207 @@ test('Hilltop Villa Plateaus (North, South, West) align flush with Ridge Highway
   assert.ok(evaluateHillVillaDrivewayApronSdf(-15.0, 141.0) < -1.5);
   assert.ok(evaluateHillVillaDrivewayApronSdf(-130.1, 0.0) < -1.5);
 
-  // Inner edge driveway openings skip curbs/guardrails while outer cliff edge retains them
-  assert.equal(isPointInCoastalHillDrivewayGap(-15.0, -140.85), true);
-  assert.equal(isPointInCoastalHillDrivewayGap(-15.0, 140.85), true);
+  // Inner edge driveway openings span the full [-54..+24] plateau frontage while outer cliff edge retains curbs/guardrails
+  for (const px of [-52.8, -41.1, -35.1, -15.0, 6.7, 13.9, 20.9]) {
+    assert.equal(isPointInCoastalHillDrivewayGap(px, -140.85), true);
+    assert.equal(isPointInCoastalHillDrivewayGap(px, 140.85), true);
+    assert.equal(isPointInCoastalHillDrivewayGap(px, -148.15), false);
+    assert.equal(isPointInCoastalHillDrivewayGap(px, 148.15), false);
+  }
   assert.equal(isPointInCoastalHillDrivewayGap(-130.15, 0.0), true);
   // Outer cliff sides stay guarded
-  assert.equal(isPointInCoastalHillDrivewayGap(-15.0, -148.15), false);
-  assert.equal(isPointInCoastalHillDrivewayGap(-15.0, 148.15), false);
   assert.equal(isPointInCoastalHillDrivewayGap(-122.85, 0.0), false);
+  assert.equal(isPointInCoastalHillDrivewayGap(27.0, -141.2), false);
 });
 
 test('buildCoastalHillGlslSnippet synchronizes constants and spline array with TypeScript', () => {
   const glsl = buildCoastalHillGlslSnippet();
   assert.ok(glsl.includes(`COASTAL_HILL_PT_COUNT = ${COASTAL_HILL_EVAL_SEGMENTS.length}`));
+  assert.ok(glsl.includes(`SW_DIRT_TRAIL_SEG_COUNT = ${SW_HILL_DIRT_TRAIL_SEGMENTS.length}`));
   assert.ok(glsl.includes('float evaluateHillVillaPlateauSdf(vec2 p)'));
   assert.ok(glsl.includes('float evaluateHillVillaDrivewayApronSdf(vec2 p)'));
+  assert.ok(glsl.includes('float evaluateSwHillDirtTrailApronSdf(vec2 p)'));
+  assert.ok(glsl.includes('vec3 evalSwHillDirtTrail(vec2 p)'));
   assert.ok(glsl.includes('vec3 evalCoastalHillRoad(vec2 p)'));
   assert.ok(glsl.includes(COASTAL_HILL_CUT_INNER_M.toFixed(2)));
   assert.ok(glsl.includes(COASTAL_HILL_CUT_OUTER_M.toFixed(2)));
   assert.ok(COASTAL_HILL_WALKABLE_HALF_WIDTH > COASTAL_HILL_ROAD_HALF_WIDTH);
+  assert.ok(SW_HILL_DIRT_TRAIL_WALKABLE_HALF_WIDTH > SW_HILL_DIRT_TRAIL_VISUAL_HALF_WIDTH);
+});
+
+test('SW compacted dirt footpath is continuous, scooter-drivable, non-asphalt, and preserves 100% intact upper asphalt road', () => {
+  const chains = [
+    { name: 'stem', pts: SW_HILL_DIRT_TRAIL_STEM_POINTS },
+    { name: 'leftBranch', pts: SW_HILL_DIRT_TRAIL_LEFT_BRANCH_POINTS },
+    { name: 'rightBranch', pts: SW_HILL_DIRT_TRAIL_RIGHT_BRANCH_POINTS },
+  ];
+
+  for (const chain of chains) {
+    let prevElev: number | null = null;
+    for (let i = 0; i < chain.pts.length - 1; i++) {
+      const a = chain.pts[i];
+      const b = chain.pts[i + 1];
+      const segLen = Math.hypot(b.x - a.x, b.z - a.z);
+      const grade = Math.abs(b.y - a.y) / Math.max(1e-3, segLen);
+      assert.ok(
+        grade <= 0.38,
+        `${chain.name}[${i}] grade ${(grade * 100).toFixed(1)}% must stay gentle for scooters`,
+      );
+      for (let s = 0; s <= 10; s++) {
+        const t = s / 10;
+        const x = a.x + (b.x - a.x) * t;
+        const z = a.z + (b.z - a.z) * t;
+        const emb = evaluateOuterEmbankmentSdf(x, z);
+        assert.ok(
+          emb < -1.2,
+          `${chain.name} point (${x.toFixed(2)}, ${z.toFixed(2)}) must stay walkable for scooters (emb=${emb.toFixed(2)})`,
+        );
+        const elev = getTerrainElevation(x, z);
+        if (prevElev !== null) {
+          assert.ok(
+            Math.abs(elev - prevElev) < 0.45,
+            `${chain.name} elevation step too steep near (${x.toFixed(2)}, ${z.toFixed(2)}): ${prevElev.toFixed(2)} -> ${elev.toFixed(2)}`,
+          );
+        }
+        prevElev = elev;
+        // Outside the upper asphalt road ribbon, the dirt trail must NOT register as asphalt road and must suppress grass
+        const roadSample = evaluateCoastalHillRoadSample(x, z);
+        if (roadSample.distToCenterM > COASTAL_HILL_ROAD_HALF_WIDTH + 0.5) {
+          assert.ok(
+            evaluateRoadNetworkSdf(x, z) > 0.0,
+            `Dirt footpath at (${x.toFixed(2)}, ${z.toFixed(2)}) must be dirt, NOT asphalt road`,
+          );
+          assert.equal(
+            evaluateBlitzGrassMask(x, z),
+            0.0,
+            `Dirt footpath center at (${x.toFixed(2)}, ${z.toFixed(2)}) must suppress grass`,
+          );
+        }
+      }
+    }
+  }
+
+  // Starts flat on lower SW grass lawn (y=0.0m) and arrives flush at y=8.50m at both upper road entries
+  const start = SW_HILL_DIRT_TRAIL_STEM_POINTS[0];
+  assert.equal(getTerrainElevation(start.x, start.z), 0.0);
+  const leftEnd = SW_HILL_DIRT_TRAIL_LEFT_BRANCH_POINTS[SW_HILL_DIRT_TRAIL_LEFT_BRANCH_POINTS.length - 1];
+  const rightEnd = SW_HILL_DIRT_TRAIL_RIGHT_BRANCH_POINTS[SW_HILL_DIRT_TRAIL_RIGHT_BRANCH_POINTS.length - 1];
+  assert.equal(getTerrainElevation(leftEnd.x, leftEnd.z), COASTAL_HILL_RIDGE_ELEV_Y);
+  assert.equal(getTerrainElevation(rightEnd.x, rightEnd.z), COASTAL_HILL_RIDGE_ELEV_Y);
+  assert.ok(evaluateSwHillDirtTrailApronSdf(leftEnd.x, leftEnd.z) < 0.0);
+  assert.ok(evaluateSwHillDirtTrailApronSdf(rightEnd.x, rightEnd.z) < 0.0);
+
+  // Upper SW Scenic Ridge asphalt road centerline & shoulders must remain 100% undamaged at exact +8.50m
+  for (const w of COASTAL_HILL_FULL_LOOP_SPLINE_POINTS) {
+    if (w.x <= -50 && w.z >= 80) {
+      const groundY = getBaseProceduralGroundElevation(w.x, w.z);
+      assert.ok(
+        Math.abs(groundY - COASTAL_HILL_RIDGE_ELEV_Y) < 1e-4,
+        `Upper SW asphalt road at (${w.x.toFixed(2)}, ${w.z.toFixed(2)}) must stay intact at 8.50m, got ${groundY.toFixed(4)}`,
+      );
+    }
+  }
+
+  // Lower SW asphalt road bend near (-60, 108) must remain completely flat at 0.0m
+  for (const [lx, lz] of [
+    [-60.0, 108.0],
+    [-64.5, 106.5],
+    [-60.0, 100.0],
+  ] as const) {
+    assert.equal(getTerrainElevation(lx, lz), 0.0, `Lower SW road (${lx}, ${lz}) must remain flat 0.0m`);
+  }
+
+  // Inner city-facing curbs/guardrails open cleanly at both dirt trail junctions, while outer cliff guardrails stay intact
+  assert.equal(isPointInCoastalHillDrivewayGap(-61.8, 140.4), true);
+  assert.equal(isPointInCoastalHillDrivewayGap(-61.8, 147.6), false);
+  assert.equal(isPointInCoastalHillDrivewayGap(-120.6, 104.7), true);
+  assert.equal(isPointInCoastalHillDrivewayGap(-127.9, 104.7), false);
+
+  // Early-out outside SW/NW regions returns far distance with zero cutAlpha
+  const far = evaluateSwHillDirtTrailSample(0.0, 0.0);
+  assert.equal(far.cutAlpha, 0.0);
+  assert.ok(far.distToCenterM > 100.0);
+});
+
+test('NW Casino compacted dirt footpath climbs gently without damaging lower or upper asphalt roads', () => {
+  let prevElev: number | null = null;
+  for (let i = 0; i < NW_HILL_DIRT_TRAIL_POINTS.length - 1; i++) {
+    const a = NW_HILL_DIRT_TRAIL_POINTS[i];
+    const b = NW_HILL_DIRT_TRAIL_POINTS[i + 1];
+    const segLen = Math.hypot(b.x - a.x, b.z - a.z);
+    const grade = Math.abs(b.y - a.y) / Math.max(1e-3, segLen);
+    assert.ok(
+      grade <= 0.31,
+      `NW trail segment ${i} grade ${(grade * 100).toFixed(1)}% must remain gentle (<= 31%) for scooters`,
+    );
+    for (let s = 0; s <= 10; s++) {
+      const t = s / 10;
+      const x = a.x + (b.x - a.x) * t;
+      const z = a.z + (b.z - a.z) * t;
+      const emb = evaluateOuterEmbankmentSdf(x, z);
+      assert.ok(
+        emb < -1.2,
+        `NW trail point (${x.toFixed(2)}, ${z.toFixed(2)}) must stay walkable for scooters (emb=${emb.toFixed(2)})`,
+      );
+      const elev = getTerrainElevation(x, z);
+      if (prevElev !== null) {
+        assert.ok(
+          Math.abs(elev - prevElev) < 0.45,
+          `NW trail elevation step too steep near (${x.toFixed(2)}, ${z.toFixed(2)}): ${prevElev.toFixed(2)} -> ${elev.toFixed(2)}`,
+        );
+      }
+      prevElev = elev;
+      const roadSample = evaluateCoastalHillRoadSample(x, z);
+      if (roadSample.distToCenterM > COASTAL_HILL_ROAD_HALF_WIDTH + 0.5) {
+        assert.ok(
+          evaluateRoadNetworkSdf(x, z) > 0.0,
+          `NW dirt footpath at (${x.toFixed(2)}, ${z.toFixed(2)}) must be dirt, NOT asphalt road`,
+        );
+        assert.equal(
+          evaluateBlitzGrassMask(x, z),
+          0.0,
+          `NW dirt footpath center at (${x.toFixed(2)}, ${z.toFixed(2)}) must suppress grass`,
+        );
+      }
+    }
+  }
+
+  // Starts flat on lower NW grass lawn (y=0.0m) and arrives flush at y=8.50m at upper North Ridge road
+  const start = NW_HILL_DIRT_TRAIL_POINTS[0];
+  const end = NW_HILL_DIRT_TRAIL_POINTS[NW_HILL_DIRT_TRAIL_POINTS.length - 1];
+  assert.equal(getTerrainElevation(start.x, start.z), 0.0);
+  assert.equal(getTerrainElevation(end.x, end.z), COASTAL_HILL_RIDGE_ELEV_Y);
+  assert.ok(evaluateSwHillDirtTrailApronSdf(end.x, end.z) < 0.0);
+
+  // Lower NW asphalt road along z = -108 (edge z = -111.9) and bend (-60, -108) must stay 100% flat at 0.0m
+  for (const [lx, lz] of [
+    [-64.5, -108.0],
+    [-60.0, -108.0],
+    [-60.0, -111.9],
+    [-54.0, -111.9],
+    [-48.0, -111.9],
+    [-45.0, -111.9],
+    [-40.0, -108.0],
+  ] as const) {
+    assert.equal(
+      getTerrainElevation(lx, lz),
+      0.0,
+      `Lower NW asphalt road (${lx}, ${lz}) must remain 100% flat 0.0m`,
+    );
+  }
+
+  // Upper North Ridge asphalt road must stay 100% undamaged at exact +8.50m
+  for (const w of COASTAL_HILL_FULL_LOOP_SPLINE_POINTS) {
+    if (w.x <= -25 && w.x >= -85 && w.z <= -135) {
+      const groundY = getBaseProceduralGroundElevation(w.x, w.z);
+      assert.ok(
+        Math.abs(groundY - COASTAL_HILL_RIDGE_ELEV_Y) < 1e-4,
+        `Upper North Ridge asphalt road at (${w.x.toFixed(2)}, ${w.z.toFixed(2)}) must stay intact at 8.50m, got ${groundY.toFixed(4)}`,
+      );
+    }
+  }
+
+  // Inner city-facing curb/guardrail opens cleanly at (-45.0, -140.8), while outer cliff guardrail stays intact
+  assert.equal(isPointInCoastalHillDrivewayGap(-45.0, -140.8), true);
+  assert.equal(isPointInCoastalHillDrivewayGap(-45.0, -148.15), false);
 });

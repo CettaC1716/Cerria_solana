@@ -125,8 +125,8 @@ const NPC_DIRECTORY_META: Readonly<
   mira: {
     name: 'Mira',
     citizenId: 'citizen_mira',
-    role: 'Beach Club Dancer & Visual Creator',
-    districtHint: 'Beach Club & Central Plaza',
+    role: 'Beach Club Bartender & Dancer',
+    districtHint: 'Beach Club Cocktail Bar & Waterfront',
     transitStationId: 'beach_club',
   },
   nadia: {

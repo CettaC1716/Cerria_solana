@@ -12,9 +12,12 @@ import {
   COASTAL_HILL_RIDGE_ELEV_Y,
   COASTAL_HILL_ROAD_HALF_WIDTH,
   COASTAL_HILL_WALKABLE_HALF_WIDTH,
+  SW_HILL_DIRT_TRAIL_VISUAL_HALF_WIDTH,
+  applyCoastalSwitchbackMedianTrim,
   evaluateCoastalHillRoadSample,
   evaluateHillVillaDrivewayApronSdf,
   evaluateHillVillaPlateauSdf,
+  evaluateSwHillDirtTrailSample,
 } from './cerriaCoastalHillsRules';
 
 /**
@@ -59,27 +62,38 @@ export const BEACHFRONT_STILT_CABIN_SPEC = {
   centerZ: 95.2,
   baseSandY: -2.0,
   deckTopY: -1.04,
-  deckMinX: 127.6,
+  deckMinX: 126.8,
   deckMaxX: 135.6,
-  deckMinZ: 91.5,
-  deckMaxZ: 100.0,
+  deckMinZ: 87.5,
+  deckMaxZ: 100.2,
   stairMinX: 131.2,
   stairMaxX: 133.6,
-  stairMinZ: 90.3,
-  stairMaxZ: 91.5,
-  cabinBodyMinX: 130.0,
-  cabinBodyMaxX: 134.8,
-  cabinBodyMinZ: 93.6,
-  cabinBodyMaxZ: 97.7,
+  stairMinZ: 86.3,
+  stairMaxZ: 87.5,
+  cabinBodyMinX: 128.4,
+  cabinBodyMaxX: 133.8,
+  cabinBodyMinZ: 91.2,
+  cabinBodyMaxZ: 97.8,
+  pierMinX: 135.6,
+  pierMaxX: 145.6,
+  pierMinZ: 90.4,
+  pierMaxZ: 94.2,
 } as const;
 
 export function isPointOnBeachfrontStiltCabinDeck(worldX: number, worldZ: number): boolean {
   const c = BEACHFRONT_STILT_CABIN_SPEC;
-  return (
+  const onMainDeck =
     worldX >= c.deckMinX + 0.35 &&
-    worldX <= c.deckMaxX - 0.35 &&
+    worldX <= c.deckMaxX - 0.15 &&
     worldZ >= c.deckMinZ &&
-    worldZ <= c.deckMaxZ - 0.35
+    worldZ <= c.deckMaxZ - 0.35;
+  if (onMainDeck) return true;
+  // Walkable rail-free wooden fishing pier jutting East into the sea
+  return (
+    worldX >= c.deckMaxX - 0.2 &&
+    worldX <= c.pierMaxX - 0.15 &&
+    worldZ >= c.pierMinZ + 0.15 &&
+    worldZ <= c.pierMaxZ - 0.15
   );
 }
 
@@ -90,6 +104,14 @@ export function evaluateBeachfrontStiltCabinElevation(worldX: number, worldZ: nu
     worldX <= c.deckMaxX &&
     worldZ >= c.deckMinZ &&
     worldZ <= c.deckMaxZ
+  ) {
+    return c.deckTopY;
+  }
+  if (
+    worldX >= c.pierMinX &&
+    worldX <= c.pierMaxX &&
+    worldZ >= c.pierMinZ &&
+    worldZ <= c.pierMaxZ
   ) {
     return c.deckTopY;
   }
@@ -338,9 +360,9 @@ export function evaluateEmbankmentTierOffsets(
   // Keep North & South rear collector roads (|z| = 108 ± 3.9, x in [-65.2..+96]) 100% flat and clear of hill toes
   const rearRoadClear =
     smoothstep(-76.0, -65.5, px) *
-    (1.0 - smoothstep(95.0, 100.5, px)) *
-    (1.0 - smoothstep(112.5, 115.5, Math.abs(pz))) *
-    7.2;
+    (1.0 - smoothstep(91.5, 96.5, px)) *
+    (1.0 - smoothstep(113.4, 116.2, Math.abs(pz))) *
+    9.5;
   // Smoothly open the East side at x >= 101.5 where the shifted Coastal Concrete Seawall & Open Ocean sit
   const eastCoastalOpen = smoothstep(96.5, 102.0, px) * 92.0;
   const d0 =
@@ -411,7 +433,11 @@ export function evaluateOuterEmbankmentSdf(worldX: number, worldZ: number): numb
   const hillRoadWalkSdf = hillRoad.distToCenterM - COASTAL_HILL_WALKABLE_HALF_WIDTH;
   const plateauWalkSdf = evaluateHillVillaPlateauSdf(worldX, worldZ);
   const drivewayApronSdf = evaluateHillVillaDrivewayApronSdf(worldX, worldZ);
-  const coastalWalkUnion = Math.min(hillRoadWalkSdf, Math.min(plateauWalkSdf, drivewayApronSdf));
+  const swDirtTrailWalkSdf = evaluateSwHillDirtTrailSample(worldX, worldZ).walkableSdf;
+  const coastalWalkUnion = Math.min(
+    hillRoadWalkSdf,
+    Math.min(plateauWalkSdf, Math.min(drivewayApronSdf, swDirtTrailWalkSdf)),
+  );
   return Math.min(baseWalkSdf, coastalWalkUnion);
 }
 
@@ -1127,6 +1153,12 @@ export function evaluateBlitzGrassMask(worldX: number, worldZ: number): number {
     COASTAL_HILL_ROAD_HALF_WIDTH + 0.85,
     hillRoad.distToCenterM,
   );
+  const swDirtTrail = evaluateSwHillDirtTrailSample(px, pz);
+  const swDirtTrailSafe = smoothstep(
+    SW_HILL_DIRT_TRAIL_VISUAL_HALF_WIDTH - 0.25,
+    SW_HILL_DIRT_TRAIL_VISUAL_HALF_WIDTH + 0.65,
+    swDirtTrail.distToCenterM,
+  );
 
   const halteSdf = evaluateHaltePlatformSdf(px, pz);
   const halteSafe = smoothstep(-0.2, 0.6, halteSdf);
@@ -1138,6 +1170,7 @@ export function evaluateBlitzGrassMask(worldX: number, worldZ: number): number {
       grassMask *
         roadSafe *
         hillRoadSafe *
+        swDirtTrailSafe *
         lakeSafe *
         harborSafe *
         westPlantSafe *
@@ -1453,15 +1486,18 @@ export function getBaseProceduralGroundElevation(worldX: number, worldZ: number)
     const b2 = smoothstep(-0.5, 6.2, t2) * 3.2;
     const b3 = smoothstep(-0.5, 7.6, t3) * 2.2;
     const b4 = smoothstep(-0.5, 9.2, t4) * 1.4;
-    coastalHillBaseElev = b1 + b2 + b3 + b4;
+    coastalHillBaseElev = applyCoastalSwitchbackMedianTrim(worldX, worldZ, b1 + b2 + b3 + b4);
   }
   const plateauSdf = evaluateHillVillaPlateauSdf(worldX, worldZ);
   const plateauMask = 1.0 - smoothstep(-0.05, 5.8, plateauSdf);
   const withPlateauElev =
     coastalHillBaseElev + (COASTAL_HILL_RIDGE_ELEV_Y - coastalHillBaseElev) * plateauMask;
+  const swDirtTrail = evaluateSwHillDirtTrailSample(worldX, worldZ);
+  const withSwDirtTrailElev =
+    withPlateauElev + (swDirtTrail.trailElevY - withPlateauElev) * swDirtTrail.cutAlpha;
   const hillRoad = evaluateCoastalHillRoadSample(worldX, worldZ);
   const coastalTerrainElev =
-    withPlateauElev + (hillRoad.roadElevY - withPlateauElev) * hillRoad.cutAlpha;
+    withSwDirtTrailElev + (hillRoad.roadElevY - withSwDirtTrailElev) * hillRoad.cutAlpha;
   if (coastalTerrainElev <= 0.0001) return baseArenaElev;
   return Math.max(baseArenaElev, coastalTerrainElev);
 }

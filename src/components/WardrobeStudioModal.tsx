@@ -64,10 +64,12 @@ import {
   collectUnownedItemsInDraft,
   createSavedPresetFromDraft,
   createWardrobeHistory,
+  enforcePublicModestyOnDraft,
   getExternalWardrobeCatalogCount,
   getVisibleBuiltInWardrobePresets,
   getWardrobeCatalogItemById,
   getWardrobeCatalogItemPriceCercoin,
+  getWardrobeDraftOuterCoverage,
   isWardrobeItemOwned,
   loadExternalWardrobeCatalogs,
   loadSavedWardrobePresets,
@@ -484,12 +486,18 @@ export const WardrobeStudioModal: React.FC<WardrobeStudioModalProps> = ({
     Record<'male' | 'female', WardrobeHistoryState>
   >(() => ({
     male: createWardrobeHistory(
-      initialDraftByGender?.male ??
-        (characterGender === 'male' ? initialDraft : EMPTY_WARDROBE_DRAFT),
+      enforcePublicModestyOnDraft(
+        initialDraftByGender?.male ??
+          (characterGender === 'male' ? initialDraft : EMPTY_WARDROBE_DRAFT),
+        'male',
+      ),
     ),
     female: createWardrobeHistory(
-      initialDraftByGender?.female ??
-        (characterGender === 'female' ? initialDraft : EMPTY_WARDROBE_DRAFT),
+      enforcePublicModestyOnDraft(
+        initialDraftByGender?.female ??
+          (characterGender === 'female' ? initialDraft : EMPTY_WARDROBE_DRAFT),
+        'female',
+      ),
     ),
   }));
   const characterGenderRef = useRef<'male' | 'female'>(characterGender);
@@ -653,12 +661,18 @@ export const WardrobeStudioModal: React.FC<WardrobeStudioModalProps> = ({
       lastOpenedAccountKeyRef.current = accountKey;
       setHistoryByGender({
         male: createWardrobeHistory(
-          initialDraftByGender?.male ??
-            (characterGender === 'male' ? initialDraft : EMPTY_WARDROBE_DRAFT),
+          enforcePublicModestyOnDraft(
+            initialDraftByGender?.male ??
+              (characterGender === 'male' ? initialDraft : EMPTY_WARDROBE_DRAFT),
+            'male',
+          ),
         ),
         female: createWardrobeHistory(
-          initialDraftByGender?.female ??
-            (characterGender === 'female' ? initialDraft : EMPTY_WARDROBE_DRAFT),
+          enforcePublicModestyOnDraft(
+            initialDraftByGender?.female ??
+              (characterGender === 'female' ? initialDraft : EMPTY_WARDROBE_DRAFT),
+            'female',
+          ),
         ),
       });
       setSavedPresets(loadSavedWardrobePresets(accountKey));
@@ -1356,10 +1370,13 @@ export const WardrobeStudioModal: React.FC<WardrobeStudioModalProps> = ({
       await setBuddyRigModularOutfitUrls(rig, urls);
       if (cancelled) return;
       const latestDraft = draftRef.current;
+      const effectiveFaceDraft = previewBare
+        ? { ...latestDraft, hideOuterForUnderwear: true }
+        : latestDraft;
       applyBuddyRigBodyShape(rig, resolveWardrobeDraftBodyShape(latestDraft));
       applyBuddyRigFaceCustomization(
         rig,
-        resolveWardrobeDraftFaceCustomization(latestDraft, characterGender),
+        resolveWardrobeDraftFaceCustomization(effectiveFaceDraft, characterGender),
         characterGender,
       );
       if (latestDraft.clothingTintHex) {
@@ -1392,10 +1409,15 @@ export const WardrobeStudioModal: React.FC<WardrobeStudioModalProps> = ({
     if (!isOpen) return;
     const rig = rigRef.current;
     if (!rig || !rig.customGlbController) return;
+    const previewBare =
+      activeBottomTab === 'outfit' && activeCategory === 'underwear' && underwearPreviewBare;
+    const effectiveFaceDraft = previewBare
+      ? { ...draft, hideOuterForUnderwear: true }
+      : draft;
     applyBuddyRigBodyShape(rig, resolveWardrobeDraftBodyShape(draft));
     applyBuddyRigFaceCustomization(
       rig,
-      resolveWardrobeDraftFaceCustomization(draft, characterGender),
+      resolveWardrobeDraftFaceCustomization(effectiveFaceDraft, characterGender),
       characterGender,
     );
     if (draft.clothingTintHex) {
@@ -2219,11 +2241,15 @@ export const WardrobeStudioModal: React.FC<WardrobeStudioModalProps> = ({
       </button>
 
       {characterGender === 'female' && (() => {
+        const outerCoverage = getWardrobeDraftOuterCoverage(draft, characterGender);
+        const effectivePreviewBare =
+          activeBottomTab === 'outfit' && activeCategory === 'underwear' && underwearPreviewBare;
+        const canHideBra = !effectivePreviewBare && outerCoverage.hasUpperOuterCoverage;
+        const canHideUnderwear = !effectivePreviewBare && outerCoverage.hasLowerOuterCoverage;
         const isBaseUnderwearHidden =
-          Boolean(draft.hideBaseBra) &&
-          Boolean(draft.hideBaseUnderwear) &&
-          !draft.underwearId &&
-          !draft.corewearId;
+          (canHideBra || canHideUnderwear) &&
+          (!canHideBra || (Boolean(draft.hideBaseBra) && !draft.corewearId)) &&
+          (!canHideUnderwear || (Boolean(draft.hideBaseUnderwear) && !draft.underwearId));
         return (
           <>
             <span className="w-px h-4 bg-white/15 mx-0.5 sm:mx-1 shrink-0" aria-hidden="true" />
@@ -2233,19 +2259,42 @@ export const WardrobeStudioModal: React.FC<WardrobeStudioModalProps> = ({
               aria-pressed={isBaseUnderwearHidden}
               onClick={() => {
                 soundEngine.playUiClick();
+                if (!canHideBra && !canHideUnderwear) {
+                  setHistory((prev) =>
+                    pushWardrobeDraft(prev, {
+                      ...prev.present,
+                      hideBaseBra: false,
+                      hideBaseUnderwear: false,
+                    }),
+                  );
+                  showNotice(
+                    'Equip a top or bottoms first — bra & underwear stay on when no clothes are attached',
+                  );
+                  return;
+                }
                 const nextHide = !isBaseUnderwearHidden;
+                const nextHideBra = nextHide && canHideBra;
+                const nextHideUnderwear = nextHide && canHideUnderwear;
                 setHistory((prev) =>
                   pushWardrobeDraft(prev, {
                     ...prev.present,
-                    underwearId: nextHide ? null : prev.present.underwearId,
-                    corewearId: nextHide ? null : prev.present.corewearId,
-                    hideBaseBra: nextHide,
-                    hideBaseUnderwear: nextHide,
+                    underwearId: nextHideUnderwear ? null : prev.present.underwearId,
+                    corewearId: nextHideBra ? null : prev.present.corewearId,
+                    hideBaseBra: nextHideBra,
+                    hideBaseUnderwear: nextHideUnderwear,
                   }),
                 );
-                showNotice(
-                  nextHide ? 'Bra & underwear hidden' : 'Base underwear restored',
-                );
+                if (nextHide) {
+                  if (canHideBra && canHideUnderwear) {
+                    showNotice('Bra & underwear hidden under attached outfit');
+                  } else if (canHideBra) {
+                    showNotice('Bra hidden under attached top (underwear kept on)');
+                  } else {
+                    showNotice('Underwear hidden under attached bottoms (bra kept on)');
+                  }
+                } else {
+                  showNotice('Base bra & underwear restored');
+                }
               }}
               className={`w-7 h-7 sm:w-8 sm:h-8 rounded-full flex items-center justify-center transition-colors cursor-pointer shrink-0 ${
                 isBaseUnderwearHidden
@@ -2254,8 +2303,8 @@ export const WardrobeStudioModal: React.FC<WardrobeStudioModalProps> = ({
               }`}
               title={
                 isBaseUnderwearHidden
-                  ? 'Bra & Underwear Hidden (Click to Show)'
-                  : 'Hide Bra & Underwear'
+                  ? 'Bra & Underwear Hidden Under Attached Clothes (Click to Restore)'
+                  : 'Hide Bra & Underwear Under Attached Top / Bottoms'
               }
               aria-label={
                 isBaseUnderwearHidden
@@ -3539,38 +3588,72 @@ export const WardrobeStudioModal: React.FC<WardrobeStudioModalProps> = ({
                         {draft.hideOuterForUnderwear ? 'In City: Outer Off' : 'In City: Outer On'}
                       </button>
                     </div>
-                    <button
-                      type="button"
-                      data-wardrobe-base-underwear-toggle="true"
-                      onClick={() => {
-                        soundEngine.playUiClick();
-                        const nextRemove = !Boolean(draft.hideBaseUnderwear);
-                        setHistory((prev) =>
-                          pushWardrobeDraft(prev, {
-                            ...prev.present,
-                            underwearId: nextRemove ? null : prev.present.underwearId,
-                            corewearId: nextRemove ? null : prev.present.corewearId,
-                            hideBaseUnderwear: nextRemove,
-                            hideBaseBra: nextRemove,
-                          }),
-                        );
-                        showNotice(
-                          nextRemove
-                            ? 'Underwear removed (clean base skin)'
-                            : 'Default base underwear restored',
-                        );
-                      }}
-                      className={`w-full h-7 rounded-full text-[10px] font-medium transition-colors cursor-pointer px-2.5 truncate ${
-                        draft.hideBaseUnderwear && !draft.underwearId && !draft.corewearId
-                          ? 'bg-[#8ad8ff] text-slate-950 font-semibold'
-                          : 'bg-white/[0.06] text-white/75 border border-white/10 hover:bg-white/[0.12]'
-                      }`}
-                      title="Remove or restore the default white underwear painted on the base avatar"
-                    >
-                      {draft.hideBaseUnderwear && !draft.underwearId && !draft.corewearId
-                        ? 'Underwear: Removed (Click to Restore)'
-                        : 'Remove Default Underwear'}
-                    </button>
+                    {(() => {
+                      const outerCoverage = getWardrobeDraftOuterCoverage(draft, characterGender);
+                      const effectivePreviewBare =
+                        activeBottomTab === 'outfit' &&
+                        activeCategory === 'underwear' &&
+                        underwearPreviewBare;
+                      const canHideBra =
+                        !effectivePreviewBare && outerCoverage.hasUpperOuterCoverage;
+                      const canHideUnderwear =
+                        !effectivePreviewBare && outerCoverage.hasLowerOuterCoverage;
+                      const isRemoved =
+                        (canHideBra || canHideUnderwear) &&
+                        (!canHideBra || (Boolean(draft.hideBaseBra) && !draft.corewearId)) &&
+                        (!canHideUnderwear ||
+                          (Boolean(draft.hideBaseUnderwear) && !draft.underwearId));
+                      return (
+                        <button
+                          type="button"
+                          data-wardrobe-base-underwear-toggle="true"
+                          onClick={() => {
+                            soundEngine.playUiClick();
+                            if (!canHideBra && !canHideUnderwear) {
+                              setHistory((prev) =>
+                                pushWardrobeDraft(prev, {
+                                  ...prev.present,
+                                  hideBaseUnderwear: false,
+                                  hideBaseBra: false,
+                                }),
+                              );
+                              showNotice(
+                                'Turn outer clothes on or attach a top/bottoms first — default underwear stays on when bare',
+                              );
+                              return;
+                            }
+                            const nextRemove = !isRemoved;
+                            const nextHideBra =
+                              characterGender === 'female' ? nextRemove && canHideBra : false;
+                            const nextHideUnderwear = nextRemove && canHideUnderwear;
+                            setHistory((prev) =>
+                              pushWardrobeDraft(prev, {
+                                ...prev.present,
+                                underwearId: nextHideUnderwear ? null : prev.present.underwearId,
+                                corewearId: nextHideBra ? null : prev.present.corewearId,
+                                hideBaseUnderwear: nextHideUnderwear,
+                                hideBaseBra: nextHideBra,
+                              }),
+                            );
+                            showNotice(
+                              nextRemove
+                                ? 'Default underwear hidden under attached outfit'
+                                : 'Default base underwear restored',
+                            );
+                          }}
+                          className={`w-full h-7 rounded-full text-[10px] font-medium transition-colors cursor-pointer px-2.5 truncate ${
+                            isRemoved
+                              ? 'bg-[#8ad8ff] text-slate-950 font-semibold'
+                              : 'bg-white/[0.06] text-white/75 border border-white/10 hover:bg-white/[0.12]'
+                          }`}
+                          title="Hide or restore the default white bra & underwear beneath attached outer clothes"
+                        >
+                          {isRemoved
+                            ? 'Underwear: Hidden Under Outfit (Click to Restore)'
+                            : 'Hide Default Underwear Under Outfit'}
+                        </button>
+                      );
+                    })()}
                   </div>
                 )}
                 <div className="flex items-center justify-between text-xs">

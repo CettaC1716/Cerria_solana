@@ -110,12 +110,52 @@ export interface WardrobeAnimSetSpec {
   walkClipCandidates?: readonly string[];
   runClipCandidates?: readonly string[];
   sitClipCandidates?: readonly string[];
+  layClipCandidates?: readonly string[];
   /** Optional external PelvisRoot 4-state Animation Set `.glb` URLs loaded lazily on select */
   animGlbUrl?: string | null;
   walkGlbUrl?: string | null;
   runGlbUrl?: string | null;
   sitGlbUrl?: string | null;
+  layGlbUrl?: string | null;
   vibeTag: string;
+}
+
+/**
+ * Resolves the best-matching pre-loaded native laying/sleeping clip priority list
+ * for any Animation Set based on its style vibe, gender, or catalog ID so sleeping
+ * on apartment beds adapts naturally to the user's equipped Animation Set.
+ */
+export function resolveStyleTagLayClipCandidates(
+  styleTag?: string | null,
+  gender?: WardrobeItemGender,
+  itemId?: string | null,
+): readonly string[] {
+  const tag = `${styleTag ?? ''} ${itemId ?? ''}`.toLowerCase();
+  if (tag.includes('runway') || tag.includes('nadia') || tag.includes('glam') || tag.includes('chic') || tag.includes('model')) {
+    return ['nadia_lay.001', 'tari_lay.001', 'sleeping.001'];
+  }
+  if (tag.includes('energetic') || tag.includes('idol') || tag.includes('tari') || tag.includes('cute') || tag.includes('playful') || tag.includes('sassy') || tag.includes('mira')) {
+    return ['tari_lay.001', 'nadia_lay.001', 'sleeping.001'];
+  }
+  if (tag.includes('formal') || tag.includes('raka') || tag.includes('gentleman') || tag.includes('executive') || tag.includes('royal') || tag.includes('cool')) {
+    return ['raka_lay.001', 'kenji_lay.001', 'sleeping.001'];
+  }
+  if (tag.includes('street') || tag.includes('swagger') || tag.includes('bima') || tag.includes('hiphop') || tag.includes('sport') || tag.includes('athletic')) {
+    return ['bima_lay.001', 'kenji_lay.001', 'sleeping.001'];
+  }
+  if (tag.includes('urban') || tag.includes('flow') || tag.includes('kenji') || tag.includes('chill') || tag.includes('relaxed')) {
+    return ['kenji_lay.001', 'bima_lay.001', 'sleeping.001'];
+  }
+  if (tag.includes('calm') || tag.includes('studio') || tag.includes('ramah') || tag.includes('classic') || tag.includes('default')) {
+    return ['sleeping.001', 'nadia_lay.001', 'kenji_lay.001'];
+  }
+  if (gender === 'female') {
+    return ['nadia_lay.001', 'tari_lay.001', 'sleeping.001'];
+  }
+  if (gender === 'male') {
+    return ['kenji_lay.001', 'bima_lay.001', 'sleeping.001'];
+  }
+  return ['sleeping.001', 'kenji_lay.001', 'nadia_lay.001'];
 }
 
 export interface WardrobeDancePoseSpec {
@@ -253,10 +293,12 @@ export const DEFAULT_CLASSIC_CORE_ANIM_SET_ITEM: WardrobeCatalogItem = {
     walkClipCandidates: [`${DEFAULT_WARDROBE_ANIM_SET_ID}_walk`],
     runClipCandidates: [`${DEFAULT_WARDROBE_ANIM_SET_ID}_run`],
     sitClipCandidates: [`${DEFAULT_WARDROBE_ANIM_SET_ID}_sit`],
+    layClipCandidates: ['sleeping.001', 'kenji_lay.001', 'nadia_lay.001'],
     animGlbUrl: '/assets/animations/sets/985C99B7__idle_01.glb',
     walkGlbUrl: '/assets/animations/sets/985C99B7__walk_01.glb',
     runGlbUrl: '/assets/animations/sets/985C99B7__run_01.glb',
     sitGlbUrl: '/assets/animations/sets/985C99B7__sit_01_m.glb',
+    layGlbUrl: null,
     vibeTag: '4-State',
   },
   swatchGradient: ['#38bdf8', '#1e3a8a'],
@@ -1340,6 +1382,8 @@ export const WARDROBE_STUDIO_ITEMS: readonly WardrobeCatalogItem[] = [
     glbPath: null,
     animSet: {
       clipCandidates: ['idle.001', 'bima_idle.001', 'kai_idle.001'],
+      sitClipCandidates: ['sitting.001'],
+      layClipCandidates: ['sleeping.001'],
       vibeTag: 'Casual',
     },
     swatchGradient: ['#94a3b8', '#334155'],
@@ -1360,6 +1404,7 @@ export const WARDROBE_STUDIO_ITEMS: readonly WardrobeCatalogItem[] = [
       walkClipCandidates: ['nadia_walk.001', 'mira_walk.001'],
       runClipCandidates: ['nadia_run.001', 'mira_run.001'],
       sitClipCandidates: ['nadia_sit.001', 'mira_sit.001'],
+      layClipCandidates: ['nadia_lay.001', 'tari_lay.001', 'sleeping.001'],
       vibeTag: 'Runway',
     },
     swatchGradient: ['#38bdf8', '#1d4ed8'],
@@ -1380,6 +1425,7 @@ export const WARDROBE_STUDIO_ITEMS: readonly WardrobeCatalogItem[] = [
       walkClipCandidates: ['mira_walk.001', 'nadia_walk.001'],
       runClipCandidates: ['mira_run.001', 'nadia_run.001'],
       sitClipCandidates: ['mira_sit.001', 'nadia_sit.001'],
+      layClipCandidates: ['sleeping.001', 'nadia_lay.001'],
       vibeTag: 'Calm',
     },
     swatchGradient: ['#34d399', '#065f46'],
@@ -1400,6 +1446,7 @@ export const WARDROBE_STUDIO_ITEMS: readonly WardrobeCatalogItem[] = [
       walkClipCandidates: ['tari_walk.001', 'mira_walk.001'],
       runClipCandidates: ['tari_run.001', 'mira_run.001'],
       sitClipCandidates: ['tari_sit.001', 'mira_sit.001'],
+      layClipCandidates: ['tari_lay.001', 'nadia_lay.001', 'sleeping.001'],
       vibeTag: 'Energetic',
     },
     swatchGradient: ['#f472b6', '#9d174d'],
@@ -1420,6 +1467,7 @@ export const WARDROBE_STUDIO_ITEMS: readonly WardrobeCatalogItem[] = [
       walkClipCandidates: ['mira_walk.001', 'nadia_walk.001'],
       runClipCandidates: ['mira_run.001', 'nadia_run.001'],
       sitClipCandidates: ['mira_sit.001', 'nadia_sit.001'],
+      layClipCandidates: ['nadia_lay.001', 'tari_lay.001', 'sleeping.001'],
       vibeTag: 'Sassy',
     },
     swatchGradient: ['#fb7185', '#881337'],
@@ -1440,6 +1488,7 @@ export const WARDROBE_STUDIO_ITEMS: readonly WardrobeCatalogItem[] = [
       walkClipCandidates: ['raka_walk.001', 'bima_walk.001'],
       runClipCandidates: ['raka_run.001', 'bima_run.001'],
       sitClipCandidates: ['raka_sit.001', 'bima_sit.001'],
+      layClipCandidates: ['raka_lay.001', 'kenji_lay.001', 'sleeping.001'],
       vibeTag: 'Formal',
     },
     swatchGradient: ['#818cf8', '#312e81'],
@@ -1460,6 +1509,7 @@ export const WARDROBE_STUDIO_ITEMS: readonly WardrobeCatalogItem[] = [
       walkClipCandidates: ['bima_walk.001', 'kenji_walk.001'],
       runClipCandidates: ['bima_run.001', 'kenji_run.001'],
       sitClipCandidates: ['bima_sit.001', 'kenji_sit.001'],
+      layClipCandidates: ['bima_lay.001', 'kenji_lay.001', 'sleeping.001'],
       vibeTag: 'Street',
     },
     swatchGradient: ['#fbbf24', '#92400e'],
@@ -1480,6 +1530,7 @@ export const WARDROBE_STUDIO_ITEMS: readonly WardrobeCatalogItem[] = [
       walkClipCandidates: ['kenji_walk.001', 'bima_walk.001'],
       runClipCandidates: ['kenji_run.001', 'bima_run.001'],
       sitClipCandidates: ['kenji_sit.001', 'bima_sit.001'],
+      layClipCandidates: ['kenji_lay.001', 'bima_lay.001', 'sleeping.001'],
       vibeTag: 'Flow',
     },
     swatchGradient: ['#2dd4bf', '#115e59'],
@@ -2105,10 +2156,12 @@ export function loadExternalWardrobeCatalogs(): Promise<number> {
               walkClipCandidates: a.walkGlbPath ? [`${a.id}_walk`] : undefined,
               runClipCandidates: a.runGlbPath ? [`${a.id}_run`] : undefined,
               sitClipCandidates: a.sitGlbPath ? [`${a.id}_sit`] : undefined,
+              layClipCandidates: resolveStyleTagLayClipCandidates(a.styleTag, gender, a.id),
               animGlbUrl: a.idleGlbPath ?? a.glbPath,
               walkGlbUrl: a.walkGlbPath ?? null,
               runGlbUrl: a.runGlbPath ?? null,
               sitGlbUrl: a.sitGlbPath ?? null,
+              layGlbUrl: null,
               vibeTag: '4-State',
             },
             swatchGradient: pal.grad,
@@ -2736,6 +2789,17 @@ export function applyItemSelectionToDraft(
       next.topId = null;
       next.bottomsId = null;
       next.shoesId = null;
+      if ((next.hideBaseBra || next.hideBaseUnderwear) && !next.corewearId && !next.underwearId) {
+        next.hideBaseBra = true;
+        next.hideBaseUnderwear = true;
+      }
+    } else {
+      if (!next.topId && !next.corewearId) {
+        next.hideBaseBra = false;
+      }
+      if (!next.bottomsId && !next.underwearId) {
+        next.hideBaseUnderwear = false;
+      }
     }
     return next;
   }
@@ -2748,32 +2812,54 @@ export function applyItemSelectionToDraft(
   if (item.slot === 'top') {
     next.topId = next.topId === resolvedId ? null : resolvedId;
     next.hideOuterForUnderwear = false;
+    const currentBottomsItem = getWardrobeCatalogItemById(next.bottomsId);
+    const currentBottomsIsOnePiece =
+      Boolean(next.bottomsId && KNOWN_ONE_PIECE_FITTED_BOTTOMS_IDS.has(next.bottomsId)) ||
+      isOnePieceGarmentItem(currentBottomsItem);
     if (next.topId) {
       const selectedIsOnePiece = isOnePieceGarmentItem(item);
-      const currentBottomsItem = getWardrobeCatalogItemById(next.bottomsId);
-      const currentBottomsIsOnePiece =
-        Boolean(next.bottomsId && KNOWN_ONE_PIECE_FITTED_BOTTOMS_IDS.has(next.bottomsId)) ||
-        isOnePieceGarmentItem(currentBottomsItem);
       if (selectedIsOnePiece || currentBottomsIsOnePiece) {
         next.bottomsId = null;
       }
       if (!selectedIsOnePiece && !next.bottomsId && !next.underwearId) {
+        next.hideBaseUnderwear = false;
+      } else if (next.hideBaseUnderwear && !next.corewearId) {
+        next.hideBaseBra = true;
+      } else if (selectedIsOnePiece && next.hideBaseBra && !next.underwearId) {
+        next.hideBaseUnderwear = true;
+      }
+    } else {
+      if (!currentBottomsIsOnePiece && !next.corewearId) {
+        next.hideBaseBra = false;
+      }
+      if (!next.bottomsId && !next.underwearId) {
         next.hideBaseUnderwear = false;
       }
     }
   } else if (item.slot === 'bottoms') {
     next.bottomsId = next.bottomsId === resolvedId ? null : resolvedId;
     next.hideOuterForUnderwear = false;
+    const currentTopItem = getWardrobeCatalogItemById(next.topId);
+    const currentTopIsOnePiece =
+      Boolean(next.topId && KNOWN_ONE_PIECE_FITTED_TOP_IDS.has(next.topId)) ||
+      isOnePieceGarmentItem(currentTopItem);
     if (next.bottomsId) {
       const selectedIsOnePiece = isOnePieceGarmentItem(item);
-      const currentTopItem = getWardrobeCatalogItemById(next.topId);
-      const currentTopIsOnePiece =
-        Boolean(next.topId && KNOWN_ONE_PIECE_FITTED_TOP_IDS.has(next.topId)) ||
-        isOnePieceGarmentItem(currentTopItem);
       if (selectedIsOnePiece || currentTopIsOnePiece) {
         next.topId = null;
       }
       if (!selectedIsOnePiece && !next.topId && !next.corewearId) {
+        next.hideBaseBra = false;
+      } else if (next.hideBaseBra && !next.underwearId) {
+        next.hideBaseUnderwear = true;
+      } else if (selectedIsOnePiece && next.hideBaseUnderwear && !next.corewearId) {
+        next.hideBaseBra = true;
+      }
+    } else {
+      if (!currentTopIsOnePiece && !next.underwearId) {
+        next.hideBaseUnderwear = false;
+      }
+      if (!next.topId && !next.corewearId) {
         next.hideBaseBra = false;
       }
     }
@@ -2833,38 +2919,112 @@ export function collectUnownedItemsInDraft(
 }
 
 /**
- * Ensures neither female nor male characters can appear naked in public.
- * - When outer clothes are worn (`!draft.hideOuterForUnderwear`), `hideBaseBra` and
- *   `hideBaseUnderwear` remain allowed so garments where straps/panties should not peek
- *   through render cleanly.
- * - When outer clothes are hidden in public (`draft.hideOuterForUnderwear === true`),
- *   required base coverage is restored unless covered by owned underwear/corewear.
+ * Determines whether the character currently has an attached outer top (`pakaian`) covering
+ * the upper body and/or attached outer bottoms (`celana`) covering the lower body.
+ * - When `hideOuterForUnderwear` is active, outer clothing is hidden so both flags are `false`.
+ * - On female avatars, hiding the base bra (`hideBaseBra`) is only allowed when an outer top,
+ *   one-piece garment, or full costume set is attached (`hasUpperOuterCoverage === true`), and
+ *   hiding the base underwear (`hideBaseUnderwear`) is only allowed when outer bottoms, a
+ *   one-piece dress/romper, or a full costume set is attached (`hasLowerOuterCoverage === true`).
+ */
+export function getWardrobeDraftOuterCoverage(
+  draft: WardrobeOutfitDraft,
+  characterGender?: 'male' | 'female',
+): { hasUpperOuterCoverage: boolean; hasLowerOuterCoverage: boolean } {
+  if (draft.hideOuterForUnderwear) {
+    return { hasUpperOuterCoverage: false, hasLowerOuterCoverage: false };
+  }
+  const isMale = characterGender === 'male';
+  const setItem = getWardrobeCatalogItemById(draft.setId);
+  const validSet =
+    setItem &&
+    !setItem.isStarterDefault &&
+    isWardrobeItemCompatibleWithGender(setItem, characterGender)
+      ? setItem
+      : null;
+  const hasRawSetId = Boolean(draft.setId && !setItem);
+  if (validSet || hasRawSetId) {
+    return { hasUpperOuterCoverage: true, hasLowerOuterCoverage: true };
+  }
+
+  const rawTop = getWardrobeCatalogItemById(draft.topId);
+  const topItem =
+    rawTop &&
+    !rawTop.isStarterDefault &&
+    isWardrobeItemCompatibleWithGender(rawTop, characterGender)
+      ? rawTop
+      : null;
+  const rawBottoms = getWardrobeCatalogItemById(draft.bottomsId);
+  const bottomsItem =
+    rawBottoms &&
+    !rawBottoms.isStarterDefault &&
+    isWardrobeItemCompatibleWithGender(rawBottoms, characterGender)
+      ? rawBottoms
+      : null;
+
+  const hasRawTopId = Boolean(
+    draft.topId && draft.topId !== 'starter_top_default' && !rawTop,
+  );
+  const hasRawBottomsId = Boolean(
+    draft.bottomsId && draft.bottomsId !== 'starter_bottoms_default' && !rawBottoms,
+  );
+
+  if (isMale) {
+    return {
+      hasUpperOuterCoverage: true,
+      hasLowerOuterCoverage: true,
+    };
+  }
+
+  const topIsOnePiece = Boolean(
+    (topItem &&
+      (KNOWN_ONE_PIECE_FITTED_TOP_IDS.has(topItem.id) || isOnePieceGarmentItem(topItem))) ||
+      (hasRawTopId && draft.topId && KNOWN_ONE_PIECE_FITTED_TOP_IDS.has(draft.topId)),
+  );
+  const bottomsIsOnePiece = Boolean(
+    (bottomsItem &&
+      (KNOWN_ONE_PIECE_FITTED_BOTTOMS_IDS.has(bottomsItem.id) ||
+        isOnePieceGarmentItem(bottomsItem))) ||
+      (hasRawBottomsId &&
+        draft.bottomsId &&
+        KNOWN_ONE_PIECE_FITTED_BOTTOMS_IDS.has(draft.bottomsId)),
+  );
+
+  const hasUpperOuterCoverage =
+    Boolean(topItem) || hasRawTopId || bottomsIsOnePiece;
+  const hasLowerOuterCoverage =
+    Boolean(bottomsItem) || hasRawBottomsId || topIsOnePiece;
+
+  return { hasUpperOuterCoverage, hasLowerOuterCoverage };
+}
+
+/**
+ * Ensures neither female nor male characters can appear naked in the studio or in the public city map.
+ * - `hideBaseBra` is only allowed when an upper outer garment (`pakaian`) or custom `corewearId` is attached.
+ * - `hideBaseUnderwear` is only allowed when a lower outer garment (`celana`) or custom `underwearId` is attached.
+ * - Whenever no top or no bottoms are attached (or when `hideOuterForUnderwear === true`),
+ *   the base bra and/or base underwear are automatically restored so the avatar is never naked.
  */
 export function enforcePublicModestyOnDraft(
   draft: WardrobeOutfitDraft,
   characterGender?: 'male' | 'female',
 ): WardrobeOutfitDraft {
   const isMale = characterGender === 'male';
-  const hideOuter = Boolean(draft.hideOuterForUnderwear);
   const hasUnderwear = Boolean(draft.underwearId);
   const hasCorewear = Boolean(draft.corewearId);
+  const { hasUpperOuterCoverage, hasLowerOuterCoverage } = getWardrobeDraftOuterCoverage(
+    draft,
+    characterGender,
+  );
 
   let hideBaseUnderwear = Boolean(draft.hideBaseUnderwear);
   let hideBaseBra = isMale ? false : Boolean(draft.hideBaseBra);
 
-  if (hideOuter) {
-    if (isMale) {
-      if (!hasUnderwear) {
-        hideBaseUnderwear = false;
-      }
-    } else {
-      if (!hasUnderwear && !hasCorewear) {
-        hideBaseUnderwear = false;
-        hideBaseBra = false;
-      } else if (!hasCorewear) {
-        hideBaseBra = false;
-      }
-    }
+  if (!hasLowerOuterCoverage && !hasUnderwear) {
+    hideBaseUnderwear = false;
+  }
+  if (!isMale && !hasUpperOuterCoverage && !hasCorewear) {
+    hideBaseBra = false;
   }
 
   if (
@@ -2996,6 +3156,7 @@ export function resolveWardrobeDraftAnimStyle(draft: WardrobeOutfitDraft): {
   walkClipCandidates: readonly string[];
   runClipCandidates: readonly string[];
   sitClipCandidates: readonly string[];
+  layClipCandidates: readonly string[];
   danceKind: WardrobeDanceKind;
   tempoBpm: number;
   externalAnimGlbUrl: string | null;
@@ -3006,6 +3167,8 @@ export function resolveWardrobeDraftAnimStyle(draft: WardrobeOutfitDraft): {
   runClipKey: string | null;
   sitGlbUrl: string | null;
   sitClipKey: string | null;
+  layGlbUrl: string | null;
+  layClipKey: string | null;
 } {
   const animItem =
     getWardrobeCatalogItemById(draft.animSetId ?? DEFAULT_WARDROBE_ANIM_SET_ID) ??
@@ -3038,6 +3201,9 @@ export function resolveWardrobeDraftAnimStyle(draft: WardrobeOutfitDraft): {
     walkClipCandidates: activeSet?.walkClipCandidates ?? [],
     runClipCandidates: activeSet?.runClipCandidates ?? [],
     sitClipCandidates: activeSet?.sitClipCandidates ?? [],
+    layClipCandidates:
+      activeSet?.layClipCandidates ??
+      resolveStyleTagLayClipCandidates(activeSet?.vibeTag, animItem?.gender, animItem?.id),
     danceKind:
       !externalAnimGlbUrl && danceItem && danceItem.slot === 'style_dance' && danceItem.dancePose
         ? danceItem.dancePose.danceKind
@@ -3054,6 +3220,8 @@ export function resolveWardrobeDraftAnimStyle(draft: WardrobeOutfitDraft): {
     runClipKey: activeSet?.runGlbUrl && animItem ? `${animItem.id}_run` : null,
     sitGlbUrl: activeSet?.sitGlbUrl ?? null,
     sitClipKey: activeSet?.sitGlbUrl && animItem ? `${animItem.id}_sit` : null,
+    layGlbUrl: activeSet?.layGlbUrl ?? null,
+    layClipKey: activeSet?.layGlbUrl && animItem ? `${animItem.id}_lay` : null,
   };
 }
 
@@ -3087,9 +3255,10 @@ export function resolveWardrobeDraftFaceCustomization(
   characterGender?: 'male' | 'female',
   options?: { enforcePublicModesty?: boolean },
 ): BuddyFaceCustomizationProfile {
-  const effectiveDraft = options?.enforcePublicModesty
-    ? enforcePublicModestyOnDraft(draft, characterGender)
-    : draft;
+  const effectiveDraft =
+    options?.enforcePublicModesty !== false
+      ? enforcePublicModestyOnDraft(draft, characterGender)
+      : draft;
   const pickOverlay = (item: WardrobeCatalogItem | null): BeautyUvLayerSpec | null => {
     if (!item || item.isStarterDefault || !item.beautyOverlay) return null;
     if (characterGender === 'male') {

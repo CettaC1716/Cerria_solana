@@ -105,14 +105,14 @@ export const DEFAULT_ARENA_MAP_LAYOUT: ArenaMapLayout = {
     { id: 511, kind: 'tree_purple', x: -51.0, z: 7.5, rotY: -1.85, scale: 1.08 },
     { id: 512, kind: 'tree_gold', x: -39.5, z: -15.5, rotY: -0.75, scale: 1.1 },
 
-    { id: 551, kind: 'tree_purple', x: -2.5, z: -24.5, rotY: -2.25, scale: 1.12 },
-    { id: 552, kind: 'tree_gold', x: 6.5, z: -25.5, rotY: 1.45, scale: 1.15 },
+    { id: 551, kind: 'tree_purple', x: -9.8, z: -25.4, rotY: -0.65, scale: 1.06 },
+    { id: 552, kind: 'tree_gold', x: 5.2, z: -24.8, rotY: 1.85, scale: 0.96 },
     { id: 553, kind: 'tree_purple', x: -74.0, z: 98.0, rotY: -0.65, scale: 1.1 },
-    { id: 554, kind: 'tree_gold', x: 2.5, z: -35.2, rotY: -1.55, scale: 1.12 },
-    { id: 555, kind: 'tree_purple', x: -8.5, z: -37.2, rotY: 0.95, scale: 1.08 },
+    { id: 554, kind: 'tree_gold', x: 3.2, z: -35.4, rotY: -1.35, scale: 1.04 },
+    { id: 555, kind: 'tree_purple', x: -8.6, z: -35.8, rotY: 0.75, scale: 1.02 },
     { id: 556, kind: 'tree_gold', x: 72.5, z: -101.0, rotY: 2.65, scale: 1.12 },
-    { id: 557, kind: 'flower_cluster', x: 0.0, z: -35.0, rotY: 0.4, scale: 1.35 },
-    { id: 558, kind: 'river_rock', x: -6.2, z: -31.8, rotY: 0.8, scale: 1.4 },
+    { id: 557, kind: 'flower_cluster', x: -0.4, z: -36.2, rotY: 0.25, scale: 1.12 },
+    { id: 558, kind: 'river_rock', x: -7.4, z: -28.0, rotY: 0.55, scale: 1.15 },
 
     { id: 561, kind: 'tree_purple', x: -2.5, z: 24.5, rotY: 1.65, scale: 1.12 },
     { id: 562, kind: 'tree_gold', x: 6.5, z: 25.5, rotY: -2.45, scale: 1.15 },
@@ -175,11 +175,11 @@ export const DEFAULT_ARENA_MAP_LAYOUT: ArenaMapLayout = {
     { id: 351, kind: 'flower_cluster', x: -26.0, z: -17.0, rotY: 1.10, scale: 1.32 },
     { id: 352, kind: 'flower_cluster', x: -26.0, z: 16.0, rotY: -1.10, scale: 1.32 },
     { id: 353, kind: 'flower_cluster', x: -23.0, z: -14.0, rotY: 0.30, scale: 1.30 },
-    { id: 354, kind: 'flower_cluster', x: -10.0, z: -32.0, rotY: 0.60, scale: 1.35 },
-    { id: 355, kind: 'flower_cluster', x: -12.5, z: -25.5, rotY: -0.75, scale: 1.32 },
-    { id: 356, kind: 'flower_cluster', x: -5.8, z: -29.5, rotY: 1.35, scale: 1.34 },
-    { id: 357, kind: 'flower_cluster', x: 2.0, z: -24.5, rotY: -0.45, scale: 1.32 },
-    { id: 358, kind: 'flower_cluster', x: 9.2, z: -30.5, rotY: 0.85, scale: 1.34 },
+    { id: 354, kind: 'flower_cluster', x: -9.4, z: -34.2, rotY: 0.45, scale: 1.08 },
+    { id: 355, kind: 'flower_cluster', x: -8.4, z: -24.6, rotY: -0.50, scale: 1.10 },
+    { id: 356, kind: 'flower_cluster', x: -6.6, z: -26.8, rotY: 0.90, scale: 1.08 },
+    { id: 357, kind: 'flower_cluster', x: 3.6, z: -24.8, rotY: -0.45, scale: 1.10 },
+    { id: 358, kind: 'flower_cluster', x: 7.6, z: -28.2, rotY: 0.85, scale: 1.08 },
     { id: 359, kind: 'flower_cluster', x: -12.5, z: 26.5, rotY: -0.60, scale: 1.35 },
     { id: 360, kind: 'flower_cluster', x: -4.5, z: 31.0, rotY: 0.75, scale: 1.34 },
     { id: 361, kind: 'flower_cluster', x: 2.5, z: 23.5, rotY: -1.25, scale: 1.32 },
@@ -204,8 +204,8 @@ export const DEFAULT_ARENA_MAP_LAYOUT: ArenaMapLayout = {
     { id: 525, kind: 'bench', x: -47.5, z: 10.2, rotY: -Math.PI / 2, scale: 1.35 },
     { id: 582, kind: 'recycle_bin', x: -47.5, z: -13.3, rotY: -Math.PI / 2, scale: 1.08 },
     { id: 583, kind: 'recycle_bin', x: -47.5, z: 13.3, rotY: -Math.PI / 2, scale: 1.08 },
-    { id: 526, kind: 'bench', x: -44.2, z: -2.0, rotY: -Math.PI / 2, scale: 1.35 },
-    { id: 527, kind: 'bench', x: -44.2, z: 2.0, rotY: -Math.PI / 2, scale: 1.35 },
+    { id: 526, kind: 'bench', x: -46.6, z: -2.0, rotY: -Math.PI / 2, scale: 1.35 },
+    { id: 527, kind: 'bench', x: -46.6, z: 2.0, rotY: -Math.PI / 2, scale: 1.35 },
     { id: 584, kind: 'recycle_bin', x: -44.2, z: -5.1, rotY: -Math.PI / 2, scale: 1.08 },
     { id: 585, kind: 'recycle_bin', x: -44.2, z: 5.1, rotY: -Math.PI / 2, scale: 1.08 },
     { id: 528, kind: 'bench', x: -9.5, z: -41.8, rotY: 0.0, scale: 1.35 },
@@ -233,7 +233,7 @@ export const DEFAULT_ARENA_MAP_LAYOUT: ArenaMapLayout = {
     // 3. Tennis Club
     { id: 614, kind: 'hydrant', x: -74.6, z: 51.0, rotY: 0.0, scale: 1.05 },
     // 4. Grand Casino
-    { id: 615, kind: 'hydrant', x: -76.8, z: -56.6, rotY: 0.0, scale: 1.05 },
+    { id: 615, kind: 'hydrant', x: -78.2, z: -50.4, rotY: 0.0, scale: 1.05 },
     { id: 616, kind: 'hydrant', x: -76.8, z: -84.6, rotY: 0.0, scale: 1.05 },
     // 5. Central Park & NW Oasis Lake Perimeter (Inner Boulevard Sidewalks)
     { id: 617, kind: 'hydrant', x: -61.5, z: -24.5, rotY: 3.1416, scale: 1.05 },
@@ -828,7 +828,7 @@ export function buildStaticWorldStructuresList(params: {
 
     // Surfboard Rental Rack & Coastal Lifeguard Watchtower
     { id: 'beach_surfboard_rack', x: 83.8, z: 49.5, halfX: +(1.28 * surfRackRatio).toFixed(2), halfZ: +(3.98 * surfRackRatio).toFixed(2), rotY: -0.18, heightY: +(5.5 * surfRackRatio).toFixed(2), mat: 'wood' },
-    { id: 'beach_lifeguard_tower', x: 123.6, z: 94.1, halfX: 2.35, halfZ: 3.45, rotY: 0, heightY: 7.5, mat: 'wood' },
+    { id: 'beach_lifeguard_tower', x: 115.8, z: 90.4, halfX: 3.35, halfZ: 4.15, rotY: 0, heightY: 9.8, mat: 'wood' },
 
     // Beachfront Stilt Timber Cabin ("Rumah Papan Panggung Tepi Pantai") — Cabin Body + Walkable Veranda Perimeter Railings (North Stair Opening Clear)
     {
@@ -864,9 +864,19 @@ export function buildStaticWorldStructuresList(params: {
     {
       id: 'beach_stilt_cabin_rail_e',
       x: BEACHFRONT_STILT_CABIN_SPEC.deckMaxX - 0.12,
-      z: (BEACHFRONT_STILT_CABIN_SPEC.deckMinZ + BEACHFRONT_STILT_CABIN_SPEC.deckMaxZ) * 0.5,
+      z: (BEACHFRONT_STILT_CABIN_SPEC.deckMinZ + BEACHFRONT_STILT_CABIN_SPEC.pierMinZ) * 0.5,
       halfX: 0.16,
-      halfZ: (BEACHFRONT_STILT_CABIN_SPEC.deckMaxZ - BEACHFRONT_STILT_CABIN_SPEC.deckMinZ) * 0.5,
+      halfZ: (BEACHFRONT_STILT_CABIN_SPEC.pierMinZ - BEACHFRONT_STILT_CABIN_SPEC.deckMinZ) * 0.5,
+      rotY: 0,
+      heightY: 2.3,
+      mat: 'wood',
+    },
+    {
+      id: 'beach_stilt_cabin_rail_e_s',
+      x: BEACHFRONT_STILT_CABIN_SPEC.deckMaxX - 0.12,
+      z: (BEACHFRONT_STILT_CABIN_SPEC.pierMaxZ + BEACHFRONT_STILT_CABIN_SPEC.deckMaxZ) * 0.5,
+      halfX: 0.16,
+      halfZ: (BEACHFRONT_STILT_CABIN_SPEC.deckMaxZ - BEACHFRONT_STILT_CABIN_SPEC.pierMaxZ) * 0.5,
       rotY: 0,
       heightY: 2.3,
       mat: 'wood',
@@ -923,17 +933,17 @@ export function buildStaticWorldStructuresList(params: {
     { id: 'beach_stair2_rail_n', x: 94.9, z: 94.1, halfX: 2.7, halfZ: 0.22, rotY: 0, heightY: 2.2, mat: 'wood' },
     { id: 'beach_stair2_rail_s', x: 94.9, z: 99.1, halfX: 2.7, halfZ: 0.22, rotY: 0, heightY: 2.2, mat: 'wood' },
 
-    // 7 Slatted Timber Sun Loungers & 4 Coastal Adirondack Beach Chairs (+16m seaward on widened sand)
+    // 7 Slatted Timber Sun Loungers & 4 Coastal Adirondack Beach Chairs (clustered in North beach sunbathing zone)
     { id: 'beach_lounger_1', x: 116.2, z: 54.0, halfX: 1.38, halfZ: 0.72, rotY: -0.12, heightY: 1.6, mat: 'wood' },
     { id: 'beach_lounger_2', x: 116.2, z: 57.2, halfX: 1.38, halfZ: 0.72, rotY: -0.08, heightY: 1.6, mat: 'wood' },
     { id: 'beach_lounger_3', x: 116.2, z: 60.4, halfX: 1.38, halfZ: 0.72, rotY: -0.05, heightY: 1.6, mat: 'wood' },
-    { id: 'beach_lounger_4', x: 117.0, z: 77.5, halfX: 1.38, halfZ: 0.72, rotY: 0.08, heightY: 1.6, mat: 'wood' },
-    { id: 'beach_lounger_5', x: 117.0, z: 80.8, halfX: 1.38, halfZ: 0.72, rotY: 0.12, heightY: 1.6, mat: 'wood' },
-    { id: 'beach_lounger_6', x: 116.2, z: 91.5, halfX: 1.38, halfZ: 0.72, rotY: -0.10, heightY: 1.6, mat: 'wood' },
-    { id: 'beach_lounger_7', x: 116.2, z: 94.8, halfX: 1.38, halfZ: 0.72, rotY: -0.06, heightY: 1.6, mat: 'wood' },
-    { id: 'beach_chair_1', x: 112.2, z: 81.8, halfX: 0.78, halfZ: 0.78, rotY: 0.15, heightY: 1.8, mat: 'wood' },
-    { id: 'beach_chair_2', x: 112.2, z: 85.0, halfX: 0.78, halfZ: 0.78, rotY: 0.05, heightY: 1.8, mat: 'wood' },
-    { id: 'beach_chair_3', x: 112.2, z: 88.2, halfX: 0.78, halfZ: 0.78, rotY: -0.10, heightY: 1.8, mat: 'wood' },
+    { id: 'beach_lounger_4', x: 116.2, z: 63.8, halfX: 1.38, halfZ: 0.72, rotY: 0.06, heightY: 1.6, mat: 'wood' },
+    { id: 'beach_lounger_5', x: 116.2, z: 67.0, halfX: 1.38, halfZ: 0.72, rotY: 0.10, heightY: 1.6, mat: 'wood' },
+    { id: 'beach_lounger_6', x: 116.2, z: 70.2, halfX: 1.38, halfZ: 0.72, rotY: -0.08, heightY: 1.6, mat: 'wood' },
+    { id: 'beach_lounger_7', x: 116.2, z: 73.4, halfX: 1.38, halfZ: 0.72, rotY: -0.04, heightY: 1.6, mat: 'wood' },
+    { id: 'beach_chair_1', x: 110.8, z: 57.0, halfX: 0.78, halfZ: 0.78, rotY: 0.15, heightY: 1.8, mat: 'wood' },
+    { id: 'beach_chair_2', x: 110.8, z: 61.0, halfX: 0.78, halfZ: 0.78, rotY: 0.05, heightY: 1.8, mat: 'wood' },
+    { id: 'beach_chair_3', x: 110.8, z: 65.0, halfX: 0.78, halfZ: 0.78, rotY: -0.10, heightY: 1.8, mat: 'wood' },
     { id: 'beach_chair_4', x: 113.5, z: 49.5, halfX: 0.78, halfZ: 0.78, rotY: -0.20, heightY: 1.8, mat: 'wood' },
 
     // 7 Tropical Coconut Palm Tree Trunks & 8 Coastal Flower Shrubs

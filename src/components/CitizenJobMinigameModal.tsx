@@ -1,12 +1,10 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   AlertTriangle,
-  CheckCircle2,
   Gauge,
   Leaf,
   Package,
   Recycle,
-  Sparkles,
   Wrench,
   X,
   Zap,
@@ -21,6 +19,7 @@ import {
   type AttemptTrackerState,
   type JobMinigameOutcome,
 } from '../game/cerriaJobMinigames';
+import { CurrencyEmbossedEmblem } from './WalletCurrencyCardStack';
 import {
   LampFuseSvgBoard,
   ScooterTuneupSvgBoard,
@@ -66,6 +65,7 @@ const CompactFuseAttemptMeter: React.FC<{ tracker: AttemptTrackerState }> = ({ t
               : '#10b981';
           return (
             <g key={idx} transform={`translate(${x}, 1)`}>
+              <rect x="0" y="3" width="4" height="10" rx="1" fill="#94a338" opacity="0" />
               <rect x="0" y="3" width="4" height="10" rx="1" fill="#94a3b8" />
               <rect x="24" y="3" width="4" height="10" rx="1" fill="#94a3b8" />
               <rect
@@ -174,6 +174,13 @@ export const CitizenJobMinigameModal: React.FC<CitizenJobMinigameModalProps> = (
         } else {
           onCancel();
         }
+      } else if (e.key === 'Enter' && tracker.status !== 'playing') {
+        e.preventDefault();
+        if (tracker.status === 'failed') {
+          onFail(session, computeMinigameOutcome(tracker, session.isSpotTask));
+        } else if (tracker.status === 'passed') {
+          onPass(session, computeMinigameOutcome(tracker, session.isSpotTask));
+        }
       }
     };
     window.addEventListener('keydown', onKeyDown);
@@ -184,6 +191,7 @@ export const CitizenJobMinigameModal: React.FC<CitizenJobMinigameModalProps> = (
 
   const outcome = computeMinigameOutcome(tracker, session.isSpotTask);
   const isPlaying = tracker.status === 'playing';
+  const remainingAttempts = Math.max(0, tracker.maxAttempts - outcome.mistakes);
 
   const headerIcon =
     session.kind === 'botanist_watering' ? (
@@ -212,42 +220,36 @@ export const CitizenJobMinigameModal: React.FC<CitizenJobMinigameModalProps> = (
         key={shakeTick > 0 ? `stage-shake-${shakeTick}` : 'stage-steady'}
         className="flex w-full max-w-[548px] flex-col items-center gap-3"
       >
-        {/* Minimal Translucent Floating HUD Header Bar (No Outer Card Around Object) */}
-        <div className="flex w-full items-center justify-between gap-3 rounded-2xl border border-white/15 bg-slate-950/78 px-3.5 py-2.5 text-slate-100 shadow-[0_14px_34px_rgba(2,6,23,0.5)] backdrop-blur-md">
-          <div className="flex min-w-0 items-center gap-2.5">
-            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-white/15 bg-white/10">
-              {headerIcon}
+        {/* Minimal Translucent Floating HUD Header Bar (shown while playing) */}
+        {isPlaying && (
+          <div className="flex w-full items-center justify-between gap-3 rounded-2xl border border-white/15 bg-slate-950/78 px-3.5 py-2.5 text-slate-100 shadow-[0_14px_34px_rgba(2,6,23,0.5)] backdrop-blur-md">
+            <div className="flex min-w-0 items-center gap-2.5">
+              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-white/15 bg-white/10">
+                {headerIcon}
+              </div>
+              <div className="min-w-0">
+                <h2 className="truncate text-sm font-semibold tracking-tight text-white">
+                  {session.title}
+                </h2>
+                <p className="truncate text-[11px] text-slate-300/90">
+                  {session.employerName} · {session.subtitle}
+                </p>
+              </div>
             </div>
-            <div className="min-w-0">
-              <h2 className="truncate text-sm font-semibold tracking-tight text-white">
-                {session.title}
-              </h2>
-              <p className="truncate text-[11px] text-slate-300/90">
-                {session.employerName} · {session.subtitle}
-              </p>
-            </div>
-          </div>
 
-          <div className="flex shrink-0 items-center gap-2">
-            <CompactFuseAttemptMeter tracker={tracker} />
-            <button
-              type="button"
-              onClick={() => {
-                if (tracker.status === 'failed') {
-                  onFail(session, outcome);
-                } else if (tracker.status === 'passed') {
-                  onPass(session, outcome);
-                } else {
-                  onCancel();
-                }
-              }}
-              aria-label="Close mini-game"
-              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-white/15 bg-white/10 text-slate-200 transition-colors hover:bg-white/20 hover:text-white cursor-pointer"
-            >
-              <X className="h-4 w-4" />
-            </button>
+            <div className="flex shrink-0 items-center gap-2">
+              <CompactFuseAttemptMeter tracker={tracker} />
+              <button
+                type="button"
+                onClick={onCancel}
+                aria-label="Close mini-game"
+                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-white/15 bg-white/10 text-slate-200 transition-colors hover:bg-white/20 hover:text-white cursor-pointer"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
           </div>
-        </div>
+        )}
 
         {/* Floating Live Mistake Toast Strip */}
         {feedback && isPlaying && (
@@ -260,64 +262,109 @@ export const CitizenJobMinigameModal: React.FC<CitizenJobMinigameModalProps> = (
           </div>
         )}
 
-        {/* Frameless Physical Object Stage OR Compact Pass / 3-Strike Fail Card */}
+        {/* Frameless Physical Object Stage OR Unified CerBucks Payout / Fail Receipt Card */}
         {tracker.status === 'passed' ? (
-          <div className="w-full max-w-[440px] rounded-2xl border border-emerald-400/45 bg-slate-950/88 p-6 text-center text-white shadow-[0_24px_60px_rgba(2,6,23,0.75)] backdrop-blur-md space-y-4">
-            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full border border-emerald-400/40 bg-emerald-500/20 text-emerald-300">
-              {outcome.isPerfect ? (
-                <Sparkles className="h-6 w-6" />
-              ) : (
-                <CheckCircle2 className="h-6 w-6" />
-              )}
+          <div className="w-full max-w-[396px] overflow-hidden rounded-[22px] border border-white/15 bg-slate-900/92 text-white shadow-[0_24px_60px_rgba(2,6,23,0.72)] backdrop-blur-xl">
+            {/* Compact Integrated Header Strip */}
+            <div className="flex items-center justify-between gap-2.5 border-b border-white/10 bg-slate-950/60 px-4 py-3">
+              <div className="flex min-w-0 items-center gap-2.5">
+                <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-white/12 bg-white/8">
+                  {headerIcon}
+                </div>
+                <div className="min-w-0">
+                  <p className="truncate text-xs font-semibold text-white">{session.title}</p>
+                  <p className="truncate text-[10.5px] text-slate-400">
+                    {session.employerName} · {session.subtitle}
+                  </p>
+                </div>
+              </div>
+              <CompactFuseAttemptMeter tracker={tracker} />
             </div>
-            <div className="space-y-1">
-              <h3 className="text-base font-semibold text-white">
-                {outcome.isPerfect ? 'Perfect! Zero Mistakes' : 'Task Completed'}
-              </h3>
-              <p className="text-xs text-slate-300">
-                Mistakes:{' '}
-                <span className="font-mono tabular-nums">
-                  {outcome.mistakes} / {tracker.maxAttempts}
-                </span>
-                {outcome.skillBonusCerbuck > 0 && (
-                  <>
-                    {' '}
-                    ·{' '}
-                    <span className="font-semibold text-emerald-300">
-                      Skill Bonus +{outcome.skillBonusCerbuck} CB
+
+            {/* Centerpiece CerBuck SVG & Reward Showcase */}
+            <div className="px-5 pt-5 pb-4">
+              <div className="relative flex flex-col items-center rounded-2xl border border-emerald-400/25 bg-gradient-to-b from-emerald-950/55 via-slate-950/70 to-slate-950/90 px-4 py-4 shadow-inner">
+                <div className="relative flex items-center justify-center">
+                  <div
+                    className="pointer-events-none absolute -inset-3 rounded-full bg-emerald-400/18 blur-xl"
+                    aria-hidden="true"
+                  />
+                  <CurrencyEmbossedEmblem currency="CERBUCK" className="relative h-16 w-16" />
+                </div>
+
+                <h3 className="mt-2.5 text-[15px] font-bold tracking-tight text-white">
+                  {outcome.isPerfect ? 'Perfect! Zero Mistakes' : 'Task Completed'}
+                </h3>
+
+                {/* Structured Stats Strip */}
+                <div className="mt-3 grid w-full grid-cols-2 gap-2">
+                  <div className="flex flex-col items-center justify-center rounded-xl border border-white/10 bg-white/[0.04] px-3 py-2">
+                    <span className="text-[10px] font-medium uppercase tracking-wider text-slate-400">
+                      Accuracy
                     </span>
-                  </>
-                )}
-              </p>
+                    <span className="mt-0.5 font-mono text-xs font-bold tabular-nums text-slate-100">
+                      {remainingAttempts} / {tracker.maxAttempts} Intact
+                    </span>
+                  </div>
+                  <div className="flex flex-col items-center justify-center rounded-xl border border-emerald-400/25 bg-emerald-500/10 px-3 py-2">
+                    <span className="text-[10px] font-medium uppercase tracking-wider text-emerald-200/80">
+                      Skill Bonus
+                    </span>
+                    <span className="mt-0.5 font-mono text-xs font-bold tabular-nums text-emerald-300">
+                      +{outcome.skillBonusCerbuck} CerBucks
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              {/* Action Button */}
+              <button
+                type="button"
+                onClick={() => onPass(session, outcome)}
+                className="mt-4 flex w-full min-h-[42px] items-center justify-center gap-2 rounded-xl border border-emerald-300/35 bg-gradient-to-b from-emerald-400 to-emerald-600 px-5 py-2.5 text-sm font-bold text-slate-950 shadow-[0_6px_20px_rgba(16,185,129,0.28)] transition-all hover:brightness-105 active:translate-y-[1px] cursor-pointer"
+              >
+                <span>Continue</span>
+              </button>
             </div>
-            <button
-              type="button"
-              onClick={() => onPass(session, outcome)}
-              className="w-full min-h-[44px] rounded-xl bg-emerald-500 px-5 py-2.5 text-sm font-semibold text-slate-950 transition-colors hover:bg-emerald-400 cursor-pointer"
-            >
-              Continue
-            </button>
           </div>
         ) : tracker.status === 'failed' ? (
-          <div className="w-full max-w-[440px] rounded-2xl border border-rose-400/45 bg-slate-950/88 p-6 text-center text-white shadow-[0_24px_60px_rgba(2,6,23,0.75)] backdrop-blur-md space-y-4">
-            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full border border-rose-400/40 bg-rose-500/20 text-rose-300">
-              <AlertTriangle className="h-6 w-6" />
+          <div className="w-full max-w-[396px] overflow-hidden rounded-[22px] border border-rose-400/30 bg-slate-900/92 text-white shadow-[0_24px_60px_rgba(2,6,23,0.72)] backdrop-blur-xl">
+            <div className="flex items-center justify-between gap-2.5 border-b border-white/10 bg-slate-950/60 px-4 py-3">
+              <div className="flex min-w-0 items-center gap-2.5">
+                <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-white/12 bg-white/8">
+                  {headerIcon}
+                </div>
+                <div className="min-w-0">
+                  <p className="truncate text-xs font-semibold text-white">{session.title}</p>
+                  <p className="truncate text-[10.5px] text-slate-400">
+                    {session.employerName} · {session.subtitle}
+                  </p>
+                </div>
+              </div>
+              <CompactFuseAttemptMeter tracker={tracker} />
             </div>
-            <div className="space-y-1">
-              <h3 className="text-base font-semibold text-white">
-                Task Failed · 3 / 3 Attempts Used
-              </h3>
-              <p className="text-xs text-slate-300">
-                {feedback?.text ?? 'Out of attempts. Task was not completed and no payout was issued.'}
-              </p>
+
+            <div className="px-5 pt-5 pb-4 text-center">
+              <div className="flex flex-col items-center rounded-2xl border border-rose-400/25 bg-gradient-to-b from-rose-950/50 to-slate-950/85 px-4 py-4">
+                <div className="flex h-12 w-12 items-center justify-center rounded-xl border border-rose-400/35 bg-rose-500/15 text-rose-300">
+                  <AlertTriangle className="h-6 w-6" />
+                </div>
+                <h3 className="mt-2.5 text-[15px] font-bold tracking-tight text-white">
+                  Task Failed · 3 / 3 Attempts Used
+                </h3>
+                <p className="mt-1 text-xs leading-relaxed text-slate-300">
+                  {feedback?.text ?? 'Out of attempts. Task was not completed and no payout was issued.'}
+                </p>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => onFail(session, outcome)}
+                className="mt-4 w-full min-h-[42px] rounded-xl border border-white/15 bg-slate-800 px-5 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-slate-700 cursor-pointer"
+              >
+                Close & Retry On Site
+              </button>
             </div>
-            <button
-              type="button"
-              onClick={() => onFail(session, outcome)}
-              className="w-full min-h-[44px] rounded-xl border border-white/20 bg-slate-800 px-5 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-slate-700 cursor-pointer"
-            >
-              Close & Retry On Site
-            </button>
           </div>
         ) : (
           <div className="w-full">

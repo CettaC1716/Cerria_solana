@@ -81,20 +81,22 @@ export const TokenLogo: React.FC<TokenLogoProps> = ({
         width: size,
         height: size,
         borderRadius: '9999px',
-        backgroundColor: `hsl(${hue} 42% 24%)`,
+        backgroundColor: imgLoaded ? '#0f172a' : `hsl(${hue} 42% 24%)`,
       }}
     >
-      <span
-        aria-hidden="true"
-        className="absolute inset-0 flex items-center justify-center font-bold select-none"
-        style={{
-          color: `hsl(${hue} 78% 86%)`,
-          fontSize,
-          lineHeight: 1,
-        }}
-      >
-        {initials}
-      </span>
+      {!imgLoaded && (
+        <span
+          aria-hidden="true"
+          className="absolute inset-0 flex items-center justify-center font-bold select-none"
+          style={{
+            color: `hsl(${hue} 78% 86%)`,
+            fontSize,
+            lineHeight: 1,
+          }}
+        >
+          {initials}
+        </span>
+      )}
       {resolvedSrc && (
         <img
           src={resolvedSrc}

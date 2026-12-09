@@ -905,28 +905,28 @@ export function buildBotanicalGlasshouseCafeInterior(): CafeInteriorSceneHandle 
     windowChairX?: number;
     windowChairYaw?: number;
   }> = [
-    { tableX: 5.28, tableZ: -0.85, chairX: 4.46, chairZ: -0.85, chairYaw: Math.PI / 2 },
-    { tableX: 5.28, tableZ: 1.55, chairX: 4.46, chairZ: 1.55, chairYaw: Math.PI / 2 },
+    { tableX: 5.28, tableZ: -0.85, chairX: 4.36, chairZ: -0.85, chairYaw: Math.PI / 2 },
+    { tableX: 5.28, tableZ: 1.55, chairX: 4.36, chairZ: 1.55, chairYaw: Math.PI / 2 },
     {
       tableX: -5.45,
       tableZ: -0.65,
-      chairX: -4.62,
+      chairX: -4.52,
       chairZ: -0.65,
       chairYaw: -Math.PI / 2,
-      windowChairX: -6.26,
+      windowChairX: -6.36,
       windowChairYaw: Math.PI / 2,
     },
     {
       tableX: -5.45,
       tableZ: 1.85,
-      chairX: -4.62,
+      chairX: -4.52,
       chairZ: 1.85,
       chairYaw: -Math.PI / 2,
-      windowChairX: -6.26,
+      windowChairX: -6.36,
       windowChairYaw: Math.PI / 2,
     },
     // Projecting Left (+X) Wing L-Section Bistro Table & Armchair!
-    { tableX: 5.28, tableZ: 7.45, chairX: 4.46, chairZ: 7.45, chairYaw: Math.PI / 2 },
+    { tableX: 5.28, tableZ: 7.45, chairX: 4.36, chairZ: 7.45, chairYaw: Math.PI / 2 },
   ];
   for (const b of bistroLocations) {
     const tbl = buildRoundOakBistroTable(styler, CAFE_GLOBAL_SCALE_SPEC.interiorTableScale, true);

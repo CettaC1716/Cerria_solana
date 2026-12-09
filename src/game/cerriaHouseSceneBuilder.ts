@@ -562,3 +562,147 @@ export function buildGlassModernHouseScene(
     dispose,
   };
 }
+
+/**
+ * Loads `spring_courtyard_villa.glb` offscreen into a sunlit architectural scene
+ * and captures a clean 1280x720 front-3/4 exterior view of the 2-story villa,
+ * portico, sakura courtyard garden, and water pool for City Kiosk thumbnails.
+ */
+export async function captureSpringVillaExteriorSnapshot(
+  renderer: THREE.WebGLRenderer,
+  isSoftwareGl = false,
+): Promise<string | null> {
+  if (typeof window === 'undefined' || typeof document === 'undefined') return null;
+
+  const gltf = await wireGltfDecoders(new GLTFLoader()).loadAsync(SPRING_COURTYARD_VILLA_GLB_PATH);
+  const SNAP_W = 1280;
+  const SNAP_H = 720;
+
+  const snapScene = new THREE.Scene();
+  snapScene.background = new THREE.Color('#74d4ff');
+  snapScene.fog = new THREE.Fog('#c2e7ff', 95, 240);
+
+  const sunDir = new THREE.Vector3(0.56, 0.68, 0.47).normalize();
+  const sunLight = new THREE.DirectionalLight('#fff1cf', 2.45);
+  sunLight.position.copy(sunDir).multiplyScalar(80);
+  snapScene.add(sunLight);
+
+  const fillLight = new THREE.DirectionalLight('#dbeafe', 0.65);
+  fillLight.position.set(-45, 32, -30);
+  snapScene.add(fillLight);
+
+  const hemiLight = new THREE.HemisphereLight('#f5f9ff', '#9c8266', 1.25);
+  snapScene.add(hemiLight);
+
+  const ambLight = new THREE.AmbientLight('#ffffff', 0.25);
+  snapScene.add(ambLight);
+
+  const skyDomesToRemove: THREE.Object3D[] = [];
+  gltf.scene.traverse((obj) => {
+    if (obj.name === 'Backdrop_GoldenHour_SkyDome' || /SkyDome/i.test(obj.name)) {
+      skyDomesToRemove.push(obj);
+      return;
+    }
+    if (obj.name.startsWith('Col_')) {
+      obj.visible = false;
+      return;
+    }
+    if (
+      obj.name.startsWith('Roof_') ||
+      obj.name.startsWith('Ceiling_') ||
+      obj.name === 'Villa_Roof'
+    ) {
+      obj.visible = true;
+    }
+    const mesh = obj as THREE.Mesh;
+    if (mesh.isMesh && mesh.material) {
+      const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+      for (const mat of mats) {
+        if (SPRING_VILLA_ALPHA_TEST_FOLIAGE_MATS.has(mat.name)) {
+          mat.alphaTest = 0.42;
+          mat.transparent = false;
+          mat.depthWrite = true;
+          mat.needsUpdate = true;
+        } else if (SPRING_VILLA_TRANSPARENT_NO_DEPTHWRITE_MATS.has(mat.name)) {
+          mat.transparent = true;
+          mat.depthWrite = false;
+          mat.needsUpdate = true;
+        }
+      }
+    }
+  });
+  for (const dome of skyDomesToRemove) {
+    dome.parent?.remove(dome);
+  }
+  snapScene.add(gltf.scene);
+
+  const snapCam = new THREE.PerspectiveCamera(48, SNAP_W / SNAP_H, 0.2, 300);
+  snapCam.up.set(0, 1, 0);
+  snapCam.position.set(5.6, 4.6, 25.4);
+  snapCam.lookAt(-0.8, 4.6, 5.0);
+  snapCam.updateProjectionMatrix();
+  snapCam.updateMatrixWorld();
+
+  const snapRt = new THREE.WebGLRenderTarget(SNAP_W, SNAP_H, {
+    minFilter: THREE.LinearFilter,
+    magFilter: THREE.LinearFilter,
+    format: THREE.RGBAFormat,
+    type: THREE.UnsignedByteType,
+    samples: isSoftwareGl ? 0 : 4,
+  });
+  snapRt.texture.colorSpace = THREE.SRGBColorSpace;
+
+  const offCanvas = document.createElement('canvas');
+  offCanvas.width = SNAP_W;
+  offCanvas.height = SNAP_H;
+  const offCtx = offCanvas.getContext('2d');
+
+  const prevRenderTarget = renderer.getRenderTarget();
+  const prevExposure = renderer.toneMappingExposure;
+
+  try {
+    if (!offCtx) return null;
+    renderer.toneMappingExposure = Math.max(prevExposure, 1.04);
+    renderer.setRenderTarget(snapRt);
+    renderer.clear();
+    renderer.render(snapScene, snapCam);
+
+    const pixelBuf = new Uint8Array(SNAP_W * SNAP_H * 4);
+    renderer.readRenderTargetPixels(snapRt, 0, 0, SNAP_W, SNAP_H, pixelBuf);
+    const imgData = offCtx.createImageData(SNAP_W, SNAP_H);
+    const dst = imgData.data;
+    const rowBytes = SNAP_W * 4;
+    for (let y = 0; y < SNAP_H; y++) {
+      const srcRow = (SNAP_H - 1 - y) * rowBytes;
+      const dstRow = y * rowBytes;
+      for (let x = 0; x < rowBytes; x++) {
+        dst[dstRow + x] = pixelBuf[srcRow + x];
+      }
+    }
+    offCtx.putImageData(imgData, 0, 0);
+    return offCanvas.toDataURL('image/jpeg', 0.94);
+  } finally {
+    renderer.toneMappingExposure = prevExposure;
+    renderer.setRenderTarget(prevRenderTarget);
+    snapRt.dispose();
+    const disposedGeos = new Set<THREE.BufferGeometry>();
+    const disposedMats = new Set<THREE.Material>();
+    gltf.scene.traverse((obj) => {
+      const m = obj as THREE.Mesh;
+      if (m.geometry && !disposedGeos.has(m.geometry)) {
+        disposedGeos.add(m.geometry);
+        m.geometry.dispose();
+      }
+      if (m.material) {
+        const mats = Array.isArray(m.material) ? m.material : [m.material];
+        for (const mat of mats) {
+          if (!disposedMats.has(mat)) {
+            disposedMats.add(mat);
+            mat.dispose();
+          }
+        }
+      }
+    });
+  }
+}
+

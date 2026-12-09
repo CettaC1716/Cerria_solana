@@ -38,6 +38,12 @@ test('classifyFootstepSurface resolves distinct surfaces cleanly across map habi
 
   // Hilltop Villa Plateau Meadow (+8.50m)
   assert.equal(classifyFootstepSurface(-10.0, -130.0), 'grass');
+
+  // Hidden Forest Hollow surfaces (timber bridge, fishing pier, stream water, sandy bank, lush meadow)
+  assert.equal(classifyFootstepSurface(1.6, -15.5, 'hidden_forest'), 'wood');
+  assert.equal(classifyFootstepSurface(7.2, 16.0, 'hidden_forest'), 'wood');
+  assert.equal(classifyFootstepSurface(9.5, 5.5, 'hidden_forest'), 'water');
+  assert.equal(classifyFootstepSurface(-12.0, 12.0, 'hidden_forest'), 'grass');
 });
 
 test('computeAmbientSoundscapeMix balances coastal surf, lake stillness, birdsong, and UI ducking', () => {
@@ -51,8 +57,10 @@ test('computeAmbientSoundscapeMix balances coastal surf, lake stillness, birdson
   });
   assert.ok(beachDay.oceanSurfGain >= 0.75, `Expected strong beach surf (got ${beachDay.oceanSurfGain})`);
   assert.equal(beachDay.lakeWaterGain, 0);
+  assert.equal(beachDay.waterfallGain, 0);
   assert.ok(beachDay.seagullRatePerMin > 1.5, 'Expected coastal gulls active near beach');
   assert.equal(beachDay.oceanFoamCutoffHz, 2350);
+  assert.equal(beachDay.bgmDuckMultiplier, 1.0);
 
   // Sunny morning at NW Oasis Lake: calm trickle, high forest songbirds, zero surf
   const lakeDay = computeAmbientSoundscapeMix({
@@ -66,6 +74,39 @@ test('computeAmbientSoundscapeMix balances coastal surf, lake stillness, birdson
   assert.equal(lakeDay.oceanSurfGain, 0);
   assert.ok(lakeDay.songbirdRatePerMin >= 5.0, 'Expected melodic birdsong near oasis lake');
   assert.equal(lakeDay.seagullRatePerMin, 0);
+
+  // Hidden Forest Hollow near North Waterfall Plunge Pool (-11.5, -31.0) during day:
+  // strong waterfall cascade + stream trickle + canopy breeze + lush woodland birdsong, zero coastal surf
+  const forestWaterfallDay = computeAmbientSoundscapeMix({
+    listenerX: -11.5,
+    listenerZ: -31.0,
+    timeOfDayHours: 10.5,
+    rainIntensity01: 0.0,
+    environmentMode: 'hidden_forest',
+  });
+  assert.equal(forestWaterfallDay.oceanSurfGain, 0);
+  assert.equal(forestWaterfallDay.seagullRatePerMin, 0);
+  assert.ok(forestWaterfallDay.waterfallGain >= 0.85, `Expected strong waterfall rush near plunge pool (got ${forestWaterfallDay.waterfallGain})`);
+  assert.ok(forestWaterfallDay.forestStreamGain >= 0.75);
+  assert.ok(forestWaterfallDay.forestBreezeGain >= 0.35);
+  assert.ok(forestWaterfallDay.songbirdRatePerMin >= 12.0);
+  assert.equal(forestWaterfallDay.nightCricketGain, 0);
+  assert.ok(forestWaterfallDay.bgmDuckMultiplier < 0.25);
+
+  // Hidden Forest Hollow near Lakeside Campfire (-13.5, 24.5) at Night (22:30):
+  // warm campfire crackle + nocturnal cricket chorus + distant owl hoots + softer distant waterfall
+  const forestCampfireNight = computeAmbientSoundscapeMix({
+    listenerX: -12.8,
+    listenerZ: 23.8,
+    timeOfDayHours: 22.5,
+    rainIntensity01: 0.0,
+    environmentMode: 'hidden_forest',
+  });
+  assert.ok(forestCampfireNight.campfireGain >= 0.8, `Expected warm campfire bed near campfire (got ${forestCampfireNight.campfireGain})`);
+  assert.ok(forestCampfireNight.campfireCrackleRatePerMin >= 45.0);
+  assert.ok(forestCampfireNight.nightCricketGain >= 0.75, 'Expected nocturnal cricket chorus at night in Hidden Forest');
+  assert.ok(forestCampfireNight.owlRatePerMin >= 3.0, 'Expected distant woodland owl hoots at night in Hidden Forest');
+  assert.ok(forestCampfireNight.waterfallGain < forestWaterfallDay.waterfallGain);
 
   // Night & Heavy Rain suppress daytime birds and engage rain bed
   assert.equal(computeAmbientNightFactor(23.0), 1);

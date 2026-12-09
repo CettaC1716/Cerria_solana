@@ -1,8 +1,11 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Camera,
   Heart,
+  Image as ImageIcon,
   MapPin,
   MessageCircle,
+  Plus,
   RefreshCw,
   Send,
   Trash2,
@@ -21,13 +24,17 @@ import {
   commentCityFeedPost,
   deleteCityFeedPost,
   fetchCityFeedPosts,
+  publishCityFeedPost,
   readCachedCityFeedPosts,
   subscribeToCityFeedRealtime,
   toggleLikeCityFeedPost,
   CITY_FEED_UPDATED_EVENT,
   type CityFeedPost,
 } from '../lib/cityFeedService';
-import { getPhotoCropClassName } from './CharacterProfileModal';
+import {
+  getPhotoCropClassName,
+  readStoredStatusCoverPhotoUrl,
+} from './CharacterProfileModal';
 import {
   filterRealHumanOnlinePlayers,
   simplifyDisplayName,
@@ -65,6 +72,14 @@ export interface CityFeedModalProps {
 type FeedFilterTab = 'all' | 'following' | 'nearby' | 'friend';
 
 const AVATAR_PHOTO_STORAGE_KEY = 'bb_player_avatar_photo_v1';
+const FEED_MOOD_OPTIONS = [
+  'Exploring',
+  'Chill',
+  'Fishing',
+  'Racing',
+  'Trading',
+  'Cafe',
+] as const;
 
 function formatRelativeTime(createdAtMs: number, nowMs: number): string {
   const diffSec = Math.max(0, Math.floor((nowMs - createdAtMs) / 1000));
@@ -134,6 +149,17 @@ export const CityFeedModal: React.FC<CityFeedModalProps> = ({
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
   const [brokenPhotoIds, setBrokenPhotoIds] = useState<Record<string, boolean>>({});
   const [followedRemoteProfiles, setFollowedRemoteProfiles] = useState<SearchedPlayerProfile[]>([]);
+  const [isComposerOpen, setIsComposerOpen] = useState<boolean>(false);
+  const [composerText, setComposerText] = useState<string>('');
+  const [composerMood, setComposerMood] = useState<string>(FEED_MOOD_OPTIONS[0]);
+  const [composerPhotoUrl, setComposerPhotoUrl] = useState<string>('');
+  const [isPublishingPost, setIsPublishingPost] = useState<boolean>(false);
+  const feedUploadInputRef = useRef<HTMLInputElement | null>(null);
+
+  const selfCoverSnapshotUrl = useMemo(
+    () => readStoredStatusCoverPhotoUrl() || resolveDefaultPlayerPhotoUrl(characterGender, 'cover'),
+    [characterGender, portraitVersion],
+  );
 
   const onlineHumanPeers = useMemo(
     () => filterRealHumanOnlinePlayers(nearbyUsers, cleanSelfName, playerUid),
@@ -288,6 +314,53 @@ export const CityFeedModal: React.FC<CityFeedModalProps> = ({
     setPosts(nextPosts);
   };
 
+  const handleUploadComposerPhoto = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string') {
+        setComposerPhotoUrl(reader.result);
+      }
+    };
+    reader.readAsDataURL(file);
+    e.target.value = '';
+  };
+
+  const handlePublishPost = async () => {
+    const cleaned = composerText.trim().slice(0, 220);
+    if (!cleaned || isPublishingPost) return;
+    soundEngine.playUiClick();
+    setIsPublishingPost(true);
+    const now = Date.now();
+    const postId = `cf-${now.toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+    const photoUrl = composerPhotoUrl || undefined;
+    try {
+      const nextPosts = await publishCityFeedPost({
+        id: postId,
+        authorId: selfActorId,
+        authorNearAccount: playerUid || null,
+        authorName: cleanSelfName || 'Buddy',
+        authorAvatarUrl: selfAvatarUrl,
+        authorTeam: _playerTeam,
+        authorGender: characterGender,
+        text: cleaned,
+        mood: composerMood || undefined,
+        location: currentDistrict || 'Central Plaza',
+        photoUrl,
+        createdAtMs: now,
+        likedByIds: [],
+        comments: [],
+      });
+      setPosts(nextPosts);
+      setComposerText('');
+      setComposerPhotoUrl('');
+      setIsComposerOpen(false);
+    } finally {
+      setIsPublishingPost(false);
+    }
+  };
+
   const handleSubmitComment = async (postId: string) => {
     const draft = (commentDrafts[postId] || '').trim().slice(0, 160);
     if (!draft) return;
@@ -331,24 +404,56 @@ export const CityFeedModal: React.FC<CityFeedModalProps> = ({
       data-city-feed-modal="true"
       className={
         embeddedInPhone
-          ? 'relative w-full h-full bg-transparent p-3 text-white flex flex-col overflow-hidden'
-          : 'relative rounded-[32px] bg-gradient-to-b from-[#171d2c]/86 via-[#111622]/84 to-[#0c101a]/88 border border-white/22 shadow-[inset_0_1px_0_rgba(255,255,255,0.16),0_24px_70px_rgba(0,0,0,0.58)] p-4 text-white flex flex-col max-h-full overflow-hidden'
+          ? 'relative w-full h-full bg-[#0d1217] border-t border-white/[0.10] text-[#dfe5ec] flex flex-col overflow-hidden'
+          : 'relative rounded-[28px] bg-[#0d1217] border border-white/[0.14] shadow-[0_24px_64px_rgba(0,0,0,0.72)] text-[#dfe5ec] flex flex-col max-h-full overflow-hidden'
       }
     >
+      <input
+        ref={feedUploadInputRef}
+        type="file"
+        accept="image/*"
+        className="hidden"
+        onChange={handleUploadComposerPhoto}
+      />
 
-      {/* Header */}
-      <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-white/15 shrink-0">
+      {/* Obsidian Header (matches Settings & Backpack) */}
+      <div className="px-3.5 py-2.5 bg-[#13191f] border-b border-white/[0.08] flex items-center justify-between gap-2 shrink-0">
         <div className="min-w-0">
-          <h2 className="text-[15px] font-semibold tracking-tight text-white truncate">
-            City Feed
-          </h2>
-          <p className="text-[10.5px] text-white/70 truncate">
-            {currentDistrict || 'Central Plaza'} · {posts.length}{' '}
-            {posts.length === 1 ? 'post' : 'posts'}
+          <div className="flex items-center gap-2 min-w-0">
+            <h2 className="text-[13px] font-semibold tracking-tight text-white truncate">
+              City Feed
+            </h2>
+            <span className="text-[10.5px] font-mono tabular-nums text-white/45 shrink-0">
+              {posts.length}
+            </span>
+          </div>
+          <p className="text-[10.5px] text-white/50 truncate mt-0.5">
+            {currentDistrict || 'Central Plaza'}
           </p>
         </div>
 
         <div className="flex items-center gap-1.5 shrink-0">
+          <button
+            type="button"
+            data-city-feed-compose-toggle="true"
+            onClick={() => {
+              soundEngine.playUiClick();
+              setIsComposerOpen((prev) => !prev);
+            }}
+            className={`h-7 px-2.5 rounded-lg border inline-flex items-center gap-1 text-[11px] font-bold cursor-pointer transition-colors whitespace-nowrap shrink-0 ${
+              isComposerOpen
+                ? 'bg-[#1a222b] text-white border-white/[0.16]'
+                : 'bg-[#4bcc00] hover:bg-[#5cce14] text-[#081004] border-[#5cce14]'
+            }`}
+          >
+            {isComposerOpen ? (
+              <X className="w-3.5 h-3.5 stroke-[2.4]" aria-hidden="true" />
+            ) : (
+              <Plus className="w-3.5 h-3.5 stroke-[2.5]" aria-hidden="true" />
+            )}
+            <span>{isComposerOpen ? 'Close' : 'Post'}</span>
+          </button>
+
           <button
             type="button"
             data-city-feed-refresh="true"
@@ -358,7 +463,7 @@ export const CityFeedModal: React.FC<CityFeedModalProps> = ({
             }}
             aria-label="Refresh City Feed"
             title="Refresh feed"
-            className="w-8 h-8 rounded-full bg-[#eef0f4]/90 hover:bg-white border border-white/80 text-slate-700 hover:text-slate-950 shadow-sm flex items-center justify-center cursor-pointer transition-colors"
+            className="w-7 h-7 rounded-lg bg-[#1a222b] hover:bg-[#232d39] border border-white/[0.10] text-white/75 hover:text-white flex items-center justify-center cursor-pointer transition-colors"
           >
             <RefreshCw
               className={`w-3.5 h-3.5 stroke-[2.1] ${isLoading ? 'animate-spin' : ''}`}
@@ -374,7 +479,7 @@ export const CityFeedModal: React.FC<CityFeedModalProps> = ({
                 onClose();
               }}
               aria-label="Close City Feed"
-              className="w-8 h-8 rounded-full bg-[#eef0f4]/90 hover:bg-white border border-white/80 text-slate-700 hover:text-rose-600 shadow-sm flex items-center justify-center cursor-pointer transition-colors"
+              className="w-7 h-7 rounded-lg bg-[#1a222b] hover:bg-rose-500/20 border border-white/[0.10] text-white/75 hover:text-rose-300 flex items-center justify-center cursor-pointer transition-colors"
             >
               <X className="w-4 h-4 stroke-[2.2]" aria-hidden="true" />
             </button>
@@ -382,57 +487,188 @@ export const CityFeedModal: React.FC<CityFeedModalProps> = ({
         </div>
       </div>
 
-      {/* Segmented Filter Bar (inZOI Frosted Pearl Card) */}
-      <div
-        role="tablist"
-        aria-label="Feed Filter"
-        className="grid grid-cols-4 gap-1 p-1 mt-2.5 rounded-2xl bg-[#eef0f4]/92 border border-white/80 shadow-[0_6px_16px_rgba(15,23,42,0.14)] shrink-0"
-      >
-        {(
-          [
-            { id: 'all', label: 'All' },
-            { id: 'following', label: `Following (${socialGraph.following.length})` },
-            { id: 'nearby', label: `Nearby (${onlineHumanPeers.length})` },
-            { id: 'friend', label: `Friend (${socialGraph.friends.length})` },
-          ] as const
-        ).map((tab) => {
-          const active = filterTab === tab.id;
-          return (
-            <button
-              key={tab.id}
-              type="button"
-              role="tab"
-              aria-selected={active}
-              data-city-feed-tab={tab.id}
-              onClick={() => {
-                soundEngine.playUiClick();
-                setFilterTab(tab.id);
-              }}
-              className={`py-1.5 px-1.5 rounded-xl text-[10.5px] font-semibold whitespace-nowrap truncate transition-colors cursor-pointer ${
-                active
-                  ? 'bg-white text-slate-900 shadow-[0_1px_3px_rgba(15,23,42,0.1)]'
-                  : 'text-slate-600 hover:text-slate-900 hover:bg-white/55'
-              }`}
-            >
-              {tab.label}
-            </button>
-          );
-        })}
+      {/* Settings-Style Obsidian Segmented Filter Bar */}
+      <div className="px-3 pt-2.5 pb-2 bg-[#13191f]/55 border-b border-white/[0.06] shrink-0">
+        <div
+          role="tablist"
+          aria-label="Feed Filter"
+          className="grid grid-cols-4 gap-1 p-1 rounded-xl bg-[#0a0e12] border border-white/[0.08]"
+        >
+          {(
+            [
+              { id: 'all', label: 'All', count: null },
+              { id: 'following', label: 'Follow', count: socialGraph.following.length },
+              { id: 'nearby', label: 'Nearby', count: onlineHumanPeers.length },
+              { id: 'friend', label: 'Friends', count: socialGraph.friends.length },
+            ] as const
+          ).map((tab) => {
+            const active = filterTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                data-city-feed-tab={tab.id}
+                onClick={() => {
+                  soundEngine.playUiClick();
+                  setFilterTab(tab.id);
+                }}
+                className={`py-1.5 px-1 rounded-lg text-[10.5px] font-semibold whitespace-nowrap truncate transition-all cursor-pointer inline-flex items-center justify-center gap-1 ${
+                  active
+                    ? 'bg-[#19212a] text-white border border-white/[0.10] shadow-[0_1px_4px_rgba(0,0,0,0.45)]'
+                    : 'text-white/55 hover:text-white/85 border border-transparent'
+                }`}
+              >
+                <span className="truncate">{tab.label}</span>
+                {tab.count !== null && (
+                  <span
+                    className={`text-[9.5px] font-mono tabular-nums font-bold ${
+                      active ? 'text-[#5cce14]' : 'text-white/35'
+                    }`}
+                  >
+                    {tab.count}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </div>
       </div>
 
       {/* Scrollable Feed Area */}
-      <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden pr-0.5 mt-2.5 space-y-2.5">
+      <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden px-3 py-2.5 space-y-2.5">
+        {/* City Feed Status Composer */}
+        {isComposerOpen && (
+          <div
+            data-city-feed-composer="true"
+            className="rounded-2xl bg-[#13191f] border border-white/[0.10] p-3 space-y-2.5 text-[#dfe5ec] cerria-tab-enter"
+          >
+            <div className="flex items-start gap-2">
+              <div className="w-7 h-7 rounded-full overflow-hidden bg-[#0a0e12] border border-white/[0.14] shrink-0 mt-0.5">
+                <img
+                  src={selfAvatarUrl}
+                  alt={cleanSelfName}
+                  referrerPolicy="no-referrer"
+                  className={`w-full h-full ${getPhotoCropClassName(selfAvatarUrl)}`}
+                />
+              </div>
+              <textarea
+                rows={2}
+                maxLength={220}
+                value={composerText}
+                onChange={(e) => setComposerText(e.target.value)}
+                onKeyDown={(e) => {
+                  e.stopPropagation();
+                  if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
+                    e.preventDefault();
+                    void handlePublishPost();
+                  }
+                }}
+                placeholder={`Share what you're up to in ${currentDistrict || 'Central Plaza'}...`}
+                data-city-feed-composer-input="true"
+                className="flex-1 min-w-0 resize-none rounded-xl bg-[#0a0e12] border border-white/[0.09] px-2.5 py-2 text-[12px] text-white placeholder:text-white/35 focus:outline-none focus:border-[#5cce14]/55 leading-snug"
+              />
+            </div>
+
+            {composerPhotoUrl && (
+              <div className="relative w-full h-24 rounded-xl overflow-hidden border border-white/[0.10] bg-[#0a0e12]">
+                <img
+                  src={composerPhotoUrl}
+                  alt="Attached preview"
+                  referrerPolicy="no-referrer"
+                  className={`w-full h-full ${getPhotoCropClassName(composerPhotoUrl)}`}
+                />
+                <button
+                  type="button"
+                  onClick={() => setComposerPhotoUrl('')}
+                  aria-label="Remove attached photo"
+                  className="absolute top-1.5 right-1.5 w-6 h-6 rounded-full bg-black/75 hover:bg-black text-white border border-white/20 flex items-center justify-center cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" aria-hidden="true" />
+                </button>
+              </div>
+            )}
+
+            <div className="flex items-center gap-1 overflow-x-auto pb-0.5">
+              {FEED_MOOD_OPTIONS.map((mood) => {
+                const active = composerMood === mood;
+                return (
+                  <button
+                    key={mood}
+                    type="button"
+                    onClick={() => {
+                      soundEngine.playUiClick();
+                      setComposerMood(active ? '' : mood);
+                    }}
+                    className={`px-2 py-1 rounded-lg text-[10px] font-semibold border whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                      active
+                        ? 'bg-[#19212a] text-[#5cce14] border-[#5cce14]/50'
+                        : 'bg-[#0a0e12] text-white/55 border-white/[0.08] hover:text-white/85'
+                    }`}
+                  >
+                    {mood}
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="flex items-center justify-between gap-2 pt-2 border-t border-white/[0.07]">
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    soundEngine.playUiClick();
+                    setComposerPhotoUrl((prev) => (prev ? '' : selfCoverSnapshotUrl));
+                  }}
+                  className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[10px] font-semibold border cursor-pointer transition-colors whitespace-nowrap shrink-0 ${
+                    composerPhotoUrl === selfCoverSnapshotUrl
+                      ? 'bg-[#4bcc00]/15 text-[#6ee028] border-[#5cce14]/40'
+                      : 'bg-[#1a222b] text-white/80 border-white/[0.10] hover:bg-[#232d39]'
+                  }`}
+                >
+                  <ImageIcon className="w-3 h-3 stroke-[2.2]" aria-hidden="true" />
+                  <span>{composerPhotoUrl ? 'Clear photo' : 'Snapshot'}</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    soundEngine.playUiClick();
+                    feedUploadInputRef.current?.click();
+                  }}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#1a222b] hover:bg-[#232d39] text-white/80 border border-white/[0.10] text-[10px] font-semibold cursor-pointer transition-colors whitespace-nowrap shrink-0"
+                >
+                  <Camera className="w-3 h-3 stroke-[2.2]" aria-hidden="true" />
+                  <span>Upload</span>
+                </button>
+              </div>
+
+              <button
+                type="button"
+                data-city-feed-submit-post="true"
+                disabled={!composerText.trim() || isPublishingPost}
+                onClick={() => void handlePublishPost()}
+                className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-[#4bcc00] hover:bg-[#5cce14] disabled:bg-white/[0.08] disabled:text-white/30 text-[#081004] text-[10.5px] font-bold cursor-pointer disabled:cursor-not-allowed transition-colors whitespace-nowrap shrink-0"
+              >
+                <Send className="w-3 h-3 stroke-[2.2]" aria-hidden="true" />
+                <span>{isPublishingPost ? 'Posting...' : 'Post'}</span>
+              </button>
+            </div>
+          </div>
+        )}
+
         {/* Followed Builders' "Building —" Project Status Strip */}
         {(filterTab === 'all' || filterTab === 'following') && followedBuilders.length > 0 && (
           <div
             data-city-feed-following-builders="true"
-            className="rounded-2xl bg-[#eef0f4]/92 border border-white/80 shadow-[0_6px_16px_rgba(15,23,42,0.14)] p-2.5 space-y-1.5 text-slate-900"
+            className="rounded-2xl bg-[#13191f] border border-white/[0.08] p-2.5 space-y-1.5"
           >
             <div className="flex items-center justify-between gap-2 px-0.5">
-              <span className="text-[10.5px] font-semibold text-slate-700">
+              <span className="text-[10.5px] font-semibold text-white/80">
                 Builders you follow
               </span>
-              <span className="text-[10px] font-medium text-slate-500">
+              <span className="text-[10px] font-mono tabular-nums text-white/45">
                 {followedBuilders.length} following
               </span>
             </div>
@@ -446,27 +682,27 @@ export const CityFeedModal: React.FC<CityFeedModalProps> = ({
                     soundEngine.playUiClick();
                     onOpenPlayerProfile?.(builder.targetUser);
                   }}
-                  className="w-full px-2.5 py-2 rounded-xl bg-white hover:bg-slate-50 border border-slate-200/80 flex items-center justify-between gap-2 text-left cursor-pointer transition-colors"
+                  className="w-full px-2.5 py-2 rounded-xl bg-[#0a0e12] hover:bg-[#19212a] border border-white/[0.07] flex items-center justify-between gap-2 text-left cursor-pointer transition-colors"
                 >
                   <div className="flex items-center gap-2 min-w-0">
                     <RoleBadgeCircle roleId={builder.roleBadge} size="xs" />
                     <div className="min-w-0">
-                      <div className="text-[11px] font-semibold text-slate-900 truncate flex items-center gap-1.5">
+                      <div className="text-[11px] font-semibold text-white truncate flex items-center gap-1.5">
                         <span className="truncate">{simplifyDisplayName(builder.name)}</span>
                         {builder.isOnline && (
-                          <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 shrink-0" />
+                          <span className="w-1.5 h-1.5 rounded-full bg-[#5cce14] shrink-0" />
                         )}
                       </div>
-                      <div className="text-[10.5px] text-slate-600 truncate">
+                      <div className="text-[10.5px] text-white/55 truncate">
                         {builder.buildingProject ? (
                           <>
                             Building —{' '}
-                            <span className="font-semibold text-slate-900">
+                            <span className="font-semibold text-white/90">
                               {builder.buildingProject}
                             </span>
                           </>
                         ) : (
-                          <span className="text-slate-400">Following their City Feed updates</span>
+                          <span className="text-white/40">Following their City Feed updates</span>
                         )}
                       </div>
                     </div>
@@ -476,17 +712,20 @@ export const CityFeedModal: React.FC<CityFeedModalProps> = ({
             </div>
           </div>
         )}
+
         {/* Live Online Citizens Quick Strip */}
         {onlineHumanPeers.length > 0 && (
-          <div className="rounded-2xl bg-[#eef0f4]/92 border border-white/80 shadow-[0_6px_16px_rgba(15,23,42,0.14)] p-2.5 space-y-1.5 text-slate-900">
-            <div className="flex items-center justify-between text-[10.5px] font-medium text-slate-500">
-              <span className="flex items-center gap-1.5 text-slate-700 font-semibold">
-                <Users className="w-3.5 h-3.5 text-sky-600" aria-hidden="true" />
+          <div className="rounded-2xl bg-[#13191f] border border-white/[0.08] p-2.5 space-y-1.5">
+            <div className="flex items-center justify-between text-[10.5px] font-medium text-white/50">
+              <span className="flex items-center gap-1.5 text-white/80 font-semibold">
+                <Users className="w-3.5 h-3.5 text-[#5cce14]" aria-hidden="true" />
                 <span>Players nearby</span>
               </span>
-              <span className="tabular-nums">{onlineHumanPeers.length} online</span>
+              <span className="font-mono tabular-nums text-white/55">
+                {onlineHumanPeers.length} online
+              </span>
             </div>
-            <div className="flex items-center gap-2 overflow-x-auto pb-0.5">
+            <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
               {onlineHumanPeers.map((peer) => {
                 const peerLabel = simplifyDisplayName(peer.name);
                 const peerAvatar = resolveAuthorPhoto(
@@ -502,9 +741,9 @@ export const CityFeedModal: React.FC<CityFeedModalProps> = ({
                       soundEngine.playUiClick();
                       onOpenPlayerProfile?.(peer);
                     }}
-                    className="flex items-center gap-1.5 pr-2.5 pl-1 py-1 rounded-full bg-white hover:bg-slate-50 border border-slate-200/90 shadow-xs transition-colors cursor-pointer shrink-0"
+                    className="flex items-center gap-1.5 pr-2.5 pl-1 py-1 rounded-full bg-[#0a0e12] hover:bg-[#19212a] border border-white/[0.09] transition-colors cursor-pointer shrink-0"
                   >
-                    <span className="w-6 h-6 rounded-full overflow-hidden bg-slate-200 shrink-0">
+                    <span className="w-6 h-6 rounded-full overflow-hidden bg-[#1a222b] shrink-0">
                       <img
                         src={peerAvatar}
                         alt={peerLabel}
@@ -512,7 +751,7 @@ export const CityFeedModal: React.FC<CityFeedModalProps> = ({
                         className={`w-full h-full ${getPhotoCropClassName(peerAvatar)}`}
                       />
                     </span>
-                    <span className="text-[11px] font-semibold text-slate-800 whitespace-nowrap max-w-[90px] truncate">
+                    <span className="text-[11px] font-semibold text-white/90 whitespace-nowrap max-w-[90px] truncate">
                       {peerLabel}
                     </span>
                   </button>
@@ -524,12 +763,12 @@ export const CityFeedModal: React.FC<CityFeedModalProps> = ({
 
         {/* Feed Timeline */}
         {isLoading && filteredPosts.length === 0 ? (
-          <div className="rounded-2xl bg-[#eef0f4]/90 border border-white/80 py-8 px-4 text-center text-[11.5px] font-medium text-slate-600 shadow-sm">
+          <div className="rounded-2xl bg-[#13191f] border border-white/[0.08] py-8 px-4 text-center text-[11.5px] font-medium text-white/55">
             Loading player feed...
           </div>
         ) : filteredPosts.length === 0 ? (
-          <div className="rounded-2xl bg-[#eef0f4]/90 border border-white/80 py-8 px-4 text-center space-y-1 shadow-sm">
-            <div className="text-[12px] font-semibold text-slate-900">
+          <div className="rounded-2xl bg-[#13191f] border border-white/[0.08] py-8 px-4 text-center space-y-1.5">
+            <div className="text-[12.5px] font-semibold text-white">
               {filterTab === 'following'
                 ? socialGraph.following.length === 0
                   ? 'You are not following anyone yet'
@@ -542,12 +781,12 @@ export const CityFeedModal: React.FC<CityFeedModalProps> = ({
                       : 'No posts from friends yet'
                     : 'No posts in City Feed yet'}
             </div>
-            <p className="text-[11px] text-slate-500">
+            <p className="text-[11px] text-white/50 leading-relaxed">
               {filterTab === 'following'
                 ? 'Follow builders from their profile card or search results to see what they are building and their announcements here.'
                 : filterTab === 'friend'
                   ? 'Add friends from player profiles or contacts to see their City Feed updates here.'
-                  : `Open your Profile to share what you are doing in ${currentDistrict || 'Central Plaza'} so other players can see and reply.`}
+                  : `Tap Post above to share what you are doing in ${currentDistrict || 'Central Plaza'} so other players can see and reply.`}
             </p>
           </div>
         ) : (
@@ -569,7 +808,7 @@ export const CityFeedModal: React.FC<CityFeedModalProps> = ({
                 <article
                   key={post.id}
                   data-city-feed-post={post.id}
-                  className="rounded-2xl bg-[#eef0f4]/92 border border-white/80 shadow-[0_8px_22px_rgba(15,23,42,0.16)] p-3 space-y-2.5 text-slate-900"
+                  className="rounded-2xl bg-[#13191f] border border-white/[0.08] p-3 space-y-2.5 text-[#dfe5ec]"
                 >
                   {/* Author Header Row */}
                   <div className="flex items-start justify-between gap-2">
@@ -581,7 +820,7 @@ export const CityFeedModal: React.FC<CityFeedModalProps> = ({
                       }}
                       className="flex items-center gap-2.5 min-w-0 text-left group cursor-pointer"
                     >
-                      <div className="w-9 h-9 rounded-full overflow-hidden bg-slate-200 border border-white shadow-xs shrink-0">
+                      <div className="w-9 h-9 rounded-full overflow-hidden bg-[#0a0e12] border border-white/[0.14] shrink-0">
                         <img
                           src={avatarSrc}
                           alt={authorLabel}
@@ -590,10 +829,10 @@ export const CityFeedModal: React.FC<CityFeedModalProps> = ({
                         />
                       </div>
                       <div className="min-w-0">
-                        <div className="text-[12.5px] font-semibold text-slate-900 group-hover:text-sky-700 transition-colors truncate">
+                        <div className="text-[12.5px] font-semibold text-white group-hover:text-[#5cce14] transition-colors truncate">
                           {authorLabel}
                         </div>
-                        <div className="flex items-center gap-1.5 text-[10.5px] text-slate-500 truncate">
+                        <div className="flex items-center gap-1.5 text-[10.5px] text-white/50 truncate">
                           <span>{post.authorTeam === 'red' ? 'Red Squad' : 'Blue Squad'}</span>
                           {post.location && (
                             <>
@@ -624,7 +863,7 @@ export const CityFeedModal: React.FC<CityFeedModalProps> = ({
                         onClick={() => void handleDelete(post.id)}
                         aria-label="Delete post"
                         title="Delete post"
-                        className="w-7 h-7 rounded-full bg-white hover:bg-rose-50 border border-slate-200/80 text-slate-400 hover:text-rose-600 flex items-center justify-center cursor-pointer transition-colors shrink-0 shadow-xs"
+                        className="w-7 h-7 rounded-lg bg-[#0a0e12] hover:bg-rose-500/20 border border-white/[0.08] text-white/45 hover:text-rose-300 flex items-center justify-center cursor-pointer transition-colors shrink-0"
                       >
                         <Trash2 className="w-3.5 h-3.5 stroke-[2]" aria-hidden="true" />
                       </button>
@@ -632,13 +871,13 @@ export const CityFeedModal: React.FC<CityFeedModalProps> = ({
                   </div>
 
                   {/* Body Text */}
-                  <p className="text-[12.5px] text-slate-800 leading-relaxed break-words">
+                  <p className="text-[12.5px] text-white/85 leading-relaxed break-words">
                     {post.text}
                   </p>
 
                   {/* Optional Attached Image */}
                   {post.photoUrl && !brokenPhotoIds[post.id] && (
-                    <div className="w-full rounded-xl overflow-hidden border border-slate-300/70 bg-slate-900/5">
+                    <div className="w-full rounded-xl overflow-hidden border border-white/[0.09] bg-[#0a0e12]">
                       <img
                         src={post.photoUrl}
                         alt={`${authorLabel} snapshot`}
@@ -652,21 +891,21 @@ export const CityFeedModal: React.FC<CityFeedModalProps> = ({
                   )}
 
                   {/* Footer Actions */}
-                  <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-300/60">
-                    <div className="flex items-center gap-2">
+                  <div className="flex items-center justify-between gap-2 pt-2 border-t border-white/[0.07]">
+                    <div className="flex items-center gap-1.5">
                       <button
                         type="button"
                         data-city-feed-like={post.id}
                         onClick={() => void handleToggleLike(post.id)}
-                        className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-semibold tabular-nums cursor-pointer transition-colors border shadow-xs ${
+                        className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-semibold tabular-nums cursor-pointer transition-colors border ${
                           liked
-                            ? 'bg-rose-50 text-rose-600 border-rose-200'
-                            : 'bg-white text-slate-700 border-slate-200/90 hover:bg-slate-50 hover:text-slate-950'
+                            ? 'bg-rose-500/15 text-rose-300 border-rose-400/35'
+                            : 'bg-[#0a0e12] text-white/70 border-white/[0.08] hover:bg-[#19212a] hover:text-white'
                         }`}
                       >
                         <Heart
                           className={`w-3.5 h-3.5 stroke-[2.1] ${
-                            liked ? 'fill-rose-500 text-rose-500' : ''
+                            liked ? 'fill-rose-400 text-rose-400' : ''
                           }`}
                           aria-hidden="true"
                         />
@@ -680,10 +919,10 @@ export const CityFeedModal: React.FC<CityFeedModalProps> = ({
                           soundEngine.playUiClick();
                           setOpenCommentsPostId((prev) => (prev === post.id ? null : post.id));
                         }}
-                        className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-semibold tabular-nums cursor-pointer transition-colors border shadow-xs ${
+                        className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-semibold tabular-nums cursor-pointer transition-colors border ${
                           isCommentsOpen
-                            ? 'bg-slate-900 text-white border-slate-900'
-                            : 'bg-white text-slate-700 border-slate-200/90 hover:bg-slate-50 hover:text-slate-950'
+                            ? 'bg-[#19212a] text-white border-white/[0.18]'
+                            : 'bg-[#0a0e12] text-white/70 border-white/[0.08] hover:bg-[#19212a] hover:text-white'
                         }`}
                       >
                         <MessageCircle className="w-3.5 h-3.5 stroke-[2.1]" aria-hidden="true" />
@@ -698,7 +937,7 @@ export const CityFeedModal: React.FC<CityFeedModalProps> = ({
                           soundEngine.playUiClick();
                           onStartWhisper(buildTargetUserForPost(post));
                         }}
-                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white hover:bg-slate-50 border border-slate-200/90 shadow-xs text-[10.5px] font-semibold text-slate-700 hover:text-slate-950 cursor-pointer transition-colors whitespace-nowrap shrink-0"
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#1a222b] hover:bg-[#232d39] border border-white/[0.10] text-[10.5px] font-semibold text-white/85 hover:text-white cursor-pointer transition-colors whitespace-nowrap shrink-0"
                       >
                         <Send className="w-3 h-3 stroke-[2]" aria-hidden="true" />
                         <span>Whisper</span>
@@ -708,7 +947,7 @@ export const CityFeedModal: React.FC<CityFeedModalProps> = ({
 
                   {/* Expandable Comments Section */}
                   {isCommentsOpen && (
-                    <div className="pt-2 border-t border-slate-300/60 space-y-2">
+                    <div className="pt-2 border-t border-white/[0.07] space-y-2">
                       {post.comments.length > 0 ? (
                         <div className="space-y-1.5">
                           {post.comments.map((c) => {
@@ -720,9 +959,9 @@ export const CityFeedModal: React.FC<CityFeedModalProps> = ({
                             return (
                               <div
                                 key={c.id}
-                                className="flex items-start gap-2 rounded-xl bg-[#dfe4ec]/85 border border-slate-300/55 px-2.5 py-1.5"
+                                className="flex items-start gap-2 rounded-xl bg-[#0a0e12] border border-white/[0.07] px-2.5 py-1.5"
                               >
-                                <div className="w-5 h-5 rounded-full overflow-hidden bg-slate-200 shrink-0 mt-0.5">
+                                <div className="w-5 h-5 rounded-full overflow-hidden bg-[#1a222b] shrink-0 mt-0.5">
                                   <img
                                     src={cAvatar}
                                     alt={c.authorName}
@@ -732,14 +971,14 @@ export const CityFeedModal: React.FC<CityFeedModalProps> = ({
                                 </div>
                                 <div className="min-w-0 flex-1">
                                   <div className="flex items-center gap-1.5 text-[10.5px]">
-                                    <span className="font-semibold text-slate-900 truncate">
+                                    <span className="font-semibold text-white truncate">
                                       {simplifyDisplayName(c.authorName)}
                                     </span>
-                                    <span className="text-slate-400 tabular-nums shrink-0">
+                                    <span className="text-white/40 tabular-nums shrink-0">
                                       {formatRelativeTime(c.createdAtMs, nowMs)}
                                     </span>
                                   </div>
-                                  <p className="text-[11px] text-slate-700 break-words leading-snug">
+                                  <p className="text-[11px] text-white/75 break-words leading-snug">
                                     {c.text}
                                   </p>
                                 </div>
@@ -748,7 +987,7 @@ export const CityFeedModal: React.FC<CityFeedModalProps> = ({
                           })}
                         </div>
                       ) : (
-                        <div className="text-[10.5px] text-slate-500 px-1">
+                        <div className="text-[10.5px] text-white/45 px-1">
                           No replies yet.
                         </div>
                       )}
@@ -769,13 +1008,13 @@ export const CityFeedModal: React.FC<CityFeedModalProps> = ({
                             }
                           }}
                           placeholder="Write a reply..."
-                          className="flex-1 min-w-0 rounded-xl bg-white border border-slate-200/90 px-2.5 py-1.5 text-[11px] text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-1 focus:ring-slate-400"
+                          className="flex-1 min-w-0 rounded-lg bg-[#0a0e12] border border-white/[0.09] px-2.5 py-1.5 text-[11px] text-white placeholder:text-white/35 focus:outline-none focus:border-[#5cce14]/55"
                         />
                         <button
                           type="button"
                           disabled={!(commentDrafts[post.id] || '').trim()}
                           onClick={() => void handleSubmitComment(post.id)}
-                          className="px-2.5 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 disabled:bg-slate-300/80 disabled:text-slate-500 text-white font-semibold text-[10.5px] cursor-pointer disabled:cursor-not-allowed transition-colors shrink-0"
+                          className="px-2.5 py-1.5 rounded-lg bg-[#4bcc00] hover:bg-[#5cce14] disabled:bg-white/[0.08] disabled:text-white/30 text-[#081004] font-bold text-[10.5px] cursor-pointer disabled:cursor-not-allowed transition-colors shrink-0"
                         >
                           Reply
                         </button>

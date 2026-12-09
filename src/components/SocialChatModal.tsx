@@ -15,6 +15,8 @@ import {
   Settings,
   UserPlus,
   Users,
+  Volume2,
+  VolumeX,
   Wifi,
   X,
 } from 'lucide-react';
@@ -211,7 +213,7 @@ interface SocialChatModalProps {
 
 export type SocialChatSubTab = 'online' | 'public' | 'private' | 'letters' | 'kai' | 'settings';
 
-const BUBBLE_COLOR_SWATCHES: { bg: string; text: string; label: string }[] = [
+export const BUBBLE_COLOR_SWATCHES: { bg: string; text: string; label: string }[] = [
   { bg: '#ffffff', text: '#0f172a', label: 'Pure White' },
   { bg: '#fef08a', text: '#0f172a', label: 'Sunny Yellow' },
   { bg: '#bae6fd', text: '#0f172a', label: 'Sky Blue' },
@@ -396,12 +398,12 @@ export const SocialChatModal: React.FC<SocialChatModalProps> = ({
   onSendPrivateChat: _onSendPrivateChat,
   playerBubbleBgColor = '#ffffff',
   playerBubbleTextColor = '#0f172a',
-  onChangeBubbleBgColor,
-  onChangeBubbleTextColor,
-  isMuted: _isMuted = false,
-  audioVolumePct: _audioVolumePct = 80,
-  onToggleAudio: _onToggleAudio,
-  onChangeVolumePct: _onChangeVolumePct,
+  onChangeBubbleBgColor: _onChangeBubbleBgColor,
+  onChangeBubbleTextColor: _onChangeBubbleTextColor,
+  isMuted = false,
+  audioVolumePct = 80,
+  onToggleAudio,
+  onChangeVolumePct,
   graphicsQuality = DEFAULT_GRAPHICS_QUALITY,
   onChangeGraphicsQuality,
   privacySettings = DEFAULT_PLAYER_PRIVACY_SETTINGS,
@@ -463,6 +465,8 @@ export const SocialChatModal: React.FC<SocialChatModalProps> = ({
   const [onlineSubView, setOnlineSubView] = useState<'friends' | 'requests' | 'npc_work'>(
     'friends',
   );
+  const [settingsSubTab, setSettingsSubTab] = useState<'general' | 'privacy'>('general');
+  const isObsidianSettings = effectiveTab === 'settings';
   const effectiveNpcClosenessStore = useMemo(
     () => npcClosenessStore ?? createEmptyNpcClosenessStore(),
     [npcClosenessStore],
@@ -725,14 +729,14 @@ export const SocialChatModal: React.FC<SocialChatModalProps> = ({
   const renderPeopleSearchBox = () => (
     <div className="mb-2.5 space-y-1.5 shrink-0">
       <div
-        className={`flex items-center gap-2 px-3 py-1.5 rounded-2xl border ${
+        className={`flex items-center gap-2 px-3 py-1.5 rounded-xl border ${
           isPhoneGlassMode
-            ? 'bg-white/[0.1] border-white/18 text-white'
+            ? 'bg-[#0a0e12] border-white/[0.09] text-white focus-within:border-[#5cce14]/50'
             : 'bg-white border-slate-200 text-slate-900'
         }`}
       >
         <Search
-          className={`w-3.5 h-3.5 shrink-0 ${isPhoneGlassMode ? 'text-white/60' : 'text-slate-400'}`}
+          className={`w-3.5 h-3.5 shrink-0 ${isPhoneGlassMode ? 'text-white/45' : 'text-slate-400'}`}
           aria-hidden="true"
         />
         <input
@@ -746,7 +750,7 @@ export const SocialChatModal: React.FC<SocialChatModalProps> = ({
           onKeyDown={(e) => e.stopPropagation()}
           placeholder="Search by player name or handle..."
           className={`flex-1 min-w-0 bg-transparent text-[11.5px] font-medium focus:outline-none ${
-            isPhoneGlassMode ? 'text-white placeholder:text-white/50' : 'text-slate-900 placeholder:text-slate-400'
+            isPhoneGlassMode ? 'text-white placeholder:text-white/35' : 'text-slate-900 placeholder:text-slate-400'
           }`}
         />
         {peopleSearchQuery && (
@@ -758,7 +762,7 @@ export const SocialChatModal: React.FC<SocialChatModalProps> = ({
             }}
             aria-label="Clear search"
             className={`p-0.5 rounded-full cursor-pointer ${
-              isPhoneGlassMode ? 'text-white/60 hover:text-white' : 'text-slate-400 hover:text-slate-700'
+              isPhoneGlassMode ? 'text-white/50 hover:text-white' : 'text-slate-400 hover:text-slate-700'
             }`}
           >
             <X className="w-3 h-3" aria-hidden="true" />
@@ -767,7 +771,7 @@ export const SocialChatModal: React.FC<SocialChatModalProps> = ({
       </div>
 
       {friendRequestStatusMsg && (
-        <div className="px-2.5 py-1 rounded-xl bg-amber-500/20 border border-amber-300/35 text-amber-100 text-[10.5px] font-medium">
+        <div className="px-2.5 py-1.5 rounded-xl bg-amber-500/15 border border-amber-400/30 text-amber-200 text-[10.5px] font-medium">
           {friendRequestStatusMsg}
         </div>
       )}
@@ -775,22 +779,22 @@ export const SocialChatModal: React.FC<SocialChatModalProps> = ({
       {peopleSearchQuery.trim().length > 0 && (
         <div
           data-people-search-results="true"
-          className={`rounded-2xl border p-2 space-y-1.5 max-h-48 overflow-y-auto ${
+          className={`rounded-xl border p-2 space-y-1.5 max-h-48 overflow-y-auto ${
             isPhoneGlassMode
-              ? 'bg-white/[0.08] border-white/16'
+              ? 'bg-[#13191f] border-white/[0.09]'
               : 'bg-slate-50 border-slate-200'
           }`}
         >
           <div className="flex items-center justify-between px-1">
             <span
-              className={`text-[10px] font-semibold uppercase tracking-wide ${
-                isPhoneGlassMode ? 'text-white/60' : 'text-slate-500'
+              className={`text-[10px] font-semibold tracking-wide ${
+                isPhoneGlassMode ? 'text-white/50' : 'text-slate-500'
               }`}
             >
               Search results
             </span>
             {isSearchingPeople && (
-              <span className={`text-[10px] ${isPhoneGlassMode ? 'text-white/50' : 'text-slate-400'}`}>
+              <span className={`text-[10px] ${isPhoneGlassMode ? 'text-white/45' : 'text-slate-400'}`}>
                 Searching...
               </span>
             )}
@@ -798,7 +802,7 @@ export const SocialChatModal: React.FC<SocialChatModalProps> = ({
           {mergedPeopleSearchMatches.length === 0 && !isSearchingPeople ? (
             <div
               className={`px-2 py-2 text-[11px] text-center ${
-                isPhoneGlassMode ? 'text-white/60' : 'text-slate-500'
+                isPhoneGlassMode ? 'text-white/50' : 'text-slate-500'
               }`}
             >
               No players found matching &ldquo;{peopleSearchQuery.trim()}&rdquo;.
@@ -822,7 +826,11 @@ export const SocialChatModal: React.FC<SocialChatModalProps> = ({
                 <div
                   key={String(matchId)}
                   data-people-search-row={String(matchId)}
-                  className="p-2 rounded-xl bg-white border border-slate-200/80 flex items-center justify-between gap-2 text-slate-900"
+                  className={`p-2 rounded-xl border flex items-center justify-between gap-2 ${
+                    isPhoneGlassMode
+                      ? 'bg-[#0a0e12] border-white/[0.08] text-white'
+                      : 'bg-white border-slate-200/80 text-slate-900'
+                  }`}
                 >
                   <button
                     type="button"
@@ -836,21 +844,33 @@ export const SocialChatModal: React.FC<SocialChatModalProps> = ({
                   >
                     <RoleBadgeCircle roleId={match.roleBadge} size="xs" />
                     <div className="min-w-0">
-                      <div className="text-[11.5px] font-semibold text-slate-900 truncate flex items-center gap-1">
+                      <div
+                        className={`text-[11.5px] font-semibold truncate flex items-center gap-1.5 ${
+                          isPhoneGlassMode ? 'text-white' : 'text-slate-900'
+                        }`}
+                      >
                         <span className="truncate">{matchCleanName}</span>
                         {isFriend && (
-                          <span className="px-1.5 py-0.5 rounded-full bg-emerald-100 text-emerald-700 text-[9px] font-semibold shrink-0">
-                            Friend
+                          <span className="text-[9.5px] font-semibold text-[#5cce14] shrink-0">
+                            · Friend
                           </span>
                         )}
                       </div>
                       {match.showWalletAddressOnProfile !== false && match.nearAccountId && (
-                        <div className="text-[10px] font-mono text-slate-500 truncate">
+                        <div
+                          className={`text-[10px] font-mono truncate ${
+                            isPhoneGlassMode ? 'text-white/45' : 'text-slate-500'
+                          }`}
+                        >
                           {match.nearAccountId}
                         </div>
                       )}
                       {match.buildingProject && (
-                        <div className="text-[10px] text-slate-600 truncate">
+                        <div
+                          className={`text-[10px] truncate ${
+                            isPhoneGlassMode ? 'text-white/60' : 'text-slate-600'
+                          }`}
+                        >
                           Building — {match.buildingProject}
                         </div>
                       )}
@@ -864,13 +884,13 @@ export const SocialChatModal: React.FC<SocialChatModalProps> = ({
                         data-search-add-friend-btn={String(matchId)}
                         disabled={isPending}
                         onClick={() => void triggerSendFriendRequest(match)}
-                        className={`px-2 py-1 rounded-full text-[10px] font-semibold transition-colors ${
+                        className={`px-2 py-1 rounded-lg text-[10px] font-bold transition-colors ${
                           isPending
-                            ? 'bg-slate-200 text-slate-500 cursor-default'
-                            : 'bg-indigo-500 hover:bg-indigo-600 text-white cursor-pointer'
+                            ? 'bg-white/[0.08] text-white/45 cursor-default'
+                            : 'bg-[#4bcc00] hover:bg-[#5cce14] text-[#081004] cursor-pointer'
                         }`}
                       >
-                        {isPending ? 'Sent' : 'Add Friend'}
+                        {isPending ? 'Sent' : 'Add'}
                       </button>
                     )}
                     {!isBlocked && onToggleFollowPlayer && (
@@ -881,10 +901,12 @@ export const SocialChatModal: React.FC<SocialChatModalProps> = ({
                           soundEngine.playUiClick();
                           onToggleFollowPlayer(match);
                         }}
-                        className={`px-2 py-1 rounded-full text-[10px] font-semibold border transition-colors cursor-pointer ${
+                        className={`px-2 py-1 rounded-lg text-[10px] font-semibold border transition-colors cursor-pointer ${
                           isFollowing
-                            ? 'bg-slate-900 text-white border-slate-900'
-                            : 'bg-slate-100 hover:bg-slate-200 text-slate-700 border-slate-200'
+                            ? 'bg-[#19212a] text-[#5cce14] border-[#5cce14]/45'
+                            : isPhoneGlassMode
+                              ? 'bg-[#1a222b] hover:bg-[#232d39] text-white/80 border-white/[0.10]'
+                              : 'bg-slate-100 hover:bg-slate-200 text-slate-700 border-slate-200'
                         }`}
                       >
                         {isFollowing ? 'Following' : 'Follow'}
@@ -1081,41 +1103,39 @@ export const SocialChatModal: React.FC<SocialChatModalProps> = ({
     online: {
       title: 'Contacts',
       subtitle: 'Friends, requests & NPCs',
-      icon: <Users className="w-3.5 h-3.5 text-white stroke-[2.2]" aria-hidden="true" />,
+      icon: <Users className="w-4 h-4 text-[#5cce14] stroke-[2.2]" aria-hidden="true" />,
       badgeBg: 'from-lime-400 to-emerald-500',
     },
     public: {
       title: 'Public Chat',
-      subtitle: 'All citizens room · 1h rolling reset',
-      icon: <Globe className="w-3.5 h-3.5 text-white stroke-[2.2]" aria-hidden="true" />,
+      subtitle: 'All citizens · 1h rolling',
+      icon: <Globe className="w-4 h-4 text-[#5cce14] stroke-[2.2]" aria-hidden="true" />,
       badgeBg: 'from-rose-400 to-pink-600',
     },
     private: {
       title: validSelectedPrivateUser
         ? simplifyDisplayName(validSelectedPrivateUser.name)
-        : 'Private Messages',
-      subtitle: validSelectedPrivateUser
-        ? 'Private Whisper'
-        : 'Direct whispers',
-      icon: <MessageCircle className="w-3.5 h-3.5 text-white stroke-[2.2]" aria-hidden="true" />,
+        : 'Inbox',
+      subtitle: validSelectedPrivateUser ? 'Private Whisper' : 'Messages & Letters',
+      icon: <MessageCircle className="w-4 h-4 text-[#5cce14] stroke-[2.2]" aria-hidden="true" />,
       badgeBg: 'from-sky-400 to-blue-500',
     },
     letters: {
-      title: 'Letters',
-      subtitle: 'Official city inbox',
-      icon: <Mail className="w-3.5 h-3.5 text-white stroke-[2.2]" aria-hidden="true" />,
+      title: 'Inbox',
+      subtitle: 'Official city mail',
+      icon: <Mail className="w-4 h-4 text-[#5cce14] stroke-[2.2]" aria-hidden="true" />,
       badgeBg: 'from-amber-400 to-orange-500',
     },
     settings: {
       title: 'Settings',
-      subtitle: 'Chat bubble, graphics & privacy',
-      icon: <Settings className="w-3.5 h-3.5 text-white stroke-[2.2]" aria-hidden="true" />,
+      subtitle: 'Graphics, audio & privacy',
+      icon: <Settings className="w-4 h-4 text-[#5cce14] stroke-[2.2]" aria-hidden="true" />,
       badgeBg: 'from-slate-500 to-zinc-700',
     },
     kai: {
       title: 'Kai',
       subtitle: 'East Beach fish merchant',
-      icon: <MessageCircle className="w-3.5 h-3.5 text-white stroke-[2.2]" aria-hidden="true" />,
+      icon: <MessageCircle className="w-4 h-4 text-[#5cce14] stroke-[2.2]" aria-hidden="true" />,
       badgeBg: 'from-sky-500 to-teal-400',
     },
   };
@@ -1158,13 +1178,13 @@ export const SocialChatModal: React.FC<SocialChatModalProps> = ({
   const innerPanel = (
       <div
         className={
-          isStandaloneGlassChat
-            ? 'relative h-full rounded-[32px] bg-gradient-to-b from-[#171d2c]/86 via-[#111622]/84 to-[#0c101a]/88 border border-white/22 shadow-[inset_0_1px_0_rgba(255,255,255,0.16),0_24px_70px_rgba(0,0,0,0.58)] text-white flex flex-col overflow-hidden'
-            : isPhoneGlassMode
-              ? 'relative w-full h-full bg-transparent text-white flex flex-col overflow-hidden'
-              : embeddedInPhone
-                ? 'relative w-full h-full bg-white text-slate-900 flex flex-col overflow-hidden'
-                : 'relative h-full rounded-[28px] bg-white/96 backdrop-blur-2xl border border-white/80 shadow-[0_24px_64px_rgba(15,23,42,0.28)] text-slate-900 flex flex-col overflow-hidden'
+          isObsidianSettings || isPhoneGlassMode
+            ? embeddedInPhone
+              ? 'relative w-full h-full bg-[#0d1217] border-t border-white/[0.10] text-[#dfe5ec] flex flex-col overflow-hidden'
+              : 'relative h-full rounded-[28px] bg-[#0d1217] border border-white/[0.14] shadow-[0_24px_64px_rgba(0,0,0,0.72)] text-[#dfe5ec] flex flex-col overflow-hidden'
+            : embeddedInPhone
+              ? 'relative w-full h-full bg-white text-slate-900 flex flex-col overflow-hidden'
+              : 'relative h-full rounded-[28px] bg-white/96 backdrop-blur-2xl border border-white/80 shadow-[0_24px_64px_rgba(15,23,42,0.28)] text-slate-900 flex flex-col overflow-hidden'
         }
       >
         {/* TOP BAR: Unified dark glass header with Close X for standalone player chat, or locked app header in Smartphone OS */}
@@ -1236,9 +1256,9 @@ export const SocialChatModal: React.FC<SocialChatModalProps> = ({
             </div>
           </>
         ) : isPhoneGlassMode && lockedTab ? (
-          <div className="border-b border-white/12 bg-transparent shrink-0">
+          <div className="shrink-0 bg-[#13191f] border-b border-white/[0.08]">
             <div className="flex items-center justify-between gap-2.5 px-3.5 py-2.5">
-              <div className="flex items-center gap-2.5 min-w-0">
+              <div className="flex items-center gap-2 min-w-0">
                 {effectiveTab === 'private' && validSelectedPrivateUser && standalonePeerPortraitUrl ? (
                   <button
                     type="button"
@@ -1255,37 +1275,32 @@ export const SocialChatModal: React.FC<SocialChatModalProps> = ({
                         src={standalonePeerPortraitUrl}
                         alt={lockedHeaderMeta[effectiveTab].title}
                         draggable={false}
-                        className="w-8 h-8 rounded-full object-cover object-top ring-1 ring-white/30 group-hover:ring-sky-300 transition-all"
+                        className="w-8 h-8 rounded-full object-cover object-top ring-1 ring-white/20 group-hover:ring-[#5cce14]/70 transition-all"
                       />
                       {isSelectedPrivatePeerOnline && (
-                        <span className="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-emerald-400 ring-2 ring-[#111622]" />
+                        <span className="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-[#5cce14] ring-2 ring-[#13191f]" />
                       )}
                     </span>
                     <div className="min-w-0">
-                      <div className="text-xs font-bold text-white group-hover:text-sky-200 leading-tight truncate transition-colors">
+                      <div className="text-[12.5px] font-semibold text-white group-hover:text-[#5cce14] leading-tight truncate transition-colors">
                         {lockedHeaderMeta[effectiveTab].title}
                       </div>
-                      <div className="text-[10px] text-white/65 leading-tight truncate">
+                      <div className="text-[10px] text-white/50 leading-tight truncate mt-0.5">
                         {isSelectedPrivatePeerOnline ? 'Online · Tap for profile' : 'Private Whisper'}
                       </div>
                     </div>
                   </button>
                 ) : (
-                  <>
-                    <span
-                      className={`w-7 h-7 rounded-xl bg-gradient-to-br ${lockedHeaderMeta[effectiveTab].badgeBg} shadow-sm flex items-center justify-center shrink-0`}
-                    >
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span className="shrink-0 flex items-center justify-center">
                       {lockedHeaderMeta[effectiveTab].icon}
                     </span>
                     <div className="min-w-0">
-                      <div className="text-xs font-bold text-white leading-tight truncate">
+                      <div className="text-[13px] font-semibold tracking-tight text-white leading-tight truncate">
                         {lockedHeaderMeta[effectiveTab].title}
                       </div>
-                      <div className="text-[10px] text-white/65 leading-tight truncate">
-                        {lockedHeaderMeta[effectiveTab].subtitle}
-                      </div>
                     </div>
-                  </>
+                  </div>
                 )}
               </div>
               {effectiveTab === 'online' && effectivePendingIncomingRequests.length > 0 && (
@@ -1296,7 +1311,7 @@ export const SocialChatModal: React.FC<SocialChatModalProps> = ({
                     soundEngine.playUiTabSwitch(1);
                     setOnlineSubView('requests');
                   }}
-                  className="px-2 py-0.5 rounded-full bg-rose-500 hover:bg-rose-400 text-white text-[10px] font-semibold cursor-pointer transition-colors shrink-0"
+                  className="px-2 py-0.5 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 border border-rose-400/40 text-rose-200 text-[10px] font-semibold cursor-pointer transition-colors shrink-0"
                 >
                   {effectivePendingIncomingRequests.length} req
                 </button>
@@ -1309,27 +1324,27 @@ export const SocialChatModal: React.FC<SocialChatModalProps> = ({
                     soundEngine.playUiClick();
                     setShowPublicOnlinePeers((prev) => !prev);
                   }}
-                  className={`px-2.5 py-0.5 rounded-full border text-[9.5px] font-semibold cursor-pointer transition-colors shrink-0 ${
+                  className={`px-2.5 py-1 rounded-lg border text-[10px] font-semibold font-mono tabular-nums cursor-pointer transition-colors shrink-0 ${
                     showPublicOnlinePeers
-                      ? 'bg-emerald-400 text-slate-950 border-emerald-300'
-                      : 'bg-white/10 hover:bg-white/18 text-white/85 border-white/15'
+                      ? 'bg-[#4bcc00] text-[#081004] border-[#5cce14] font-bold'
+                      : 'bg-[#0a0e12] hover:bg-[#19212a] text-white/80 border-white/[0.10]'
                   }`}
                 >
                   {realHumanOnlinePeers.length} online
                 </button>
               )}
               {!isInboxMergedMode && effectiveTab === 'letters' && lettersUnreadCount > 0 && (
-                <span className="px-2 py-0.5 rounded-full bg-rose-500 text-white text-[10px] font-semibold shrink-0">
+                <span className="px-2 py-0.5 rounded-lg bg-rose-500/20 border border-rose-400/35 text-rose-200 text-[10px] font-semibold shrink-0">
                   {lettersUnreadCount} new
                 </span>
               )}
             </div>
             {isInboxMergedMode && (
-              <div className="px-3.5 pb-2.5">
+              <div className="px-3 pb-2.5">
                 <div
                   role="tablist"
                   aria-label="Inbox sections"
-                  className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-white/8 border border-white/12"
+                  className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-[#0a0e12] border border-white/[0.08]"
                 >
                   <button
                     type="button"
@@ -1345,8 +1360,8 @@ export const SocialChatModal: React.FC<SocialChatModalProps> = ({
                     }}
                     className={`flex items-center justify-center gap-1.5 py-1.5 px-2.5 rounded-lg text-[11px] font-semibold transition-all cursor-pointer ${
                       effectiveTab === 'private'
-                        ? 'bg-sky-500/30 text-white border border-sky-300/40 shadow-sm'
-                        : 'text-white/65 hover:text-white hover:bg-white/8 border border-transparent'
+                        ? 'bg-[#19212a] text-white border border-white/[0.10] shadow-[0_1px_4px_rgba(0,0,0,0.45)]'
+                        : 'text-white/55 hover:text-white/85 border border-transparent'
                     }`}
                   >
                     <MessageCircle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
@@ -1370,8 +1385,8 @@ export const SocialChatModal: React.FC<SocialChatModalProps> = ({
                     }}
                     className={`flex items-center justify-center gap-1.5 py-1.5 px-2.5 rounded-lg text-[11px] font-semibold transition-all cursor-pointer ${
                       effectiveTab === 'letters'
-                        ? 'bg-amber-500/30 text-white border border-amber-300/40 shadow-sm'
-                        : 'text-white/65 hover:text-white hover:bg-white/8 border border-transparent'
+                        ? 'bg-[#19212a] text-white border border-white/[0.10] shadow-[0_1px_4px_rgba(0,0,0,0.45)]'
+                        : 'text-white/55 hover:text-white/85 border border-transparent'
                     }`}
                   >
                     <Mail className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
@@ -1471,8 +1486,8 @@ export const SocialChatModal: React.FC<SocialChatModalProps> = ({
         {/* SUB-TAB BODY CONTENT */}
         <div
           className={`relative flex-1 flex flex-col min-h-0 overflow-hidden ${
-            isPhoneGlassMode
-              ? 'bg-transparent px-3.5 py-3'
+            isObsidianSettings || isPhoneGlassMode
+              ? 'bg-[#0d1217] px-3 py-2.5'
               : `bg-[#f2f4f8] ${embeddedInPhone ? 'px-3 py-2.5' : 'px-3.5 py-3'}`
           }`}
         >
@@ -1500,7 +1515,7 @@ export const SocialChatModal: React.FC<SocialChatModalProps> = ({
                 data-letter-certificate={openLetter.kind === 'certificate' ? 'true' : undefined}
                 data-letter-kind={openLetter.kind}
                 className={`absolute inset-0 z-20 flex flex-col px-3.5 py-3 overflow-y-auto ${
-                  isPhoneGlassMode ? 'bg-[#141925]' : 'bg-[#fbfaf7]'
+                  isPhoneGlassMode ? 'bg-[#0d1217]' : 'bg-[#fbfaf7]'
                 }`}
               >
                 <button
@@ -1509,9 +1524,9 @@ export const SocialChatModal: React.FC<SocialChatModalProps> = ({
                     soundEngine.playUiClick();
                     setOpenLetter(null);
                   }}
-                  className={`self-start inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[11px] font-bold cursor-pointer mb-3 transition-colors shrink-0 ${
+                  className={`self-start inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[11px] font-semibold cursor-pointer mb-3 transition-colors shrink-0 ${
                     isPhoneGlassMode
-                      ? 'bg-[#252d40] hover:bg-[#303a52] text-white border border-white/15'
+                      ? 'bg-[#1a222b] hover:bg-[#232d39] text-white border border-white/[0.10]'
                       : 'bg-white hover:bg-slate-100 text-slate-700 border border-slate-200/90 shadow-xs'
                   }`}
                 >
@@ -2045,12 +2060,12 @@ export const SocialChatModal: React.FC<SocialChatModalProps> = ({
             <div className="flex-1 flex flex-col min-h-0">
               {renderPeopleSearchBox()}
 
-              {/* 3-Way Sub-View Switcher: Friends · Req · NPC */}
+              {/* 3-Way Sub-View Switcher: Friends · Req · NPC (Settings obsidian style) */}
               <div
                 data-online-subview-bar="true"
-                className={`mb-2 grid grid-cols-3 gap-1 p-1 rounded-2xl border shrink-0 ${
+                className={`mb-2.5 grid grid-cols-3 gap-1 p-1 rounded-xl border shrink-0 ${
                   isPhoneGlassMode
-                    ? 'bg-white/[0.08] border-white/12'
+                    ? 'bg-[#0a0e12] border-white/[0.08]'
                     : 'bg-white border-slate-200/80 shadow-xs'
                 }`}
               >
@@ -2086,29 +2101,29 @@ export const SocialChatModal: React.FC<SocialChatModalProps> = ({
                         soundEngine.playUiTabSwitch(1);
                         setOnlineSubView(sub.id);
                       }}
-                      className={`px-2 py-1.5 rounded-xl text-[10.5px] font-semibold flex items-center justify-center gap-1 cursor-pointer transition-colors ${
+                      className={`px-2 py-1.5 rounded-lg text-[10.5px] font-semibold flex items-center justify-center gap-1.5 cursor-pointer transition-all ${
                         active
                           ? isPhoneGlassMode
-                            ? 'bg-white text-slate-900 shadow-xs'
+                            ? 'bg-[#19212a] text-white border border-white/[0.10] shadow-[0_1px_4px_rgba(0,0,0,0.45)]'
                             : 'bg-sky-500 text-white shadow-xs'
                           : isPhoneGlassMode
-                            ? 'text-white/75 hover:text-white hover:bg-white/[0.08]'
+                            ? 'text-white/55 hover:text-white/85 border border-transparent'
                             : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
                       }`}
                     >
                       <span className="truncate">{sub.label}</span>
                       {(sub.count > 0 || sub.id !== 'requests') && (
                         <span
-                          className={`px-1.5 py-0.2 rounded-full text-[9px] font-bold leading-tight ${
+                          className={`text-[9.5px] font-mono tabular-nums font-bold leading-none ${
                             sub.isAlert
-                              ? 'bg-rose-500 text-white'
+                              ? 'px-1.5 py-0.5 rounded-full bg-rose-500 text-white'
                               : active
                                 ? isPhoneGlassMode
-                                  ? 'bg-slate-900/12 text-slate-800'
-                                  : 'bg-white/25 text-white'
+                                  ? 'text-[#5cce14]'
+                                  : 'text-white/90'
                                 : isPhoneGlassMode
-                                  ? 'bg-white/14 text-white/80'
-                                  : 'bg-slate-200/80 text-slate-600'
+                                  ? 'text-white/35'
+                                  : 'text-slate-500'
                           }`}
                         >
                           {sub.count}
@@ -2127,13 +2142,13 @@ export const SocialChatModal: React.FC<SocialChatModalProps> = ({
                   {socialGraph.friends.length === 0 ? (
                     <div
                       data-online-friends-empty="true"
-                      className={`h-44 rounded-2xl flex flex-col items-center justify-center text-center p-5 border border-dashed text-xs font-medium space-y-1.5 ${
+                      className={`h-44 rounded-2xl flex flex-col items-center justify-center text-center p-5 border text-xs font-medium space-y-1.5 ${
                         isPhoneGlassMode
-                          ? 'bg-white/10 border-white/25 text-white/75'
+                          ? 'bg-[#13191f] border-white/[0.08] text-white/55'
                           : 'bg-white/80 border-slate-300 text-slate-500'
                       }`}
                     >
-                      <div className="font-semibold">No friends yet</div>
+                      <div className="font-semibold text-white/85">No friends yet</div>
                     </div>
                   ) : (
                     [...socialGraph.friends]
@@ -2172,7 +2187,11 @@ export const SocialChatModal: React.FC<SocialChatModalProps> = ({
                               soundEngine.playUiClick();
                               onOpenPlayerProfile?.(targetUser);
                             }}
-                            className="p-2.5 rounded-2xl bg-white hover:bg-slate-50 border border-slate-200/80 shadow-xs flex items-center justify-between gap-2 cursor-pointer transition-colors"
+                            className={`p-2.5 rounded-xl border flex items-center justify-between gap-2 cursor-pointer transition-colors ${
+                              isPhoneGlassMode
+                                ? 'bg-[#13191f] hover:bg-[#19212a] border-white/[0.08]'
+                                : 'bg-white hover:bg-slate-50 border-slate-200/80 shadow-xs'
+                            }`}
                           >
                             <div className="flex items-center gap-2.5 min-w-0">
                               <div className="relative shrink-0">
@@ -2180,19 +2199,27 @@ export const SocialChatModal: React.FC<SocialChatModalProps> = ({
                                   src={resolvePeerPortraitUrl(targetUser)}
                                   alt={friendCleanName}
                                   draggable={false}
-                                  className="w-8 h-8 rounded-full object-cover object-top ring-1 ring-slate-200"
+                                  className="w-8 h-8 rounded-full object-cover object-top ring-1 ring-white/15"
                                 />
                                 <span
-                                  className={`absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full ring-2 ring-white ${
-                                    onlineMatch ? 'bg-emerald-500' : 'bg-slate-300'
-                                  }`}
+                                  className={`absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full ring-2 ${
+                                    isPhoneGlassMode ? 'ring-[#13191f]' : 'ring-white'
+                                  } ${onlineMatch ? 'bg-[#5cce14]' : 'bg-white/25'}`}
                                 />
                               </div>
                               <div className="min-w-0">
-                                <div className="text-xs font-semibold text-slate-900 truncate">
+                                <div
+                                  className={`text-xs font-semibold truncate ${
+                                    isPhoneGlassMode ? 'text-white' : 'text-slate-900'
+                                  }`}
+                                >
                                   {friendCleanName}
                                 </div>
-                                <div className="text-[10px] text-slate-500 truncate">
+                                <div
+                                  className={`text-[10px] truncate ${
+                                    isPhoneGlassMode ? 'text-white/50' : 'text-slate-500'
+                                  }`}
+                                >
                                   {onlineMatch ? `Online · ${onlineMatch.distance}m away` : 'Offline'}
                                 </div>
                               </div>
@@ -2210,7 +2237,7 @@ export const SocialChatModal: React.FC<SocialChatModalProps> = ({
                                   setActiveTab('private');
                                 }
                               }}
-                              className="px-2.5 py-1 rounded-full bg-sky-500 hover:bg-sky-600 text-white font-semibold text-[10.5px] shadow-xs cursor-pointer transition-colors shrink-0"
+                              className="px-2.5 py-1 rounded-lg bg-[#1a222b] hover:bg-[#232d39] border border-white/[0.11] text-white font-semibold text-[10.5px] cursor-pointer transition-colors shrink-0"
                             >
                               Message
                             </button>
@@ -2230,21 +2257,21 @@ export const SocialChatModal: React.FC<SocialChatModalProps> = ({
                   socialGraph.pendingOutgoingFriendRequests.length === 0 ? (
                     <div
                       data-online-requests-empty="true"
-                      className={`h-44 rounded-2xl flex flex-col items-center justify-center text-center p-5 border border-dashed text-xs font-medium space-y-1.5 ${
+                      className={`h-44 rounded-2xl flex flex-col items-center justify-center text-center p-5 border text-xs font-medium space-y-1.5 ${
                         isPhoneGlassMode
-                          ? 'bg-white/10 border-white/25 text-white/75'
+                          ? 'bg-[#13191f] border-white/[0.08] text-white/55'
                           : 'bg-white/80 border-slate-300 text-slate-500'
                       }`}
                     >
-                      <div className="font-semibold">No friend requests</div>
+                      <div className="font-semibold text-white/85">No friend requests</div>
                     </div>
                   ) : (
                     <>
                       {effectivePendingIncomingRequests.length > 0 && (
                         <div className="space-y-1.5">
                           <div
-                            className={`text-[10px] font-semibold uppercase tracking-wide px-1 ${
-                              isPhoneGlassMode ? 'text-white/60' : 'text-slate-400'
+                            className={`text-[10px] font-semibold tracking-wide px-1 ${
+                              isPhoneGlassMode ? 'text-white/50' : 'text-slate-400'
                             }`}
                           >
                             Incoming ({effectivePendingIncomingRequests.length})
@@ -2272,7 +2299,11 @@ export const SocialChatModal: React.FC<SocialChatModalProps> = ({
                               <div
                                 key={req.senderAccount}
                                 data-online-incoming-request-row={req.senderAccount}
-                                className="p-2.5 rounded-2xl bg-white border border-indigo-200/80 shadow-xs flex items-center justify-between gap-2"
+                                className={`p-2.5 rounded-xl border flex items-center justify-between gap-2 ${
+                                  isPhoneGlassMode
+                                    ? 'bg-[#13191f] border-white/[0.10]'
+                                    : 'bg-white border-indigo-200/80 shadow-xs'
+                                }`}
                               >
                                 <button
                                   type="button"
@@ -2287,17 +2318,21 @@ export const SocialChatModal: React.FC<SocialChatModalProps> = ({
                                       src={resolvePeerPortraitUrl(senderTarget)}
                                       alt={senderCleanName}
                                       draggable={false}
-                                      className="w-8 h-8 rounded-full object-cover object-top ring-1 ring-indigo-200"
+                                      className="w-8 h-8 rounded-full object-cover object-top ring-1 ring-white/15"
                                     />
                                     {onlineSender && (
-                                      <span className="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-emerald-500 ring-2 ring-white" />
+                                      <span className="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-[#5cce14] ring-2 ring-[#13191f]" />
                                     )}
                                   </div>
                                   <div className="min-w-0">
-                                    <div className="text-xs font-semibold text-slate-900 truncate">
+                                    <div
+                                      className={`text-xs font-semibold truncate ${
+                                        isPhoneGlassMode ? 'text-white' : 'text-slate-900'
+                                      }`}
+                                    >
                                       {senderCleanName}
                                     </div>
-                                    <div className="text-[10px] text-indigo-600 font-medium truncate">
+                                    <div className="text-[10px] text-[#5cce14] font-medium truncate">
                                       Wants to be friends
                                     </div>
                                   </div>
@@ -2315,7 +2350,7 @@ export const SocialChatModal: React.FC<SocialChatModalProps> = ({
                                         void handleLetterDecision(req.letter, 'accepted');
                                       }
                                     }}
-                                    className="px-2.5 py-1 rounded-full bg-emerald-500 hover:bg-emerald-600 disabled:opacity-60 text-white font-bold text-[10px] cursor-pointer transition-colors"
+                                    className="px-2.5 py-1 rounded-lg bg-[#4bcc00] hover:bg-[#5cce14] disabled:opacity-60 text-[#081004] font-bold text-[10px] cursor-pointer transition-colors"
                                   >
                                     Accept
                                   </button>
@@ -2331,7 +2366,7 @@ export const SocialChatModal: React.FC<SocialChatModalProps> = ({
                                         void handleLetterDecision(req.letter, 'declined');
                                       }
                                     }}
-                                    className="px-2.5 py-1 rounded-full bg-slate-100 hover:bg-slate-200 disabled:opacity-60 text-slate-600 font-semibold text-[10px] cursor-pointer transition-colors"
+                                    className="px-2.5 py-1 rounded-lg bg-[#1a222b] hover:bg-[#232d39] disabled:opacity-60 text-white/75 border border-white/[0.10] font-semibold text-[10px] cursor-pointer transition-colors"
                                   >
                                     Decline
                                   </button>
@@ -2345,8 +2380,8 @@ export const SocialChatModal: React.FC<SocialChatModalProps> = ({
                       {socialGraph.pendingOutgoingFriendRequests.length > 0 && (
                         <div className="space-y-1.5">
                           <div
-                            className={`text-[10px] font-semibold uppercase tracking-wide px-1 ${
-                              isPhoneGlassMode ? 'text-white/60' : 'text-slate-400'
+                            className={`text-[10px] font-semibold tracking-wide px-1 ${
+                              isPhoneGlassMode ? 'text-white/50' : 'text-slate-400'
                             }`}
                           >
                             Sent ({socialGraph.pendingOutgoingFriendRequests.length})
@@ -2377,25 +2412,37 @@ export const SocialChatModal: React.FC<SocialChatModalProps> = ({
                                   soundEngine.playUiClick();
                                   onOpenPlayerProfile?.(sentTarget);
                                 }}
-                                className="p-2.5 rounded-2xl bg-white/95 hover:bg-slate-50 border border-slate-200/80 shadow-xs flex items-center justify-between gap-2 cursor-pointer transition-colors"
+                                className={`p-2.5 rounded-xl border flex items-center justify-between gap-2 cursor-pointer transition-colors ${
+                                  isPhoneGlassMode
+                                    ? 'bg-[#13191f] hover:bg-[#19212a] border-white/[0.08]'
+                                    : 'bg-white/95 hover:bg-slate-50 border-slate-200/80 shadow-xs'
+                                }`}
                               >
                                 <div className="flex items-center gap-2.5 min-w-0">
                                   <img
                                     src={resolvePeerPortraitUrl(sentTarget)}
                                     alt={sentCleanName}
                                     draggable={false}
-                                    className="w-8 h-8 rounded-full object-cover object-top ring-1 ring-slate-200 shrink-0"
+                                    className="w-8 h-8 rounded-full object-cover object-top ring-1 ring-white/15 shrink-0"
                                   />
                                   <div className="min-w-0">
-                                    <div className="text-xs font-semibold text-slate-900 truncate">
+                                    <div
+                                      className={`text-xs font-semibold truncate ${
+                                        isPhoneGlassMode ? 'text-white' : 'text-slate-900'
+                                      }`}
+                                    >
                                       {sentCleanName}
                                     </div>
-                                    <div className="text-[10px] text-slate-500 truncate">
+                                    <div
+                                      className={`text-[10px] truncate ${
+                                        isPhoneGlassMode ? 'text-white/50' : 'text-slate-500'
+                                      }`}
+                                    >
                                       Waiting for response
                                     </div>
                                   </div>
                                 </div>
-                                <span className="px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-500 border border-slate-200 text-[10px] font-semibold shrink-0">
+                                <span className="text-[10px] font-semibold text-white/45 shrink-0">
                                   Pending
                                 </span>
                               </div>
@@ -2415,9 +2462,9 @@ export const SocialChatModal: React.FC<SocialChatModalProps> = ({
                 >
                   {metWorkContacts.length === 0 ? (
                     <div
-                      className={`h-44 rounded-2xl flex items-center justify-center p-5 border border-dashed text-center ${
+                      className={`h-44 rounded-2xl flex items-center justify-center p-5 border text-center ${
                         isPhoneGlassMode
-                          ? 'bg-white/10 border-white/25 text-white/80'
+                          ? 'bg-[#13191f] border-white/[0.08] text-white/60'
                           : 'bg-white/90 border-slate-300 text-slate-600'
                       }`}
                     >
@@ -2440,7 +2487,7 @@ export const SocialChatModal: React.FC<SocialChatModalProps> = ({
                           data-npc-work-contact={contact.npcId}
                           className={`rounded-2xl p-3 border space-y-2 ${
                             isPhoneGlassMode
-                              ? 'bg-white/[0.09] border-white/15 text-white'
+                              ? 'bg-[#13191f] border-white/[0.08] text-white'
                               : 'bg-white border-slate-200 text-slate-900 shadow-xs'
                           }`}
                         >
@@ -2464,15 +2511,15 @@ export const SocialChatModal: React.FC<SocialChatModalProps> = ({
                               src={portraitUrl}
                               alt={contact.name}
                               draggable={false}
-                              className="w-10 h-10 rounded-full object-cover object-top ring-1 ring-emerald-400/50 group-hover:ring-sky-300 transition-all shrink-0"
+                              className="w-10 h-10 rounded-full object-cover object-top ring-1 ring-[#5cce14]/45 group-hover:ring-[#5cce14] transition-all shrink-0"
                             />
                             <div className="min-w-0 flex-1">
-                              <div className="text-xs font-bold truncate group-hover:text-sky-200 transition-colors">
+                              <div className="text-xs font-bold truncate group-hover:text-[#5cce14] transition-colors">
                                 {contact.name}
                               </div>
                               <div
                                 className={`text-[10px] truncate ${
-                                  isPhoneGlassMode ? 'text-white/65' : 'text-slate-500'
+                                  isPhoneGlassMode ? 'text-white/55' : 'text-slate-500'
                                 }`}
                               >
                                 {contact.role}
@@ -2486,10 +2533,10 @@ export const SocialChatModal: React.FC<SocialChatModalProps> = ({
                                         : 'text-amber-600 font-semibold'
                                       : liveRoutine.shiftKind === 'off_duty'
                                         ? isPhoneGlassMode
-                                          ? 'text-sky-200/85'
+                                          ? 'text-sky-300/85'
                                           : 'text-sky-700'
                                         : isPhoneGlassMode
-                                          ? 'text-emerald-200/85'
+                                          ? 'text-[#5cce14]'
                                           : 'text-emerald-700'
                                   }`}
                                 >
@@ -2512,7 +2559,7 @@ export const SocialChatModal: React.FC<SocialChatModalProps> = ({
                                   key={jobAccess.jobId}
                                   className={`flex items-center justify-between gap-2 rounded-xl px-2.5 py-2 border ${
                                     isPhoneGlassMode
-                                      ? 'bg-slate-950/45 border-white/10'
+                                      ? 'bg-[#0a0e12] border-white/[0.07]'
                                       : 'bg-slate-50 border-slate-200/80'
                                   }`}
                                 >
@@ -2520,7 +2567,7 @@ export const SocialChatModal: React.FC<SocialChatModalProps> = ({
                                     <div className="text-[11px] font-semibold truncate">
                                       {jobMeta.shortTitle}
                                     </div>
-                                    <div className="text-[10px] font-mono tabular-nums text-emerald-400">
+                                    <div className="text-[10px] font-mono tabular-nums text-[#5cce14]">
                                       {jobAccess.scaledPayRangeLabel}
                                     </div>
                                   </div>
@@ -2532,7 +2579,7 @@ export const SocialChatModal: React.FC<SocialChatModalProps> = ({
                                       onCallNpcForJob?.(jobAccess.jobId as CitizenJobKind);
                                       onClose();
                                     }}
-                                    className="px-3 py-1.5 rounded-full bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-[10.5px] font-bold inline-flex items-center gap-1 cursor-pointer active:scale-95 transition-all shrink-0"
+                                    className="px-2.5 py-1.5 rounded-lg bg-[#4bcc00] hover:bg-[#5cce14] text-[#081004] text-[10.5px] font-bold inline-flex items-center gap-1 cursor-pointer active:scale-95 transition-all shrink-0"
                                   >
                                     <PhoneCall className="w-3 h-3" aria-hidden="true" />
                                     <span>Ask for Work</span>
@@ -2573,16 +2620,16 @@ export const SocialChatModal: React.FC<SocialChatModalProps> = ({
               {showPublicOnlinePeers && (
                 <div
                   data-public-online-drawer="true"
-                  className={`mb-2 rounded-2xl border p-2 space-y-1.5 max-h-40 overflow-y-auto shrink-0 ${
+                  className={`mb-2 rounded-xl border p-2 space-y-1.5 max-h-40 overflow-y-auto shrink-0 ${
                     isPhoneGlassMode
-                      ? 'bg-white/[0.08] border-white/15 text-white'
+                      ? 'bg-[#13191f] border-white/[0.09] text-white'
                       : 'bg-white border-slate-200 text-slate-900'
                   }`}
                 >
                   <div className="flex items-center justify-between px-1">
                     <span
-                      className={`text-[10px] font-semibold uppercase tracking-wide ${
-                        isPhoneGlassMode ? 'text-white/65' : 'text-slate-500'
+                      className={`text-[10px] font-semibold tracking-wide ${
+                        isPhoneGlassMode ? 'text-white/55' : 'text-slate-500'
                       }`}
                     >
                       Online Citizens ({realHumanOnlinePeers.length})
@@ -2593,7 +2640,7 @@ export const SocialChatModal: React.FC<SocialChatModalProps> = ({
                       aria-label="Close online list"
                       className={`p-0.5 rounded-full cursor-pointer ${
                         isPhoneGlassMode
-                          ? 'text-white/60 hover:text-white'
+                          ? 'text-white/55 hover:text-white'
                           : 'text-slate-400 hover:text-slate-700'
                       }`}
                     >
@@ -2603,7 +2650,7 @@ export const SocialChatModal: React.FC<SocialChatModalProps> = ({
                   {realHumanOnlinePeers.length === 0 ? (
                     <div
                       className={`px-2 py-2 text-[11px] text-center ${
-                        isPhoneGlassMode ? 'text-white/60' : 'text-slate-500'
+                        isPhoneGlassMode ? 'text-white/50' : 'text-slate-500'
                       }`}
                     >
                       No other players online
@@ -2620,9 +2667,9 @@ export const SocialChatModal: React.FC<SocialChatModalProps> = ({
                             setPublicChatProfileDockUser(peer);
                             setShowPublicOnlinePeers(false);
                           }}
-                          className={`w-full px-2.5 py-1.5 rounded-xl flex items-center justify-between gap-2 text-left cursor-pointer transition-colors ${
+                          className={`w-full px-2.5 py-1.5 rounded-lg flex items-center justify-between gap-2 text-left cursor-pointer transition-colors ${
                             isPhoneGlassMode
-                              ? 'bg-white/[0.06] hover:bg-white/[0.14]'
+                              ? 'bg-[#0a0e12] hover:bg-[#19212a] border border-white/[0.06]'
                               : 'bg-slate-50 hover:bg-slate-100'
                           }`}
                         >
@@ -2636,8 +2683,8 @@ export const SocialChatModal: React.FC<SocialChatModalProps> = ({
                             <span className="text-[11px] font-semibold truncate">{peerClean}</span>
                           </span>
                           <span
-                            className={`text-[10px] shrink-0 ${
-                              isPhoneGlassMode ? 'text-white/55' : 'text-slate-500'
+                            className={`text-[10px] font-mono tabular-nums shrink-0 ${
+                              isPhoneGlassMode ? 'text-white/45' : 'text-slate-500'
                             }`}
                           >
                             {peer.distance}m
@@ -2748,12 +2795,14 @@ export const SocialChatModal: React.FC<SocialChatModalProps> = ({
                           className={`max-w-[85%] px-3.5 py-2.5 text-xs font-medium leading-relaxed shadow-sm break-words ${
                             isSelf
                               ? hasCustomSelfColor
-                                ? 'rounded-2xl rounded-tr-sm border border-slate-200/60'
-                                : 'rounded-2xl rounded-tr-sm bg-sky-500 text-white'
-                              : peerBubbleStyle
-                                ? 'rounded-2xl rounded-tl-sm border border-slate-200/60'
+                                ? 'rounded-2xl rounded-tr-sm border border-white/15'
                                 : isPhoneGlassMode
-                                  ? 'rounded-2xl rounded-tl-sm bg-white/12 text-white/95 border border-white/15 backdrop-blur-md'
+                                  ? 'rounded-2xl rounded-tr-sm bg-[#1c2b3a] text-white border border-sky-400/25'
+                                  : 'rounded-2xl rounded-tr-sm bg-sky-500 text-white'
+                              : peerBubbleStyle
+                                ? 'rounded-2xl rounded-tl-sm border border-white/15'
+                                : isPhoneGlassMode
+                                  ? 'rounded-2xl rounded-tl-sm bg-[#151c24] text-white/95 border border-white/[0.09]'
                                   : 'rounded-2xl rounded-tl-sm bg-white text-slate-800 border border-slate-200/50'
                           }`}
                         >
@@ -2782,7 +2831,7 @@ export const SocialChatModal: React.FC<SocialChatModalProps> = ({
                   return (
                     <div
                       data-public-chat-profile-dock="true"
-                      className="mt-2 rounded-2xl bg-[#111827]/95 border border-white/20 text-white shadow-[0_-10px_30px_rgba(0,0,0,0.5)] backdrop-blur-xl p-3 space-y-2.5 shrink-0"
+                      className="mt-2 rounded-2xl bg-[#13191f] border border-white/[0.12] text-white shadow-[0_-10px_30px_rgba(0,0,0,0.55)] p-3 space-y-2.5 shrink-0"
                     >
                       <div className="flex items-center justify-between gap-2">
                         <div className="flex items-center gap-2.5 min-w-0">
@@ -2938,8 +2987,8 @@ export const SocialChatModal: React.FC<SocialChatModalProps> = ({
           {effectiveTab === 'private' && (
             <div className="flex-1 flex flex-col min-h-0">
               <div
-                className={`mb-2 flex items-center justify-between gap-2 text-[11px] font-semibold px-1 ${
-                  isPhoneGlassMode ? 'text-white/80' : 'text-slate-500'
+                className={`mb-2 flex items-center justify-between gap-2 text-[11px] font-semibold px-0.5 ${
+                  isPhoneGlassMode ? 'text-white/65' : 'text-slate-500'
                 }`}
               >
                 <span className="truncate flex items-center gap-1.5">
@@ -2952,16 +3001,16 @@ export const SocialChatModal: React.FC<SocialChatModalProps> = ({
                           soundEngine.playUiClick();
                           onSelectPrivateUser(null);
                         }}
-                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold border cursor-pointer transition-colors ${
+                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[10px] font-semibold border cursor-pointer transition-colors ${
                           isPhoneGlassMode
-                            ? 'bg-white/14 hover:bg-white/22 text-white border-white/15'
+                            ? 'bg-[#1a222b] hover:bg-[#232d39] text-white border-white/[0.10]'
                             : 'bg-white hover:bg-slate-100 text-slate-700 border-slate-200'
                         }`}
                       >
                         <ArrowLeft className="w-3 h-3" aria-hidden="true" />
                         <span>Inbox</span>
                       </button>
-                      <span className="truncate">
+                      <span className="truncate text-white">
                         {simplifyDisplayName(validSelectedPrivateUser.name)}
                       </span>
                     </>
@@ -2982,9 +3031,9 @@ export const SocialChatModal: React.FC<SocialChatModalProps> = ({
                         setActiveTab('online');
                       }
                     }}
-                    className={`px-2.5 py-1 rounded-full text-[10px] font-semibold border shadow-xs cursor-pointer transition-colors shrink-0 ${
+                    className={`px-2.5 py-1 rounded-lg text-[10px] font-semibold border cursor-pointer transition-colors shrink-0 ${
                       isPhoneGlassMode
-                        ? 'bg-white/14 hover:bg-white/22 text-white border-white/15'
+                        ? 'bg-[#1a222b] hover:bg-[#232d39] text-white/85 border-white/[0.10]'
                         : 'bg-white hover:bg-sky-50 text-slate-600 hover:text-sky-700 border-slate-200/80'
                     }`}
                   >
@@ -3005,8 +3054,8 @@ export const SocialChatModal: React.FC<SocialChatModalProps> = ({
                     {privateConversationThreads.length > 0 && (
                       <div className="space-y-1.5" data-private-conversations-inbox="true">
                         <div
-                          className={`text-[10px] font-semibold uppercase tracking-wide px-1 ${
-                            isPhoneGlassMode ? 'text-white/55' : 'text-slate-400'
+                          className={`text-[10px] font-semibold tracking-wide px-1 ${
+                            isPhoneGlassMode ? 'text-white/50' : 'text-slate-400'
                           }`}
                         >
                           Private Messages ({privateConversationThreads.length})
@@ -3021,9 +3070,9 @@ export const SocialChatModal: React.FC<SocialChatModalProps> = ({
                                 soundEngine.playUiClick();
                                 onSelectPrivateUser(thread.targetUser);
                               }}
-                              className={`p-2.5 rounded-2xl border flex items-center gap-2.5 cursor-pointer transition-colors ${
+                              className={`p-2.5 rounded-xl border flex items-center gap-2.5 cursor-pointer transition-colors ${
                                 isPhoneGlassMode
-                                  ? 'bg-white/[0.08] hover:bg-white/[0.14] border-white/12 text-white'
+                                  ? 'bg-[#13191f] hover:bg-[#19212a] border-white/[0.08] text-white'
                                   : 'bg-white hover:bg-slate-50 border-slate-200/80 shadow-xs text-slate-900'
                               }`}
                             >
@@ -3043,14 +3092,14 @@ export const SocialChatModal: React.FC<SocialChatModalProps> = ({
                                   draggable={false}
                                   className={`w-9 h-9 rounded-full object-cover object-top ${
                                     isPhoneGlassMode
-                                      ? 'ring-1 ring-white/25'
+                                      ? 'ring-1 ring-white/15'
                                       : 'ring-1 ring-slate-200'
                                   }`}
                                 />
                                 <span
                                   className={`absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full ring-2 ${
-                                    isPhoneGlassMode ? 'ring-[#141a28]' : 'ring-white'
-                                  } ${thread.onlineMatch ? 'bg-emerald-400' : 'bg-slate-400'}`}
+                                    isPhoneGlassMode ? 'ring-[#13191f]' : 'ring-white'
+                                  } ${thread.onlineMatch ? 'bg-[#5cce14]' : 'bg-white/25'}`}
                                 />
                               </button>
                               <div className="min-w-0 flex-1">
@@ -3063,8 +3112,8 @@ export const SocialChatModal: React.FC<SocialChatModalProps> = ({
                                     {simplifyDisplayName(thread.targetUser.name)}
                                   </span>
                                   <span
-                                    className={`text-[9.5px] shrink-0 tabular-nums ${
-                                      isPhoneGlassMode ? 'text-white/50' : 'text-slate-400'
+                                    className={`text-[9.5px] shrink-0 font-mono tabular-nums ${
+                                      isPhoneGlassMode ? 'text-white/45' : 'text-slate-400'
                                     }`}
                                   >
                                     {thread.lastTimestamp}
@@ -3072,7 +3121,7 @@ export const SocialChatModal: React.FC<SocialChatModalProps> = ({
                                 </div>
                                 <div
                                   className={`text-[11px] truncate mt-0.5 ${
-                                    isPhoneGlassMode ? 'text-white/70' : 'text-slate-500'
+                                    isPhoneGlassMode ? 'text-white/60' : 'text-slate-500'
                                   }`}
                                 >
                                   {thread.lastIsSelf ? 'You: ' : ''}
@@ -3088,106 +3137,118 @@ export const SocialChatModal: React.FC<SocialChatModalProps> = ({
                     {socialGraph.friends.length === 0 && privateConversationThreads.length === 0 ? (
                       <div
                         data-social-private-empty="true"
-                        className={`rounded-2xl p-4 border border-dashed text-center space-y-2 text-xs font-medium ${
+                        className={`rounded-2xl p-6 border text-center space-y-1.5 text-xs font-medium ${
                           isPhoneGlassMode
-                            ? 'bg-white/[0.06] border-white/20 text-white/75'
+                            ? 'bg-[#13191f] border-white/[0.08] text-white/55'
                             : 'bg-white/80 border-slate-300 text-slate-500'
                         }`}
                       >
-                      <div className="font-semibold">No private chats yet</div>
-                    </div>
+                        <div className="font-semibold text-white/85">No private chats yet</div>
+                      </div>
                     ) : socialGraph.friends.length > 0 ? (
                       <>
                         {privateConversationThreads.length > 0 && (
                           <div
-                            className={`pt-1 text-[10px] font-semibold uppercase tracking-wide px-1 ${
-                              isPhoneGlassMode ? 'text-white/55' : 'text-slate-400'
+                            className={`pt-1 text-[10px] font-semibold tracking-wide px-1 ${
+                              isPhoneGlassMode ? 'text-white/50' : 'text-slate-400'
                             }`}
                           >
                             Friends ({socialGraph.friends.length})
                           </div>
                         )}
                         {socialGraph.friends.map((friend) => {
-                        const onlineMatch = realHumanOnlinePeers.find(
-                          (p) =>
-                            normalizePlayerPrivacyKey(p.nearAccountId || p.id) ===
-                              normalizePlayerPrivacyKey(friend.id) ||
-                            normalizePlayerPrivacyKey(p.name) ===
-                              normalizePlayerPrivacyKey(friend.name),
-                        );
-                        const targetUser: NearbyEntityUser = onlineMatch ?? {
-                          id: friend.id,
-                          nearAccountId: friend.id,
-                          name: friend.name,
-                          distance: 999,
-                          isNpc: false,
-                          roleBadge: friend.roleBadge,
-                          buildingProject: friend.buildingProject,
-                        };
-                        return (
-                          <div
-                            key={friend.id}
-                            data-private-friend-row={friend.id}
-                            onClick={() => {
-                              soundEngine.playUiClick();
-                              onSelectPrivateUser(targetUser);
-                            }}
-                            className="p-2.5 rounded-2xl bg-white hover:bg-slate-50 border border-slate-200/80 shadow-xs flex items-center justify-between gap-2 cursor-pointer transition-colors"
-                          >
-                            <div className="flex items-center gap-2.5 min-w-0">
-                              <img
-                                src={resolvePeerPortraitUrl(targetUser)}
-                                alt={friend.name}
-                                draggable={false}
-                                className="w-8 h-8 rounded-full object-cover object-top ring-1 ring-slate-200 shrink-0"
-                              />
-                              <div className="min-w-0">
-                                <div className="text-xs font-semibold text-slate-900 truncate flex items-center gap-1.5">
-                                  <span className="truncate">{friend.name}</span>
-                                  <span
-                                    className={`w-1.5 h-1.5 rounded-full shrink-0 ${
-                                      onlineMatch ? 'bg-emerald-500' : 'bg-slate-300'
+                          const onlineMatch = realHumanOnlinePeers.find(
+                            (p) =>
+                              normalizePlayerPrivacyKey(p.nearAccountId || p.id) ===
+                                normalizePlayerPrivacyKey(friend.id) ||
+                              normalizePlayerPrivacyKey(p.name) ===
+                                normalizePlayerPrivacyKey(friend.name),
+                          );
+                          const targetUser: NearbyEntityUser = onlineMatch ?? {
+                            id: friend.id,
+                            nearAccountId: friend.id,
+                            name: friend.name,
+                            distance: 999,
+                            isNpc: false,
+                            roleBadge: friend.roleBadge,
+                            buildingProject: friend.buildingProject,
+                          };
+                          return (
+                            <div
+                              key={friend.id}
+                              data-private-friend-row={friend.id}
+                              onClick={() => {
+                                soundEngine.playUiClick();
+                                onSelectPrivateUser(targetUser);
+                              }}
+                              className={`p-2.5 rounded-xl border flex items-center justify-between gap-2 cursor-pointer transition-colors ${
+                                isPhoneGlassMode
+                                  ? 'bg-[#13191f] hover:bg-[#19212a] border-white/[0.08]'
+                                  : 'bg-white hover:bg-slate-50 border-slate-200/80 shadow-xs'
+                              }`}
+                            >
+                              <div className="flex items-center gap-2.5 min-w-0">
+                                <img
+                                  src={resolvePeerPortraitUrl(targetUser)}
+                                  alt={friend.name}
+                                  draggable={false}
+                                  className="w-8 h-8 rounded-full object-cover object-top ring-1 ring-white/15 shrink-0"
+                                />
+                                <div className="min-w-0">
+                                  <div
+                                    className={`text-xs font-semibold truncate flex items-center gap-1.5 ${
+                                      isPhoneGlassMode ? 'text-white' : 'text-slate-900'
                                     }`}
-                                    title={onlineMatch ? 'Online' : 'Offline'}
-                                  />
-                                </div>
-                                <div className="text-[10px] text-slate-500 truncate">
-                                  {onlineMatch ? 'Online now' : friend.id}
+                                  >
+                                    <span className="truncate">{friend.name}</span>
+                                    <span
+                                      className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                                        onlineMatch ? 'bg-[#5cce14]' : 'bg-white/25'
+                                      }`}
+                                      title={onlineMatch ? 'Online' : 'Offline'}
+                                    />
+                                  </div>
+                                  <div
+                                    className={`text-[10px] truncate ${
+                                      isPhoneGlassMode ? 'text-white/45' : 'text-slate-500'
+                                    }`}
+                                  >
+                                    {onlineMatch ? 'Online now' : friend.id}
+                                  </div>
                                 </div>
                               </div>
-                            </div>
-                            <div className="flex items-center gap-1.5 shrink-0">
-                              <button
-                                type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  soundEngine.playUiClick();
-                                  onSelectPrivateUser(targetUser);
-                                }}
-                                className="px-2.5 py-1 rounded-full bg-sky-500 hover:bg-sky-600 text-white font-semibold text-[10.5px] cursor-pointer transition-colors"
-                              >
-                                Message
-                              </button>
-                              {onRemoveFriend && (
+                              <div className="flex items-center gap-1.5 shrink-0">
                                 <button
                                   type="button"
-                                  data-private-remove-friend-btn={friend.id}
                                   onClick={(e) => {
                                     e.stopPropagation();
                                     soundEngine.playUiClick();
-                                    onRemoveFriend(friend.id);
+                                    onSelectPrivateUser(targetUser);
                                   }}
-                                  aria-label={`Remove ${friend.name}`}
-                                  title="Remove friend"
-                                  className="w-6 h-6 rounded-full bg-slate-100 hover:bg-rose-100 text-slate-400 hover:text-rose-600 flex items-center justify-center cursor-pointer transition-colors"
+                                  className="px-2.5 py-1 rounded-lg bg-[#4bcc00] hover:bg-[#5cce14] text-[#081004] font-bold text-[10.5px] cursor-pointer transition-colors"
                                 >
-                                  <X className="w-3 h-3" aria-hidden="true" />
+                                  Message
                                 </button>
-                              )}
+                                {onRemoveFriend && (
+                                  <button
+                                    type="button"
+                                    data-private-remove-friend-btn={friend.id}
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      soundEngine.playUiClick();
+                                      onRemoveFriend(friend.id);
+                                    }}
+                                    aria-label={`Remove ${friend.name}`}
+                                    title="Remove friend"
+                                    className="w-6 h-6 rounded-lg bg-[#0a0e12] hover:bg-rose-500/20 text-white/45 hover:text-rose-300 border border-white/[0.08] flex items-center justify-center cursor-pointer transition-colors"
+                                  >
+                                    <X className="w-3 h-3" aria-hidden="true" />
+                                  </button>
+                                )}
+                              </div>
                             </div>
-                          </div>
-                        );
-                      })}
+                          );
+                        })}
                       </>
                     ) : null}
 
@@ -3195,8 +3256,8 @@ export const SocialChatModal: React.FC<SocialChatModalProps> = ({
                     {realHumanOnlinePeers.length > 0 && (
                       <div className="pt-2 space-y-1.5">
                         <div
-                          className={`text-[10px] font-semibold uppercase tracking-wide px-1 ${
-                            isPhoneGlassMode ? 'text-white/55' : 'text-slate-400'
+                          className={`text-[10px] font-semibold tracking-wide px-1 ${
+                            isPhoneGlassMode ? 'text-white/50' : 'text-slate-400'
                           }`}
                         >
                           Online nearby
@@ -3222,11 +3283,11 @@ export const SocialChatModal: React.FC<SocialChatModalProps> = ({
                                   soundEngine.playUiClick();
                                   onSelectPrivateUser(peer);
                                 }}
-                                className={`px-3 py-1 rounded-full border text-[11px] font-semibold shrink-0 transition-all ${
+                                className={`px-3 py-1 rounded-lg border text-[11px] font-semibold shrink-0 transition-all ${
                                   !pmCheck.allowed
-                                    ? 'opacity-50 cursor-not-allowed bg-white/10 text-white/60 border-white/10'
+                                    ? 'opacity-45 cursor-not-allowed bg-[#0a0e12] text-white/45 border-white/[0.06]'
                                     : isPhoneGlassMode
-                                      ? 'bg-white/14 hover:bg-white/22 text-white border-white/15 cursor-pointer'
+                                      ? 'bg-[#13191f] hover:bg-[#19212a] text-white border-white/[0.10] cursor-pointer'
                                       : 'bg-white hover:bg-sky-50 text-slate-700 border-slate-200/80 cursor-pointer'
                                 }`}
                               >
@@ -3244,7 +3305,7 @@ export const SocialChatModal: React.FC<SocialChatModalProps> = ({
                   {privateMessages.length === 0 ? (
                     <div
                       className={`h-full flex flex-col items-center justify-center text-center p-5 text-xs font-medium ${
-                        isPhoneGlassMode ? 'text-white/70' : 'text-slate-500'
+                        isPhoneGlassMode ? 'text-white/55' : 'text-slate-500'
                       }`}
                     >
                       Start a private message with{' '}
@@ -3260,45 +3321,47 @@ export const SocialChatModal: React.FC<SocialChatModalProps> = ({
                     privateMessages.map((msg) => {
                       const isSelf = Boolean(msg.isSelf);
                       return (
-                      <div
-                        key={msg.id}
-                        data-private-message-id={msg.id}
-                        data-private-is-self={isSelf ? 'true' : 'false'}
-                        className={`flex flex-col ${isSelf ? 'items-end' : 'items-start'}`}
-                      >
-                        <div className="flex items-center gap-1.5 mb-1 px-1.5">
-                          <span
-                            className={`text-[10.5px] font-semibold ${
-                              isPhoneGlassMode ? 'text-white/80' : 'text-slate-500'
-                            }`}
-                          >
-                            {isSelf
-                              ? `You → ${simplifyDisplayName(msg.recipientName || validSelectedPrivateUser.name)}`
-                              : simplifyDisplayName(msg.senderName)}
-                          </span>
-                          <span
-                            className={`text-[10px] ${
-                              isPhoneGlassMode ? 'text-white/50' : 'text-slate-400'
-                            }`}
-                          >
-                            {msg.timestamp}
-                          </span>
-                        </div>
                         <div
-                          className={`max-w-[85%] px-3.5 py-2.5 text-xs font-medium leading-relaxed shadow-sm break-words ${
-                            isSelf
-                              ? 'rounded-2xl rounded-tr-sm bg-sky-500 text-white'
-                              : isPhoneGlassMode
-                                ? 'rounded-2xl rounded-tl-sm bg-white/12 text-white/95 border border-white/15 backdrop-blur-md'
-                                : 'rounded-2xl rounded-tl-sm bg-white text-slate-800 border border-slate-200/50'
-                          }`}
+                          key={msg.id}
+                          data-private-message-id={msg.id}
+                          data-private-is-self={isSelf ? 'true' : 'false'}
+                          className={`flex flex-col ${isSelf ? 'items-end' : 'items-start'}`}
                         >
-                          {msg.text}
+                          <div className="flex items-center gap-1.5 mb-1 px-1.5">
+                            <span
+                              className={`text-[10.5px] font-semibold ${
+                                isPhoneGlassMode ? 'text-white/75' : 'text-slate-500'
+                              }`}
+                            >
+                              {isSelf
+                                ? `You → ${simplifyDisplayName(msg.recipientName || validSelectedPrivateUser.name)}`
+                                : simplifyDisplayName(msg.senderName)}
+                            </span>
+                            <span
+                              className={`text-[10px] font-mono tabular-nums ${
+                                isPhoneGlassMode ? 'text-white/40' : 'text-slate-400'
+                              }`}
+                            >
+                              {msg.timestamp}
+                            </span>
+                          </div>
+                          <div
+                            className={`max-w-[85%] px-3.5 py-2.5 text-xs font-medium leading-relaxed shadow-sm break-words ${
+                              isSelf
+                                ? isPhoneGlassMode
+                                  ? 'rounded-2xl rounded-tr-sm bg-[#1c2b3a] text-white border border-sky-400/25'
+                                  : 'rounded-2xl rounded-tr-sm bg-sky-500 text-white'
+                                : isPhoneGlassMode
+                                  ? 'rounded-2xl rounded-tl-sm bg-[#151c24] text-white/95 border border-white/[0.09]'
+                                  : 'rounded-2xl rounded-tl-sm bg-white text-slate-800 border border-slate-200/50'
+                            }`}
+                          >
+                            {msg.text}
+                          </div>
                         </div>
-                      </div>
-                    );
-                  })
-                )}
+                      );
+                    })
+                  )}
                   <div ref={privateEndRef} />
                 </div>
               )}
@@ -3308,58 +3371,46 @@ export const SocialChatModal: React.FC<SocialChatModalProps> = ({
           {/* 3A. LETTERS SUB-TAB (Cerria City Post — Inbox A Stationery Envelopes, Official Mail Only) */}
           {effectiveTab === 'letters' && (
             <div className="flex-1 flex flex-col min-h-0" data-letters-inbox="true">
-              {/* Solid Non-Transparent Header + Filter Pills */}
+              {/* Obsidian Header + Settings-Style Segmented Filter */}
               <div className="flex items-center justify-between gap-2 pb-2.5 px-0.5 shrink-0">
                 <div className="min-w-0">
                   <div className="flex items-center gap-1.5">
                     <span
-                      className={`text-sm font-extrabold tracking-tight ${
+                      className={`text-xs font-semibold tracking-tight ${
                         isPhoneGlassMode ? 'text-white' : 'text-slate-900'
                       }`}
                     >
-                      Letters
+                      {CERRIA_CITY_NAME} Post
                     </span>
-                    {lettersUnreadCount > 0 && (
-                      <span className="px-1.5 py-0.5 rounded-full bg-rose-500 text-white text-[9.5px] font-bold leading-none">
-                        {lettersUnreadCount} new
-                      </span>
-                    )}
                     {lettersNeedsAnswerCount > 0 && (
-                      <span
-                        className={`px-1.5 py-0.5 rounded-full text-[9.5px] font-bold leading-none ${
-                          isPhoneGlassMode
-                            ? 'bg-[#2c2516] text-amber-200 border border-amber-300/40'
-                            : 'bg-amber-100 text-amber-800'
-                        }`}
-                      >
-                        {lettersNeedsAnswerCount} waiting
+                      <span className="text-[10px] font-semibold text-amber-300">
+                        · {lettersNeedsAnswerCount} waiting
                       </span>
                     )}
-                  </div>
-                  <div
-                    className={`text-[10px] truncate ${
-                      isPhoneGlassMode ? 'text-white/55' : 'text-slate-500'
-                    }`}
-                  >
-                    {CERRIA_CITY_NAME} Post · Official Mail &amp; Deeds
                   </div>
                 </div>
 
-                <div className="flex items-center gap-1 shrink-0">
+                <div
+                  className={`inline-flex items-center gap-0.5 p-0.5 rounded-lg border shrink-0 ${
+                    isPhoneGlassMode
+                      ? 'bg-[#0a0e12] border-white/[0.08]'
+                      : 'bg-slate-100 border-slate-200'
+                  }`}
+                >
                   <button
                     type="button"
                     onClick={() => {
                       soundEngine.playUiClick();
                       setLettersFilter('all');
                     }}
-                    className={`px-2.5 py-1 rounded-full text-[10px] font-bold cursor-pointer transition-colors ${
+                    className={`px-2 py-1 rounded-md text-[10px] font-semibold cursor-pointer transition-all ${
                       lettersFilter === 'all'
                         ? isPhoneGlassMode
-                          ? 'bg-[#2b344a] text-white border border-white/20'
+                          ? 'bg-[#19212a] text-white border border-white/[0.10]'
                           : 'bg-slate-900 text-white'
                         : isPhoneGlassMode
-                          ? 'bg-[#1c2231] text-white/60 border border-white/12 hover:text-white'
-                          : 'bg-slate-100 text-slate-600'
+                          ? 'text-white/50 hover:text-white/85 border border-transparent'
+                          : 'text-slate-600'
                     }`}
                   >
                     All ({officialLetters.length})
@@ -3370,14 +3421,14 @@ export const SocialChatModal: React.FC<SocialChatModalProps> = ({
                       soundEngine.playUiClick();
                       setLettersFilter('unread');
                     }}
-                    className={`px-2.5 py-1 rounded-full text-[10px] font-bold cursor-pointer transition-colors ${
+                    className={`px-2 py-1 rounded-md text-[10px] font-semibold cursor-pointer transition-all ${
                       lettersFilter === 'unread'
                         ? isPhoneGlassMode
-                          ? 'bg-[#2b344a] text-white border border-white/20'
+                          ? 'bg-[#19212a] text-white border border-white/[0.10]'
                           : 'bg-slate-900 text-white'
                         : isPhoneGlassMode
-                          ? 'bg-[#1c2231] text-white/60 border border-white/12 hover:text-white'
-                          : 'bg-slate-100 text-slate-600'
+                          ? 'text-white/50 hover:text-white/85 border border-transparent'
+                          : 'text-slate-600'
                     }`}
                   >
                     Unread ({lettersUnreadCount})
@@ -3387,23 +3438,23 @@ export const SocialChatModal: React.FC<SocialChatModalProps> = ({
 
               {filteredOfficialLetters.length === 0 ? (
                 <div
-                  className={`flex-1 flex flex-col items-center justify-center rounded-[20px] border p-6 text-center space-y-2 ${
+                  className={`flex-1 flex flex-col items-center justify-center rounded-2xl border p-6 text-center space-y-2 ${
                     isPhoneGlassMode
-                      ? 'bg-[#1a2030] border-white/12 text-white/75'
+                      ? 'bg-[#13191f] border-white/[0.08] text-white/60'
                       : 'bg-white border-slate-200/80 text-slate-500 shadow-xs'
                   }`}
                 >
                   <div
-                    className={`w-11 h-11 rounded-full flex items-center justify-center ${
+                    className={`w-10 h-10 rounded-xl flex items-center justify-center ${
                       isPhoneGlassMode
-                        ? 'bg-[#252d40] text-white/55 border border-white/12'
+                        ? 'bg-[#0a0e12] text-white/50 border border-white/[0.08]'
                         : 'bg-slate-100 text-slate-400'
                     }`}
                   >
                     <Mail className="w-5 h-5" aria-hidden="true" />
                   </div>
                   <div
-                    className={`text-xs font-bold ${
+                    className={`text-xs font-semibold ${
                       isPhoneGlassMode ? 'text-white' : 'text-slate-800'
                     }`}
                   >
@@ -3411,7 +3462,7 @@ export const SocialChatModal: React.FC<SocialChatModalProps> = ({
                   </div>
                   <div
                     className={`text-[11px] leading-relaxed max-w-[230px] ${
-                      isPhoneGlassMode ? 'text-white/55' : 'text-slate-400'
+                      isPhoneGlassMode ? 'text-white/50' : 'text-slate-400'
                     }`}
                   >
                     Deed certificates, official invitations, trade offers, and city notices will
@@ -3447,15 +3498,15 @@ export const SocialChatModal: React.FC<SocialChatModalProps> = ({
                             ? {
                                 background: 'linear-gradient(180deg, #fffdf8 0%, #f7f1e5 100%)',
                                 boxShadow:
-                                  'inset 0 1px 0 rgba(255,255,255,0.9), 0 6px 16px rgba(0,0,0,0.28)',
+                                  'inset 0 1px 0 rgba(255,255,255,0.9), 0 6px 16px rgba(0,0,0,0.34)',
                               }
                             : undefined
                         }
-                        className={`relative w-full rounded-[18px] px-3 py-2.5 text-left flex items-center gap-2.5 cursor-pointer transition-transform active:scale-[0.99] overflow-hidden border ${
+                        className={`relative w-full rounded-[16px] px-3 py-2.5 text-left flex items-center gap-2.5 cursor-pointer transition-all active:scale-[0.99] overflow-hidden border ${
                           isWarmEnvelope
                             ? 'text-slate-900 border-amber-200/85'
                             : isPhoneGlassMode
-                              ? 'bg-[#1c2231] hover:bg-[#232b3e] text-white/85 border-white/12'
+                              ? 'bg-[#13191f] hover:bg-[#19212a] text-white/85 border-white/[0.08]'
                               : 'bg-white hover:bg-slate-50 text-slate-800 border-slate-200/80 shadow-xs'
                         }`}
                       >
@@ -3492,7 +3543,7 @@ export const SocialChatModal: React.FC<SocialChatModalProps> = ({
                             isWarmEnvelope
                               ? 'text-white'
                               : isPhoneGlassMode
-                                ? 'bg-[#262e42] border border-white/12 text-white/55'
+                                ? 'bg-[#0a0e12] border border-white/[0.09] text-white/50'
                                 : 'bg-slate-100 border border-slate-200 text-slate-400'
                           }`}
                         >
@@ -3738,383 +3789,436 @@ export const SocialChatModal: React.FC<SocialChatModalProps> = ({
 
           {/* 4. SETTINGS SUB-TAB: Chat, Controls, Graphics, Privacy, Account */}
           {effectiveTab === 'settings' && (() => {
-            const cardClass = isPhoneGlassMode
-              ? 'p-3.5 rounded-2xl bg-white/[0.06] border border-white/12 space-y-2.5 text-white'
-              : 'p-3.5 rounded-2xl bg-white border border-slate-200/80 shadow-sm space-y-2.5 text-slate-900';
-            const sectionTitleClass = isPhoneGlassMode
-              ? 'text-[10.5px] font-semibold uppercase tracking-wider text-white/55'
-              : 'text-[10.5px] font-semibold uppercase tracking-wider text-slate-500';
-            const rowLabelClass = isPhoneGlassMode
-              ? 'text-xs font-medium text-white/90'
-              : 'text-xs font-medium text-slate-800';
-            const helperTextClass = isPhoneGlassMode
-              ? 'text-[11px] text-white/55 leading-snug'
-              : 'text-[11px] text-slate-500 leading-snug';
-            const dividerClass = isPhoneGlassMode ? 'border-white/10' : 'border-slate-200/80';
             const activeGraphicsOption =
               GRAPHICS_QUALITY_OPTIONS.find((opt) => opt.id === graphicsQuality) ??
               GRAPHICS_QUALITY_OPTIONS[3];
 
-            const renderTogglePill = (
+            const renderToggleSwitch = (
               enabled: boolean,
               onToggle: () => void,
+              label: string,
               testAttr: Record<string, string>,
             ) => (
               <button
                 type="button"
+                role="switch"
+                aria-checked={enabled}
+                aria-label={label}
                 {...testAttr}
                 onClick={() => {
                   soundEngine.playUiClick();
                   onToggle();
                 }}
-                className={`px-3 py-1 rounded-full font-semibold text-[10.5px] cursor-pointer shrink-0 transition-colors ${
+                className={`relative w-10 h-[22px] rounded-full shrink-0 transition-colors duration-150 cursor-pointer border ${
                   enabled
-                    ? 'bg-emerald-500 text-slate-950 hover:bg-emerald-400'
-                    : isPhoneGlassMode
-                      ? 'bg-white/12 text-white/75 hover:bg-white/20 border border-white/15'
-                      : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                    ? 'bg-[#4bcc00] border-[#5cce14]'
+                    : 'bg-[#1c242d] border-white/[0.12] hover:bg-[#242f3b]'
                 }`}
               >
-                <span>{enabled ? 'On' : 'Off'}</span>
+                <span
+                  aria-hidden="true"
+                  className={`block w-[16px] h-[16px] rounded-full shadow-sm transition-transform duration-150 ${
+                    enabled
+                      ? 'translate-x-[20px] bg-[#081004]'
+                      : 'translate-x-[2px] bg-[#9fb0c2]'
+                  }`}
+                />
               </button>
             );
 
             return (
-              <div className="flex-1 overflow-y-auto overflow-x-hidden no-scrollbar space-y-3 pr-0.5">
-                {/* 1. CHAT */}
-                <section data-settings-section="chat" className={cardClass}>
-                  <div className={sectionTitleClass}>Chat</div>
-                  <div className={rowLabelClass}>Speech bubble color</div>
-                  <div className={`grid gap-2 ${embeddedInPhone ? 'grid-cols-2' : 'grid-cols-3'}`}>
-                    {BUBBLE_COLOR_SWATCHES.map((swatch) => {
-                      const isSelected =
-                        playerBubbleBgColor.toLowerCase() === swatch.bg.toLowerCase();
-                      return (
-                        <button
-                          key={swatch.bg}
-                          type="button"
-                          onClick={() => {
-                            onChangeBubbleBgColor?.(swatch.bg);
-                            onChangeBubbleTextColor?.(swatch.text);
-                          }}
-                          style={{ backgroundColor: swatch.bg, color: swatch.text }}
-                          className={`px-2.5 py-2 rounded-xl border text-[10.5px] font-semibold flex items-center justify-between cursor-pointer transition-all ${
-                            isSelected
-                              ? 'border-sky-400 ring-2 ring-sky-400/40 shadow-xs'
-                              : 'border-white/20 opacity-90 hover:opacity-100'
-                          }`}
-                        >
-                          <span className="truncate">{swatch.label}</span>
-                          {isSelected && <Check className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </section>
-
-                {/* 2. GRAPHICS */}
-                <section data-settings-section="graphics" className={cardClass}>
-                  <div className={sectionTitleClass}>Graphics</div>
-                  <div className={rowLabelClass}>Graphics quality</div>
-                  <div
-                    role="radiogroup"
-                    aria-label="Graphics quality"
-                    className="grid grid-cols-2 gap-1.5"
-                  >
-                    {GRAPHICS_QUALITY_OPTIONS.map((opt) => {
-                      const selected = graphicsQuality === opt.id;
-                      return (
-                        <button
-                          key={opt.id}
-                          type="button"
-                          role="radio"
-                          aria-checked={selected}
-                          data-setting-graphics-option={opt.id}
-                          onClick={() => {
-                            soundEngine.playUiClick();
-                            onChangeGraphicsQuality?.(opt.id);
-                          }}
-                          className={`px-3 py-2 rounded-xl border text-xs font-semibold cursor-pointer transition-all flex items-center justify-between gap-1.5 ${
-                            selected
-                              ? isPhoneGlassMode
-                                ? 'bg-white text-slate-950 border-white shadow-xs'
-                                : 'bg-slate-900 text-white border-slate-900 shadow-xs'
-                              : isPhoneGlassMode
-                                ? 'bg-white/[0.08] hover:bg-white/[0.15] text-white/85 border-white/14'
-                                : 'bg-slate-50 hover:bg-slate-100 text-slate-700 border-slate-200'
-                          }`}
-                        >
-                          <span>{opt.label}</span>
-                          {selected && <Check className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />}
-                        </button>
-                      );
-                    })}
-                  </div>
-                  <p className={helperTextClass}>{activeGraphicsOption.description}</p>
-                </section>
-
-                {/* 4. PRIVACY */}
-                <section data-settings-section="privacy" className={cardClass}>
-                  <div className={sectionTitleClass}>Privacy</div>
-
-                  {/* Who can send me private messages */}
-                  <div className="space-y-1.5">
-                    <div className={rowLabelClass}>Who can send me private messages</div>
-                    <div className="grid grid-cols-3 gap-1.5">
-                      {PRIVATE_MESSAGE_PERMISSION_OPTIONS.map((opt) => {
-                        const selected = privacySettings.privateMessages === opt.id;
-                        return (
-                          <button
-                            key={opt.id}
-                            type="button"
-                            data-setting-privacy-pm={opt.id}
-                            onClick={() => {
-                              soundEngine.playUiClick();
-                              onUpdatePrivacySettings?.({ privateMessages: opt.id });
-                            }}
-                            className={`px-2 py-1.5 rounded-xl border text-[10.5px] font-semibold cursor-pointer transition-colors ${
-                              selected
-                                ? isPhoneGlassMode
-                                  ? 'bg-white text-slate-950 border-white'
-                                  : 'bg-slate-900 text-white border-slate-900'
-                                : isPhoneGlassMode
-                                  ? 'bg-white/[0.08] hover:bg-white/[0.15] text-white/80 border-white/14'
-                                  : 'bg-slate-50 hover:bg-slate-100 text-slate-700 border-slate-200'
-                            }`}
-                          >
-                            {opt.label}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-
-                  {/* Who can visit my apartment */}
-                  <div className={`pt-2.5 border-t ${dividerClass} space-y-1.5`}>
-                    <div className={rowLabelClass}>Who can visit my apartment</div>
-                    <div className="grid grid-cols-3 gap-1.5">
-                      {APARTMENT_VISIT_PERMISSION_OPTIONS.map((opt) => {
-                        const selected = privacySettings.apartmentVisits === opt.id;
-                        return (
-                          <button
-                            key={opt.id}
-                            type="button"
-                            data-setting-privacy-apartment={opt.id}
-                            onClick={() => {
-                              soundEngine.playUiClick();
-                              onUpdatePrivacySettings?.({ apartmentVisits: opt.id });
-                            }}
-                            className={`px-2 py-1.5 rounded-xl border text-[10.5px] font-semibold cursor-pointer transition-colors ${
-                              selected
-                                ? isPhoneGlassMode
-                                  ? 'bg-white text-slate-950 border-white'
-                                  : 'bg-slate-900 text-white border-slate-900'
-                                : isPhoneGlassMode
-                                  ? 'bg-white/[0.08] hover:bg-white/[0.15] text-white/80 border-white/14'
-                                  : 'bg-slate-50 hover:bg-slate-100 text-slate-700 border-slate-200'
-                            }`}
-                          >
-                            {opt.label}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-
-                  {/* Allow friend requests */}
-                  <div
-                    className={`pt-2.5 border-t ${dividerClass} flex items-center justify-between gap-2`}
-                  >
-                    <div className="min-w-0">
-                      <div className={rowLabelClass}>Allow friend requests</div>
-                      <div className={helperTextClass}>
-                        When off, other players won&apos;t see an Add Friend button on your profile.
-                      </div>
-                    </div>
-                    {renderTogglePill(
-                      privacySettings.allowFriendRequests,
-                      () =>
-                        onUpdatePrivacySettings?.({
-                          allowFriendRequests: !privacySettings.allowFriendRequests,
-                        }),
-                      { 'data-setting-privacy-friend-requests': 'true' },
-                    )}
-                  </div>
-
-                  {/* Appear in the Online list */}
-                  <div
-                    className={`pt-2.5 border-t ${dividerClass} flex items-center justify-between gap-2`}
-                  >
-                    <div className="min-w-0">
-                      <div className={rowLabelClass}>Appear in the Online list</div>
-                      <div className={helperTextClass}>
-                        Turn off to appear offline to other players.
-                      </div>
-                    </div>
-                    {renderTogglePill(
-                      privacySettings.appearOnline,
-                      () =>
-                        onUpdatePrivacySettings?.({
-                          appearOnline: !privacySettings.appearOnline,
-                        }),
-                      { 'data-setting-privacy-online': 'true' },
-                    )}
-                  </div>
-
-                  {/* Hide my balances */}
-                  <div
-                    className={`pt-2.5 border-t ${dividerClass} flex items-center justify-between gap-2`}
-                  >
-                    <div className="min-w-0">
-                      <div className={rowLabelClass}>Hide my balances</div>
-                      <div className={helperTextClass}>
-                        Keep Wallet balances hidden until you tap Peek.
-                      </div>
-                    </div>
-                    {renderTogglePill(
-                      privacySettings.hideBalances,
-                      () =>
-                        onUpdatePrivacySettings?.({
-                          hideBalances: !privacySettings.hideBalances,
-                        }),
-                      { 'data-setting-privacy-hide-balances': 'true' },
-                    )}
-                  </div>
-
-                  {/* Show my wallet address on my profile */}
-                  <div
-                    className={`pt-2.5 border-t ${dividerClass} flex items-center justify-between gap-2`}
-                  >
-                    <div className="min-w-0">
-                      <div className={rowLabelClass}>Show my wallet address on my profile</div>
-                      <div className={helperTextClass}>
-                        When off, your address and profile gift option are hidden.
-                      </div>
-                    </div>
-                    {renderTogglePill(
-                      privacySettings.showWalletAddressOnProfile,
-                      () =>
-                        onUpdatePrivacySettings?.({
-                          showWalletAddressOnProfile: !privacySettings.showWalletAddressOnProfile,
-                        }),
-                      { 'data-setting-privacy-show-address': 'true' },
-                    )}
-                  </div>
-
-                  {/* Show my things on my profile */}
-                  <div
-                    className={`pt-2.5 border-t ${dividerClass} flex items-center justify-between gap-2`}
-                  >
-                    <div className="min-w-0">
-                      <div className={rowLabelClass}>Show my things on my profile</div>
-                      <div className={helperTextClass}>
-                        Show or hide your items strip on your profile card.
-                      </div>
-                    </div>
-                    {renderTogglePill(
-                      privacySettings.showThingsOnProfile,
-                      () =>
-                        onUpdatePrivacySettings?.({
-                          showThingsOnProfile: !privacySettings.showThingsOnProfile,
-                        }),
-                      { 'data-setting-privacy-show-things': 'true' },
-                    )}
-                  </div>
-
-                  {/* Blocked players */}
-                  <div className={`pt-2.5 border-t ${dividerClass} space-y-2`}>
-                    <div className="flex items-center justify-between gap-2">
-                      <span className={rowLabelClass}>Blocked players</span>
-                      <span className={helperTextClass}>
-                        {privacySettings.blockedPlayers.length}
-                      </span>
-                    </div>
-                    {privacySettings.blockedPlayers.length === 0 ? (
-                      <div
-                        data-setting-privacy-blocked-empty="true"
-                        className={`px-3 py-2 rounded-xl border border-dashed text-[11px] ${
-                          isPhoneGlassMode
-                            ? 'bg-white/[0.04] border-white/14 text-white/50'
-                            : 'bg-slate-50 border-slate-200 text-slate-500'
-                        }`}
-                      >
-                        No blocked players. You can block someone from their profile card.
-                      </div>
-                    ) : (
-                      <div
-                        data-setting-privacy-blocked-list="true"
-                        className="space-y-1.5 max-h-36 overflow-y-auto"
-                      >
-                        {privacySettings.blockedPlayers.map((entry) => (
-                          <div
-                            key={entry.id}
-                            data-setting-privacy-blocked-item={entry.id}
-                            className={`px-2.5 py-2 rounded-xl border flex items-center justify-between gap-2 ${
-                              isPhoneGlassMode
-                                ? 'bg-white/[0.07] border-white/12'
-                                : 'bg-slate-50 border-slate-200'
-                            }`}
-                          >
-                            <div className="min-w-0">
-                              <div className="text-xs font-semibold truncate">{entry.name}</div>
-                              {entry.name.toLowerCase() !== entry.id.toLowerCase() && (
-                                <div className="text-[10px] font-mono opacity-60 truncate">
-                                  {entry.id}
-                                </div>
-                              )}
-                            </div>
-                            <button
-                              type="button"
-                              data-setting-privacy-unblock-btn={entry.id}
-                              onClick={() => {
-                                soundEngine.playUiClick();
-                                onUnblockPlayer?.(entry.id);
-                              }}
-                              className={`px-2.5 py-1 rounded-full text-[10.5px] font-semibold cursor-pointer shrink-0 transition-colors ${
-                                isPhoneGlassMode
-                                  ? 'bg-white/14 hover:bg-white/24 text-white border border-white/18'
-                                  : 'bg-white hover:bg-slate-100 text-slate-700 border border-slate-200'
-                              }`}
-                            >
-                              Unblock
-                            </button>
-                          </div>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                </section>
-
-                {/* 5. ACCOUNT (Moved from Wallet's Login Account card) */}
-                <section data-settings-section="account" className={cardClass}>
-                  <div className={sectionTitleClass}>Account</div>
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="min-w-0">
-                      <div className={helperTextClass}>Signed in as</div>
-                      <div className="text-xs font-semibold truncate mt-0.5">
-                        {connectedAccountEmail || 'Guest Session'}
-                      </div>
-                    </div>
-                    {onLogOut && (
+              <div className="flex-1 min-h-0 flex flex-col gap-2.5 overflow-hidden">
+                {/* 2-Tab Obsidian Segmented Switcher: General | Privacy */}
+                <div
+                  role="tablist"
+                  aria-label="Settings sections"
+                  className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-[#0a0e12] border border-white/[0.08] shrink-0"
+                >
+                  {(
+                    [
+                      { id: 'general', label: 'General' },
+                      { id: 'privacy', label: 'Privacy' },
+                    ] as const
+                  ).map((tab) => {
+                    const active = settingsSubTab === tab.id;
+                    return (
                       <button
+                        key={tab.id}
                         type="button"
-                        data-switch-or-disconnect-wallet-btn="true"
-                        data-settings-logout-btn="true"
+                        role="tab"
+                        aria-selected={active}
+                        data-settings-tab={tab.id}
                         onClick={() => {
-                          soundEngine.playUiClick();
-                          onLogOut();
+                          soundEngine.playUiTabSwitch(tab.id === 'general' ? -1 : 1);
+                          setSettingsSubTab(tab.id);
                         }}
-                        className={`px-3 py-1.5 rounded-full font-semibold text-[11px] transition-colors cursor-pointer shrink-0 border ${
-                          isPhoneGlassMode
-                            ? 'bg-white/10 hover:bg-rose-500/80 text-white/85 hover:text-white border-white/15'
-                            : 'bg-slate-100 hover:bg-rose-500 text-slate-800 hover:text-white border-slate-200'
+                        className={`py-1.5 rounded-lg text-[11.5px] font-semibold transition-colors cursor-pointer ${
+                          active
+                            ? 'bg-[#19212a] text-white border border-white/[0.10] shadow-xs'
+                            : 'text-[#8796a6] hover:text-[#dfe5ec] border border-transparent'
                         }`}
                       >
-                        Log Out
+                        {tab.label}
                       </button>
-                    )}
-                  </div>
-                </section>
+                    );
+                  })}
+                </div>
+
+                {/* TAB CONTENT */}
+                <div
+                  key={settingsSubTab}
+                  className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden no-scrollbar space-y-2.5 cerria-tab-enter"
+                >
+                  {settingsSubTab === 'general' ? (
+                    <>
+                      {/* GRAPHICS QUALITY */}
+                      <section
+                        data-settings-section="graphics"
+                        className="rounded-2xl bg-[#13191f] border border-white/[0.09] p-3.5 space-y-2.5"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[12px] font-semibold text-white">
+                            Graphics quality
+                          </span>
+                          <span className="text-[11px] font-semibold text-[#5cce14]">
+                            {activeGraphicsOption.label}
+                          </span>
+                        </div>
+                        <div
+                          role="radiogroup"
+                          aria-label="Graphics quality"
+                          className="grid grid-cols-4 gap-1 p-1 rounded-xl bg-[#0a0e12] border border-white/[0.08]"
+                        >
+                          {GRAPHICS_QUALITY_OPTIONS.map((opt) => {
+                            const selected = graphicsQuality === opt.id;
+                            return (
+                              <button
+                                key={opt.id}
+                                type="button"
+                                role="radio"
+                                aria-checked={selected}
+                                data-setting-graphics-option={opt.id}
+                                onClick={() => {
+                                  soundEngine.playUiClick();
+                                  onChangeGraphicsQuality?.(opt.id);
+                                }}
+                                className={`py-1.5 px-1 rounded-lg text-[10.5px] font-semibold cursor-pointer transition-all whitespace-nowrap truncate ${
+                                  selected
+                                    ? 'bg-[#19212a] text-white ring-1 ring-[#5cce14]/70'
+                                    : 'text-[#8796a6] hover:text-white'
+                                }`}
+                              >
+                                {opt.label}
+                              </button>
+                            );
+                          })}
+                        </div>
+                        <p className="text-[11px] text-[#8796a6] leading-snug">
+                          {activeGraphicsOption.description}
+                        </p>
+                      </section>
+
+                      {/* SOUND & VOLUME */}
+                      {(onToggleAudio || onChangeVolumePct) && (
+                        <section
+                          data-settings-section="audio"
+                          className="rounded-2xl bg-[#13191f] border border-white/[0.09] p-3.5 space-y-3"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="flex items-center gap-2 min-w-0">
+                              {isMuted ? (
+                                <VolumeX className="w-4 h-4 text-[#8796a6] shrink-0" aria-hidden="true" />
+                              ) : (
+                                <Volume2 className="w-4 h-4 text-[#5cce14] shrink-0" aria-hidden="true" />
+                              )}
+                              <div className="min-w-0">
+                                <div className="text-[12px] font-semibold text-white">
+                                  City sound
+                                </div>
+                                <div className="text-[10.5px] text-[#8796a6]">
+                                  {isMuted ? 'Muted' : `${audioVolumePct}% volume`}
+                                </div>
+                              </div>
+                            </div>
+                            {onToggleAudio &&
+                              renderToggleSwitch(
+                                !isMuted,
+                                onToggleAudio,
+                                'Toggle city sound',
+                                { 'data-setting-audio-toggle': 'true' },
+                              )}
+                          </div>
+
+                          {onChangeVolumePct && (
+                            <input
+                              type="range"
+                              min={0}
+                              max={100}
+                              step={5}
+                              value={isMuted ? 0 : audioVolumePct}
+                              onChange={(e) => onChangeVolumePct(Number(e.target.value))}
+                              aria-label="Master volume"
+                              className="w-full h-1.5 rounded-full appearance-none bg-[#0a0e12] accent-[#5cce14] cursor-pointer"
+                            />
+                          )}
+                        </section>
+                      )}
+
+                      {/* ACCOUNT */}
+                      <section
+                        data-settings-section="account"
+                        className="rounded-2xl bg-[#13191f] border border-white/[0.09] p-3.5 flex items-center justify-between gap-2.5"
+                      >
+                        <div className="min-w-0">
+                          <div className="text-[10.5px] font-medium text-[#8796a6]">
+                            Signed in as
+                          </div>
+                          <div className="text-[12px] font-semibold text-white truncate mt-0.5">
+                            {connectedAccountEmail || 'Guest Session'}
+                          </div>
+                        </div>
+                        {onLogOut && (
+                          <button
+                            type="button"
+                            data-switch-or-disconnect-wallet-btn="true"
+                            data-settings-logout-btn="true"
+                            onClick={() => {
+                              soundEngine.playUiClick();
+                              onLogOut();
+                            }}
+                            className="px-3 py-1.5 rounded-xl bg-[#0a0e12] hover:bg-rose-500/20 text-rose-300 hover:text-rose-200 border border-rose-400/25 font-semibold text-[11px] transition-colors cursor-pointer shrink-0"
+                          >
+                            Log Out
+                          </button>
+                        )}
+                      </section>
+                    </>
+                  ) : (
+                    <>
+                      {/* PRIVACY: PERMISSIONS */}
+                      <section
+                        data-settings-section="privacy"
+                        className="rounded-2xl bg-[#13191f] border border-white/[0.09] p-3.5 space-y-3"
+                      >
+                        <div className="space-y-1.5">
+                          <div className="text-[11.5px] font-semibold text-white">
+                            Private messages
+                          </div>
+                          <div className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-[#0a0e12] border border-white/[0.08]">
+                            {PRIVATE_MESSAGE_PERMISSION_OPTIONS.map((opt) => {
+                              const selected = privacySettings.privateMessages === opt.id;
+                              return (
+                                <button
+                                  key={opt.id}
+                                  type="button"
+                                  data-setting-privacy-pm={opt.id}
+                                  onClick={() => {
+                                    soundEngine.playUiClick();
+                                    onUpdatePrivacySettings?.({ privateMessages: opt.id });
+                                  }}
+                                  className={`py-1.5 px-1.5 rounded-lg text-[10.5px] font-semibold cursor-pointer transition-colors whitespace-nowrap truncate ${
+                                    selected
+                                      ? 'bg-[#19212a] text-white ring-1 ring-[#5cce14]/65'
+                                      : 'text-[#8796a6] hover:text-white'
+                                  }`}
+                                >
+                                  {opt.label}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+
+                        <div className="pt-2.5 border-t border-white/[0.07] space-y-1.5">
+                          <div className="text-[11.5px] font-semibold text-white">
+                            Apartment visits
+                          </div>
+                          <div className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-[#0a0e12] border border-white/[0.08]">
+                            {APARTMENT_VISIT_PERMISSION_OPTIONS.map((opt) => {
+                              const selected = privacySettings.apartmentVisits === opt.id;
+                              return (
+                                <button
+                                  key={opt.id}
+                                  type="button"
+                                  data-setting-privacy-apartment={opt.id}
+                                  onClick={() => {
+                                    soundEngine.playUiClick();
+                                    onUpdatePrivacySettings?.({ apartmentVisits: opt.id });
+                                  }}
+                                  className={`py-1.5 px-1.5 rounded-lg text-[10.5px] font-semibold cursor-pointer transition-colors whitespace-nowrap truncate ${
+                                    selected
+                                      ? 'bg-[#19212a] text-white ring-1 ring-[#5cce14]/65'
+                                      : 'text-[#8796a6] hover:text-white'
+                                  }`}
+                                >
+                                  {opt.label}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      </section>
+
+                      {/* PRIVACY: VISIBILITY TOGGLES */}
+                      <section className="rounded-2xl bg-[#13191f] border border-white/[0.09] divide-y divide-white/[0.07]">
+                        <div className="px-3.5 py-2.5 flex items-center justify-between gap-2.5">
+                          <div className="min-w-0">
+                            <div className="text-[11.5px] font-semibold text-white">
+                              Allow friend requests
+                            </div>
+                            <div className="text-[10.5px] text-[#8796a6] leading-snug">
+                              Show Add Friend button on your profile
+                            </div>
+                          </div>
+                          {renderToggleSwitch(
+                            privacySettings.allowFriendRequests,
+                            () =>
+                              onUpdatePrivacySettings?.({
+                                allowFriendRequests: !privacySettings.allowFriendRequests,
+                              }),
+                            'Allow friend requests',
+                            { 'data-setting-privacy-friend-requests': 'true' },
+                          )}
+                        </div>
+
+                        <div className="px-3.5 py-2.5 flex items-center justify-between gap-2.5">
+                          <div className="min-w-0">
+                            <div className="text-[11.5px] font-semibold text-white">
+                              Appear online
+                            </div>
+                            <div className="text-[10.5px] text-[#8796a6] leading-snug">
+                              Turn off to appear offline to others
+                            </div>
+                          </div>
+                          {renderToggleSwitch(
+                            privacySettings.appearOnline,
+                            () =>
+                              onUpdatePrivacySettings?.({
+                                appearOnline: !privacySettings.appearOnline,
+                              }),
+                            'Appear online',
+                            { 'data-setting-privacy-online': 'true' },
+                          )}
+                        </div>
+
+                        <div className="px-3.5 py-2.5 flex items-center justify-between gap-2.5">
+                          <div className="min-w-0">
+                            <div className="text-[11.5px] font-semibold text-white">
+                              Hide wallet balances
+                            </div>
+                            <div className="text-[10.5px] text-[#8796a6] leading-snug">
+                              Mask balances until you tap Peek
+                            </div>
+                          </div>
+                          {renderToggleSwitch(
+                            privacySettings.hideBalances,
+                            () =>
+                              onUpdatePrivacySettings?.({
+                                hideBalances: !privacySettings.hideBalances,
+                              }),
+                            'Hide wallet balances',
+                            { 'data-setting-privacy-hide-balances': 'true' },
+                          )}
+                        </div>
+
+                        <div className="px-3.5 py-2.5 flex items-center justify-between gap-2.5">
+                          <div className="min-w-0">
+                            <div className="text-[11.5px] font-semibold text-white">
+                              Show wallet on profile
+                            </div>
+                            <div className="text-[10.5px] text-[#8796a6] leading-snug">
+                              Display address & gift option publicly
+                            </div>
+                          </div>
+                          {renderToggleSwitch(
+                            privacySettings.showWalletAddressOnProfile,
+                            () =>
+                              onUpdatePrivacySettings?.({
+                                showWalletAddressOnProfile: !privacySettings.showWalletAddressOnProfile,
+                              }),
+                            'Show wallet on profile',
+                            { 'data-setting-privacy-show-address': 'true' },
+                          )}
+                        </div>
+
+                        <div className="px-3.5 py-2.5 flex items-center justify-between gap-2.5">
+                          <div className="min-w-0">
+                            <div className="text-[11.5px] font-semibold text-white">
+                              Show items on profile
+                            </div>
+                            <div className="text-[10.5px] text-[#8796a6] leading-snug">
+                              Display asset summary tiles on profile
+                            </div>
+                          </div>
+                          {renderToggleSwitch(
+                            privacySettings.showThingsOnProfile,
+                            () =>
+                              onUpdatePrivacySettings?.({
+                                showThingsOnProfile: !privacySettings.showThingsOnProfile,
+                              }),
+                            'Show items on profile',
+                            { 'data-setting-privacy-show-things': 'true' },
+                          )}
+                        </div>
+                      </section>
+
+                      {/* BLOCKED PLAYERS */}
+                      <section className="rounded-2xl bg-[#13191f] border border-white/[0.09] p-3.5 space-y-2">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[11.5px] font-semibold text-white">
+                            Blocked players
+                          </span>
+                          <span className="text-[11px] font-mono tabular-nums text-[#8796a6]">
+                            {privacySettings.blockedPlayers.length}
+                          </span>
+                        </div>
+                        {privacySettings.blockedPlayers.length === 0 ? (
+                          <div
+                            data-setting-privacy-blocked-empty="true"
+                            className="px-3 py-2 rounded-xl bg-[#0a0e12] border border-dashed border-white/[0.10] text-[10.5px] text-[#8796a6]"
+                          >
+                            No blocked players. You can block someone from their profile card.
+                          </div>
+                        ) : (
+                          <div
+                            data-setting-privacy-blocked-list="true"
+                            className="space-y-1.5 max-h-36 overflow-y-auto"
+                          >
+                            {privacySettings.blockedPlayers.map((entry) => (
+                              <div
+                                key={entry.id}
+                                data-setting-privacy-blocked-item={entry.id}
+                                className="px-2.5 py-2 rounded-xl bg-[#0a0e12] border border-white/[0.08] flex items-center justify-between gap-2"
+                              >
+                                <div className="min-w-0">
+                                  <div className="text-[11.5px] font-semibold text-white truncate">
+                                    {entry.name}
+                                  </div>
+                                  {entry.name.toLowerCase() !== entry.id.toLowerCase() && (
+                                    <div className="text-[10px] font-mono text-[#8796a6] truncate">
+                                      {entry.id}
+                                    </div>
+                                  )}
+                                </div>
+                                <button
+                                  type="button"
+                                  data-setting-privacy-unblock-btn={entry.id}
+                                  onClick={() => {
+                                    soundEngine.playUiClick();
+                                    onUnblockPlayer?.(entry.id);
+                                  }}
+                                  className="px-2.5 py-1 rounded-lg bg-[#19212a] hover:bg-[#232e3b] text-[#dfe5ec] border border-white/[0.10] text-[10.5px] font-semibold cursor-pointer shrink-0 transition-colors"
+                                >
+                                  Unblock
+                                </button>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </section>
+                    </>
+                  )}
+                </div>
               </div>
             );
           })()}

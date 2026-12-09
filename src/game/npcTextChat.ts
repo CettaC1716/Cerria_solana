@@ -1004,8 +1004,8 @@ export function buildNaturalApproachedGreeting(params: {
 
   if (params.npcId === 'bima' && params.npcFirstMeet) {
     const reply = params.preferIndonesian
-      ? `Eh halo! Aku Bima—sering keliling jalanan Cerria sambil ngulik outfit dan skuter kota. Aku simpan kontakmu ya, siapa tau kapan-kapan butuh bantuan atur skuter bareng!`
-      : `Hey! I'm Bima—I hang around Cerria's avenues styling looks and tuning city scooters. I'll save your contact in case I ever need a hand moving or tuning scooters around town!`;
+      ? `Eh halo! Aku Bima—mekanik skuter di West Plaza Scooter Hub sekaligus sering keliling Cerria ngecek rute dan skuter sewaan. Aku simpan kontakmu ya, siapa tau kapan-kapan butuh bantuan rapihin armada skuter!`
+      : `Hey! I'm Bima—scooter mechanic over at the West Plaza Scooter Hub, and I roam Cerria checking mobility lanes and rental scooters. I'll save your contact in case I ever need a hand moving or tuning the fleet!`;
     return { reply, emotion: 'happy', mood };
   }
 
@@ -1018,8 +1018,8 @@ export function buildNaturalApproachedGreeting(params: {
 
   if (params.npcId === 'mira' && params.npcFirstMeet) {
     const reply = params.preferIndonesian
-      ? `Hai! Kenalin, aku Mira—biasa nge-dance di Beach Club sama area tepi pantai. Seneng ketemu ${timeWordId}, kapan-kapan nongkrong atau mampir pas set musik ya!`
-      : `Hey there! I'm Mira—I dance over at the Beach Club and along the waterfront. Nice meeting you ${timeWordEn}, feel free to hang out or catch a music set sometime!`;
+      ? `Hai! Kenalin, aku Mira—biasa nge-bartender di Cocktail Bar sekaligus nge-dance di Beach Club. Seneng ketemu ${timeWordId}, mampir ke bar atau tonton set musiknya ya!`
+      : `Hey there! I'm Mira—I bartend at the Beach Club Cocktail Bar and dance along the waterfront. Nice meeting you ${timeWordEn}, pull up a stool or catch a music set sometime!`;
     return { reply, emotion: 'happy', mood };
   }
 

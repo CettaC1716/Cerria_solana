@@ -36,7 +36,7 @@ export interface ConsumerWalletViewProps {
   onSelectTokenForTrade: (mint: string, poolAddress?: string | null, symbol?: string) => void;
 }
 
-const ALLOCATION_COLORS = ['#5cce14', '#a855f7', '#58a6ff', '#f5b13d', '#f0616d', '#3dd6c6'];
+const ALLOCATION_COLORS = ['#8b7eff', '#67e8f9', '#6e5dff', '#34d399', '#f5b13d', '#f0616d'];
 
 function formatUsdFull(value: number | null | undefined): string {
   if (value === null || value === undefined || !Number.isFinite(value)) return '—';
@@ -97,11 +97,11 @@ function getGtTone(score: number | null | undefined): {
   label: string;
 } {
   if (score === null || score === undefined || !Number.isFinite(score)) {
-    return { cls: 'text-[#8796a6] bg-[#19212a] border-white/10', label: 'n/a' };
+    return { cls: 'text-[#8c92b8] bg-[#23264a] border-indigo-300/15', label: 'n/a' };
   }
   if (score >= 70) {
     return {
-      cls: 'text-[#5cce14] bg-[#4bcc00]/10 border-[#5cce14]/30',
+      cls: 'text-emerald-300 bg-emerald-500/12 border-emerald-400/30',
       label: `GT ${Math.round(score)}`,
     };
   }
@@ -138,8 +138,8 @@ const MiniSparkline: React.FC<{ candles: CoinGeckoOhlcvCandle[] }> = ({ candles 
   const last = closes[closes.length - 1];
   const isUp = last >= first;
   const deltaPct = first > 0 ? ((last - first) / first) * 100 : 0;
-  const stroke = isUp ? '#5cce14' : '#f0616d';
-  const fill = isUp ? 'rgba(92,206,20,0.14)' : 'rgba(240,97,109,0.14)';
+  const stroke = isUp ? '#34d399' : '#f0616d';
+  const fill = isUp ? 'rgba(52,211,153,0.14)' : 'rgba(240,97,109,0.14)';
   const areaPath = `M 0,${h} L ${pts.join(' L ')} L ${w},${h} Z`;
 
   return (
@@ -155,9 +155,9 @@ const MiniSparkline: React.FC<{ candles: CoinGeckoOhlcvCandle[] }> = ({ candles 
           points={pts.join(' ')}
         />
       </svg>
-      <div className="flex items-center justify-between text-[11px] font-mono tabular-nums text-[#8796a6]">
+      <div className="flex items-center justify-between text-[11px] font-mono tabular-nums text-[#8c92b8]">
         <span>L {formatTokenPrice(min)}</span>
-        <span className={isUp ? 'text-[#5cce14] font-semibold' : 'text-[#f0616d] font-semibold'}>
+        <span className={isUp ? 'text-emerald-400 font-semibold' : 'text-[#f0616d] font-semibold'}>
           {formatPct(deltaPct)} (7d)
         </span>
         <span>H {formatTokenPrice(max)}</span>
@@ -385,20 +385,20 @@ export const ConsumerWalletView: React.FC<ConsumerWalletViewProps> = ({
     const gtScore = check?.security?.gtScore ?? null;
     const gtTone = getGtTone(gtScore);
     const chartData = chartsByMint[h.mint];
-    const rowBg = isOpen ? '#13191f' : '#0a0e12';
+    const rowBg = isOpen ? '#202243' : '#1a1c36';
 
     const formatAuthority = (val: string | boolean | null | undefined) => {
       if (val === false || val === 'no' || val === null) {
-        return <span className="text-[#5cce14]">Off</span>;
+        return <span className="text-emerald-400">Off</span>;
       }
       if (val === true || (typeof val === 'string' && val.length > 0)) {
         return <span className="text-[#f0616d]">On</span>;
       }
-      return <span className="text-[#8796a6]">n/a</span>;
+      return <span className="text-[#8c92b8]">n/a</span>;
     };
 
     return (
-      <div key={h.mint} className="border-b border-white/[0.08] last:border-b-0">
+      <div key={h.mint} className="border-b border-indigo-300/10 last:border-b-0">
         <div
           role="button"
           tabIndex={0}
@@ -411,7 +411,7 @@ export const ConsumerWalletView: React.FC<ConsumerWalletViewProps> = ({
             }
           }}
           className={`grid grid-cols-1 md:grid-cols-[minmax(0,2.4fr)_minmax(0,1fr)_minmax(0,0.85fr)_minmax(0,1.25fr)_minmax(0,1fr)_minmax(0,1fr)_20px] items-center gap-3 px-4 py-3.5 transition-colors cursor-pointer ${
-            isOpen ? 'bg-[#13191f]' : 'bg-[#0a0e12] hover:bg-white/[0.03]'
+            isOpen ? 'bg-[#202243]' : 'bg-[#1a1c36] hover:bg-indigo-400/[0.06]'
           } ${h.isLowLiquidity ? 'opacity-65' : ''}`}
         >
           {/* Token Logo + Symbol + RWA tag + Name */}
@@ -426,15 +426,15 @@ export const ConsumerWalletView: React.FC<ConsumerWalletViewProps> = ({
             />
             <div className="min-w-0 flex-1">
               <div className="flex items-center flex-wrap gap-2">
-                <span className="text-[14.5px] font-semibold text-[#dfe5ec] truncate">
+                <span className="text-[14.5px] font-semibold text-white truncate">
                   {h.symbol}
                 </span>
                 {xStock && (
                   <span
-                    className="text-[10.5px] font-mono font-semibold text-[#d8b8ff] bg-[#a855f7]/15 border border-[#a855f7]/35 rounded px-1.5 py-0.5 whitespace-nowrap"
+                    className="text-[10.5px] font-mono font-semibold text-[#c4b5fd] whitespace-nowrap"
                     title={`${xStock.name}, issued by ${xStock.issuer}`}
                   >
-                    {xStock.category === 'Tokenized ETF' ? 'ETF' : 'Stock'} · {xStock.issuer}
+                    · {xStock.category === 'Tokenized ETF' ? 'ETF' : 'Stock'} · {xStock.issuer}
                   </span>
                 )}
                 {h.isLowLiquidity && (
@@ -443,25 +443,25 @@ export const ConsumerWalletView: React.FC<ConsumerWalletViewProps> = ({
                   </span>
                 )}
               </div>
-              <div className="text-[12.5px] text-[#8796a6] truncate">{h.name}</div>
+              <div className="text-[12.5px] text-[#8c92b8] truncate">{h.name}</div>
             </div>
           </div>
 
           {/* Price */}
-          <div className="flex items-center justify-between md:block font-mono tabular-nums text-[13.5px] text-[#dfe5ec]">
-            <span className="md:hidden text-[11px] text-[#8796a6] font-sans">Price</span>
+          <div className="flex items-center justify-between md:block font-mono tabular-nums text-[13.5px] text-white">
+            <span className="md:hidden text-[11px] text-[#8c92b8] font-sans">Price</span>
             <span>{formatTokenPrice(h.priceUsd)}</span>
           </div>
 
           {/* 24h Change */}
           <div className="flex items-center justify-between md:block font-mono tabular-nums text-[13.5px]">
-            <span className="md:hidden text-[11px] text-[#8796a6] font-sans">24h</span>
+            <span className="md:hidden text-[11px] text-[#8c92b8] font-sans">24h</span>
             <span
               className={
                 h.change24h === null
-                  ? 'text-[#8796a6]'
+                  ? 'text-[#8c92b8]'
                   : h.change24h >= 0
-                    ? 'text-[#5cce14]'
+                    ? 'text-emerald-400'
                     : 'text-[#f0616d]'
               }
             >
@@ -471,30 +471,30 @@ export const ConsumerWalletView: React.FC<ConsumerWalletViewProps> = ({
 
           {/* Value & Balance */}
           <div className="flex items-center justify-between md:block md:text-right font-mono tabular-nums">
-            <span className="md:hidden text-[11px] text-[#8796a6] font-sans">Value</span>
+            <span className="md:hidden text-[11px] text-[#8c92b8] font-sans">Value</span>
             <div>
               <div
                 className={`text-[13.5px] font-semibold ${
-                  h.isLowLiquidity ? 'text-[#8796a6] line-through' : 'text-[#dfe5ec]'
+                  h.isLowLiquidity ? 'text-[#8c92b8] line-through' : 'text-white'
                 }`}
               >
                 {formatUsdFull(h.valueUsd)}
               </div>
-              <div className="text-[11.5px] text-[#8796a6] truncate">
+              <div className="text-[11.5px] text-[#8c92b8] truncate">
                 {formatBalance(h.balance)} {h.symbol}
               </div>
             </div>
           </div>
 
           {/* Pool Liquidity */}
-          <div className="flex items-center justify-between md:block md:text-right font-mono tabular-nums text-[13px] text-[#becbda]">
-            <span className="md:hidden text-[11px] text-[#8796a6] font-sans">Liquidity</span>
+          <div className="flex items-center justify-between md:block md:text-right font-mono tabular-nums text-[13px] text-[#c7cbef]">
+            <span className="md:hidden text-[11px] text-[#8c92b8] font-sans">Liquidity</span>
             <span>{h.isNative ? 'Native' : formatCompactUsd(h.reserveUsd)}</span>
           </div>
 
           {/* Safety GT Score */}
           <div className="flex items-center justify-between md:justify-start">
-            <span className="md:hidden text-[11px] text-[#8796a6]">Safety</span>
+            <span className="md:hidden text-[11px] text-[#8c92b8]">Safety</span>
             {check ? (
               <span
                 className={`inline-flex items-center gap-1.5 text-[11.5px] font-mono font-bold px-2.5 py-1 rounded-full border whitespace-nowrap ${gtTone.cls}`}
@@ -505,8 +505,8 @@ export const ConsumerWalletView: React.FC<ConsumerWalletViewProps> = ({
                 )}
               </span>
             ) : isChecking ? (
-              <span className="inline-flex items-center gap-1.5 text-[11px] text-[#8796a6]">
-                <Loader2 className="w-3 h-3 animate-spin" />
+              <span className="inline-flex items-center gap-1.5 text-[11px] text-[#8c92b8]">
+                <Loader2 className="w-3 h-3 animate-spin text-[#8b7eff]" />
                 Checking
               </span>
             ) : (
@@ -516,7 +516,7 @@ export const ConsumerWalletView: React.FC<ConsumerWalletViewProps> = ({
                   e.stopPropagation();
                   void runTokenSafetyCheck(h.mint);
                 }}
-                className="text-[11.5px] font-semibold text-[#becbda] hover:text-white bg-[#13191f] hover:bg-[#19212a] border border-white/15 rounded-full px-2.5 py-1 transition-colors cursor-pointer whitespace-nowrap"
+                className="text-[11.5px] font-semibold text-[#c7cbef] hover:text-white bg-[#23264a] hover:bg-[#6e5dff] border border-indigo-300/15 rounded-full px-2.5 py-1 transition-colors cursor-pointer whitespace-nowrap"
               >
                 Check
               </button>
@@ -527,51 +527,51 @@ export const ConsumerWalletView: React.FC<ConsumerWalletViewProps> = ({
           <div className="hidden md:flex justify-end">
             <ChevronRight
               className={`w-4 h-4 transition-transform ${
-                isOpen ? 'rotate-90 text-[#5cce14]' : 'text-[#5b6876]'
+                isOpen ? 'rotate-90 text-[#8b7eff]' : 'text-[#6c7399]'
               }`}
             />
           </div>
         </div>
 
-        {/* Inline Expanded Detail Drawer (matches recipe cw-detail) */}
+        {/* Inline Expanded Detail Drawer */}
         {isOpen && (
-          <div className="bg-[#13191f] px-4 pb-4 pt-1 grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3">
+          <div className="bg-[#15172e] px-4 pb-4 pt-2 grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3 border-t border-indigo-300/10">
             {/* Block 1: 7d Price Sparkline */}
-            <div className="bg-[#0a0e12] border border-white/[0.08] rounded-xl p-3.5 space-y-2.5">
-              <div className="text-[11px] font-mono text-[#8796a6]">Price · Last 7 days</div>
+            <div className="bg-[#1a1c36] border border-indigo-300/12 rounded-xl p-3.5 space-y-2.5">
+              <div className="text-[11px] font-mono text-[#8c92b8]">Price · Last 7 days</div>
               {chartData === undefined || chartData === 'loading' ? (
-                <div className="h-[88px] rounded-lg bg-[#19212a] animate-pulse" />
+                <div className="h-[88px] rounded-lg bg-[#23264a] animate-pulse" />
               ) : chartData === null ? (
-                <p className="text-xs text-[#8796a6]">No OHLCV pool history available.</p>
+                <p className="text-xs text-[#8c92b8]">No OHLCV pool history available.</p>
               ) : (
                 <MiniSparkline candles={chartData} />
               )}
             </div>
 
             {/* Block 2: Safety Checks */}
-            <div className="bg-[#0a0e12] border border-white/[0.08] rounded-xl p-3.5 space-y-2.5">
-              <div className="text-[11px] font-mono text-[#8796a6]">Safety checks</div>
+            <div className="bg-[#1a1c36] border border-indigo-300/12 rounded-xl p-3.5 space-y-2.5">
+              <div className="text-[11px] font-mono text-[#8c92b8]">Safety checks</div>
               {check?.security ? (
                 <ul className="space-y-1.5 text-[12.5px]">
                   <li className="flex items-center justify-between gap-2">
-                    <span className="text-[#8796a6]">GT Score</span>
+                    <span className="text-[#8c92b8]">GT Score</span>
                     <span className={`font-mono font-bold text-xs px-2 py-0.5 rounded-full border ${gtTone.cls}`}>
                       {gtScore !== null ? `${Math.round(gtScore)} / 100` : 'n/a'}
                     </span>
                   </li>
                   <li className="flex items-center justify-between gap-2">
-                    <span className="text-[#8796a6]">Mint authority</span>
+                    <span className="text-[#8c92b8]">Mint authority</span>
                     <span className="font-mono font-semibold">{formatAuthority(check.security.mintAuthority)}</span>
                   </li>
                   <li className="flex items-center justify-between gap-2">
-                    <span className="text-[#8796a6]">Freeze authority</span>
+                    <span className="text-[#8c92b8]">Freeze authority</span>
                     <span className="font-mono font-semibold">{formatAuthority(check.security.freezeAuthority)}</span>
                   </li>
                   <li className="flex items-center justify-between gap-2">
-                    <span className="text-[#8796a6]">Top 10 holders</span>
+                    <span className="text-[#8c92b8]">Top 10 holders</span>
                     <span
                       className={`font-mono font-semibold ${
-                        (check.security.top10HoldersPct ?? 0) > 50 ? 'text-[#f0616d]' : 'text-[#dfe5ec]'
+                        (check.security.top10HoldersPct ?? 0) > 50 ? 'text-[#f0616d]' : 'text-white'
                       }`}
                     >
                       {check.security.top10HoldersPct !== null
@@ -580,8 +580,8 @@ export const ConsumerWalletView: React.FC<ConsumerWalletViewProps> = ({
                     </span>
                   </li>
                   <li className="flex items-center justify-between gap-2">
-                    <span className="text-[#8796a6]">Holders</span>
-                    <span className="font-mono font-semibold text-[#dfe5ec]">
+                    <span className="text-[#8c92b8]">Holders</span>
+                    <span className="font-mono font-semibold text-white">
                       {check.security.holdersCount !== null
                         ? check.security.holdersCount.toLocaleString('en-US')
                         : 'n/a'}
@@ -590,14 +590,14 @@ export const ConsumerWalletView: React.FC<ConsumerWalletViewProps> = ({
                 </ul>
               ) : (
                 <div className="space-y-2">
-                  <p className="text-xs text-[#8796a6]">
+                  <p className="text-xs text-[#8c92b8]">
                     {isChecking ? 'Checking CoinGecko Onchain security…' : 'Security report not loaded yet.'}
                   </p>
                   {!isChecking && (
                     <button
                       type="button"
                       onClick={() => void runTokenSafetyCheck(h.mint)}
-                      className="text-xs font-semibold text-[#dfe5ec] bg-[#19212a] hover:bg-white/10 border border-white/15 rounded-lg px-3 py-1.5 cursor-pointer"
+                      className="text-xs font-semibold text-white bg-[#23264a] hover:bg-[#6e5dff] border border-indigo-300/15 rounded-lg px-3 py-1.5 cursor-pointer transition-colors"
                     >
                       Run safety check
                     </button>
@@ -607,40 +607,40 @@ export const ConsumerWalletView: React.FC<ConsumerWalletViewProps> = ({
             </div>
 
             {/* Block 3: Market & RWA */}
-            <div className="bg-[#0a0e12] border border-white/[0.08] rounded-xl p-3.5 space-y-2.5">
-              <div className="text-[11px] font-mono text-[#8796a6]">Market & verification</div>
+            <div className="bg-[#1a1c36] border border-indigo-300/12 rounded-xl p-3.5 space-y-2.5">
+              <div className="text-[11px] font-mono text-[#8c92b8]">Market &amp; verification</div>
               <ul className="space-y-1.5 text-[12.5px]">
                 <li className="flex items-center justify-between gap-2">
-                  <span className="text-[#8796a6]">Pool liquidity</span>
-                  <span className="font-mono font-semibold text-[#dfe5ec]">
+                  <span className="text-[#8c92b8]">Pool liquidity</span>
+                  <span className="font-mono font-semibold text-white">
                     {formatCompactUsd(h.reserveUsd ?? check?.reserveUsd)}
                   </span>
                 </li>
                 <li className="flex items-center justify-between gap-2">
-                  <span className="text-[#8796a6]">24h volume</span>
-                  <span className="font-mono font-semibold text-[#dfe5ec]">
+                  <span className="text-[#8c92b8]">24h volume</span>
+                  <span className="font-mono font-semibold text-white">
                     {formatCompactUsd(h.volume24hUsd ?? check?.volume24hUsd)}
                   </span>
                 </li>
                 <li className="flex items-center justify-between gap-2">
-                  <span className="text-[#8796a6]">Market cap / FDV</span>
-                  <span className="font-mono font-semibold text-[#dfe5ec]">
+                  <span className="text-[#8c92b8]">Market cap / FDV</span>
+                  <span className="font-mono font-semibold text-white">
                     {formatCompactUsd(h.marketCapUsd ?? h.fdvUsd ?? check?.fdvUsd)}
                   </span>
                 </li>
               </ul>
               {xStock && (
-                <p className="text-[12px] text-[#d8b8ff] leading-relaxed">
-                  <strong className="text-[#ecdcff]">{xStock.name}</strong> · issued by {xStock.issuer}, verified by Solana mint address.
+                <p className="text-[12px] text-[#c4b5fd] leading-relaxed">
+                  <strong className="text-white">{xStock.name}</strong> · issued by {xStock.issuer}, verified by Solana mint address.
                 </p>
               )}
               <div className="flex items-center flex-wrap gap-3 text-[11.5px] pt-0.5">
-                <code className="font-mono text-[#8796a6]">{formatShortSolanaAddress(h.mint, 5, 5)}</code>
+                <code className="font-mono text-[#8c92b8]">{formatShortSolanaAddress(h.mint, 5, 5)}</code>
                 <a
                   href={`https://www.geckoterminal.com/solana/tokens/${h.mint}`}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="text-[#5cce14] hover:underline inline-flex items-center gap-0.5"
+                  className="text-[#67e8f9] hover:underline inline-flex items-center gap-0.5"
                 >
                   GeckoTerminal <ExternalLink className="w-3 h-3" />
                 </a>
@@ -649,7 +649,7 @@ export const ConsumerWalletView: React.FC<ConsumerWalletViewProps> = ({
                     href={`https://www.coingecko.com/en/coins/${h.coingeckoCoinId}`}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="text-[#5cce14] hover:underline inline-flex items-center gap-0.5"
+                    className="text-[#67e8f9] hover:underline inline-flex items-center gap-0.5"
                   >
                     CoinGecko <ExternalLink className="w-3 h-3" />
                   </a>
@@ -658,12 +658,12 @@ export const ConsumerWalletView: React.FC<ConsumerWalletViewProps> = ({
             </div>
 
             {/* Block 4: Jupiter Trade Action */}
-            <div className="bg-[#0a0e12] border border-white/[0.08] rounded-xl p-3.5 flex flex-col justify-between gap-3">
+            <div className="bg-[#1a1c36] border border-indigo-300/12 rounded-xl p-3.5 flex flex-col justify-between gap-3">
               <div className="space-y-1.5">
-                <div className="text-[11px] font-mono text-[#8796a6]">Trade on Cerria DEX</div>
-                <p className="text-[12.5px] text-[#becbda] leading-relaxed">
+                <div className="text-[11px] font-mono text-[#8c92b8]">Trade on Cerria DEX</div>
+                <p className="text-[12.5px] text-[#c7cbef] leading-relaxed">
                   Open live candlestick chart, pool swaps, and instant Jupiter routing for{' '}
-                  <strong className="text-[#dfe5ec]">{h.symbol}</strong>.
+                  <strong className="text-white">{h.symbol}</strong>.
                 </p>
               </div>
               <button
@@ -672,9 +672,9 @@ export const ConsumerWalletView: React.FC<ConsumerWalletViewProps> = ({
                   soundEngine.playUiClick();
                   onSelectTokenForTrade(h.mint, h.topPoolAddress ?? check?.topPoolAddress, h.symbol);
                 }}
-                className="w-full py-2.5 px-4 rounded-xl bg-[#4bcc00] hover:bg-[#5cce14] text-[#0b2a00] font-bold text-xs flex items-center justify-center gap-2 transition-colors cursor-pointer whitespace-nowrap"
+                className="w-full py-2.5 px-4 rounded-xl bg-[#6e5dff] hover:bg-[#7d6eff] text-white font-bold text-xs flex items-center justify-center gap-2 transition-colors cursor-pointer whitespace-nowrap shadow-[0_8px_20px_rgba(110,93,255,0.28)]"
               >
-                <span>Chart & Swap {h.symbol} on Jupiter</span>
+                <span>Chart &amp; Swap {h.symbol} on Jupiter</span>
                 <ArrowRight className="w-3.5 h-3.5" />
               </button>
             </div>
@@ -685,10 +685,10 @@ export const ConsumerWalletView: React.FC<ConsumerWalletViewProps> = ({
   };
 
   return (
-    <div className="flex-1 min-h-0 overflow-y-auto px-4 sm:px-6 py-5 bg-[#0d1217]">
+    <div className="flex-1 min-h-0 overflow-y-auto px-4 sm:px-6 py-5 bg-[#121324]">
       <div className="max-w-[1160px] mx-auto space-y-5">
-        {/* Top Search + Real Wallet Presets (exact Consumer Wallet recipe flow) */}
-        <div className="bg-[#13191f] border border-white/[0.09] rounded-2xl p-4 space-y-3">
+        {/* Top Search + Real Wallet Presets */}
+        <div className="bg-[#1a1c36] border border-indigo-300/12 rounded-2xl p-4 space-y-3">
           <form onSubmit={handleSubmit} className="flex flex-wrap items-center gap-2.5">
             <input
               type="text"
@@ -696,12 +696,12 @@ export const ConsumerWalletView: React.FC<ConsumerWalletViewProps> = ({
               onChange={(e) => setAddressInput(e.target.value)}
               spellCheck={false}
               placeholder="Paste a Solana wallet address"
-              className="flex-1 min-w-[220px] h-10 px-3.5 rounded-xl bg-[#0a0e12] border border-white/[0.12] focus:border-[#5cce14] text-[13.5px] font-mono text-[#dfe5ec] placeholder:text-[#5b6876] outline-none transition-colors"
+              className="flex-1 min-w-[220px] h-10 px-3.5 rounded-xl bg-[#14162c] border border-indigo-300/15 focus:border-[#8b7eff] text-[13.5px] font-mono text-white placeholder:text-[#6c7399] outline-none transition-colors"
             />
             <button
               type="submit"
               disabled={loading}
-              className="h-10 px-4 rounded-xl bg-[#4bcc00] hover:bg-[#5cce14] text-[#0b2a00] font-bold text-[13px] transition-colors cursor-pointer whitespace-nowrap shrink-0 disabled:opacity-60"
+              className="h-10 px-4 rounded-xl bg-[#6e5dff] hover:bg-[#7d6eff] text-white font-bold text-[13px] transition-colors cursor-pointer whitespace-nowrap shrink-0 disabled:opacity-60"
             >
               {loading ? 'Loading…' : 'View wallet'}
             </button>
@@ -715,11 +715,11 @@ export const ConsumerWalletView: React.FC<ConsumerWalletViewProps> = ({
                 }}
                 className={`h-10 px-3.5 rounded-xl border font-semibold text-[13px] inline-flex items-center gap-2 transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
                   activeWallet === normalizedConnected
-                    ? 'bg-[#4bcc00]/15 border-[#5cce14]/50 text-[#dfe5ec]'
-                    : 'bg-[#19212a] hover:bg-white/[0.09] border-white/[0.14] text-[#dfe5ec]'
+                    ? 'bg-[#6e5dff]/18 border-[#8b7eff]/55 text-white'
+                    : 'bg-[#23264a] hover:bg-[#2a2e58] border-indigo-300/15 text-[#eef0ff]'
                 }`}
               >
-                <Wallet className="w-4 h-4 text-[#5cce14]" />
+                <Wallet className="w-4 h-4 text-[#a59bff]" />
                 <span>My Wallet ({formatShortSolanaAddress(connectedWalletAddress, 4, 4)})</span>
               </button>
             ) : onConnectWallet ? (
@@ -729,9 +729,9 @@ export const ConsumerWalletView: React.FC<ConsumerWalletViewProps> = ({
                   soundEngine.playUiClick();
                   onConnectWallet();
                 }}
-                className="h-10 px-3.5 rounded-xl bg-[#19212a] hover:bg-white/[0.09] border border-white/[0.14] text-[#dfe5ec] font-semibold text-[13px] inline-flex items-center gap-2 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                className="h-10 px-3.5 rounded-xl bg-[#23264a] hover:bg-[#2a2e58] border border-indigo-300/15 text-white font-semibold text-[13px] inline-flex items-center gap-2 transition-colors cursor-pointer whitespace-nowrap shrink-0"
               >
-                <Wallet className="w-4 h-4 text-[#ab9ff2]" />
+                <Wallet className="w-4 h-4 text-[#a59bff]" />
                 <span>Connect Wallet</span>
               </button>
             ) : null}
@@ -744,9 +744,9 @@ export const ConsumerWalletView: React.FC<ConsumerWalletViewProps> = ({
                 }}
                 aria-label="Refresh portfolio"
                 title="Refresh holdings"
-                className="h-10 w-10 rounded-xl bg-[#0a0e12] border border-white/[0.1] text-[#8796a6] hover:text-[#dfe5ec] hover:bg-[#19212a] inline-flex items-center justify-center transition-colors cursor-pointer shrink-0"
+                className="h-10 w-10 rounded-xl bg-[#14162c] border border-indigo-300/15 text-[#8c92b8] hover:text-white hover:bg-[#23264a] inline-flex items-center justify-center transition-colors cursor-pointer shrink-0"
               >
-                <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin text-[#5cce14]' : ''}`} />
+                <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin text-[#8b7eff]' : ''}`} />
               </button>
             )}
           </form>
@@ -759,14 +759,14 @@ export const ConsumerWalletView: React.FC<ConsumerWalletViewProps> = ({
         )}
 
         {!activeWallet ? (
-          <div className="bg-[#13191f] border border-white/[0.09] rounded-2xl p-8 text-center space-y-3">
-            <div className="w-12 h-12 rounded-2xl bg-[#4bcc00]/12 border border-[#4bcc00]/30 mx-auto flex items-center justify-center">
-              <Wallet className="w-6 h-6 text-[#5cce14]" />
+          <div className="bg-[#1a1c36] border border-indigo-300/12 rounded-2xl p-8 text-center space-y-3">
+            <div className="w-12 h-12 rounded-2xl bg-[#6e5dff]/15 border border-[#8b7eff]/35 mx-auto flex items-center justify-center">
+              <Wallet className="w-6 h-6 text-[#a59bff]" />
             </div>
-            <div className="text-base font-bold text-[#dfe5ec]">
+            <div className="text-base font-bold text-white">
               Connect your Solana wallet to view your holdings
             </div>
-            <p className="text-xs text-[#8796a6] max-w-md mx-auto leading-relaxed">
+            <p className="text-xs text-[#8c92b8] max-w-md mx-auto leading-relaxed">
               Your live SOL, SPL, Token-2022, and xStocks balances will appear here automatically. You can also paste any Solana address in the bar above to inspect it.
             </p>
             {onConnectWallet && (
@@ -776,7 +776,7 @@ export const ConsumerWalletView: React.FC<ConsumerWalletViewProps> = ({
                   soundEngine.playUiClick();
                   onConnectWallet();
                 }}
-                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#4bcc00] hover:bg-[#5cce14] text-[#0b2a00] font-bold text-xs transition-colors cursor-pointer"
+                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#6e5dff] hover:bg-[#7d6eff] text-white font-bold text-xs transition-colors cursor-pointer shadow-[0_8px_20px_rgba(110,93,255,0.28)]"
               >
                 <Wallet className="w-4 h-4" />
                 <span>Connect Solana Wallet</span>
@@ -788,56 +788,56 @@ export const ConsumerWalletView: React.FC<ConsumerWalletViewProps> = ({
         {/* 2-Column Summary Strip (Total Value + Allocation Bar | 3 KPI Blocks) */}
         <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1.45fr)_minmax(0,1fr)] gap-4">
           {/* Left: Total Portfolio Value & Allocation */}
-          <div className="bg-[#13191f] border border-white/[0.09] rounded-2xl p-5 flex flex-col justify-between gap-4">
+          <div className="bg-[#1a1c36] border border-indigo-300/12 rounded-2xl p-5 flex flex-col justify-between gap-4">
             <div className="space-y-2.5">
-              <div className="flex items-center flex-wrap gap-2 text-xs text-[#8796a6]">
-                <span className="font-mono font-semibold text-[#dfe5ec] bg-[#19212a] border border-white/10 px-2 py-0.5 rounded">
+              <div className="flex items-center flex-wrap gap-2 text-xs text-[#8c92b8]">
+                <span className="font-mono font-semibold text-white bg-[#23264a] border border-indigo-300/15 px-2 py-0.5 rounded">
                   Solana
                 </span>
                 {activeWallet === normalizedConnected && (
-                  <span className="text-[10.5px] font-bold px-2 py-0.5 rounded bg-[#4bcc00]/15 border border-[#5cce14]/35 text-[#8df257]">
+                  <span className="text-[10.5px] font-bold px-2 py-0.5 rounded bg-[#6e5dff]/20 border border-[#8b7eff]/40 text-[#c4b5fd]">
                     My Wallet
                   </span>
                 )}
-                <code className="font-mono text-[#becbda]" title={activeWallet}>
+                <code className="font-mono text-[#c7cbef]" title={activeWallet}>
                   {formatShortSolanaAddress(activeWallet, 6, 6)}
                 </code>
                 <button
                   type="button"
                   onClick={handleCopyAddress}
-                  className="inline-flex items-center gap-1 text-[#8796a6] hover:text-[#dfe5ec] cursor-pointer"
+                  className="inline-flex items-center gap-1 text-[#8c92b8] hover:text-white cursor-pointer"
                 >
-                  {copiedAddr ? <Check className="w-3.5 h-3.5 text-[#5cce14]" /> : <Copy className="w-3.5 h-3.5" />}
+                  {copiedAddr ? <Check className="w-3.5 h-3.5 text-[#67e8f9]" /> : <Copy className="w-3.5 h-3.5" />}
                   <span>{copiedAddr ? 'Copied' : 'Copy'}</span>
                 </button>
                 <a
                   href={getSolscanAccountUrl(activeWallet, 'mainnet-beta')}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="text-[#5cce14] hover:underline inline-flex items-center gap-0.5"
+                  className="text-[#67e8f9] hover:underline inline-flex items-center gap-0.5"
                 >
                   Explorer <ExternalLink className="w-3 h-3" />
                 </a>
               </div>
 
-              <div className="text-xs text-[#8796a6]">Total value</div>
+              <div className="text-xs text-[#8c92b8]">Total value</div>
               {loading && !portfolio ? (
-                <div className="h-10 w-52 rounded-lg bg-[#19212a] animate-pulse" />
+                <div className="h-10 w-52 rounded-lg bg-[#23264a] animate-pulse" />
               ) : (
                 <div className="flex items-baseline flex-wrap gap-3">
-                  <div className="text-3xl sm:text-4xl font-bold font-mono tabular-nums text-[#dfe5ec] tracking-tight">
+                  <div className="text-3xl sm:text-4xl font-bold font-mono tabular-nums text-white tracking-tight">
                     {formatUsdFull(portfolio?.totals.valueUsd ?? 0)}
                   </div>
                   {portfolio?.totals.change24hUsd !== null &&
                     portfolio?.totals.change24hUsd !== undefined && (
                       <div
                         className={`text-sm font-mono tabular-nums font-semibold ${
-                          portfolio.totals.change24hUsd >= 0 ? 'text-[#5cce14]' : 'text-[#f0616d]'
+                          portfolio.totals.change24hUsd >= 0 ? 'text-emerald-400' : 'text-[#f0616d]'
                         }`}
                       >
                         {formatSignedUsd(portfolio.totals.change24hUsd)} (
                         {formatPct(portfolio.totals.change24hPct)}){' '}
-                        <span className="text-[#8796a6] font-normal">24h</span>
+                        <span className="text-[#8c92b8] font-normal">24h</span>
                       </div>
                     )}
                 </div>
@@ -847,7 +847,7 @@ export const ConsumerWalletView: React.FC<ConsumerWalletViewProps> = ({
             {/* Allocation Bar + Legend */}
             {allocationSegments.length > 0 && (
               <div className="space-y-2.5">
-                <div className="h-2.5 w-full rounded-full overflow-hidden flex gap-0.5 bg-[#0a0e12]">
+                <div className="h-2.5 w-full rounded-full overflow-hidden flex gap-0.5 bg-[#121324]">
                   {allocationSegments.map((seg) => (
                     <div
                       key={seg.label}
@@ -856,7 +856,7 @@ export const ConsumerWalletView: React.FC<ConsumerWalletViewProps> = ({
                     />
                   ))}
                 </div>
-                <div className="flex items-center flex-wrap gap-x-4 gap-y-1 text-xs text-[#becbda]">
+                <div className="flex items-center flex-wrap gap-x-4 gap-y-1 text-xs text-[#c7cbef]">
                   {allocationSegments.map((seg) => (
                     <span key={seg.label} className="inline-flex items-center gap-1.5 font-mono tabular-nums">
                       <span
@@ -864,7 +864,7 @@ export const ConsumerWalletView: React.FC<ConsumerWalletViewProps> = ({
                         style={{ backgroundColor: seg.color }}
                       />
                       <span>{seg.label}</span>
-                      <strong className="text-[#dfe5ec]">{seg.pct.toFixed(1)}%</strong>
+                      <strong className="text-white">{seg.pct.toFixed(1)}%</strong>
                     </span>
                   ))}
                 </div>
@@ -872,7 +872,7 @@ export const ConsumerWalletView: React.FC<ConsumerWalletViewProps> = ({
             )}
 
             {(portfolio?.totals.excludedCount ?? 0) > 0 && (
-              <p className="text-xs text-[#8796a6]">
+              <p className="text-xs text-[#8c92b8]">
                 Not counted: {portfolio?.totals.excludedCount} low-liquidity token
                 {(portfolio?.totals.excludedCount ?? 0) > 1 ? 's' : ''} quoted at{' '}
                 {formatCompactUsd(portfolio?.totals.excludedUsd)}, each with under $10K in pools.
@@ -882,24 +882,24 @@ export const ConsumerWalletView: React.FC<ConsumerWalletViewProps> = ({
 
           {/* Right: 3 Compact Stat Cards */}
           <div className="grid grid-cols-1 sm:grid-cols-3 lg:grid-cols-1 gap-3">
-            <div className="bg-[#13191f] border border-white/[0.09] rounded-xl px-4 py-3.5 flex flex-col justify-center">
-              <span className="text-xs text-[#8796a6]">Tokenized stocks & ETFs (RWA)</span>
-              <span className="text-xl font-bold font-mono tabular-nums text-[#dfe5ec] mt-0.5">
+            <div className="bg-[#1a1c36] border border-indigo-300/12 rounded-xl px-4 py-3.5 flex flex-col justify-center">
+              <span className="text-xs text-[#8c92b8]">Tokenized stocks &amp; ETFs (RWA)</span>
+              <span className="text-xl font-bold font-mono tabular-nums text-white mt-0.5">
                 {rwaStats.count > 0 ? formatCompactUsd(rwaStats.valueUsd) : 'None'}
               </span>
-              <span className="text-xs text-[#d8b8ff] mt-0.5">
+              <span className="text-xs text-[#c4b5fd] mt-0.5">
                 {rwaStats.count > 0
                   ? `${rwaStats.count} xStock${rwaStats.count > 1 ? 's' : ''} · ${rwaStats.issuers.join(', ')} · ${rwaStats.sharePct.toFixed(0)}% of wallet`
                   : 'No Backed Finance xStocks detected in this wallet'}
               </span>
             </div>
 
-            <div className="bg-[#13191f] border border-white/[0.09] rounded-xl px-4 py-3.5 flex flex-col justify-center">
-              <span className="text-xs text-[#8796a6]">Pre-swap safety checks</span>
-              <span className="text-xl font-bold font-mono tabular-nums text-[#dfe5ec] mt-0.5">
+            <div className="bg-[#1a1c36] border border-indigo-300/12 rounded-xl px-4 py-3.5 flex flex-col justify-center">
+              <span className="text-xs text-[#8c92b8]">Pre-swap safety checks</span>
+              <span className="text-xl font-bold font-mono tabular-nums text-white mt-0.5">
                 {safetyStats.checkedCount} checked
               </span>
-              <span className="text-xs text-[#8796a6] mt-0.5">
+              <span className="text-xs text-[#8c92b8] mt-0.5">
                 {safetyStats.flaggedCount} with flags
                 {safetyStats.lowScoreCount > 0
                   ? ` · ${safetyStats.lowScoreCount} with GT Score under 40`
@@ -907,25 +907,25 @@ export const ConsumerWalletView: React.FC<ConsumerWalletViewProps> = ({
               </span>
             </div>
 
-            <div className="bg-[#13191f] border border-white/[0.09] rounded-xl px-4 py-3.5 flex items-center justify-between gap-3">
+            <div className="bg-[#1a1c36] border border-indigo-300/12 rounded-xl px-4 py-3.5 flex items-center justify-between gap-3">
               <div>
-                <span className="text-xs text-[#8796a6] block">Trade any holding</span>
-                <span className="text-sm font-semibold text-[#dfe5ec] mt-0.5 inline-flex items-center gap-1.5">
-                  <ShieldCheck className="w-4 h-4 text-[#5cce14]" />
+                <span className="text-xs text-[#8c92b8] block">Trade any holding</span>
+                <span className="text-sm font-semibold text-white mt-0.5 inline-flex items-center gap-1.5">
+                  <ShieldCheck className="w-4 h-4 text-[#67e8f9]" />
                   <span>Jupiter Swap ready</span>
                 </span>
-                <span className="text-xs text-[#8796a6] block mt-0.5">
-                  Click any token row for chart, safety & instant swap
+                <span className="text-xs text-[#8c92b8] block mt-0.5">
+                  Click any token row for chart, safety &amp; instant swap
                 </span>
               </div>
             </div>
           </div>
         </div>
 
-        {/* Holdings Table with Crystal-Clear Logos (cw-list) */}
-        <div className="border border-white/[0.09] rounded-2xl overflow-hidden bg-[#0a0e12]">
+        {/* Holdings Table with Crystal-Clear Logos */}
+        <div className="border border-indigo-300/12 rounded-2xl overflow-hidden bg-[#1a1c36]">
           {/* Table Header */}
-          <div className="hidden md:grid grid-cols-[minmax(0,2.4fr)_minmax(0,1fr)_minmax(0,0.85fr)_minmax(0,1.25fr)_minmax(0,1fr)_minmax(0,1fr)_20px] items-center gap-3 px-4 py-3 border-b border-white/[0.09] text-[11px] font-mono text-[#8796a6] tracking-wider">
+          <div className="hidden md:grid grid-cols-[minmax(0,2.4fr)_minmax(0,1fr)_minmax(0,0.85fr)_minmax(0,1.25fr)_minmax(0,1fr)_minmax(0,1fr)_20px] items-center gap-3 px-4 py-3 border-b border-indigo-300/10 text-[11px] font-mono text-[#8c92b8] tracking-wider bg-[#15172e]">
             <span>TOKEN</span>
             <span>PRICE</span>
             <span>24H</span>
@@ -936,19 +936,19 @@ export const ConsumerWalletView: React.FC<ConsumerWalletViewProps> = ({
           </div>
 
           {loading && !portfolio ? (
-            <div className="divide-y divide-white/[0.07]">
+            <div className="divide-y divide-indigo-300/10">
               {[0, 1, 2, 3, 4].map((idx) => (
                 <div key={idx} className="px-4 py-4 flex items-center gap-3.5">
-                  <div className="w-9 h-9 rounded-full bg-[#19212a] animate-pulse shrink-0" />
+                  <div className="w-9 h-9 rounded-full bg-[#23264a] animate-pulse shrink-0" />
                   <div className="flex-1 space-y-2">
-                    <div className="h-3.5 w-32 rounded bg-[#19212a] animate-pulse" />
-                    <div className="h-3 w-48 rounded bg-[#13191f] animate-pulse" />
+                    <div className="h-3.5 w-32 rounded bg-[#23264a] animate-pulse" />
+                    <div className="h-3 w-48 rounded bg-[#15172e] animate-pulse" />
                   </div>
                 </div>
               ))}
             </div>
           ) : primaryHoldings.length === 0 ? (
-            <div className="px-4 py-10 text-center text-sm text-[#8796a6]">
+            <div className="px-4 py-10 text-center text-sm text-[#8c92b8]">
               No priced holdings worth $1 or more with ≥ $10K pool liquidity found in this wallet.
             </div>
           ) : (
@@ -964,10 +964,10 @@ export const ConsumerWalletView: React.FC<ConsumerWalletViewProps> = ({
                   soundEngine.playUiClick();
                   setShowMoreRows((prev) => !prev);
                 }}
-                className="w-full text-left px-4 py-3.5 border-t border-white/[0.08] text-[13.5px] font-semibold text-[#5cce14] hover:bg-white/[0.03] transition-colors cursor-pointer"
+                className="w-full text-left px-4 py-3.5 border-t border-indigo-300/10 text-[13.5px] font-semibold text-[#a59bff] hover:text-white hover:bg-indigo-400/[0.06] transition-colors cursor-pointer"
               >
                 {showMoreRows ? 'Hide' : 'Show'} {secondaryHoldings.length} more{' '}
-                <span className="font-normal text-[#8796a6]">
+                <span className="font-normal text-[#8c92b8]">
                   (under $1, unpriced, or under $10K liquidity)
                 </span>
               </button>
@@ -980,7 +980,7 @@ export const ConsumerWalletView: React.FC<ConsumerWalletViewProps> = ({
 
         {/* Clean Data Attribution Footer */}
         <div className="flex flex-wrap items-center justify-between gap-2 pb-2 pt-1">
-          <p className="text-xs text-[#8796a6] leading-relaxed flex-1 min-w-[220px]">
+          <p className="text-xs text-[#8c92b8] leading-relaxed flex-1 min-w-[220px]">
             Live Solana SPL &amp; Token-2022 balances enriched with CoinGecko Onchain logos, real-time USD prices, 7-day OHLCV sparklines, GT Score safety checks, and verified Backed Finance xStocks mint detection. Holdings under $1 or under $10K pool liquidity are excluded from the total.
           </p>
           <CoinGeckoAttributionBadge variant="onchain" compact />

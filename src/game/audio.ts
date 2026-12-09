@@ -442,7 +442,7 @@ class SoundEngine {
   private _sfxVolume = 1.0;
   private _musicVolume = 1.0;
 
-  // Ambient Nature Soundscape Engine (Ocean Swell, Lake Shimmer, Rain Hush, Stereo Birds & Gulls)
+  // Ambient Nature Soundscape Engine (Ocean Swell, Lake Shimmer, Hidden Forest Waterfall/Stream/Breeze/Campfire, Rain Hush, Stereo Birds, Crickets, Owl & Gulls)
   private ambientGraphReady = false;
   private ambientBusGain: GainNode | null = null;
   private ambientBrownSource: AudioBufferSourceNode | null = null;
@@ -454,11 +454,24 @@ class SoundEngine {
   private oceanFoamGain: GainNode | null = null;
   private lakeBandFilter: BiquadFilterNode | null = null;
   private lakeGainNode: GainNode | null = null;
+  private waterfallLowFilter: BiquadFilterNode | null = null;
+  private waterfallLowGain: GainNode | null = null;
+  private waterfallSprayBand: BiquadFilterNode | null = null;
+  private waterfallSprayCutoff: BiquadFilterNode | null = null;
+  private waterfallSprayGain: GainNode | null = null;
+  private forestBreezeBand: BiquadFilterNode | null = null;
+  private forestBreezeGain: GainNode | null = null;
+  private campfireBedFilter: BiquadFilterNode | null = null;
+  private campfireBedGain: GainNode | null = null;
   private rainLowPassFilter: BiquadFilterNode | null = null;
   private rainGainNode: GainNode | null = null;
   private lastAmbientParamUpdateMs = 0;
   private nextSongbirdAtMs = 0;
   private nextSeagullAtMs = 0;
+  private nextCampfireCrackleAtMs = 0;
+  private nextNightCricketAtMs = 0;
+  private nextOwlAtMs = 0;
+  private ambientBgmDuckMultiplier = 1.0;
 
   // Synthesized Urban Vehicle Audio Engine (Electric Scooter Matic, Push Kick Scooter, City Tram)
   private vehicleGraphReady = false;
@@ -519,7 +532,7 @@ class SoundEngine {
   private get effectiveBgmGain(): number {
     return this.musicSilent
       ? 0
-      : this.bgmVolume * this._musicVolume * this._masterVolume;
+      : this.bgmVolume * this._musicVolume * this._masterVolume * this.ambientBgmDuckMultiplier;
   }
 
   public get muted(): boolean {
@@ -3776,6 +3789,10 @@ class SoundEngine {
     this.oceanSwellGain?.gain.setTargetAtTime(0, now, 0.08);
     this.oceanFoamGain?.gain.setTargetAtTime(0, now, 0.08);
     this.lakeGainNode?.gain.setTargetAtTime(0, now, 0.08);
+    this.waterfallLowGain?.gain.setTargetAtTime(0, now, 0.08);
+    this.waterfallSprayGain?.gain.setTargetAtTime(0, now, 0.08);
+    this.forestBreezeGain?.gain.setTargetAtTime(0, now, 0.08);
+    this.campfireBedGain?.gain.setTargetAtTime(0, now, 0.08);
     this.rainGainNode?.gain.setTargetAtTime(0, now, 0.08);
   }
 
@@ -3907,11 +3924,11 @@ class SoundEngine {
     foamCutoff.connect(foamGain);
     foamGain.connect(busGain);
 
-    // 2. NW Oasis Lake & Plaza Pond Tranquil Ripple (~21dB calmer than surf)
+    // 2. NW Oasis Lake, Plaza Pond & Hidden Forest River/Lake Tranquil Ripple
     const lakeBpf = ctx.createBiquadFilter();
     lakeBpf.type = 'bandpass';
-    lakeBpf.frequency.setValueAtTime(1950, now);
-    lakeBpf.Q.setValueAtTime(0.7, now);
+    lakeBpf.frequency.setValueAtTime(1850, now);
+    lakeBpf.Q.setValueAtTime(0.75, now);
 
     const lakeGain = ctx.createGain();
     lakeGain.gain.setValueAtTime(0, now);
@@ -3919,7 +3936,61 @@ class SoundEngine {
     lakeBpf.connect(lakeGain);
     lakeGain.connect(busGain);
 
-    // 3. Soft Drizzle Rain Hush (filtered lowpass rain mist)
+    // 3a. Hidden Forest Waterfall Deep Plunge Pool Rush (warm 310Hz falling water weight)
+    const wfLowLpf = ctx.createBiquadFilter();
+    wfLowLpf.type = 'lowpass';
+    wfLowLpf.frequency.setValueAtTime(310, now);
+    wfLowLpf.Q.setValueAtTime(0.62, now);
+
+    const wfLowGain = ctx.createGain();
+    wfLowGain.gain.setValueAtTime(0, now);
+    brownSrc.connect(wfLowLpf);
+    wfLowLpf.connect(wfLowGain);
+    wfLowGain.connect(busGain);
+
+    // 3b. Hidden Forest Waterfall Shimmering Cascade Spray (bandpass + distance lowpass roll-off)
+    const wfSprayBpf = ctx.createBiquadFilter();
+    wfSprayBpf.type = 'bandpass';
+    wfSprayBpf.frequency.setValueAtTime(1180, now);
+    wfSprayBpf.Q.setValueAtTime(0.58, now);
+
+    const wfSprayCutoff = ctx.createBiquadFilter();
+    wfSprayCutoff.type = 'lowpass';
+    wfSprayCutoff.frequency.setValueAtTime(2100, now);
+    wfSprayCutoff.Q.setValueAtTime(0.55, now);
+
+    const wfSprayGain = ctx.createGain();
+    wfSprayGain.gain.setValueAtTime(0, now);
+    pinkSrc.connect(wfSprayBpf);
+    wfSprayBpf.connect(wfSprayCutoff);
+    wfSprayCutoff.connect(wfSprayGain);
+    wfSprayGain.connect(busGain);
+
+    // 4. Hidden Forest Canopy Breeze (soft swaying leaf rustle through pines & birches)
+    const breezeBpf = ctx.createBiquadFilter();
+    breezeBpf.type = 'bandpass';
+    breezeBpf.frequency.setValueAtTime(560, now);
+    breezeBpf.Q.setValueAtTime(0.95, now);
+
+    const breezeGain = ctx.createGain();
+    breezeGain.gain.setValueAtTime(0, now);
+    pinkSrc.connect(breezeBpf);
+    breezeBpf.connect(breezeGain);
+    breezeGain.connect(busGain);
+
+    // 5. Hidden Forest Lakeside Campfire Warm Hearth Purr
+    const campLpf = ctx.createBiquadFilter();
+    campLpf.type = 'lowpass';
+    campLpf.frequency.setValueAtTime(420, now);
+    campLpf.Q.setValueAtTime(0.7, now);
+
+    const campGain = ctx.createGain();
+    campGain.gain.setValueAtTime(0, now);
+    brownSrc.connect(campLpf);
+    campLpf.connect(campGain);
+    campGain.connect(busGain);
+
+    // 6. Soft Drizzle Rain Hush (filtered lowpass rain mist)
     const rainLpf = ctx.createBiquadFilter();
     rainLpf.type = 'lowpass';
     rainLpf.frequency.setValueAtTime(1900, now);
@@ -3943,6 +4014,15 @@ class SoundEngine {
     this.oceanFoamGain = foamGain;
     this.lakeBandFilter = lakeBpf;
     this.lakeGainNode = lakeGain;
+    this.waterfallLowFilter = wfLowLpf;
+    this.waterfallLowGain = wfLowGain;
+    this.waterfallSprayBand = wfSprayBpf;
+    this.waterfallSprayCutoff = wfSprayCutoff;
+    this.waterfallSprayGain = wfSprayGain;
+    this.forestBreezeBand = breezeBpf;
+    this.forestBreezeGain = breezeGain;
+    this.campfireBedFilter = campLpf;
+    this.campfireBedGain = campGain;
     this.rainLowPassFilter = rainLpf;
     this.rainGainNode = rainGain;
     this.ambientGraphReady = true;
@@ -3990,6 +4070,129 @@ class SoundEngine {
       osc.stop(cursor + dur + 0.015);
       cursor += dur + gap;
     }
+  }
+
+  private triggerAmbientCampfireCrackle(ctx: AudioContext, gainScale: number): void {
+    if (!this.ambientBusGain || gainScale <= 0.02) return;
+    const now = ctx.currentTime;
+    const popCount = Math.random() < 0.42 ? 2 : 1;
+    let cursor = now + 0.01;
+    for (let i = 0; i < popCount; i++) {
+      const dur = 0.018 + Math.random() * 0.022;
+      const freq = 1850 + Math.random() * 2150;
+      const peakGain = clamp((0.032 + Math.random() * 0.026) * gainScale, 0.002, 0.075);
+
+      const osc = ctx.createOscillator();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(freq, cursor);
+      osc.frequency.exponentialRampToValueAtTime(freq * 0.42, cursor + dur);
+
+      const bpf = ctx.createBiquadFilter();
+      bpf.type = 'bandpass';
+      bpf.frequency.setValueAtTime(freq * 0.85, cursor);
+      bpf.Q.setValueAtTime(2.4, cursor);
+
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, cursor);
+      g.gain.linearRampToValueAtTime(peakGain, cursor + 0.003);
+      g.gain.exponentialRampToValueAtTime(0.0001, cursor + dur);
+
+      osc.connect(bpf);
+      bpf.connect(g);
+      g.connect(this.ambientBusGain);
+      osc.onended = () => {
+        bpf.disconnect();
+        g.disconnect();
+      };
+      osc.start(cursor);
+      osc.stop(cursor + dur + 0.008);
+      cursor += dur + 0.035 + Math.random() * 0.06;
+    }
+  }
+
+  private triggerAmbientNightCricket(ctx: AudioContext, gainScale: number): void {
+    if (!this.ambientBusGain || gainScale <= 0.02) return;
+    const now = ctx.currentTime;
+    const panner = typeof ctx.createStereoPanner === 'function' ? ctx.createStereoPanner() : null;
+    if (panner) {
+      panner.pan.setValueAtTime((Math.random() * 2 - 1) * 0.82, now);
+      panner.connect(this.ambientBusGain);
+    }
+    const dest: AudioNode = panner || this.ambientBusGain;
+
+    // Soft woodland cricket stridulation (3 to 4 gentle rapid pulses around 4.1-4.5 kHz)
+    const pulses = 3 + Math.floor(Math.random() * 2);
+    const carrierHz = 4080 + Math.random() * 440;
+    let cursor = now + 0.015;
+
+    for (let i = 0; i < pulses; i++) {
+      const dur = 0.026 + Math.random() * 0.012;
+      const gap = 0.018 + Math.random() * 0.012;
+      const peakGain = clamp((0.012 + Math.random() * 0.007) * gainScale, 0.001, 0.026);
+
+      const osc = ctx.createOscillator();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(carrierHz, cursor);
+      osc.frequency.linearRampToValueAtTime(carrierHz * 0.97, cursor + dur);
+
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, cursor);
+      g.gain.linearRampToValueAtTime(peakGain, cursor + dur * 0.35);
+      g.gain.exponentialRampToValueAtTime(0.0001, cursor + dur);
+
+      osc.connect(g);
+      g.connect(dest);
+      osc.onended = () => {
+        g.disconnect();
+        if (panner && i === pulses - 1) panner.disconnect();
+      };
+      osc.start(cursor);
+      osc.stop(cursor + dur + 0.008);
+      cursor += dur + gap;
+    }
+  }
+
+  private triggerAmbientForestOwl(ctx: AudioContext, gainScale: number): void {
+    if (!this.ambientBusGain || gainScale <= 0.02) return;
+    const now = ctx.currentTime;
+    const panner = typeof ctx.createStereoPanner === 'function' ? ctx.createStereoPanner() : null;
+    if (panner) {
+      panner.pan.setValueAtTime((Math.random() * 2 - 1) * 0.68, now);
+      panner.connect(this.ambientBusGain);
+    }
+    const dest: AudioNode = panner || this.ambientBusGain;
+
+    // Gentle distant woodland owl ("hoo... hoo-hoo" around 360-420Hz)
+    const baseHz = 365 + Math.random() * 55;
+    const notes = [
+      { offset: 0.02, dur: 0.36, startHz: baseHz * 1.02, endHz: baseHz * 0.94, gainMul: 0.85 },
+      { offset: 0.56, dur: 0.22, startHz: baseHz * 1.05, endHz: baseHz * 0.98, gainMul: 1.0 },
+      { offset: 0.86, dur: 0.44, startHz: baseHz * 0.96, endHz: baseHz * 0.86, gainMul: 0.78 },
+    ];
+
+    notes.forEach((n, idx) => {
+      const t0 = now + n.offset;
+      const peakGain = clamp(0.028 * n.gainMul * gainScale, 0.002, 0.048);
+
+      const osc = ctx.createOscillator();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(n.startHz, t0);
+      osc.frequency.exponentialRampToValueAtTime(n.endHz, t0 + n.dur);
+
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, t0);
+      g.gain.linearRampToValueAtTime(peakGain, t0 + n.dur * 0.25);
+      g.gain.exponentialRampToValueAtTime(0.00012, t0 + n.dur);
+
+      osc.connect(g);
+      g.connect(dest);
+      osc.onended = () => {
+        g.disconnect();
+        if (panner && idx === notes.length - 1) panner.disconnect();
+      };
+      osc.start(t0);
+      osc.stop(t0 + n.dur + 0.02);
+    });
   }
 
   private triggerAmbientSeagull(ctx: AudioContext, gainScale: number): void {
@@ -4044,10 +4247,23 @@ class SoundEngine {
   }
 
   /**
-   * Steps continuous ocean waves, lake shimmer, gentle drizzle hush, and natural stereo birds
-   * cleanly without per-frame allocations (parameter automation throttled to ~15Hz).
+   * Steps continuous ocean waves, lake shimmer, Hidden Forest waterfall/breeze/campfire/crickets,
+   * gentle drizzle hush, and natural stereo birds cleanly without per-frame allocations
+   * (parameter automation throttled to ~15Hz).
    */
   public updateAmbientSoundscape(input: AmbientSoundscapeInput, timeSec: number): void {
+    const mix = computeAmbientSoundscapeMix(input);
+    if (Math.abs(this.ambientBgmDuckMultiplier - mix.bgmDuckMultiplier) > 0.005) {
+      this.ambientBgmDuckMultiplier += (mix.bgmDuckMultiplier - this.ambientBgmDuckMultiplier) * 0.18;
+      if (Math.abs(this.ambientBgmDuckMultiplier - mix.bgmDuckMultiplier) <= 0.006) {
+        this.ambientBgmDuckMultiplier = mix.bgmDuckMultiplier;
+      }
+      this.applySessionAudioVolumes();
+      if (this.ctx && this.bgmBusGain) {
+        this.bgmBusGain.gain.setTargetAtTime(this.effectiveBgmGain, this.ctx.currentTime, 0.08);
+      }
+    }
+
     if (this._muted || this._sfxVolume <= 0 || this._masterVolume <= 0) {
       this.silenceAmbientBeds();
       return;
@@ -4070,7 +4286,6 @@ class SoundEngine {
       return;
     }
 
-    const mix = computeAmbientSoundscapeMix(input);
     const wave = computeAmbientWaveCycleEnvelope(timeSec, mix.oceanFoamCutoffHz);
     const now = ctx.currentTime;
     const ramp = 0.09;
@@ -4083,10 +4298,33 @@ class SoundEngine {
     this.oceanFoamGain?.gain.setTargetAtTime(surfBase * 0.14 * wave.foamGain01, now, ramp);
 
     this.lakeGainNode?.gain.setTargetAtTime(
-      mix.lakeWaterGain * mix.uiDuckMultiplier * 0.048,
+      mix.lakeWaterGain * mix.uiDuckMultiplier * 0.052,
       now,
       ramp,
     );
+
+    // Hidden Forest Waterfall Cascade & Plunge Pool Rush (organic water surge modulation)
+    const wfBase = mix.waterfallGain * mix.uiDuckMultiplier;
+    const wfPulse = 0.86 + 0.14 * Math.sin(timeSec * 1.65) * Math.cos(timeSec * 0.72);
+    this.waterfallLowFilter?.frequency.setTargetAtTime(280 + wfPulse * 65, now, ramp);
+    this.waterfallLowGain?.gain.setTargetAtTime(wfBase * 0.21 * wfPulse, now, ramp);
+    this.waterfallSprayCutoff?.frequency.setTargetAtTime(mix.waterfallCutoffHz, now, ramp);
+    this.waterfallSprayGain?.gain.setTargetAtTime(wfBase * 0.115 * wfPulse, now, ramp);
+
+    // Hidden Forest Canopy Breeze (gentle leaf rustle breathing across the trees)
+    const breezeBase = mix.forestBreezeGain * mix.uiDuckMultiplier;
+    const breezeSway01 = 0.5 + 0.5 * Math.sin(timeSec * 0.58 + 0.9) * Math.cos(timeSec * 0.23);
+    this.forestBreezeBand?.frequency.setTargetAtTime(420 + breezeSway01 * 340, now, ramp);
+    this.forestBreezeGain?.gain.setTargetAtTime(
+      breezeBase * (0.018 + breezeSway01 * 0.026),
+      now,
+      ramp,
+    );
+
+    // Hidden Forest Lakeside Campfire Warm Ember Bed
+    const campBase = mix.campfireGain * mix.uiDuckMultiplier;
+    const campFlicker = 0.82 + 0.18 * Math.sin(timeSec * 3.4);
+    this.campfireBedGain?.gain.setTargetAtTime(campBase * 0.075 * campFlicker, now, ramp);
 
     this.rainLowPassFilter?.frequency.setTargetAtTime(mix.rainLowPassHz, now, ramp);
     this.rainGainNode?.gain.setTargetAtTime(
@@ -4106,6 +4344,45 @@ class SoundEngine {
       }
     } else {
       this.nextSongbirdAtMs = 0;
+    }
+
+    // Schedule lakeside campfire wood-spark crackles
+    if (mix.campfireCrackleRatePerMin > 0.5 && mix.campfireGain > 0.04) {
+      const avgIntervalMs = 60000 / mix.campfireCrackleRatePerMin;
+      if (this.nextCampfireCrackleAtMs <= 0) {
+        this.nextCampfireCrackleAtMs = nowMs + avgIntervalMs * (0.25 + Math.random() * 0.55);
+      } else if (nowMs >= this.nextCampfireCrackleAtMs) {
+        this.triggerAmbientCampfireCrackle(ctx, mix.campfireGain * mix.uiDuckMultiplier);
+        this.nextCampfireCrackleAtMs = nowMs + avgIntervalMs * (0.45 + Math.random() * 0.95);
+      }
+    } else {
+      this.nextCampfireCrackleAtMs = 0;
+    }
+
+    // Schedule nocturnal forest cricket stridulation chorus
+    if (mix.nightCricketGain > 0.05) {
+      const cricketIntervalMs = 520 + Math.random() * 680;
+      if (this.nextNightCricketAtMs <= 0) {
+        this.nextNightCricketAtMs = nowMs + 240;
+      } else if (nowMs >= this.nextNightCricketAtMs) {
+        this.triggerAmbientNightCricket(ctx, mix.nightCricketGain * mix.uiDuckMultiplier);
+        this.nextNightCricketAtMs = nowMs + cricketIntervalMs;
+      }
+    } else {
+      this.nextNightCricketAtMs = 0;
+    }
+
+    // Schedule distant nighttime forest owl hoots
+    if (mix.owlRatePerMin > 0.15 && mix.owlGain > 0.04) {
+      const avgOwlIntervalMs = 60000 / mix.owlRatePerMin;
+      if (this.nextOwlAtMs <= 0) {
+        this.nextOwlAtMs = nowMs + avgOwlIntervalMs * (0.3 + Math.random() * 0.5);
+      } else if (nowMs >= this.nextOwlAtMs) {
+        this.triggerAmbientForestOwl(ctx, mix.owlGain * mix.uiDuckMultiplier);
+        this.nextOwlAtMs = nowMs + avgOwlIntervalMs * (0.65 + Math.random() * 0.75);
+      }
+    } else {
+      this.nextOwlAtMs = 0;
     }
 
     // Schedule sparse coastal seagulls
@@ -4159,6 +4436,15 @@ class SoundEngine {
     this.oceanFoamGain?.disconnect();
     this.lakeBandFilter?.disconnect();
     this.lakeGainNode?.disconnect();
+    this.waterfallLowFilter?.disconnect();
+    this.waterfallLowGain?.disconnect();
+    this.waterfallSprayBand?.disconnect();
+    this.waterfallSprayCutoff?.disconnect();
+    this.waterfallSprayGain?.disconnect();
+    this.forestBreezeBand?.disconnect();
+    this.forestBreezeGain?.disconnect();
+    this.campfireBedFilter?.disconnect();
+    this.campfireBedGain?.disconnect();
     this.rainLowPassFilter?.disconnect();
     this.rainGainNode?.disconnect();
     this.ambientBusGain?.disconnect();
@@ -4170,12 +4456,24 @@ class SoundEngine {
     this.oceanFoamGain = null;
     this.lakeBandFilter = null;
     this.lakeGainNode = null;
+    this.waterfallLowFilter = null;
+    this.waterfallLowGain = null;
+    this.waterfallSprayBand = null;
+    this.waterfallSprayCutoff = null;
+    this.waterfallSprayGain = null;
+    this.forestBreezeBand = null;
+    this.forestBreezeGain = null;
+    this.campfireBedFilter = null;
+    this.campfireBedGain = null;
     this.rainLowPassFilter = null;
     this.rainGainNode = null;
     this.ambientBusGain = null;
     this.ambientGraphReady = false;
     this.nextSongbirdAtMs = 0;
     this.nextSeagullAtMs = 0;
+    this.nextCampfireCrackleAtMs = 0;
+    this.nextNightCricketAtMs = 0;
+    this.nextOwlAtMs = 0;
     this.disposeVehicleLoops();
   }
 

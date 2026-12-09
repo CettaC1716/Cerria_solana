@@ -279,7 +279,7 @@ describe('SocialChatModal & CharacterProfileModal pure rules (Solana Base58)', (
     assert.equal(miraDisplay.displayName, 'Mira');
     assert.equal(miraDisplay.headerRoleLabel, 'Dancer');
     assert.equal(miraDisplay.shortDistrict, 'Beach Club & Waterfront');
-    assert.equal(miraDisplay.workScheduleLine, 'Beach Club · 06:00–10:00, 15:00–21:00');
+    assert.equal(miraDisplay.workScheduleLine, 'Beach Club · 06:00–11:00, 15:00–23:00, 23:00–02:00');
 
     const kaiProfile = getCitizenProfile('npc_kai');
     const kaiDisplay = buildNpcProfileDisplay(

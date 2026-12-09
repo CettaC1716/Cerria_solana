@@ -18,10 +18,13 @@ import {
   detectNearestCasinoStation,
   evaluateCasinoInteriorTransitKioskDistanceM,
   evaluateGrandCasinoDoorProximity,
+  evaluateGrandCasinoSidewalkElevation,
   getCasinoGameKindForSeat,
+  getGrandCasinoObstacles,
   isWithinCasinoInteriorTransitKioskRange,
   resolveNearestCasinoPromptOrSeat,
 } from './cerriaGrandCasinoRules';
+import { resolveStaircaseAndElevationGuard2D } from './cerriaCharacterCollisionRules';
 
 test('activates the outdoor entrance interaction triangle only outside warzone & indoor modes', () => {
   const nearLobby = evaluateGrandCasinoDoorProximity(
@@ -48,6 +51,53 @@ test('activates the outdoor entrance interaction triangle only outside warzone &
     'casino_interior',
   );
   assert.equal(alreadyInside.isNear, false);
+});
+
+test('elevates characters smoothly across the 4 red-carpeted Grand Casino entrance steps and blocks lateral cheek & topiary clipping', () => {
+  const cz = GRAND_CASINO_DOOR_TRIGGER.z; // -70.60
+  // Cobblestone valet apron at door trigger (-76.18) sits at +0.022m, sidewalk curb (-76.20) at +0.09m
+  assert.equal(evaluateGrandCasinoSidewalkElevation(-76.18, cz), 0.022);
+  assert.equal(evaluateGrandCasinoSidewalkElevation(-76.20, cz), 0.09);
+  // 4 red-carpeted treads rise sequentially from +0.273m to +0.693m
+  const step0Y = evaluateGrandCasinoSidewalkElevation(-76.5, cz);
+  const step1Y = evaluateGrandCasinoSidewalkElevation(-77.0, cz);
+  const step2Y = evaluateGrandCasinoSidewalkElevation(-77.45, cz);
+  const step3Y = evaluateGrandCasinoSidewalkElevation(-78.0, cz);
+  assert.ok(Math.abs(step0Y - 0.273) < 0.005);
+  assert.ok(Math.abs(step1Y - 0.413) < 0.005);
+  assert.ok(Math.abs(step2Y - 0.553) < 0.005);
+  assert.ok(Math.abs(step3Y - 0.693) < 0.005);
+
+  // Flanking potted ball topiaries are present in getGrandCasinoObstacles()
+  const obstacles = getGrandCasinoObstacles();
+  assert.ok(obstacles.some((o) => o.id === 'grand_casino_entrance_topiary_n'));
+  assert.ok(obstacles.some((o) => o.id === 'grand_casino_entrance_topiary_s'));
+
+  // Walking straight up the front of the stairs is unobstructed
+  const frontStep = resolveStaircaseAndElevationGuard2D({
+    prevX: -76.15,
+    prevZ: cz,
+    nextX: -76.45,
+    nextZ: cz,
+    vx: -1.5,
+    vz: 0,
+    radius: 0.38,
+  });
+  assert.equal(frontStep.clamped, false);
+  assert.equal(frontStep.x, -76.45);
+
+  // Walking sideways from the +0.09m sidewalk into the raised side cheek of the stairs is blocked
+  const sideCheekAttempt = resolveStaircaseAndElevationGuard2D({
+    prevX: -77.6,
+    prevZ: -67.85,
+    nextX: -77.6,
+    nextZ: -68.45,
+    vx: 0,
+    vz: -1.5,
+    radius: 0.38,
+  });
+  assert.equal(sideCheekAttempt.clamped, true);
+  assert.equal(sideCheekAttempt.z, -67.85);
 });
 
 test('matches the 1:1 luxury single-story hall counts (20 slots, 3 blackjack tables, 32 seats)', () => {

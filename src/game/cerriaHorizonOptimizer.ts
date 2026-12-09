@@ -5,6 +5,7 @@ import { computeInstancedBoundingVolumes } from './cerriaHubRenderOptimizer';
 import {
   evaluateCoastalHillRoadSample,
   evaluateHillVillaPlateauSdf,
+  evaluateSwHillDirtTrailSample,
 } from './cerriaCoastalHillsRules';
 import {
   evaluateEmbankmentTierOffsets,
@@ -498,88 +499,270 @@ function createSeededRng(seed: number): () => number {
   };
 }
 
-interface HillMoundSpec {
-  x: number;
-  z: number;
-  baseY: number;
-  rx: number;
-  ry: number;
-  rz: number;
-  yaw: number;
-  colorHex: string;
+function ridgeHash2D(ix: number, iz: number): number {
+  const n = Math.sin(ix * 127.1 + iz * 311.7) * 43758.5453123;
+  return n - Math.floor(n);
 }
 
-const HORIZON_HILL_PHI_MAX = Math.PI * 0.56;
-
-function evaluateBellHillProfileY(radialNorm: number): number {
-  const r = clamp(radialNorm, 0, 1);
-  const bellCos = 0.5 + 0.5 * Math.cos(Math.PI * r);
-  return 1.14 * Math.pow(bellCos, 0.85) - 0.14;
+function ridgeValueNoise2D(x: number, z: number): number {
+  const ix = Math.floor(x);
+  const iz = Math.floor(z);
+  const fx = x - ix;
+  const fz = z - iz;
+  const ux = fx * fx * (3.0 - 2.0 * fx);
+  const uz = fz * fz * (3.0 - 2.0 * fz);
+  const a = ridgeHash2D(ix, iz);
+  const b = ridgeHash2D(ix + 1, iz);
+  const c = ridgeHash2D(ix, iz + 1);
+  const d = ridgeHash2D(ix + 1, iz + 1);
+  return a + (b - a) * ux + (c - a) * uz + (a - b - c + d) * ux * uz;
 }
 
-function evaluateBellHillSlopeDr(radialNorm: number): number {
-  if (radialNorm <= 1e-5 || radialNorm >= 0.999) return 0;
-  const bellCos = 0.5 + 0.5 * Math.cos(Math.PI * radialNorm);
-  if (bellCos <= 1e-5) return 0;
-  return (
-    1.14 *
-    0.85 *
-    Math.pow(bellCos, -0.15) *
-    (-0.5 * Math.PI * Math.sin(Math.PI * radialNorm))
-  );
+function ridgeFbm2D(x: number, z: number): number {
+  let sum = 0.0;
+  let amp = 0.54;
+  let freq = 1.0;
+  for (let i = 0; i < 4; i++) {
+    sum += ridgeValueNoise2D(x * freq, z * freq) * amp;
+    // Rotate octave slightly to prevent axis-aligned terrain ridges
+    const nx = x * 0.8 - z * 0.6 + 17.3;
+    const nz = x * 0.6 + z * 0.8 - 11.7;
+    x = nx;
+    z = nz;
+    freq *= 2.04;
+    amp *= 0.48;
+  }
+  return sum;
+}
+
+interface HorizonRidgeSample {
+  envelope: number;
+  baseGroundY: number;
+  ridgeOffsetY: number;
+  surfaceY: number;
+  valleyAO: number;
+  farDepth01: number;
 }
 
 /**
- * Generates a high-segment rolling bell-dome hill geometry (`>= 36` radial segments)
- * with smooth C-infinity revolution normals (zero UV-seam crease, zero low-poly facets).
+ * Evaluates a continuous, domain-warped multi-octave sculpted terrain ridge wrapping
+ * cleanly around the outer perimeter behind the upper ring road (West, NW, North, SW, South).
+ * Zero overlapping sphere/dome blobs — rises organically from CurvedPlanetGround while staying
+ * 100% clear of the upper asphalt road, Villa Plateaus, switchbacks, and East ocean.
  */
-function createSmoothHorizonHillGeometry(
-  radialSegments = 44,
-  heightSegments = 22,
-): THREE.SphereGeometry {
-  const geo = new THREE.SphereGeometry(
-    1.0,
-    radialSegments,
-    heightSegments,
-    0,
-    Math.PI * 2,
-    0,
-    HORIZON_HILL_PHI_MAX,
-  );
-  const posAttr = geo.getAttribute('position') as THREE.BufferAttribute;
-  for (let i = 0; i < posAttr.count; i++) {
-    const vx = posAttr.getX(i);
-    const vy = posAttr.getY(i);
-    const vz = posAttr.getZ(i);
-    const len = Math.hypot(vx, vy, vz) || 1;
-    const ny = clamp(vy / len, -1, 1);
-    const theta = Math.acos(ny);
-    const u = clamp(theta / HORIZON_HILL_PHI_MAX, 0, 1);
-    const horizLen = Math.hypot(vx, vz);
-    const dirX = horizLen > 1e-6 ? vx / horizLen : 0;
-    const dirZ = horizLen > 1e-6 ? vz / horizLen : 0;
-    posAttr.setXYZ(i, dirX * u, evaluateBellHillProfileY(u), dirZ * u);
-  }
-  posAttr.needsUpdate = true;
+export function evaluateHorizonRidgeSample(x: number, z: number): HorizonRidgeSample {
+  const az = Math.abs(z);
+  const baseGroundY = getBaseProceduralGroundElevation(x, z);
 
-  geo.computeVertexNormals();
-  const normAttr = geo.getAttribute('normal') as THREE.BufferAttribute;
-  for (let i = 0; i < posAttr.count; i++) {
-    const px = posAttr.getX(i);
-    const pz = posAttr.getZ(i);
-    const r = Math.hypot(px, pz);
-    if (r <= 1e-5) {
-      normAttr.setXYZ(i, 0, 1, 0);
-    } else {
-      const dydr = evaluateBellHillSlopeDr(r);
-      const nx = -dydr * (px / r);
-      const ny = 1.0;
-      const nz = -dydr * (pz / r);
-      const invLen = 1.0 / (Math.hypot(nx, ny, nz) || 1.0);
-      normAttr.setXYZ(i, nx * invLen, ny * invLen, nz * invLen);
+  // Fast reject interior playable city & open east sea
+  if (x > 92.0 || (x > -126.0 && az < 138.0)) {
+    return {
+      envelope: 0.0,
+      baseGroundY,
+      ridgeOffsetY: 0.0,
+      surfaceY: baseGroundY,
+      valleyAO: 1.0,
+      farDepth01: 0.0,
+    };
+  }
+
+  // Smooth exterior mask strictly OUTSIDE the upper ring road cut-bank & West Villa Plateau
+  // (where CurvedPlanetGround is already flat at y = 11.6m -> zero sawtooth mesh-intersection seams!)
+  const behindWestVilla = 1.0 - smoothstep(52.0, 62.0, az);
+  const westOuterStart = -140.5 - behindWestVilla * 14.0; // -154.5 behind West Villa, -140.5 elsewhere
+  const westExterior = smoothstep(westOuterStart, westOuterStart - 13.5, x);
+
+  const eastSwitchbackShift = smoothstep(22.0, 38.0, x) * 3.5;
+  const nsOuterStart = 156.0 + eastSwitchbackShift;
+  const nsExterior = smoothstep(nsOuterStart, nsOuterStart + 12.5, az);
+
+  // Sweeping NW/SW corner exterior strictly beyond curved highway cut-bank
+  const nwCornerX = (x + 68.0) / 65.0;
+  const nwCornerZ = (az - 82.0) / 68.5;
+  const cornerRadial =
+    x < -66.0 && az > 80.0 ? Math.hypot(Math.min(0.0, nwCornerX), Math.max(0.0, nwCornerZ)) : 0.0;
+  const cornerExterior = smoothstep(1.06, 1.24, cornerRadial);
+
+  const outsideLoop = Math.max(westExterior, Math.max(nsExterior, cornerExterior));
+  if (outsideLoop <= 1e-4) {
+    return {
+      envelope: 0.0,
+      baseGroundY,
+      ridgeOffsetY: 0.0,
+      surfaceY: baseGroundY,
+      valleyAO: 1.0,
+      farDepth01: 0.0,
+    };
+  }
+
+  const roadDist = evaluateCoastalHillRoadSample(x, z).distToCenterM;
+  const plateauSdf = evaluateHillVillaPlateauSdf(x, z);
+  const roadClear = smoothstep(11.5, 23.0, roadDist);
+  const plateauClear = smoothstep(4.0, 14.0, plateauSdf);
+  const eastCoastFade = 1.0 - smoothstep(64.0, 88.0, x);
+  const farOuterFade = 1.0 - smoothstep(206.0, 228.0, Math.max(-x, az));
+
+  const envelope = outsideLoop * roadClear * plateauClear * eastCoastFade * farOuterFade;
+  if (envelope <= 1e-4) {
+    return {
+      envelope: 0.0,
+      baseGroundY,
+      ridgeOffsetY: 0.0,
+      surfaceY: baseGroundY,
+      valleyAO: 1.0,
+      farDepth01: 0.0,
+    };
+  }
+
+  // Domain-warped organic ridge & valley topography (zero spherical domes or grid symmetry)
+  const warpX = (ridgeFbm2D(x * 0.016 + 4.1, z * 0.016 - 2.7) - 0.5) * 18.0;
+  const warpZ = (ridgeFbm2D(x * 0.016 - 9.3, z * 0.016 + 6.4) - 0.5) * 18.0;
+  const wx = x + warpX;
+  const wz = z + warpZ;
+
+  // 1) Broad rolling mountain massif
+  const broadSwell = ridgeFbm2D(wx * 0.015, wz * 0.015);
+  // 2) Ridged multifractal crests & natural spurs/gullies
+  const nRidge1 = ridgeValueNoise2D(wx * 0.026 + 13.7, wz * 0.026 - 8.2);
+  const r1 = 1.0 - Math.abs(nRidge1 * 2.0 - 1.0);
+  const nRidge2 = ridgeValueNoise2D(wx * 0.056 - 21.4, wz * 0.056 + 15.9);
+  const r2 = 1.0 - Math.abs(nRidge2 * 2.0 - 1.0);
+  const ridgeCrest = r1 * r1 * 0.68 + r2 * r2 * 0.32;
+  // 3) Fine natural soil/rock micro-undulation
+  const microRelief =
+    (ridgeValueNoise2D(x * 0.12 + 3.2, z * 0.12 - 5.1) - 0.5) * 1.15 +
+    (ridgeValueNoise2D(x * 0.25 - 7.8, z * 0.25 + 4.4) - 0.5) * 0.45;
+
+  // Foothills emerge tangentially (C1-smooth) from the flat 11.6m plateau, climbing into fuller ridges deeper out
+  const depthFromRoad = smoothstep(13.0, 58.0, roadDist);
+  const westBoost = smoothstep(-148.0, -184.0, x) * 5.0;
+  const heightScale = 4.6 + depthFromRoad * 15.8 + westBoost;
+  const rawRidgeH = Math.max(
+    0.0,
+    (broadSwell * 0.56 + ridgeCrest * 0.58 - 0.06) * heightScale + microRelief * (0.42 + 0.58 * depthFromRoad),
+  );
+
+  // Flush tangential foot (smoothRise = envelope * envelope) with tiny 4cm edge tuck strictly at envelope -> 0
+  // eliminates all oblique mesh-piercing sawtooth triangles against CurvedPlanetGround!
+  const smoothRise = envelope * (0.35 + 0.65 * envelope);
+  const edgeTuck = -0.04 * (1.0 - smoothstep(0.0, 0.12, envelope));
+  const ridgeOffsetY = edgeTuck + rawRidgeH * smoothRise;
+  const surfaceY = baseGroundY + Math.max(0.0, ridgeOffsetY);
+  const valleyAO = clamp(0.72 + 0.28 * smoothstep(0.18, 0.78, ridgeCrest * 0.65 + broadSwell * 0.35), 0.66, 1.0);
+  const farDepth01 = smoothstep(168.0, 216.0, Math.max(-x, az));
+
+  return {
+    envelope,
+    baseGroundY,
+    ridgeOffsetY,
+    surfaceY,
+    valleyAO,
+    farDepth01,
+  };
+}
+
+/**
+ * Generates ONE continuous, sculpted outer mountain/ridge terrain mesh wrapping around
+ * the West, NW, North, SW, and South outer perimeter behind the upper ring road (1 draw call total).
+ * Uses smooth finite-difference terrain normals and skips interior city/ocean quads.
+ */
+function createSculptedHorizonRidgeGeometry(isCompact: boolean): THREE.BufferGeometry {
+  const step = isCompact ? 4.5 : 3.25;
+  const minX = -226.0;
+  const maxX = 90.0;
+  const minZ = -222.0;
+  const maxZ = 222.0;
+  const nx = Math.ceil((maxX - minX) / step);
+  const nz = Math.ceil((maxZ - minZ) / step);
+  const cols = nx + 1;
+  const rows = nz + 1;
+
+  // Sample continuous ridge elevation on grid
+  const sampleY = new Float32Array(cols * rows);
+  const sampleEnv = new Float32Array(cols * rows);
+  const sampleBaseY = new Float32Array(cols * rows);
+  const sampleAO = new Float32Array(cols * rows);
+  const sampleFar = new Float32Array(cols * rows);
+
+  for (let iz = 0; iz < rows; iz++) {
+    const z = minZ + iz * step;
+    for (let ix = 0; ix < cols; ix++) {
+      const x = minX + ix * step;
+      const idx = iz * cols + ix;
+      const s = evaluateHorizonRidgeSample(x, z);
+      sampleEnv[idx] = s.envelope;
+      sampleBaseY[idx] = s.baseGroundY;
+      sampleY[idx] = s.baseGroundY + (s.envelope <= 1e-4 ? -0.05 : s.ridgeOffsetY);
+      sampleAO[idx] = s.valleyAO;
+      sampleFar[idx] = s.farDepth01;
     }
   }
-  normAttr.needsUpdate = true;
+
+  // Emit only active outer-ridge vertices & triangles (zero wasted triangles over city or ocean)
+  const vertexRemap = new Int32Array(cols * rows).fill(-1);
+  const positions: number[] = [];
+  const normals: number[] = [];
+  const ridgeMeta: number[] = [];
+  const indices: number[] = [];
+
+  const getOrAddVertex = (ix: number, iz: number): number => {
+    const gridIdx = iz * cols + ix;
+    const existing = vertexRemap[gridIdx];
+    if (existing >= 0) return existing;
+
+    const x = minX + ix * step;
+    const z = minZ + iz * step;
+    const y = sampleY[gridIdx];
+
+    // Smooth central-difference terrain normal from neighboring heightfield samples
+    const ixL = Math.max(0, ix - 1);
+    const ixR = Math.min(cols - 1, ix + 1);
+    const izD = Math.max(0, iz - 1);
+    const izU = Math.min(rows - 1, iz + 1);
+    const dYdx = (sampleY[iz * cols + ixR] - sampleY[iz * cols + ixL]) / Math.max(1e-4, (ixR - ixL) * step);
+    const dYdz = (sampleY[izU * cols + ix] - sampleY[izD * cols + ix]) / Math.max(1e-4, (izU - izD) * step);
+    const invLen = 1.0 / Math.hypot(-dYdx, 1.0, -dYdz);
+
+    const outIdx = positions.length / 3;
+    vertexRemap[gridIdx] = outIdx;
+    positions.push(x, y, z);
+    normals.push(-dYdx * invLen, invLen, -dYdz * invLen);
+    ridgeMeta.push(Math.max(0.0, y - sampleBaseY[gridIdx]), sampleAO[gridIdx], sampleFar[gridIdx]);
+    return outIdx;
+  };
+
+  for (let iz = 0; iz < nz; iz++) {
+    for (let ix = 0; ix < nx; ix++) {
+      const i00 = iz * cols + ix;
+      const i10 = i00 + 1;
+      const i01 = i00 + cols;
+      const i11 = i01 + 1;
+      if (
+        sampleEnv[i00] <= 0.002 &&
+        sampleEnv[i10] <= 0.002 &&
+        sampleEnv[i01] <= 0.002 &&
+        sampleEnv[i11] <= 0.002
+      ) {
+        continue;
+      }
+      const v00 = getOrAddVertex(ix, iz);
+      const v10 = getOrAddVertex(ix + 1, iz);
+      const v01 = getOrAddVertex(ix, iz + 1);
+      const v11 = getOrAddVertex(ix + 1, iz + 1);
+      // Alternate diagonal split to avoid directional triangulation bias on ridges
+      if (((ix + iz) & 1) === 0) {
+        indices.push(v00, v01, v10, v10, v01, v11);
+      } else {
+        indices.push(v00, v01, v11, v00, v11, v10);
+      }
+    }
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
+  geo.setAttribute('aRidgeMeta', new THREE.Float32BufferAttribute(ridgeMeta, 3));
+  geo.setIndex(indices);
   geo.computeBoundingBox();
   geo.computeBoundingSphere();
   return geo;
@@ -738,29 +921,16 @@ function createHorizonSakuraCanopyGeometry(isCompact: boolean): THREE.BufferGeom
   return merged;
 }
 
-function evaluateMaxHillSurfaceY(
-  x: number,
-  z: number,
-  mounds: readonly HillMoundSpec[],
-): number {
-  let maxY = getBaseProceduralGroundElevation(x, z);
-  for (let i = 0; i < mounds.length; i++) {
-    const m = mounds[i];
-    const dx = x - m.x;
-    const dz = z - m.z;
-    const maxR = Math.max(m.rx, m.rz);
-    if (Math.abs(dx) > maxR || Math.abs(dz) > maxR) continue;
-    const cosY = Math.cos(m.yaw);
-    const sinY = Math.sin(m.yaw);
-    const lx = (dx * cosY + dz * sinY) / m.rx;
-    const lz = (-dx * sinY + dz * cosY) / m.rz;
-    const normSq = lx * lx + lz * lz;
-    if (normSq < 0.96) {
-      const domeY = m.baseY + m.ry * evaluateBellHillProfileY(Math.sqrt(normSq));
-      if (domeY > maxY) maxY = domeY;
-    }
-  }
-  return maxY;
+function evaluateHorizonRidgeSurfaceY(x: number, z: number): number {
+  return evaluateHorizonRidgeSample(x, z).surfaceY;
+}
+
+function evaluateHorizonRidgeSlopeSteep(x: number, z: number): number {
+  const eps = 2.0;
+  const dYdx = (evaluateHorizonRidgeSurfaceY(x + eps, z) - evaluateHorizonRidgeSurfaceY(x - eps, z)) / (2.0 * eps);
+  const dYdz = (evaluateHorizonRidgeSurfaceY(x, z + eps) - evaluateHorizonRidgeSurfaceY(x, z - eps)) / (2.0 * eps);
+  const ny = 1.0 / Math.hypot(dYdx, 1.0, dYdz);
+  return 1.0 - ny;
 }
 
 function createHorizonHillsShaderMaterial(
@@ -774,13 +944,21 @@ function createHorizonHillsShaderMaterial(
       uLightDirection: lightDirUniform,
       uLightColor: lightColorUniform,
       uShadowColor: shadowColorUniform,
+      // Matched 1:1 with CurvedPlanetGround realistic coastal meadow grass & weathered rock strata palette
+      uHillGrassMid: { value: new THREE.Color('#3f852c') },
+      uHillGrassBright: { value: new THREE.Color('#63a338') },
+      uGrassDeepMoss: { value: new THREE.Color('#255926') },
+      uSoilWarm: { value: new THREE.Color('#634b33') },
+      uCliffOchre: { value: new THREE.Color('#8c6d4b') },
+      uCliffBuff: { value: new THREE.Color('#a68d6c') },
+      uCliffCream: { value: new THREE.Color('#c2b093') },
     },
     fog: true,
     vertexShader: /* glsl */ `
+      attribute vec3 aRidgeMeta;
+      varying vec3 vWorldPos;
       varying vec3 vWorldNormal;
-      varying float vHeight01;
-      varying float vWestDepth01;
-      varying vec3 vInstanceColor;
+      varying vec3 vRidgeMeta;
       #include <fog_pars_vertex>
 
       void main() {
@@ -789,24 +967,11 @@ function createHorizonHillsShaderMaterial(
         #else
           mat4 worldMat = modelMatrix;
         #endif
-        #ifdef USE_INSTANCING_COLOR
-          vInstanceColor = instanceColor;
-        #else
-          vInstanceColor = vec3(0.36, 0.72, 0.28);
-        #endif
 
         vec4 worldPosition = worldMat * vec4(position, 1.0);
-        vec3 col0 = worldMat[0].xyz;
-        vec3 col1 = worldMat[1].xyz;
-        vec3 col2 = worldMat[2].xyz;
-        vec3 invScaleSq = vec3(
-          1.0 / max(1e-4, dot(col0, col0)),
-          1.0 / max(1e-4, dot(col1, col1)),
-          1.0 / max(1e-4, dot(col2, col2))
-        );
-        vWorldNormal = normalize(mat3(worldMat) * (normal * invScaleSq));
-        vHeight01 = clamp(position.y, 0.0, 1.0);
-        vWestDepth01 = smoothstep(-120.0, -176.0, worldPosition.x);
+        vWorldPos = worldPosition.xyz;
+        vWorldNormal = normalize(mat3(worldMat) * normal);
+        vRidgeMeta = aRidgeMeta;
 
         vec4 mvPosition = viewMatrix * worldPosition;
         gl_Position = projectionMatrix * mvPosition;
@@ -817,37 +982,126 @@ function createHorizonHillsShaderMaterial(
       uniform vec3 uLightDirection;
       uniform vec3 uLightColor;
       uniform vec3 uShadowColor;
+      uniform vec3 uHillGrassMid;
+      uniform vec3 uHillGrassBright;
+      uniform vec3 uGrassDeepMoss;
+      uniform vec3 uSoilWarm;
+      uniform vec3 uCliffOchre;
+      uniform vec3 uCliffBuff;
+      uniform vec3 uCliffCream;
+      varying vec3 vWorldPos;
       varying vec3 vWorldNormal;
-      varying float vHeight01;
-      varying float vWestDepth01;
-      varying vec3 vInstanceColor;
+      varying vec3 vRidgeMeta;
       #include <fog_pars_fragment>
 
+      float hHash2(vec2 p) {
+        return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
+      }
+
+      float hNoise2(vec2 p) {
+        vec2 i = floor(p);
+        vec2 f = fract(p);
+        vec2 u = f * f * (3.0 - 2.0 * f);
+        float a = hHash2(i);
+        float b = hHash2(i + vec2(1.0, 0.0));
+        float c = hHash2(i + vec2(0.0, 1.0));
+        float d = hHash2(i + vec2(1.0, 1.0));
+        return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
+      }
+
       void main() {
-        vec3 N = normalize(vWorldNormal);
+        vec2 p = vWorldPos.xz;
+        float pxScale = length(fwidth(p));
+        float fineFade = 1.0 - smoothstep(0.20, 0.90, pxScale);
+        float microFade = 1.0 - smoothstep(0.07, 0.40, pxScale);
+
+        float m1 = hNoise2(p * 0.085);
+        float m2 = hNoise2(p * 0.25 + vec2(13.4, -7.8));
+        float t1 = hNoise2(p * 1.25 + vec2(-5.2, 19.3));
+        float t2 = hNoise2(p * 3.20 + vec2(8.7, 3.1));
+        float blade1 = hNoise2(p * vec2(8.4, 10.8) + vec2(t1 * 1.4, -t2 * 1.2));
+        float blade2 = hNoise2(p * vec2(16.5, 14.0) - vec2(t2 * 1.6, t1 * 1.4));
+        float meadowNoise = m1 * 0.44 + m2 * 0.30 + t1 * 0.18 + t2 * 0.08;
+
+        // Subtle procedural turf/rock micro-normal perturbation so ridges read as natural living earth
+        float grainDx = (t2 - 0.5) * 0.14 + (blade1 - 0.5) * 0.12 * fineFade;
+        float grainDz = (t1 - 0.5) * 0.14 + (blade2 - 0.5) * 0.12 * fineFade;
+        vec3 N = normalize(vWorldNormal + vec3(grainDx, 0.0, grainDz));
         vec3 L = normalize(uLightDirection);
+        float ndotl = clamp(dot(N, L), 0.0, 1.0);
         float halfLambert = clamp(dot(N, L) * 0.5 + 0.5, 0.0, 1.0);
-        float softLit = smoothstep(0.04, 0.96, halfLambert);
-        float skyAmbient = clamp(N.y * 0.5 + 0.5, 0.0, 1.0);
+        float softLit = smoothstep(0.08, 0.94, halfLambert);
+        float slopeSteep = 1.0 - clamp(vWorldNormal.y, 0.0, 1.0);
 
-        float heightLift = mix(0.82, 1.08, smoothstep(0.0, 0.92, vHeight01));
-        vec3 baseAlbedo = vInstanceColor * heightLift;
+        float ridgeElev = vRidgeMeta.x;
+        float valleyAO = vRidgeMeta.y;
+        float farDepth01 = vRidgeMeta.z;
 
-        vec3 lightTint = mix(vec3(0.92), uLightColor, 0.65);
-        vec3 shadowTint = mix(vec3(0.56, 0.64, 0.74), uShadowColor * 1.38, 0.44);
-        float lightLuma = max(0.24, dot(uLightColor, vec3(0.299, 0.587, 0.114)));
+        // 1. Realistic multi-layer coastal meadow grass matching CurvedPlanetGround seamlessly at the base
+        float crestWarmth = smoothstep(1.8, 16.0, ridgeElev);
+        vec3 grassCol = mix(uGrassDeepMoss, uHillGrassMid, smoothstep(0.14, 0.76, meadowNoise * 0.78 + valleyAO * 0.28));
+        grassCol = mix(grassCol, uHillGrassBright, smoothstep(0.34, 0.88, m1 * 0.45 + m2 * 0.35 + t1 * 0.20 + crestWarmth * 0.22) * 0.58);
+        // Natural turf clump dappling & subtle golden-olive wild meadow patches on high sunlit crests
+        float tuftAO = smoothstep(0.15, 0.78, t1 * 0.55 + t2 * 0.45);
+        grassCol *= mix(0.84, 1.08, tuftAO);
+        float warmPatch = smoothstep(0.58, 0.90, m1 * 0.62 + m2 * 0.38) * crestWarmth;
+        grassCol = mix(grassCol, vec3(0.49, 0.58, 0.24), warmPatch * 0.26);
+        // Fine anti-aliased grass blade fibrous texture + faint rooted soil peek-through
+        float bladeMicro = (blade1 * 0.62 + blade2 * 0.38 - 0.5) * (0.20 * fineFade + 0.10 * microFade);
+        grassCol *= (1.0 + bladeMicro);
+        float soilPeek = (1.0 - smoothstep(0.18, 0.52, t1 * 0.65 + t2 * 0.35)) * 0.10;
+        grassCol = mix(grassCol, uSoilWarm * 0.82, soilPeek);
 
-        vec3 litCol = baseAlbedo * lightTint * (0.94 + 0.10 * softLit);
-        vec3 shadeCol = baseAlbedo * shadowTint * lightLuma * mix(0.86, 1.02, skyAmbient);
-        vec3 hillCol = mix(shadeCol, litCol, softLit);
+        // 2. Organic loamy topsoil transition -> weathered stratified coastal rock on steeper ridge faces
+        float slopeWarp = (m2 - 0.5) * 0.075 + (t1 - 0.5) * 0.035;
+        float soilBank = smoothstep(0.11, 0.23, slopeSteep + slopeWarp) * smoothstep(0.35, 1.8, ridgeElev);
+        float rockMask = smoothstep(0.20, 0.35, slopeSteep + slopeWarp * 0.85) * smoothstep(0.8, 2.8, ridgeElev);
+        vec3 surfaceAlbedo = grassCol;
+        if (soilBank > 0.001) {
+          vec3 loamCol = mix(uSoilWarm * 0.76, uCliffOchre * 0.88, smoothstep(0.20, 0.82, t1 * 0.6 + t2 * 0.4));
+          loamCol *= (1.0 + (blade1 - 0.5) * 0.18 * fineFade);
+          surfaceAlbedo = mix(surfaceAlbedo, loamCol, soilBank * 0.62);
+        }
+        if (rockMask > 0.001) {
+          float strataWarp = m1 * 1.4 + m2 * 0.6 + t1 * 0.22;
+          float bedMain = hNoise2(vec2(vWorldPos.y * 1.15 + strataWarp, (p.x + p.y) * 0.045));
+          float bedFine = hNoise2(vec2(vWorldPos.y * 3.6 + strataWarp * 1.5, (p.x - p.y) * 0.11));
+          float crackRaw = abs(hNoise2(vec2((p.x + p.y) * 0.48, vWorldPos.y * 0.42 + m2 * 0.85)) * 2.0 - 1.0);
+          float rockCrack = 1.0 - smoothstep(0.03, 0.15, crackRaw);
+          vec3 rockCol = mix(uSoilWarm * 0.84, uCliffOchre, smoothstep(0.18, 0.62, bedMain));
+          rockCol = mix(rockCol, uCliffBuff, smoothstep(0.45, 0.85, bedMain * 0.68 + bedFine * 0.32));
+          rockCol = mix(rockCol, uCliffCream, smoothstep(0.74, 0.96, bedFine * 0.6 + bedMain * 0.4) * 0.45);
+          rockCol *= mix(1.0, 0.66, rockCrack * 0.72);
+          rockCol *= (1.0 + (blade1 * 0.55 + blade2 * 0.45 - 0.5) * 0.22 * fineFade);
+          // Mossy crevice flecks on sheltered rock ledges
+          float rockMoss = smoothstep(0.62, 0.90, t1 * 0.55 + m2 * 0.45) * (1.0 - rockMask * 0.45);
+          rockCol = mix(rockCol, uGrassDeepMoss * 0.90, rockMoss * 0.38);
+          surfaceAlbedo = mix(surfaceAlbedo, rockCol, rockMask);
+        }
 
-        vec3 mistTint = vec3(0.46, 0.68, 0.88) * lightLuma;
-        hillCol = mix(hillCol, mistTint, vWestDepth01 * 0.24);
+        // 3. Natural day/sunset/night lighting harmonized with CurvedPlanetGround (zero neon-cyan night glow)
+        float lightLuma = clamp(dot(uLightColor, vec3(0.299, 0.587, 0.114)), 0.16, 1.15);
+        vec3 litTint = mix(vec3(lightLuma), uLightColor, 0.72);
+        vec3 shadeTint = mix(vec3(0.36, 0.46, 0.52), uShadowColor * 1.18, 0.52) * lightLuma;
+
+        vec3 litCol = surfaceAlbedo * litTint * (0.86 + 0.22 * ndotl);
+        vec3 shadeCol = surfaceAlbedo * shadeTint * mix(0.84, 1.0, clamp(N.y * 0.5 + 0.5, 0.0, 1.0));
+        vec3 hillCol = mix(shadeCol, litCol, softLit) * mix(0.78, 1.0, valleyAO);
+
+        // Gentle atmospheric distance blend only on far outer skyline crests
+        vec3 farHorizonTint = mix(uGrassDeepMoss * 0.85, vec3(0.32, 0.52, 0.60), 0.55) * lightLuma;
+        hillCol = mix(hillCol, farHorizonTint, farDepth01 * 0.30);
 
         gl_FragColor = vec4(hillCol, 1.0);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
+        vec3 preRidgeFogRgb = gl_FragColor.rgb;
         #include <fog_fragment>
+        #if defined(USE_FOG) && !defined(FOG_EXP2)
+          float horizonBlend = smoothstep(fogNear, fogFar, vFogDepth);
+          float ridgeFogScale = mix(0.34, 1.0, horizonBlend * horizonBlend);
+          gl_FragColor.rgb = mix(preRidgeFogRgb, gl_FragColor.rgb, ridgeFogScale);
+        #endif
       }
     `,
   });
@@ -1223,7 +1477,7 @@ export function buildHorizonCliffBackdrop3D(
   const initialLeafTex =
     options?.leafMaskTexture ?? (ownedFallbackLeafTex = createFallbackHorizonLeafMaskTexture());
 
-  const hillGeo = createSmoothHorizonHillGeometry(isCompact ? 36 : 44, isCompact ? 18 : 22);
+  const hillGeo = createSculptedHorizonRidgeGeometry(isCompact);
   const canopyGeo = createHorizonSakuraCanopyGeometry(isCompact);
 
   const trunkGeo = new THREE.CylinderGeometry(0.18, 0.34, 1.0, 10);
@@ -1251,161 +1505,26 @@ export function buildHorizonCliffBackdrop3D(
     shadowColorUniform,
   );
 
-  // Graduated atmospheric palette: warm lush greens in front -> sage mid-ridge -> misty cerulean-green horizon
-  const crestGreens = ['#56b23e', '#62bc44', '#6ec442', '#4ea63a'];
-  const midGreens = ['#4aa252', '#54ac5e', '#5eb46c', '#42964c'];
-  const farGreens = ['#58a48c', '#66b29c', '#72bcac', '#4e9882'];
-
-  const mounds: HillMoundSpec[] = [];
-
-  const isClearOfCoastalRoadAndPlateaus = (
-    cx: number,
-    cz: number,
-    rx: number,
-    rz: number,
-    roadMarginM: number,
-    plateauMarginM: number,
-  ): boolean => {
-    const sampleOffsets: readonly [number, number][] = [
-      [0, 0],
-      [-0.82, 0],
-      [0.82, 0],
-      [0, -0.82],
-      [0, 0.82],
-      [-0.58, -0.58],
-      [0.58, -0.58],
-      [-0.58, 0.58],
-      [0.58, 0.58],
-    ];
-    for (const [ox, oz] of sampleOffsets) {
-      const px = cx + ox * rx;
-      const pz = cz + oz * rz;
-      if (evaluateHillVillaPlateauSdf(px, pz) < plateauMarginM) return false;
-      if (evaluateCoastalHillRoadSample(px, pz).distToCenterM < roadMarginM) return false;
-    }
-    return true;
-  };
-
-  const pushValidMound = (
-    x: number,
-    z: number,
-    rx: number,
-    ry: number,
-    rz: number,
-    yaw: number,
-    palette: readonly string[],
-    minTier2 = 0.4,
-  ) => {
-    const tiers = evaluateEmbankmentTierOffsets(x, z);
-    if (tiers.t2 < minTier2) return;
-    // Keep outer backdrop hills completely clear of the Coastal Ridge Highway, its outer cut berm, and all 3 Villa Plateaus.
-    if (!isClearOfCoastalRoadAndPlateaus(x, z, rx, rz, 8.2, 2.2)) return;
-    const baseY = getBaseProceduralGroundElevation(x, z) - 1.25;
-    const colorHex = palette[Math.floor(rng() * palette.length)];
-    mounds.push({ x, z, baseY, rx, ry, rz, yaw, colorHex });
-  };
-
-  // Layer 1: Inner crest rolling hills west of the West Ridge Highway & West Villa Plateau
-  const crestZStep = isCompact ? 15 : 11.5;
-  for (let z = -134; z <= 134; z += crestZStep) {
-    const zJitter = z + (rng() - 0.5) * 6;
-    const behindVilla = Math.abs(zJitter) < 62;
-    const xJitter = (behindVilla ? -161.5 : -146.5) - rng() * 9;
-    pushValidMound(
-      xJitter,
-      zJitter,
-      10.5 + rng() * 4.0,
-      2.8 + rng() * 1.9,
-      12.0 + rng() * 4.5,
-      (rng() - 0.5) * 0.65,
-      crestGreens,
-      0.5,
-    );
-  }
-
-  // Layer 2: Mid-ridge overlapping mountain lobes breaking up straight horizon line
-  const midZStep = isCompact ? 17 : 13.5;
-  for (let z = -148; z <= 148; z += midZStep) {
-    const zJitter = z + (rng() - 0.5) * 8;
-    const xJitter = -167.5 - rng() * 11;
-    pushValidMound(
-      xJitter,
-      zJitter,
-      15.5 + rng() * 6.0,
-      5.6 + rng() * 3.4,
-      17.0 + rng() * 6.5,
-      (rng() - 0.5) * 0.85,
-      midGreens,
-      0.8,
-    );
-  }
-
-  // Layer 3: Outer foothill massif covering x in [-174..-188] + NW/SW continuation
-  const farZStep = isCompact ? 20 : 16;
-  for (let z = -160; z <= 160; z += farZStep) {
-    const zJitter = z + (rng() - 0.5) * 9;
-    const xJitter = -175.0 - rng() * 14;
-    pushValidMound(
-      xJitter,
-      zJitter,
-      19.0 + rng() * 7.5,
-      8.8 + rng() * 4.8,
-      21.0 + rng() * 7.5,
-      (rng() - 0.5) * 0.9,
-      farGreens,
-      1.0,
-    );
-  }
-
-  // North & South outer Twin Peaks skyline mounds set cleanly back behind the N/S cut berms (|z| >= 171)
-  for (const zSign of [-1, 1] as const) {
-    const cornerXs = [-164, -144, -124, -104, -84, -64, -44, -22, 0, 22, 44];
-    for (let i = 0; i < cornerXs.length; i++) {
-      const cx = cornerXs[i] + (rng() - 0.5) * 6;
-      const cz = zSign * (171.5 + (i < 3 ? 4 : 0) + rng() * 9);
-      pushValidMound(
-        cx,
-        cz,
-        16.5 + rng() * 6.0,
-        2.8 + rng() * 2.0,
-        15.0 + rng() * 5.0,
-        (rng() - 0.5) * 0.7,
-        i < 3 ? farGreens : midGreens,
-        0.8,
-      );
-    }
-  }
-
-  // Build Mound InstancedMesh
-  const hillMatrices: THREE.Matrix4[] = [];
-  const hillColors: THREE.Color[] = [];
+  // Single continuous sculpted terrain ridge mesh (1 draw call, zero poly domes)
   const dummy = new THREE.Object3D();
-  for (let i = 0; i < mounds.length; i++) {
-    const m = mounds[i];
-    dummy.position.set(m.x, m.baseY, m.z);
-    dummy.rotation.set(0, m.yaw, 0);
-    dummy.scale.set(m.rx, m.ry, m.rz);
-    dummy.updateMatrix();
-    hillMatrices.push(dummy.matrix.clone());
-    hillColors.push(new THREE.Color(m.colorHex));
-  }
-
-  const hillMoundsMesh = new THREE.InstancedMesh(
-    hillGeo,
-    hillMat,
-    Math.max(1, hillMatrices.length),
-  );
+  const hillMoundsMesh = new THREE.InstancedMesh(hillGeo, hillMat, 1);
   hillMoundsMesh.name = 'HorizonWestHillMoundsInstanced';
-  hillMoundsMesh.count = hillMatrices.length;
+  hillMoundsMesh.count = 1;
   hillMoundsMesh.castShadow = false;
   hillMoundsMesh.receiveShadow = false;
-  for (let i = 0; i < hillMatrices.length; i++) {
-    hillMoundsMesh.setMatrixAt(i, hillMatrices[i]);
-    hillMoundsMesh.setColorAt(i, hillColors[i]);
-  }
+  dummy.position.set(0, 0, 0);
+  dummy.rotation.set(0, 0, 0);
+  dummy.scale.set(1, 1, 1);
+  dummy.updateMatrix();
+  hillMoundsMesh.setMatrixAt(0, dummy.matrix);
   hillMoundsMesh.instanceMatrix.needsUpdate = true;
-  if (hillMoundsMesh.instanceColor) hillMoundsMesh.instanceColor.needsUpdate = true;
-  computeInstancedBoundingVolumes(hillMoundsMesh, { padding: 1.5, frustumCulled: true });
+  hillMoundsMesh.boundingBox = hillGeo.boundingBox
+    ? hillGeo.boundingBox.clone()
+    : new THREE.Box3(new THREE.Vector3(-226, 0, -222), new THREE.Vector3(90, 42, 222));
+  hillMoundsMesh.boundingSphere = hillGeo.boundingSphere
+    ? hillGeo.boundingSphere.clone()
+    : new THREE.Sphere(new THREE.Vector3(-70, 16, 0), 260);
+  hillMoundsMesh.frustumCulled = true;
   hillMoundsMesh.updateMatrix();
   hillMoundsMesh.matrixAutoUpdate = false;
   group.add(hillMoundsMesh);
@@ -1423,6 +1542,18 @@ export function buildHorizonCliffBackdrop3D(
     '#c86492',
     '#d4729e',
     '#9658c2',
+  ];
+  // Low-lying hillside shrub/fern/wildflower bush palette (reuses treeCanopiesMesh = 0 extra draw calls!)
+  const shrubPalette = [
+    '#276b2c',
+    '#317c32',
+    '#3b8a36',
+    '#48983b',
+    '#225c26',
+    '#529c3f',
+    '#3d7f38',
+    '#7c5ea6',
+    '#b8648e',
   ];
 
   const canopyMatrices: THREE.Matrix4[] = [];
@@ -1460,13 +1591,17 @@ export function buildHorizonCliffBackdrop3D(
     if (tiers.t2 < 0.35) return;
     // Keep strictly behind Tennis/Plaza/Casino edge
     if (Math.abs(z) < 92 && x > -112.5) return;
-    // Never place backdrop trees onto coastal roads, switchback cuts, or overhanging road curbs
+    // Never place backdrop trees onto coastal roads, switchback cuts, dirt footpaths, or overhanging road curbs
     if (evaluateHillVillaPlateauSdf(x, z) < Math.max(2.6, scaleXZ * 1.15)) return;
     if (evaluateCoastalHillRoadSample(x, z).distToCenterM < Math.max(6.85, 4.15 + scaleXZ * 1.35)) {
       return;
     }
+    if (evaluateSwHillDirtTrailSample(x, z).distToCenterM < Math.max(4.4, 2.5 + scaleXZ * 1.15)) {
+      return;
+    }
+    if (evaluateHorizonRidgeSlopeSteep(x, z) > 0.36) return;
 
-    const surfY = evaluateMaxHillSurfaceY(x, z, mounds);
+    const surfY = evaluateHorizonRidgeSurfaceY(x, z);
     const yaw = rng() * Math.PI * 2;
     const slot = backdropTreeIdx % 7;
     const cycleGroup = Math.floor(backdropTreeIdx / 7);
@@ -1521,6 +1656,33 @@ export function buildHorizonCliffBackdrop3D(
     canopyColors.push(new THREE.Color(col));
   };
 
+  /**
+   * Adds ground-hugging hillside shrubs, ferns, and wildflower bushes directly into the
+   * shared `treeCanopiesMesh` batch (ZERO extra draw calls!) along the outer upper ring road
+   * shoulders and sculpted foothills.
+   */
+  const addHillsideShrub = (x: number, z: number, scaleXZ: number, scaleY: number) => {
+    const tiers = evaluateEmbankmentTierOffsets(x, z);
+    if (tiers.t2 < 0.35) return;
+    if (Math.abs(z) < 92 && x > -112.5) return;
+    if (x > 76.0) return;
+    if (evaluateHillVillaPlateauSdf(x, z) < 2.2) return;
+    if (evaluateCoastalHillRoadSample(x, z).distToCenterM < 5.65) return;
+    if (evaluateSwHillDirtTrailSample(x, z).distToCenterM < 4.2) return;
+    if (evaluateHorizonRidgeSlopeSteep(x, z) > 0.38) return;
+
+    const surfY = evaluateHorizonRidgeSurfaceY(x, z);
+    const yaw = rng() * Math.PI * 2;
+    dummy.position.set(x, surfY - 0.18, z);
+    dummy.rotation.set((rng() - 0.5) * 0.10, yaw, (rng() - 0.5) * 0.10);
+    dummy.scale.set(scaleXZ, scaleY, scaleXZ * (0.85 + rng() * 0.30));
+    dummy.updateMatrix();
+    canopyMatrices.push(dummy.matrix.clone());
+
+    const col = shrubPalette[Math.floor(rng() * shrubPalette.length)];
+    canopyColors.push(new THREE.Color(col));
+  };
+
   // Front bluff treeline nestled between Casino/Plaza/Tennis and West Ridge Highway inner cut
   const treeStepFront = isCompact ? 5.6 : 4.2;
   for (let z = -126; z <= 126; z += treeStepFront) {
@@ -1534,7 +1696,7 @@ export function buildHorizonCliffBackdrop3D(
 
   // Second elevated treeline west of West Ridge Highway & West Villa Plateau (Fishing Club Lodge hillside)
   const treeStepBack = isCompact ? 6.0 : 4.5;
-  for (let z = -138; z <= 138; z += treeStepBack) {
+  for (let z = -142; z <= 142; z += treeStepBack) {
     const tz = z + (rng() - 0.5) * 3.6;
     const behindVilla = Math.abs(tz) < 58;
     const tx = (behindVilla ? -153.5 : -136.0) - rng() * 22.0;
@@ -1544,14 +1706,14 @@ export function buildHorizonCliffBackdrop3D(
     addBackdropTree(tx, tz, sXZ, sY, trunkH);
   }
 
-  // Upper western slope woodland layer mixing deep pines, spruces, oaks & birches across the ridge
-  const treeStepUpperSlope = isCompact ? 8.2 : 6.0;
-  for (let z = -134; z <= 134; z += treeStepUpperSlope) {
-    const tz = z + (rng() - 0.5) * 4.0;
+  // Upper western sculpted ridge woodland layer mixing deep pines, spruces, oaks & birches across the slopes
+  const treeStepUpperSlope = isCompact ? 8.2 : 5.8;
+  for (let z = -152; z <= 152; z += treeStepUpperSlope) {
+    const tz = z + (rng() - 0.5) * 4.2;
     const behindVilla = Math.abs(tz) < 58;
-    const tx = (behindVilla ? -161.0 : -148.0) - rng() * 18.0;
-    const sXZ = 2.7 + rng() * 1.5;
-    const sY = 2.9 + rng() * 1.7;
+    const tx = (behindVilla ? -162.0 : -148.0) - rng() * 28.0;
+    const sXZ = 2.7 + rng() * 1.6;
+    const sY = 2.9 + rng() * 1.8;
     const trunkH = 2.4 + rng() * 1.6;
     addBackdropTree(tx, tz, sXZ, sY, trunkH);
   }
@@ -1569,7 +1731,7 @@ export function buildHorizonCliffBackdrop3D(
       const behindVilla = Math.abs(tz) < 58;
       const tx = isInner
         ? -112.5 - rng() * 3.8
-        : (behindVilla ? -153.5 : -136.5) - rng() * 18.0;
+        : (behindVilla ? -153.5 : -136.5) - rng() * 20.0;
       const sXZ = isInner ? 1.65 + rng() * 0.7 : 2.6 + rng() * 1.6;
       const sY = isInner ? 2.1 + rng() * 1.1 : 2.8 + rng() * 1.8;
       const trunkH = 2.1 + rng() * 1.5;
@@ -1577,16 +1739,35 @@ export function buildHorizonCliffBackdrop3D(
     }
   }
 
-  // North & South outer ridge trees behind North/South Ridge Highways (|z| >= 151.5)
+  // North & South outer sculpted ridge woodland groves behind North/South Ridge Highways & NW/SW curves
   for (const zSign of [-1, 1] as const) {
-    const cornerTreeCount = isCompact ? 12 : 18;
-    for (let k = 0; k < cornerTreeCount; k++) {
-      const tx = -142 + (k / cornerTreeCount) * 188 + (rng() - 0.5) * 6;
-      const tz = zSign * (152.0 + rng() * 16);
-      const sXZ = 2.5 + rng() * 1.6;
-      const sY = 2.7 + rng() * 1.8;
-      addBackdropTree(tx, tz, sXZ, sY, 2.2 + rng() * 1.5);
+    const ridgeTreeCount = isCompact ? 26 : 44;
+    for (let k = 0; k < ridgeTreeCount; k++) {
+      const tx = -158 + (k / ridgeTreeCount) * 224 + (rng() - 0.5) * 7.5;
+      const depthBand = k % 3;
+      const tzBase = depthBand === 0 ? 154.5 : depthBand === 1 ? 163.5 : 174.0;
+      const tz = zSign * (tzBase + rng() * 9.5);
+      const sXZ = 2.3 + rng() * 1.6;
+      const sY = 2.5 + rng() * 1.8;
+      addBackdropTree(tx, tz, sXZ, sY, 2.1 + rng() * 1.5);
     }
+
+    // Lush ground-level hillside shrubs & undergrowth tucked along outer North/South ridge shoulders & foothills
+    const nsShrubCount = isCompact ? 24 : 42;
+    for (let k = 0; k < nsShrubCount; k++) {
+      const sx = -152 + (k / nsShrubCount) * 218 + (rng() - 0.5) * 6.0;
+      const sz = zSign * (152.5 + rng() * 24.0);
+      addHillsideShrub(sx, sz, 1.15 + rng() * 0.85, 0.62 + rng() * 0.42);
+    }
+  }
+
+  // Lush hillside shrubs & flowering bushes along the West outer ridge foothills & NW/SW curved highway shoulders
+  const westShrubCount = isCompact ? 34 : 58;
+  for (let k = 0; k < westShrubCount; k++) {
+    const sz = -148 + (k / westShrubCount) * 296 + (rng() - 0.5) * 6.5;
+    const behindVilla = Math.abs(sz) < 58;
+    const sx = (behindVilla ? -153.0 : -134.5) - rng() * 34.0;
+    addHillsideShrub(sx, sz, 1.1 + rng() * 0.9, 0.58 + rng() * 0.45);
   }
 
   const treeCanopiesMesh = new THREE.InstancedMesh(

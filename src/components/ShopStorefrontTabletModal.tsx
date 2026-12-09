@@ -2621,7 +2621,7 @@ export const ShopStorefrontTabletModal: React.FC<ShopStorefrontTabletModalProps>
     const unitPrice = storeItemUnitPrice(item, tier);
     if (isStoreItemOwned(item) && unitPrice === 0) {
       soundEngine.playUiClick();
-      return { ok: true, message: `${item.title} is already in your Wardrobe & My Things.` };
+      return { ok: true, message: `${item.title} is already in your Wardrobe & Backpack.` };
     }
     if (currency === 'CERCOIN') {
       if (!onCercoinPurchase) {
@@ -2648,7 +2648,7 @@ export const ShopStorefrontTabletModal: React.FC<ShopStorefrontTabletModalProps>
       });
       return {
         ok: true,
-        message: `${item.title} is now in your Wardrobe & My Things.`,
+        message: `${item.title} is now in your Wardrobe & Backpack.`,
       };
     }
     const settlement = computeAtomicSaleSettlement(unitPrice);
@@ -2685,7 +2685,7 @@ export const ShopStorefrontTabletModal: React.FC<ShopStorefrontTabletModalProps>
       recordAtelierDropMint(item.id);
       return {
         ok: true,
-        message: `${item.title} is now in your Wardrobe & My Things.`,
+        message: `${item.title} is now in your Wardrobe & Backpack.`,
         txHash: parsed.txHash,
         explorerUrl: parsed.explorerUrl,
       };
@@ -2708,7 +2708,7 @@ export const ShopStorefrontTabletModal: React.FC<ShopStorefrontTabletModalProps>
     if (!activeItem) return { ok: false, message: 'No item selected.' };
     if (isStoreItemOwned(activeItem) && unitPriceRespite === 0) {
       soundEngine.playUiClick();
-      return { ok: true, message: `${activeItem.title} is already in your Wardrobe & My Things.` };
+      return { ok: true, message: `${activeItem.title} is already in your Wardrobe & Backpack.` };
     }
     if (activeItem.escrowStockCount < quantity) {
       return {
@@ -2744,7 +2744,7 @@ export const ShopStorefrontTabletModal: React.FC<ShopStorefrontTabletModalProps>
       );
       return {
         ok: true,
-        message: `${activeItem.title} is now in your Wardrobe & My Things.`,
+        message: `${activeItem.title} is now in your Wardrobe & Backpack.`,
       };
     }
     const settlement = computeAtomicSaleSettlement(totalLinePriceRespite);
@@ -2783,7 +2783,7 @@ export const ShopStorefrontTabletModal: React.FC<ShopStorefrontTabletModalProps>
       );
       return {
         ok: true,
-        message: `${activeItem.title} is now in your Wardrobe & My Things.`,
+        message: `${activeItem.title} is now in your Wardrobe & Backpack.`,
         txHash: parsed.txHash,
         explorerUrl: parsed.explorerUrl,
       };
@@ -2880,7 +2880,7 @@ export const ShopStorefrontTabletModal: React.FC<ShopStorefrontTabletModalProps>
     setBagItems([]);
     return {
       ok: true,
-      message: `${purchasedQty} item${purchasedQty > 1 ? 's' : ''} added to your Wardrobe & My Things.`,
+      message: `${purchasedQty} item${purchasedQty > 1 ? 's' : ''} added to your Wardrobe & Backpack.`,
       txHash,
       explorerUrl,
     };
@@ -3473,7 +3473,7 @@ export const ShopStorefrontTabletModal: React.FC<ShopStorefrontTabletModalProps>
                   status: 'success',
                   message:
                     outcome?.message ||
-                    `${pendingConfirmPurchase.title} is now in your Wardrobe & My Things.`,
+                    `${pendingConfirmPurchase.title} is now in your Wardrobe & Backpack.`,
                   txHash: outcome?.txHash,
                   explorerUrl: outcome?.explorerUrl,
                   remainingRespite,

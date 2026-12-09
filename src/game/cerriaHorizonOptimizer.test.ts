@@ -8,11 +8,16 @@ import {
   enableSceneLinearFog,
   evaluateHorizonFogAndFarClip,
   evaluateHorizonLinearFogFactor,
+  evaluateHorizonRidgeSample,
   HORIZON_BACKDROP_DRAW_CALL_LIMIT,
   HORIZON_CLEAR_FOG_COLOR_HEX,
   isPortraitLikeHorizonMode,
   syncSceneHorizonFogAndFarClip,
 } from './cerriaHorizonOptimizer';
+import {
+  evaluateCoastalHillRoadSample,
+  evaluateHillVillaPlateauSdf,
+} from './cerriaCoastalHillsRules';
 import { getBaseProceduralGroundElevation } from './cerriaPlanetCurvature';
 
 test('Linear THREE.Fog calibration keeps City landmarks crisp while dissolving West cliff cutoff', () => {
@@ -198,22 +203,52 @@ test('buildHorizonCliffBackdrop3D uses smooth high-segment bell hills, sakura bi
     assert.ok(mesh.count > 10, `Expected >10 instances in ${mesh.name}, got ${mesh.count}`);
   }
 
-  // 1. Verify smooth high-segment rolling bell-dome hills (zero low-poly / MeshToonMaterial)
-  const hillGeo = handle.hillMoundsMesh.geometry as THREE.SphereGeometry;
-  assert.ok(hillGeo instanceof THREE.SphereGeometry, 'Hill geometry must be a SphereGeometry');
-  assert.ok(
-    hillGeo.parameters.widthSegments >= 32,
-    `Hill radial segments (${hillGeo.parameters.widthSegments}) must be >= 32 for smooth silhouettes`,
-  );
-  assert.ok(
-    hillGeo.parameters.heightSegments >= 16,
-    `Hill height segments (${hillGeo.parameters.heightSegments}) must be >= 16`,
-  );
+  // 1. Verify continuous sculpted ridge terrain mesh (zero low-poly / SphereGeometry dome blobs / MeshToonMaterial)
+  const hillGeo = handle.hillMoundsMesh.geometry;
+  assert.ok(hillGeo instanceof THREE.BufferGeometry, 'Ridge geometry must be a BufferGeometry');
+  assert.ok(!(hillGeo instanceof THREE.SphereGeometry), 'Ridge geometry must not use SphereGeometry dome blobs');
+  assert.ok(!(hillGeo instanceof THREE.IcosahedronGeometry), 'Ridge geometry must not use IcosahedronGeometry');
+  assert.equal(handle.hillMoundsMesh.count, 1, 'Sculpted outer ridge terrain must render in a single instanced draw call');
+
+  const hillPos = hillGeo.getAttribute('position');
   const hillNormals = hillGeo.getAttribute('normal');
+  const hillRidgeMeta = hillGeo.getAttribute('aRidgeMeta');
+  assert.ok(hillPos && hillPos.count >= 1500, `Sculpted ridge mesh must have high terrain density (>= 1500 verts, got ${hillPos?.count ?? 0})`);
+  assert.ok(hillRidgeMeta && hillRidgeMeta.count === hillPos.count, 'Sculpted ridge geometry must define aRidgeMeta per vertex');
   for (let i = 0; i < hillNormals.count; i++) {
     const len = Math.hypot(hillNormals.getX(i), hillNormals.getY(i), hillNormals.getZ(i));
-    assert.ok(Math.abs(len - 1.0) < 1e-3, `Hill normal #${i} must be unit-length (got ${len})`);
+    assert.ok(Math.abs(len - 1.0) < 1e-3, `Ridge normal #${i} must be unit-length (got ${len})`);
   }
+
+  // Verify sculpted ridge vertices stay strictly outside upper ring road, Villa Plateaus, and inner city
+  let maxRidgeElevM = 0;
+  for (let i = 0; i < hillPos.count; i++) {
+    const vx = hillPos.getX(i);
+    const vy = hillPos.getY(i);
+    const vz = hillPos.getZ(i);
+    const baseY = getBaseProceduralGroundElevation(vx, vz);
+    const lift = vy - baseY;
+    if (lift > maxRidgeElevM) maxRidgeElevM = lift;
+    if (lift > 0.05) {
+      if (Math.abs(vz) < 92) {
+        assert.ok(vx <= -110, `Elevated ridge vertex at (${vx}, ${vz}) intrudes east of West cliff`);
+      }
+      const roadDist = evaluateCoastalHillRoadSample(vx, vz).distToCenterM;
+      assert.ok(roadDist >= 11.0, `Elevated ridge vertex at (${vx}, ${vz}) intrudes on upper ring road cut-bank (dist=${roadDist.toFixed(2)})`);
+      const plateauSdf = evaluateHillVillaPlateauSdf(vx, vz);
+      assert.ok(plateauSdf >= 3.5, `Elevated ridge vertex at (${vx}, ${vz}) intrudes on Villa Plateau (sdf=${plateauSdf.toFixed(2)})`);
+    }
+  }
+  assert.ok(maxRidgeElevM >= 8.0, `Expected sculpted outer mountain ridge elevation >= 8m above base ground, got ${maxRidgeElevM.toFixed(2)}`);
+
+  // Verify continuous ridge evaluator stays zero on city / upper asphalt road and rises organically outside the loop
+  assert.equal(evaluateHorizonRidgeSample(0, 0).envelope, 0);
+  assert.equal(evaluateHorizonRidgeSample(-126.5, 0).envelope, 0);
+  assert.equal(evaluateHorizonRidgeSample(-15, -144.5).envelope, 0);
+  assert.equal(evaluateHorizonRidgeSample(-15, 144.5).envelope, 0);
+  assert.ok(evaluateHorizonRidgeSample(-172, -10).ridgeOffsetY > 4.0, 'West outer ridge should rise behind West ring road');
+  assert.ok(evaluateHorizonRidgeSample(-25, -180).ridgeOffsetY > 3.0, 'North outer ridge should rise behind North ring road');
+  assert.ok(evaluateHorizonRidgeSample(-25, 180).ridgeOffsetY > 3.0, 'South outer ridge should rise behind South ring road');
 
   // 2. Verify sakura-style camera-facing billboard leaf cluster canopy (non-icosahedron, uLeafTex + setLeafMaskTexture)
   const canopyGeo = handle.treeCanopiesMesh.geometry;
@@ -275,6 +310,14 @@ test('buildHorizonCliffBackdrop3D uses smooth high-segment bell hills, sakura bi
   let coversTennisZ = false;
   let coversPlazaZ = false;
   let coversCasinoZ = false;
+  let coversNorthOuterZ = false;
+  let coversSouthOuterZ = false;
+
+  // Ground-level hillside shrubs reuse treeCanopiesMesh (0 extra draw calls) so canopy count > trunk count
+  assert.ok(
+    handle.treeCanopiesMesh.count > handle.treeTrunksMesh.count + 40,
+    `Expected hillside shrubs in shared treeCanopiesMesh (${handle.treeCanopiesMesh.count}) > treeTrunksMesh (${handle.treeTrunksMesh.count}) + 40`,
+  );
 
   for (const mesh of handle.instancedMeshes) {
     assert.ok(mesh instanceof THREE.InstancedMesh);
@@ -284,7 +327,13 @@ test('buildHorizonCliffBackdrop3D uses smooth high-segment bell hills, sakura bi
     assert.equal(mesh.frustumCulled, true);
     assert.ok(mesh.boundingSphere !== null && mesh.boundingSphere.radius > 10);
     assert.ok(mesh.boundingBox !== null && !mesh.boundingBox.isEmpty());
-    assert.ok(mesh.count > 10);
+
+    const isUnifiedRidgeMesh = mesh === handle.hillMoundsMesh;
+    if (isUnifiedRidgeMesh) {
+      assert.equal(mesh.count, 1);
+    } else {
+      assert.ok(mesh.count > 10, `Expected >10 instances in ${mesh.name}, got ${mesh.count}`);
+    }
 
     const mat = mesh.material as THREE.ShaderMaterial;
     assert.ok(
@@ -298,6 +347,8 @@ test('buildHorizonCliffBackdrop3D uses smooth high-segment bell hills, sakura bi
     assert.ok(mat.vertexShader.includes('#include <fog_vertex>'));
     assert.ok(mat.fragmentShader.includes('#include <fog_pars_fragment>'));
     assert.ok(mat.fragmentShader.includes('#include <fog_fragment>'));
+
+    if (isUnifiedRidgeMesh) continue;
 
     for (let i = 0; i < mesh.count; i++) {
       mesh.getMatrixAt(i, tmpMat);
@@ -314,18 +365,23 @@ test('buildHorizonCliffBackdrop3D uses smooth high-segment bell hills, sakura bi
       if (tmpPos.z >= 38 && tmpPos.z <= 95 && tmpPos.x <= -112) coversTennisZ = true;
       if (tmpPos.z >= -30 && tmpPos.z <= 30 && tmpPos.x <= -112) coversPlazaZ = true;
       if (tmpPos.z >= -112 && tmpPos.z <= -45 && tmpPos.x <= -112) coversCasinoZ = true;
+      if (tmpPos.z <= -150) coversNorthOuterZ = true;
+      if (tmpPos.z >= 150) coversSouthOuterZ = true;
     }
   }
 
   assert.equal(coversTennisZ, true, 'West backdrop must cover ridge behind Tennis');
   assert.equal(coversPlazaZ, true, 'West backdrop must cover ridge behind Central Plaza');
   assert.equal(coversCasinoZ, true, 'West backdrop must cover ridge behind Grand Casino');
+  assert.equal(coversNorthOuterZ, true, 'North outer sculpted ridge must have woodland vegetation');
+  assert.equal(coversSouthOuterZ, true, 'South outer sculpted ridge must have woodland vegetation');
 
-  // Verify compact SoftwareGL mode also preserves smooth resolution & <= 3 draw calls
+  // Verify compact SoftwareGL mode also preserves continuous sculpted ridge & <= HORIZON_BACKDROP_DRAW_CALL_LIMIT draw calls
   const softScene = new THREE.Scene();
   const softHandle = buildHorizonCliffBackdrop3D(softScene, { isSoftwareGl: true });
   assert.ok(softHandle.getDrawCallCount() <= HORIZON_BACKDROP_DRAW_CALL_LIMIT);
-  assert.ok((softHandle.hillMoundsMesh.geometry as THREE.SphereGeometry).parameters.widthSegments >= 32);
+  assert.ok(!(softHandle.hillMoundsMesh.geometry instanceof THREE.SphereGeometry));
+  assert.ok(softHandle.hillMoundsMesh.geometry.getAttribute('position').count >= 800);
   softHandle.dispose();
 
   const horizonSrc = fs.readFileSync(

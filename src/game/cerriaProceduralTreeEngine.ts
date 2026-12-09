@@ -144,12 +144,12 @@ const SPECIES_PRESETS: Record<ProceduralTreeSpecies, BranchPreset> = {
     clusterYFlatten: 0.48,
     clusterPlanes: 3,
     leafDensity: 2,
-    // Deep Alpine Evergreen Pine
-    leafShadeColor: 0x1d5731,
-    leafSunColor: 0x3d8242,
-    leafShadowTint: [0.54, 0.64, 0.56],
-    leafNightShadeColor: 0x123824,
-    leafNightGlowColor: 0x265c3b,
+    // Sunlit Alpine Evergreen Pine harmonized with Cerria's vibrant city tree canopies (#2e7c32 -> #6ca038)
+    leafShadeColor: 0x2c7834,
+    leafSunColor: 0x62a43c,
+    leafShadowTint: [0.58, 0.66, 0.56],
+    leafNightShadeColor: 0x16422a,
+    leafNightGlowColor: 0x2d6b44,
     barkBaseColor: 0xb88d68,
     barkHighlightColor: 0xd9b38d,
   },
@@ -223,12 +223,12 @@ const SPECIES_PRESETS: Record<ProceduralTreeSpecies, BranchPreset> = {
     clusterYFlatten: 0.90,
     clusterPlanes: 3,
     leafDensity: 2,
-    // Rich Classic Broadleaf Woodland Oak Green
-    leafShadeColor: 0x2b6826,
-    leafSunColor: 0x5c9636,
-    leafShadowTint: [0.55, 0.63, 0.48],
-    leafNightShadeColor: 0x183f1f,
-    leafNightGlowColor: 0x356933,
+    // Vibrant Sunlit Woodland Oak harmonized with Cerria's city broadleaf canopies
+    leafShadeColor: 0x328234,
+    leafSunColor: 0x72ad3e,
+    leafShadowTint: [0.58, 0.66, 0.54],
+    leafNightShadeColor: 0x1c4824,
+    leafNightGlowColor: 0x3b7438,
     barkBaseColor: 0xb28f70,
     barkHighlightColor: 0xd4b292,
   },
@@ -590,6 +590,10 @@ function createPainterlyTreeFoliageMaterials(
   leafMaskTex: THREE.CanvasTexture | null,
   windUniform: { value: number },
   nightLiftUniform: { value: number },
+  lighting?: {
+    lightDirection?: { value: THREE.Vector3 };
+    lightColor?: { value: THREE.Color };
+  },
 ): {
   leafMaterial: THREE.ShaderMaterial;
   leafDepthMaterial: THREE.ShaderMaterial;
@@ -603,8 +607,11 @@ function createPainterlyTreeFoliageMaterials(
     preset.leafShadowTint[1],
     preset.leafShadowTint[2],
   );
-  // Warm angled woodland sunlight (not straight overhead) so crowns show rich shaded depth
-  const lightDir = new THREE.Vector3(0.64, 0.62, 0.45).normalize();
+  // Match live Cerria sun direction & light color when provided (fallback matches daytime world sun)
+  const lightDirUniform = lighting?.lightDirection ?? {
+    value: new THREE.Vector3(0.55, 0.72, 0.42).normalize(),
+  };
+  const lightColUniform = lighting?.lightColor ?? { value: new THREE.Color('#ffffff') };
   const alphaThreshold = preset.leafMaskStyle === 'birch_leaves' ? 0.38 : 0.36;
   const windAmp = preset.whorledConifer ? 0.72 : 0.92;
 
@@ -618,7 +625,8 @@ function createPainterlyTreeFoliageMaterials(
       uNightColorB: { value: nightB },
       uShadowTint: { value: shadowTint },
       uAlphaThreshold: { value: alphaThreshold },
-      uLightDirection: { value: lightDir },
+      uLightDirection: lightDirUniform,
+      uLightColor: lightColUniform,
       uWindTime: windUniform,
       uNightFactor: nightLiftUniform,
       uWindAmp: { value: windAmp },
@@ -726,6 +734,7 @@ function createPainterlyTreeFoliageMaterials(
       uniform vec3 uShadowTint;
       uniform float uAlphaThreshold;
       uniform vec3 uLightDirection;
+      uniform vec3 uLightColor;
       uniform float uNightFactor;
 
       varying vec2 vUv;
@@ -739,20 +748,23 @@ function createPainterlyTreeFoliageMaterials(
         if (mask < uAlphaThreshold) discard;
 
         float night = clamp(uNightFactor, 0.0, 1.0);
-        vec3 N = normalize(vSphereNormal);
+        // Gentle upward dome normal bias matching RealGlbTreeLeaves so sunlit sides match city trees
+        vec3 N = normalize(normalize(vSphereNormal) + vec3(0.0, 0.22, 0.0));
         vec3 L = normalize(uLightDirection);
         float rawDot = dot(N, L);
 
-        // Rich shaded foliage base dominates the canopy; sunlight is a gentle restrained kiss on upper sun-facing rims
-        float shadowMask = smoothstep(-0.56, 0.30, rawDot);
-        float sunKiss = smoothstep(0.36, 0.98, rawDot) * mix(0.36, 0.28, night);
+        // Matched to Cerria's RealGlbTreeLeaves two-tone canopy shading ramp + live world light tint
+        float shadowMask = smoothstep(-0.54, 0.28, rawDot);
+        float sunKiss = smoothstep(0.32, 0.96, rawDot) * mix(0.34, 0.26, night);
 
         vec3 curA = mix(uColorA, uNightColorA, night);
         vec3 curB = mix(uColorB, uNightColorB, night);
 
-        vec3 shadowCol = curA * mix(uShadowTint, vec3(0.58, 0.68, 0.72), night);
+        vec3 shadowCol = curA * mix(uShadowTint, vec3(0.60, 0.70, 0.74), night);
         vec3 midCol = mix(shadowCol, curA, shadowMask);
-        vec3 finalCol = mix(midCol, curB, sunKiss) * vInstTint * vPetalTint;
+        vec3 baseCol = mix(midCol, curB, sunKiss);
+        vec3 dayLightMod = mix(vec3(0.94), uLightColor, 0.16);
+        vec3 finalCol = baseCol * vInstTint * vPetalTint * mix(dayLightMod, vec3(1.0), night);
 
         gl_FragColor = vec4(finalCol, 1.0);
         #include <tonemapping_fragment>
@@ -1158,7 +1170,10 @@ export function injectBotanicalLeafShader(
 
         vec3 leafCol = mix(deepEmerald, baseAlbedo, 0.38 + 0.62 * tipSun);
         leafCol = mix(leafCol, sunlitLime, (tipSun * 0.52 + marginCup * 0.18) * dayWarmth);
-        diffuseColor.rgb = mix(leafCol, midribLime, veinMix);
+        vec3 veinedLeafCol = mix(leafCol, midribLime, veinMix);
+        float isCattailSpike = step(baseAlbedo.g * 1.08, baseAlbedo.r);
+        vec3 spikeCol = mix(baseAlbedo * 0.74, baseAlbedo * 1.18, tipSun);
+        diffuseColor.rgb = mix(veinedLeafCol, spikeCol, isCattailSpike);
       }`,
     );
   };
@@ -1613,6 +1628,10 @@ function buildTreeGeometries(
 export function createProceduralTreePrototype(
   species: ProceduralTreeSpecies,
   seed = 1337,
+  lighting?: {
+    lightDirection?: { value: THREE.Vector3 };
+    lightColor?: { value: THREE.Color };
+  },
 ): ProceduralTreePrototype {
   const preset = SPECIES_PRESETS[species];
   const { barkGeometry, leafGeometry, barkTriangles, leafCards, leafTriangles, maxHeight } =
@@ -1640,6 +1659,7 @@ export function createProceduralTreePrototype(
     leafMaskTex,
     windUniform,
     nightLiftUniform,
+    lighting,
   );
 
   return {
@@ -1915,6 +1935,32 @@ export function createShorelineReedClumpPrototype(seed = 55193): BotanicalUnderg
         rows: 5,
       },
     );
+  }
+
+  // 3 tall cattail stalks + velvety brown cattail flower spikes matching Central Park pond reeds
+  const stalkColor = new THREE.Color('#588c42');
+  const spikeColor = new THREE.Color('#6d4329');
+  for (let s = 0; s < 3; s++) {
+    const ang = (s / 3) * Math.PI * 2 + 0.5;
+    const h = 0.86 + s * 0.14;
+    const ox = Math.cos(ang) * 0.055;
+    const oz = Math.sin(ang) * 0.055;
+    const leanX = Math.cos(ang) * 0.07;
+    const leanZ = Math.sin(ang) * 0.07;
+    const stalkCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(ox, 0.0, oz),
+      new THREE.Vector3(ox + leanX * 0.45, h * 0.5, oz + leanZ * 0.45),
+      new THREE.Vector3(ox + leanX, h, oz + leanZ),
+    ]);
+    appendTaperedStemTube(leafBuf, stalkCurve, 0.016, 0.011, 0.85, stalkColor, 6, 6);
+
+    const spikeBottomY = h - 0.24;
+    const spikeTopY = h - 0.05;
+    const spikeBotPos = stalkCurve.getPointAt(spikeBottomY / h);
+    const spikeMidPos = stalkCurve.getPointAt(((spikeBottomY + spikeTopY) * 0.5) / h);
+    const spikeTopPos = stalkCurve.getPointAt(spikeTopY / h);
+    const spikeCurve = new THREE.CatmullRomCurve3([spikeBotPos, spikeMidPos, spikeTopPos]);
+    appendTaperedStemTube(leafBuf, spikeCurve, 0.032, 0.030, 0.92, spikeColor, 5, 7);
   }
 
   const leafGeometry = new THREE.BufferGeometry();

@@ -356,7 +356,28 @@ export function evaluateGrandCasinoSidewalkElevation(px: number, pz: number): nu
     }
   }
 
-  // 2. Continuous Grand Casino Pedestrian Sidewalk & North Garden (yTop = +0.09m)
+  // 2. Continuous Grand Casino Pedestrian Sidewalk & North Garden (yTop = +0.09m),
+  //    plus the 4 Red-Carpeted Granite Grand Lobby Entrance Steps (x in [-78.42 .. -76.20], yTop = +0.24m .. +0.693m)
+  if (px >= -78.42 && px <= -76.20) {
+    const dz = Math.abs(pz - cz);
+    const stairProgress = Math.max(0, Math.min(1, (-76.28 - px) / 1.68));
+    const maxHalfZAtX = 2.55 - stairProgress * 0.45;
+    if (dz <= maxHalfZAtX) {
+      const carpetExtra = dz <= 1.55 ? 0.033 : 0.0;
+      const t0 = smoothstep(-76.20, -76.30, px);
+      const t1 = smoothstep(-76.66, -76.76, px);
+      const t2 = smoothstep(-77.12, -77.22, px);
+      const t3 = smoothstep(-77.58, -77.68, px);
+      return (
+        0.09 +
+        t0 * (0.15 + carpetExtra) +
+        t1 * 0.14 +
+        t2 * 0.14 +
+        t3 * 0.14
+      );
+    }
+  }
+
   if (pointInCasinoSidewalkPolygon(px, pz)) {
     return 0.09;
   }
@@ -412,19 +433,20 @@ export function isInsideNorthGrandCasinoFootprint(x: number, z: number): boolean
 
 /**
  * Emits accurate 3D OBB colliders for the Grand Casino main building, projecting foyer,
- * Porte-Cochere outer column pedestals, luggage carts, vintage benches, and street lamps,
- * while leaving the 5.40m x 5.45m Porte-Cochere Valet Drop-Off lane 100% open!
+ * Porte-Cochere outer column pedestals, flanking entrance topiary urns, luggage carts,
+ * vintage benches, and street lamps, while leaving the 5.40m x 5.45m Porte-Cochere Valet Drop-Off lane 100% open!
  */
 export function getGrandCasinoObstacles(): StaticWorldStructureObb[] {
   const mb = GRAND_CASINO_MASTERPLAN.mainBuilding;
   const pc = GRAND_CASINO_MASTERPLAN.porteCochere;
+  const cz = GRAND_CASINO_MASTERPLAN.centerZ;
 
   const obstacles: StaticWorldStructureObb[] = [
     // 1. Main Beaux-Arts Building Body (x in [-97.8, -79.8], z in [-87.4, -53.8])
     {
       id: 'grand_casino_main_body',
       x: (mb.minX + mb.maxX) * 0.5,
-      z: GRAND_CASINO_MASTERPLAN.centerZ,
+      z: cz,
       halfX: (mb.maxX - mb.minX) * 0.5,
       halfZ: (mb.maxZ - mb.minZ) * 0.5,
       rotY: 0,
@@ -435,18 +457,79 @@ export function getGrandCasinoObstacles(): StaticWorldStructureObb[] {
     {
       id: 'grand_casino_foyer_pavilion',
       x: -79.1,
-      z: GRAND_CASINO_MASTERPLAN.centerZ,
+      z: cz,
       halfX: 0.72,
       halfZ: mb.foyerHalfZ,
       rotY: 0,
       heightY: mb.mansardTopY,
       mat: 'concrete',
     },
+    // 2a. Flanking Grand Lobby Stair Potted Ball & Conical Topiary Urns
+    {
+      id: 'grand_casino_entrance_topiary_n',
+      x: mb.foyerEastMaxX + 0.72,
+      z: cz - 3.65,
+      halfX: 0.42,
+      halfZ: 0.42,
+      rotY: 0,
+      heightY: 2.15,
+      mat: 'concrete',
+    },
+    {
+      id: 'grand_casino_entrance_topiary_s',
+      x: mb.foyerEastMaxX + 0.72,
+      z: cz + 3.65,
+      halfX: 0.42,
+      halfZ: 0.42,
+      rotY: 0,
+      heightY: 2.15,
+      mat: 'concrete',
+    },
+    {
+      id: 'grand_casino_facade_topiary_n1',
+      x: -78.95,
+      z: cz - 8.15,
+      halfX: 0.44,
+      halfZ: 0.44,
+      rotY: 0,
+      heightY: 2.45,
+      mat: 'concrete',
+    },
+    {
+      id: 'grand_casino_facade_topiary_s1',
+      x: -78.95,
+      z: cz + 8.15,
+      halfX: 0.44,
+      halfZ: 0.44,
+      rotY: 0,
+      heightY: 2.45,
+      mat: 'concrete',
+    },
+    {
+      id: 'grand_casino_facade_topiary_n2',
+      x: -78.95,
+      z: cz - 15.6,
+      halfX: 0.44,
+      halfZ: 0.44,
+      rotY: 0,
+      heightY: 2.45,
+      mat: 'concrete',
+    },
+    {
+      id: 'grand_casino_facade_topiary_s2',
+      x: -78.95,
+      z: cz + 15.6,
+      halfX: 0.44,
+      halfZ: 0.44,
+      rotY: 0,
+      heightY: 2.45,
+      mat: 'concrete',
+    },
     // 3. Rear West Central Pavilion Projection (x in [-98.7, -97.8])
     {
       id: 'grand_casino_rear_pavilion',
       x: -98.25,
-      z: GRAND_CASINO_MASTERPLAN.centerZ,
+      z: cz,
       halfX: 0.48,
       halfZ: 6.4,
       rotY: 0,
@@ -590,34 +673,34 @@ export interface CasinoSlotMachinePlacement {
  */
 export const CASINO_SLOT_PLACEMENTS: ReadonlyArray<CasinoSlotMachinePlacement> = [
   // Far-Left Wall Bank (x = -9.18, facing +X -> rotY = +PI/2)
-  { id: 'slot_w1', x: -9.18, z: -1.15, rotY: Math.PI * 0.5, stoolOffsetZ: 0.78 },
-  { id: 'slot_w2', x: -9.18, z: -0.35, rotY: Math.PI * 0.5, stoolOffsetZ: 0.78 },
-  { id: 'slot_w3', x: -9.18, z: 0.45, rotY: Math.PI * 0.5, stoolOffsetZ: 0.78 },
-  { id: 'slot_w4', x: -9.18, z: 1.25, rotY: Math.PI * 0.5, stoolOffsetZ: 0.78 },
+  { id: 'slot_w1', x: -9.18, z: -1.15, rotY: Math.PI * 0.5, stoolOffsetZ: 0.88 },
+  { id: 'slot_w2', x: -9.18, z: -0.35, rotY: Math.PI * 0.5, stoolOffsetZ: 0.88 },
+  { id: 'slot_w3', x: -9.18, z: 0.45, rotY: Math.PI * 0.5, stoolOffsetZ: 0.88 },
+  { id: 'slot_w4', x: -9.18, z: 1.25, rotY: Math.PI * 0.5, stoolOffsetZ: 0.88 },
 
   // Center-Left 2-Sided Island Bank — West Side (x = -5.85, facing -X -> rotY = -PI/2)
-  { id: 'slot_il1', x: -5.85, z: 0.55, rotY: -Math.PI * 0.5, stoolOffsetZ: 0.78 },
-  { id: 'slot_il2', x: -5.85, z: 1.35, rotY: -Math.PI * 0.5, stoolOffsetZ: 0.78 },
-  { id: 'slot_il3', x: -5.85, z: 2.15, rotY: -Math.PI * 0.5, stoolOffsetZ: 0.78 },
-  { id: 'slot_il4', x: -5.85, z: 2.95, rotY: -Math.PI * 0.5, stoolOffsetZ: 0.78 },
+  { id: 'slot_il1', x: -5.85, z: 0.55, rotY: -Math.PI * 0.5, stoolOffsetZ: 0.88 },
+  { id: 'slot_il2', x: -5.85, z: 1.35, rotY: -Math.PI * 0.5, stoolOffsetZ: 0.88 },
+  { id: 'slot_il3', x: -5.85, z: 2.15, rotY: -Math.PI * 0.5, stoolOffsetZ: 0.88 },
+  { id: 'slot_il4', x: -5.85, z: 2.95, rotY: -Math.PI * 0.5, stoolOffsetZ: 0.88 },
 
   // Center-Left 2-Sided Island Bank — East Side (x = -5.25, facing +X -> rotY = +PI/2)
-  { id: 'slot_ir1', x: -5.25, z: 0.55, rotY: Math.PI * 0.5, stoolOffsetZ: 0.78 },
-  { id: 'slot_ir2', x: -5.25, z: 1.35, rotY: Math.PI * 0.5, stoolOffsetZ: 0.78 },
-  { id: 'slot_ir3', x: -5.25, z: 2.15, rotY: Math.PI * 0.5, stoolOffsetZ: 0.78 },
-  { id: 'slot_ir4', x: -5.25, z: 2.95, rotY: Math.PI * 0.5, stoolOffsetZ: 0.78 },
+  { id: 'slot_ir1', x: -5.25, z: 0.55, rotY: Math.PI * 0.5, stoolOffsetZ: 0.88 },
+  { id: 'slot_ir2', x: -5.25, z: 1.35, rotY: Math.PI * 0.5, stoolOffsetZ: 0.88 },
+  { id: 'slot_ir3', x: -5.25, z: 2.15, rotY: Math.PI * 0.5, stoolOffsetZ: 0.88 },
+  { id: 'slot_ir4', x: -5.25, z: 2.95, rotY: Math.PI * 0.5, stoolOffsetZ: 0.88 },
 
   // Rear-Center Back Bank (z = -6.05, facing +Z -> rotY = 0)
-  { id: 'slot_n1', x: -0.25, z: -6.05, rotY: 0, stoolOffsetZ: 0.78 },
-  { id: 'slot_n2', x: 0.55, z: -6.05, rotY: 0, stoolOffsetZ: 0.78 },
-  { id: 'slot_n3', x: 1.35, z: -6.05, rotY: 0, stoolOffsetZ: 0.78 },
-  { id: 'slot_n4', x: 2.15, z: -6.05, rotY: 0, stoolOffsetZ: 0.78 },
+  { id: 'slot_n1', x: -0.25, z: -6.05, rotY: 0, stoolOffsetZ: 0.88 },
+  { id: 'slot_n2', x: 0.55, z: -6.05, rotY: 0, stoolOffsetZ: 0.88 },
+  { id: 'slot_n3', x: 1.35, z: -6.05, rotY: 0, stoolOffsetZ: 0.88 },
+  { id: 'slot_n4', x: 2.15, z: -6.05, rotY: 0, stoolOffsetZ: 0.88 },
 
   // Far-Right Wall Bank (x = +9.18, facing -X -> rotY = -PI/2)
-  { id: 'slot_e1', x: 9.18, z: 0.25, rotY: -Math.PI * 0.5, stoolOffsetZ: 0.78 },
-  { id: 'slot_e2', x: 9.18, z: 1.05, rotY: -Math.PI * 0.5, stoolOffsetZ: 0.78 },
-  { id: 'slot_e3', x: 9.18, z: 1.85, rotY: -Math.PI * 0.5, stoolOffsetZ: 0.78 },
-  { id: 'slot_e4', x: 9.18, z: 2.65, rotY: -Math.PI * 0.5, stoolOffsetZ: 0.78 },
+  { id: 'slot_e1', x: 9.18, z: 0.25, rotY: -Math.PI * 0.5, stoolOffsetZ: 0.88 },
+  { id: 'slot_e2', x: 9.18, z: 1.05, rotY: -Math.PI * 0.5, stoolOffsetZ: 0.88 },
+  { id: 'slot_e3', x: 9.18, z: 1.85, rotY: -Math.PI * 0.5, stoolOffsetZ: 0.88 },
+  { id: 'slot_e4', x: 9.18, z: 2.65, rotY: -Math.PI * 0.5, stoolOffsetZ: 0.88 },
 ] as const;
 
 export const CASINO_BLACKJACK_TABLES = [
@@ -749,7 +832,7 @@ function buildSlotStoolSpot(s: CasinoSlotMachinePlacement): CasinoInteriorSeatSp
     x: Number(sx.toFixed(3)),
     z: Number(sz.toFixed(3)),
     yaw,
-    seatLiftY: 0.25,
+    seatLiftY: 0.24,
     indicatorHeightY: 0.82,
     chairKind: 'slot_stool',
   };
@@ -762,9 +845,9 @@ function buildBlackjackChairSpots(): CasinoInteriorSeatSpot[] {
     const cosT = Math.cos(tbl.rotY);
     const sinT = Math.sin(tbl.rotY);
     arcAngles.forEach((a, idx) => {
-      // Local chair offset around D-arc bolster center (0, -0.24) at R = 1.58m so avatars never clip table
-      const lx = Math.sin(a) * 1.58;
-      const lz = -0.24 + Math.cos(a) * 1.58;
+      // Local chair offset around D-arc bolster center (0, -0.24) at R = 1.68m for knee clearance
+      const lx = Math.sin(a) * 1.68;
+      const lz = -0.24 + Math.cos(a) * 1.68;
       const wx = tbl.x + lx * cosT + lz * sinT;
       const wz = tbl.z - lx * sinT + lz * cosT;
       // Face inward toward dealer at (tbl.x, tbl.z)
@@ -776,7 +859,7 @@ function buildBlackjackChairSpots(): CasinoInteriorSeatSpot[] {
         x: Number(wx.toFixed(3)),
         z: Number(wz.toFixed(3)),
         yaw,
-        seatLiftY: 0.21,
+        seatLiftY: 0.19,
         indicatorHeightY: 0.76,
         chairKind: 'table_armchair',
       });
@@ -790,7 +873,7 @@ function buildRouletteChairSpots(): CasinoInteriorSeatSpot[] {
   const cosT = Math.cos(tbl.rotY);
   const sinT = Math.sin(tbl.rotY);
   const localXs = [-0.78, -0.25, 0.28];
-  const lz = 1.04;
+  const lz = 1.16;
   return localXs.map((lx, idx) => {
     const wx = tbl.x + lx * cosT + lz * sinT;
     const wz = tbl.z - lx * sinT + lz * cosT;
@@ -799,7 +882,7 @@ function buildRouletteChairSpots(): CasinoInteriorSeatSpot[] {
       x: Number(wx.toFixed(3)),
       z: Number(wz.toFixed(3)),
       yaw: Math.PI * 0.5 + tbl.rotY,
-      seatLiftY: 0.23,
+      seatLiftY: 0.205,
       indicatorHeightY: 0.78,
       chairKind: 'roulette_stool',
     };

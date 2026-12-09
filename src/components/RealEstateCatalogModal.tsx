@@ -939,7 +939,7 @@ export const RealEstateCatalogModal: React.FC<RealEstateCatalogModalProps> = ({
                                   text: res.ok
                                     ? qaFreeBuyActive
                                       ? `Added ${item.name} via QA Free Buy (0 cost, in-memory)!`
-                                      : `Purchased ${item.name}! Find it in My Things → Properties.`
+                                      : `Purchased ${item.name}! Find it in your Backpack.`
                                     : 'Could not complete purchase.',
                                 });
                               } finally {

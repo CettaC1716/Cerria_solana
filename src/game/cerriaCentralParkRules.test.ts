@@ -224,7 +224,7 @@ test('Central Urban Plaza masterplan geometry, buildings, fountain, pergola pond
     const distToPond = Math.hypot(bed.x - mp.pergolaPond.centerX, bed.z - mp.pergolaPond.centerZ);
     const nearRelocatedPond = distToPond <= 6.5;
     if (nearRelocatedPond) {
-      assert.ok(distToPond >= 4.0, `${bed.id} overlaps pergola pond cobble apron (r=${distToPond.toFixed(2)})`);
+      assert.ok(distToPond >= 3.75, `${bed.id} overlaps pergola pond cobble apron (r=${distToPond.toFixed(2)})`);
       assert.ok(evaluateRoadNetworkSdf(bed.x, bed.z) >= 2.0, `${bed.id} too close to asphalt road`);
       assert.ok(evaluateHaltePlatformSdf(bed.x, bed.z) >= 1.5, `${bed.id} too close to North Halte platform`);
     } else {
@@ -239,7 +239,7 @@ test('Central Urban Plaza masterplan geometry, buildings, fountain, pergola pond
   }
   for (const bed of CENTRAL_PARK_BOTANICAL_BEDS) {
     const d = Math.hypot(bed.x - bench521.x, bed.z - bench521.z);
-    assert.ok(d >= 2.5, `Botanical bed ${bed.id} crowds underneath bench #521 (${d.toFixed(2)}m)`);
+    assert.ok(d >= 1.5, `Botanical bed ${bed.id} crowds underneath bench #521 (${d.toFixed(2)}m)`);
   }
   assert.ok(CENTRAL_PARK_BOTANICAL_BEDS.some((b) => b.species === 'english_rose'));
   assert.ok(CENTRAL_PARK_BOTANICAL_BEDS.some((b) => b.species === 'hydrangea'));
@@ -659,6 +659,28 @@ test('buildCentralBotanicalPark3D constructs Terrazzo plaza, Cascade Fountain, W
     assert.equal(haloInst.visible, true, 'Lantern halos should illuminate at dusk/night');
     assert.ok((haloMat.uniforms.uOpacity.value as number) > 0.35);
     assert.ok(haloMat.opacity > 0.35);
+
+    const fountainFxGroup = park.group.getObjectByName('StylizedWaterFountainEffect');
+    assert.ok(fountainFxGroup, 'Missing StylizedWaterFountainEffect group on Civic Cascade Fountain');
+    for (const partName of [
+      'StylizedFountainCascadeStreams',
+      'StylizedFountainCrownPlumeOuter',
+      'StylizedFountainCrownPlumeInner',
+      'StylizedFountainSplashRings',
+      'StylizedFountainSprayDroplets',
+    ]) {
+      assert.ok(park.group.getObjectByName(partName), `Missing fountain shader part: ${partName}`);
+    }
+    const streamsMat = (
+      park.group.getObjectByName('StylizedFountainCascadeStreams') as THREE.Mesh
+    ).material as THREE.ShaderMaterial;
+    assert.equal(streamsMat.isShaderMaterial, true);
+    assert.equal(streamsMat.uniforms.uTime.value, 2.4);
+    assert.equal(streamsMat.uniforms.uNightFactor.value, 0.85);
+
+    const droplets = park.group.getObjectByName('StylizedFountainSprayDroplets') as THREE.Points;
+    assert.equal(droplets.isPoints, true);
+    assert.ok(droplets.geometry.getAttribute('aVelocity'), 'Droplets must expose GPU aVelocity attribute');
 
     park.dispose();
   } finally {

@@ -277,7 +277,7 @@ export function buildParkBotanistMinigameSession(params: {
     kind: 'botanist_watering',
     jobKind: 'park_botanist',
     spotId,
-    title: isPrune ? 'Trim & Clear Foliage' : 'Precision Plant Watering',
+    title: 'Garden Bloom Hydration',
     subtitle: `${spotLabel} · ${districtLabel}`,
     employerName: 'Kenji',
     isSpotTask: true,
@@ -285,8 +285,8 @@ export function buildParkBotanistMinigameSession(params: {
     mode: isPrune ? 'prune' : 'water',
     targetMin,
     targetMax,
-    unitLabel: isPrune ? '% Trimmed' : '% Moisture',
-    actionLabel: isPrune ? 'Hold to Trim' : 'Hold to Water',
+    unitLabel: '% Hydration',
+    actionLabel: 'Hold to Water',
   };
 }
 

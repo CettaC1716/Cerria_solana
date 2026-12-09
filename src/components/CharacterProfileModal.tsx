@@ -4,8 +4,8 @@ import {
   Award,
   Ban,
   Bike,
-  Camera,
   Check,
+  ChevronDown,
   Clock,
   Copy,
   Crown,
@@ -17,17 +17,14 @@ import {
   Globe,
   Heart,
   Home,
-  Image as ImageIcon,
   MessageCircle,
-  Send,
+  RotateCcw,
   Shield,
   Shirt,
   Smile,
   Sparkles,
   Star,
-  Trash2,
   Upload,
-  User,
   UserCheck,
   UserMinus,
   UserPlus,
@@ -84,15 +81,6 @@ import {
   type PlayerSocialGraph,
 } from '../game/cerriaSocialGraph';
 import {
-  CITY_FEED_UPDATED_EVENT,
-  deleteCityFeedPost,
-  fetchCityFeedPosts,
-  publishCityFeedPost,
-  readCachedCityFeedPosts,
-  toggleLikeCityFeedPost,
-  type CityFeedPost,
-} from '../lib/cityFeedService';
-import {
   isLegacyRemovedAvatarUrl,
   resolveDefaultPlayerPhotoUrl,
   resolveNpcCitizenIdFromEntity,
@@ -103,6 +91,7 @@ import { getCitizenProfile, type CitizenProfile } from '../game/cerriaCitizenRol
 import { ensureAllNpcPersonasRegistered } from '../game/personas';
 import { getNpcPersona, type NpcScheduleSlot } from '../game/npcPersonaRegistry';
 import { getCityLifeAnchor } from '../game/npcTogetherness';
+import { VerifiedCitizenBadge } from './CitizenPassportCardArtwork';
 
 export interface StatusFeedPost {
   id: string;
@@ -165,15 +154,6 @@ export function renderProfileEmblemIcon(
   }
 }
 
-const STATUS_MOOD_OPTIONS = [
-  'Exploring',
-  'Chill',
-  'Fishing',
-  'Racing',
-  'Trading',
-  'Cafe',
-] as const;
-
 export const STATUS_PHOTO_STORAGE_KEY = 'bb_player_status_photo_v1';
 export const AVATAR_PHOTO_STORAGE_KEY = 'bb_player_avatar_photo_v1';
 export const STATUS_CAPTION_STORAGE_KEY = 'bb_player_status_caption_v1';
@@ -211,17 +191,17 @@ export function readStoredAvatarPhotoUrl(): string {
 function renderProfileAssetTileIcon(tileId: ProfileAssetTileId): React.ReactNode {
   switch (tileId) {
     case 'homes':
-      return <Home className="w-3.5 h-3.5 text-sky-600 stroke-[2.1] shrink-0" aria-hidden="true" />;
+      return <Home className="w-3.5 h-3.5 text-sky-400 stroke-[2.1] shrink-0" aria-hidden="true" />;
     case 'clothes':
-      return <Shirt className="w-3.5 h-3.5 text-violet-600 stroke-[2.1] shrink-0" aria-hidden="true" />;
+      return <Shirt className="w-3.5 h-3.5 text-violet-400 stroke-[2.1] shrink-0" aria-hidden="true" />;
     case 'vehicles':
-      return <Bike className="w-3.5 h-3.5 text-emerald-600 stroke-[2.1] shrink-0" aria-hidden="true" />;
+      return <Bike className="w-3.5 h-3.5 text-emerald-400 stroke-[2.1] shrink-0" aria-hidden="true" />;
     case 'furniture':
-      return <Armchair className="w-3.5 h-3.5 text-amber-600 stroke-[2.1] shrink-0" aria-hidden="true" />;
+      return <Armchair className="w-3.5 h-3.5 text-amber-400 stroke-[2.1] shrink-0" aria-hidden="true" />;
     case 'fish':
-      return <Fish className="w-3.5 h-3.5 text-teal-600 stroke-[2.1] shrink-0" aria-hidden="true" />;
+      return <Fish className="w-3.5 h-3.5 text-teal-400 stroke-[2.1] shrink-0" aria-hidden="true" />;
     case 'badges':
-      return <Award className="w-3.5 h-3.5 text-indigo-600 stroke-[2.1] shrink-0" aria-hidden="true" />;
+      return <Award className="w-3.5 h-3.5 text-indigo-400 stroke-[2.1] shrink-0" aria-hidden="true" />;
   }
 }
 
@@ -253,17 +233,6 @@ export function resolveSharedEntityPortraitUrl(
 
 export function getPhotoCropClassName(_url: string): string {
   return 'object-cover object-center';
-}
-
-function formatRelativeFeedTime(createdAtMs: number, nowMs: number): string {
-  const diffSec = Math.max(0, Math.floor((nowMs - createdAtMs) / 1000));
-  if (diffSec < 45) return 'Just now';
-  const diffMin = Math.floor(diffSec / 60);
-  if (diffMin < 60) return `${diffMin}m ago`;
-  const diffHr = Math.floor(diffMin / 60);
-  if (diffHr < 24) return `${diffHr}h ago`;
-  const diffDay = Math.floor(diffHr / 24);
-  return `${diffDay}d ago`;
 }
 
 export interface NpcProfileDisplayInfo {
@@ -390,9 +359,7 @@ export function buildNpcProfileDisplay(
     ? 'Merchant'
     : CITIZEN_BADGE_LABELS[rawBadge] || 'Resident';
   const districtLabel = citizenProfile?.districtLabel?.trim() || '';
-  const shortDistrict = districtLabel
-    ? districtLabel.split(' · ')[0].trim()
-    : '';
+  const shortDistrict = districtLabel ? districtLabel.split(' · ')[0].trim() : '';
   const roleTitle =
     citizenProfile?.title ||
     targetUser?.status?.trim() ||
@@ -457,6 +424,7 @@ export interface CharacterProfileModalProps {
   onStartWhisper?: (user: NearbyEntityUser) => void;
   onTalkNpc?: (user: NearbyEntityUser) => void;
   embeddedInPhone?: boolean;
+  isSelfVerifiedCitizen?: boolean;
 }
 
 export const CharacterProfileModal: React.FC<CharacterProfileModalProps> = ({
@@ -467,7 +435,7 @@ export const CharacterProfileModal: React.FC<CharacterProfileModalProps> = ({
   connectedAccountEmail,
   characterGender = 'male',
   playerTeam = 'blue',
-  currentDistrict,
+  currentDistrict: _currentDistrict,
   hasHouseOwnership = false,
   ownedMerchantItemIds = [],
   ownedApparelIds = [],
@@ -492,8 +460,8 @@ export const CharacterProfileModal: React.FC<CharacterProfileModalProps> = ({
   onStartWhisper,
   onTalkNpc,
   embeddedInPhone = false,
+  isSelfVerifiedCitizen = false,
 }) => {
-  // Re-render automatically when an NPC's 3D selfie & full-body cover finish capturing
   useNpcPortraitVersion();
 
   const defaultAvatarPhotoUrl = resolveDefaultPlayerPhotoUrl(characterGender, 'avatar');
@@ -502,7 +470,6 @@ export const CharacterProfileModal: React.FC<CharacterProfileModalProps> = ({
   const [customStatusPhotoUrl, setCustomStatusPhotoUrl] = useState<string>(() =>
     readStoredStatusCoverPhotoUrl(),
   );
-
   const [customAvatarPhotoUrl, setCustomAvatarPhotoUrl] = useState<string>(() =>
     readStoredAvatarPhotoUrl(),
   );
@@ -510,7 +477,6 @@ export const CharacterProfileModal: React.FC<CharacterProfileModalProps> = ({
   const [localProfileIdentity, setLocalProfileIdentity] = useState<PlayerProfileIdentity>(() =>
     controlledProfileIdentity ?? readStoredProfileIdentity(),
   );
-
   const activeProfileIdentity = controlledProfileIdentity ?? localProfileIdentity;
 
   const [localPrivacySettings, setLocalPrivacySettings] = useState<PlayerPrivacySettings>(() =>
@@ -524,6 +490,7 @@ export const CharacterProfileModal: React.FC<CharacterProfileModalProps> = ({
   );
   const activeSocialGraph =
     controlledSocialGraph ?? localSocialGraph ?? DEFAULT_PLAYER_SOCIAL_GRAPH;
+
   const [friendRequestBusy, setFriendRequestBusy] = useState<boolean>(false);
   const [friendRequestNotice, setFriendRequestNotice] = useState<string | null>(null);
 
@@ -539,32 +506,12 @@ export const CharacterProfileModal: React.FC<CharacterProfileModalProps> = ({
     return 'Just visiting';
   });
 
-  const [statusFeed, setStatusFeed] = useState<StatusFeedPost[]>(() => {
-    if (typeof window !== 'undefined') {
-      try {
-        const raw = window.localStorage.getItem(STATUS_FEED_STORAGE_KEY);
-        if (raw) {
-          const parsed = JSON.parse(raw);
-          if (Array.isArray(parsed) && parsed.length > 0) {
-            return parsed;
-          }
-        }
-      } catch {
-        // ignore
-      }
-    }
-    return [];
-  });
-
-  const [cityFeedSnapshot, setCityFeedSnapshot] = useState<CityFeedPost[]>(() =>
-    readCachedCityFeedPosts(),
-  );
-
-  const [isEditingName, setIsEditingName] = useState<boolean>(false);
+  // Unified Edit Profile view & Top-bar Quick Role Picker
+  const [isEditingProfile, setIsEditingProfile] = useState<boolean>(false);
+  const [isRolePickerOpen, setIsRolePickerOpen] = useState<boolean>(false);
   const [draftPlayerName, setDraftPlayerName] = useState<string>('');
   const [renameError, setRenameError] = useState<string | null>(null);
-  const [isCheckingRename, setIsCheckingRename] = useState<boolean>(false);
-  const [isEditingCaption, setIsEditingCaption] = useState<boolean>(false);
+  const [isSavingProfile, setIsSavingProfile] = useState<boolean>(false);
   const [draftCaption, setDraftCaption] = useState<string>(statusCaption);
   const [draftRoleBadge, setDraftRoleBadge] = useState<PlayerRoleBadgeId>(
     activeProfileIdentity.roleBadge,
@@ -579,19 +526,11 @@ export const CharacterProfileModal: React.FC<CharacterProfileModalProps> = ({
   const [draftLinkWebsite, setDraftLinkWebsite] = useState<string>(
     activeProfileIdentity.links.website,
   );
-  const [feedComposerText, setFeedComposerText] = useState<string>('');
-  const [selectedMood, setSelectedMood] = useState<string>(STATUS_MOOD_OPTIONS[0]);
-  const [feedPhotoUrl, setFeedPhotoUrl] = useState<string>('');
-  const [isSubmittingFeedPost, setIsSubmittingFeedPost] = useState<boolean>(false);
-  const [activePhotoPicker, setActivePhotoPicker] = useState<'none' | 'status' | 'avatar'>('none');
-  const [copiedUid, setCopiedUid] = useState<boolean>(false);
   const [copiedHandle, setCopiedHandle] = useState<boolean>(false);
-  const [nowMs, setNowMs] = useState<number>(() => Date.now());
 
   const statusFileInputRef = useRef<HTMLInputElement | null>(null);
   const avatarFileInputRef = useRef<HTMLInputElement | null>(null);
-  const feedUploadInputRef = useRef<HTMLInputElement | null>(null);
-  const scrollBodyRef = useRef<HTMLDivElement | null>(null);
+  const rolePickerRef = useRef<HTMLDivElement | null>(null);
 
   const cleanTargetName = (targetUser?.name || 'CITIZEN')
     .replace(/\s*\((ANDA|YOU|KAMU)\)/gi, '')
@@ -605,18 +544,24 @@ export const CharacterProfileModal: React.FC<CharacterProfileModalProps> = ({
           .trim()
           .slice(0, MAX_USERNAME_LENGTH),
       );
-      setIsEditingName(false);
+      setIsEditingProfile(false);
+      setIsRolePickerOpen(false);
       setRenameError(null);
-      setIsCheckingRename(false);
-      setIsEditingCaption(false);
-      setActivePhotoPicker('none');
+      setIsSavingProfile(false);
       setFriendRequestNotice(null);
-      setNowMs(Date.now());
-      if (scrollBodyRef.current) {
-        scrollBodyRef.current.scrollTop = 0;
-      }
     }
   }, [targetUser, isOpen]);
+
+  useEffect(() => {
+    if (!isRolePickerOpen) return;
+    const onPointerDown = (e: PointerEvent) => {
+      if (rolePickerRef.current && !rolePickerRef.current.contains(e.target as Node)) {
+        setIsRolePickerOpen(false);
+      }
+    };
+    window.addEventListener('pointerdown', onPointerDown);
+    return () => window.removeEventListener('pointerdown', onPointerDown);
+  }, [isRolePickerOpen]);
 
   useEffect(() => {
     if (controlledProfileIdentity) {
@@ -645,44 +590,6 @@ export const CharacterProfileModal: React.FC<CharacterProfileModalProps> = ({
       window.removeEventListener(SOCIAL_GRAPH_UPDATED_EVENT, syncSocial);
     };
   }, []);
-
-  useEffect(() => {
-    if (!isOpen) return;
-    void fetchCityFeedPosts().then((posts) => setCityFeedSnapshot(posts));
-    const onFeedUpdated = () => {
-      setCityFeedSnapshot(readCachedCityFeedPosts());
-      if (typeof window !== 'undefined') {
-        try {
-          const raw = window.localStorage.getItem(STATUS_FEED_STORAGE_KEY);
-          if (raw) {
-            const parsed = JSON.parse(raw);
-            if (Array.isArray(parsed)) {
-              setStatusFeed(parsed);
-            }
-          }
-        } catch {
-          // ignore
-        }
-      }
-    };
-    window.addEventListener(CITY_FEED_UPDATED_EVENT, onFeedUpdated);
-    const timer = window.setInterval(() => setNowMs(Date.now()), 30000);
-    return () => {
-      window.removeEventListener(CITY_FEED_UPDATED_EVENT, onFeedUpdated);
-      window.clearInterval(timer);
-    };
-  }, [isOpen]);
-
-  const persistStatusFeed = (nextFeed: StatusFeedPost[]) => {
-    setStatusFeed(nextFeed);
-    if (typeof window !== 'undefined') {
-      try {
-        window.localStorage.setItem(STATUS_FEED_STORAGE_KEY, JSON.stringify(nextFeed));
-      } catch {
-        // ignore
-      }
-    }
-  };
 
   const commitProfileIdentity = (next: PlayerProfileIdentity) => {
     const clean: PlayerProfileIdentity = {
@@ -772,15 +679,15 @@ export const CharacterProfileModal: React.FC<CharacterProfileModalProps> = ({
 
   const effectiveGenderLabel = isSelfProfile
     ? characterGender === 'female'
-      ? 'FEMALE'
-      : 'MALE'
+      ? 'Female'
+      : 'Male'
     : targetUser?.gender === 'female' ||
         cleanTargetName.toLowerCase().includes('hana') ||
         cleanTargetName.toLowerCase().includes('nadia') ||
         cleanTargetName.toLowerCase().includes('mira') ||
         cleanTargetName.toLowerCase().includes('tari')
-      ? 'FEMALE'
-      : 'MALE';
+      ? 'Female'
+      : 'Male';
 
   const effectiveRoleBadgeId = isNpcProfile
     ? isMerchantNpc
@@ -902,7 +809,7 @@ export const CharacterProfileModal: React.FC<CharacterProfileModalProps> = ({
       },
       {
         kind: 'website' as const,
-        label: 'Website',
+        label: 'Web',
         raw: effectiveSocialLinks.website,
         href: normalizeProfileLinkHref('website', effectiveSocialLinks.website),
         display: formatProfileLinkDisplay('website', effectiveSocialLinks.website),
@@ -949,7 +856,6 @@ export const CharacterProfileModal: React.FC<CharacterProfileModalProps> = ({
         window.dispatchEvent(new CustomEvent(PROFILE_IDENTITY_UPDATED_EVENT));
       }
     }
-    setActivePhotoPicker('none');
   };
 
   const handleResetPhotoToDefault = (target: 'status' | 'avatar') => {
@@ -975,7 +881,6 @@ export const CharacterProfileModal: React.FC<CharacterProfileModalProps> = ({
         window.dispatchEvent(new CustomEvent(PROFILE_IDENTITY_UPDATED_EVENT));
       }
     }
-    setActivePhotoPicker('none');
   };
 
   const handleUploadPhotoFile = (
@@ -994,51 +899,75 @@ export const CharacterProfileModal: React.FC<CharacterProfileModalProps> = ({
     e.target.value = '';
   };
 
-  const handleSaveUsername = async () => {
+  const handleQuickSelectRole = (nextRole: PlayerRoleBadgeId) => {
+    soundEngine.playUiClick();
+    setDraftRoleBadge(nextRole);
+    commitProfileIdentity({
+      ...activeProfileIdentity,
+      roleBadge: nextRole,
+    });
+    setIsRolePickerOpen(false);
+  };
+
+  const openUnifiedProfileEditor = () => {
+    soundEngine.playUiClick();
+    setIsRolePickerOpen(false);
+    setRenameError(null);
+    setDraftPlayerName(cleanTargetName.slice(0, MAX_USERNAME_LENGTH));
+    setDraftCaption(statusCaption);
+    setDraftRoleBadge(activeProfileIdentity.roleBadge);
+    setDraftBuildingProject(activeProfileIdentity.buildingProject);
+    setDraftLinkX(activeProfileIdentity.links.x);
+    setDraftLinkGithub(activeProfileIdentity.links.github);
+    setDraftLinkWebsite(activeProfileIdentity.links.website);
+    setIsEditingProfile(true);
+  };
+
+  const handleSaveUnifiedProfile = async () => {
+    if (isSavingProfile) return;
     soundEngine.playUiClick();
     setRenameError(null);
-    const formatCheck = validateUsernameFormat(draftPlayerName);
-    if (!formatCheck.valid) {
-      soundEngine.playHit();
-      setRenameError(
-        formatCheck.reason ||
-          `Username must be ${MIN_USERNAME_LENGTH}–${MAX_USERNAME_LENGTH} characters.`,
-      );
-      return;
-    }
 
-    setIsCheckingRename(true);
-    try {
-      const availability = await checkUsernameAvailabilityInSupabase(
-        formatCheck.cleaned,
-        playerUid,
-      );
-      if (!availability.available) {
+    const trimmedDraftName = draftPlayerName.trim();
+    const shouldUpdateName =
+      Boolean(onChangePlayerName) &&
+      trimmedDraftName.length > 0 &&
+      trimmedDraftName !== cleanTargetName;
+
+    if (shouldUpdateName) {
+      const formatCheck = validateUsernameFormat(trimmedDraftName);
+      if (!formatCheck.valid) {
         soundEngine.playHit();
         setRenameError(
-          availability.reason || 'This username is already taken. Please choose another.',
+          formatCheck.reason ||
+            `Username must be ${MIN_USERNAME_LENGTH}–${MAX_USERNAME_LENGTH} characters.`,
         );
         return;
       }
 
-      if (availability.cleaned && onChangePlayerName) {
-        onChangePlayerName(availability.cleaned);
+      setIsSavingProfile(true);
+      try {
+        const availability = await checkUsernameAvailabilityInSupabase(
+          formatCheck.cleaned,
+          playerUid,
+        );
+        if (!availability.available) {
+          soundEngine.playHit();
+          setRenameError(
+            availability.reason || 'This username is already taken. Please choose another.',
+          );
+          return;
+        }
+        if (availability.cleaned && onChangePlayerName) {
+          onChangePlayerName(availability.cleaned);
+        }
+      } finally {
+        setIsSavingProfile(false);
       }
-      setRenameError(null);
-      setIsEditingName(false);
-    } finally {
-      setIsCheckingRename(false);
     }
-  };
 
-  const selfCityActorId =
-    (playerUid && playerUid.trim()) || `local-${cleanTargetName.toLowerCase()}`;
-
-  const handleSaveCaption = () => {
-    soundEngine.playUiClick();
-    const cleaned = draftCaption.trim().slice(0, 80);
-    const prevCaption = statusCaption;
-    persistStatusCaption(cleaned);
+    const cleanedCaption = draftCaption.trim().slice(0, 80);
+    persistStatusCaption(cleanedCaption || 'Just visiting');
     commitProfileIdentity({
       roleBadge: draftRoleBadge,
       buildingProject: draftBuildingProject,
@@ -1048,125 +977,7 @@ export const CharacterProfileModal: React.FC<CharacterProfileModalProps> = ({
         website: draftLinkWebsite,
       },
     });
-    if (cleaned && cleaned !== prevCaption) {
-      const now = Date.now();
-      const postId = `status-${now}`;
-      const nextPost: StatusFeedPost = {
-        id: postId,
-        text: cleaned,
-        mood: selectedMood || undefined,
-        createdAtMs: now,
-        likes: 0,
-        likedBySelf: false,
-      };
-      persistStatusFeed([nextPost, ...statusFeed].slice(0, 20));
-      void publishCityFeedPost({
-        id: postId,
-        authorId: selfCityActorId,
-        authorNearAccount: playerUid || null,
-        authorName: cleanTargetName || 'Buddy',
-        authorAvatarUrl: resolvedAvatarPhotoUrl,
-        authorTeam: playerTeam,
-        authorGender: characterGender,
-        text: cleaned,
-        mood: selectedMood || undefined,
-        location: currentDistrict || CERRIA_CITY_NAME,
-        createdAtMs: now,
-        likedByIds: [],
-        comments: [],
-      });
-    }
-    setIsEditingCaption(false);
-  };
-
-  const handleUploadFeedPhoto = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === 'string') {
-        setFeedPhotoUrl(reader.result);
-      }
-    };
-    reader.readAsDataURL(file);
-    e.target.value = '';
-  };
-
-  const handlePublishFeedPost = async () => {
-    const cleaned = feedComposerText.trim().slice(0, 220);
-    if (!cleaned || isSubmittingFeedPost) return;
-    soundEngine.playUiClick();
-    setIsSubmittingFeedPost(true);
-    const now = Date.now();
-    const postId = `cf-${now.toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
-    const photoUrl = feedPhotoUrl || undefined;
-    const post: StatusFeedPost = {
-      id: postId,
-      text: cleaned,
-      mood: selectedMood || undefined,
-      photoUrl,
-      createdAtMs: now,
-      likes: 0,
-      likedBySelf: false,
-    };
-    const nextFeed = [post, ...statusFeed].slice(0, 20);
-    persistStatusFeed(nextFeed);
-    persistStatusCaption(cleaned.slice(0, 80));
-    setDraftCaption(cleaned.slice(0, 80));
-    setFeedComposerText('');
-    setFeedPhotoUrl('');
-    try {
-      await publishCityFeedPost({
-        id: postId,
-        authorId: selfCityActorId,
-        authorNearAccount: playerUid || null,
-        authorName: cleanTargetName || 'Buddy',
-        authorAvatarUrl: resolvedAvatarPhotoUrl,
-        authorTeam: playerTeam,
-        authorGender: characterGender,
-        text: cleaned,
-        mood: selectedMood || undefined,
-        location: currentDistrict || 'Central Plaza',
-        photoUrl,
-        createdAtMs: now,
-        likedByIds: [],
-        comments: [],
-      });
-    } finally {
-      setIsSubmittingFeedPost(false);
-    }
-  };
-
-  const handleToggleLikePost = (postId: string) => {
-    soundEngine.playUiClick();
-    const nextFeed = statusFeed.map((item) => {
-      if (item.id !== postId) return item;
-      const nextLiked = !item.likedBySelf;
-      return {
-        ...item,
-        likedBySelf: nextLiked,
-        likes: Math.max(0, item.likes + (nextLiked ? 1 : -1)),
-      };
-    });
-    persistStatusFeed(nextFeed);
-    void toggleLikeCityFeedPost(postId, selfCityActorId);
-  };
-
-  const handleDeleteFeedPost = (postId: string) => {
-    soundEngine.playUiClick();
-    const nextFeed = statusFeed.filter((item) => item.id !== postId);
-    persistStatusFeed(nextFeed);
-    void deleteCityFeedPost(postId, selfCityActorId);
-  };
-
-  const handleCopyAccountId = () => {
-    if (!playerUid) return;
-    soundEngine.playUiClick();
-    if (typeof navigator !== 'undefined' && navigator.clipboard) {
-      void navigator.clipboard.writeText(playerUid);
-    }
-    setCopiedUid(true);
-    window.setTimeout(() => setCopiedUid(false), 1800);
+    setIsEditingProfile(false);
   };
 
   const handleCopyNearHandle = () => {
@@ -1177,17 +988,6 @@ export const CharacterProfileModal: React.FC<CharacterProfileModalProps> = ({
     }
     setCopiedHandle(true);
     window.setTimeout(() => setCopiedHandle(false), 1800);
-  };
-
-  const openProfileEditor = () => {
-    soundEngine.playUiClick();
-    setDraftCaption(statusCaption);
-    setDraftRoleBadge(activeProfileIdentity.roleBadge);
-    setDraftBuildingProject(activeProfileIdentity.buildingProject);
-    setDraftLinkX(activeProfileIdentity.links.x);
-    setDraftLinkGithub(activeProfileIdentity.links.github);
-    setDraftLinkWebsite(activeProfileIdentity.links.website);
-    setIsEditingCaption(true);
   };
 
   const profileAssetTiles = useMemo(
@@ -1227,8 +1027,8 @@ export const CharacterProfileModal: React.FC<CharacterProfileModalProps> = ({
     <div
       className={
         embeddedInPhone
-          ? 'relative w-full h-full bg-transparent p-3 text-white flex flex-col overflow-hidden'
-          : 'relative rounded-[32px] bg-gradient-to-b from-[#171d2c]/86 via-[#111622]/84 to-[#0c101a]/88 border border-white/22 shadow-[inset_0_1px_0_rgba(255,255,255,0.16),0_24px_70px_rgba(0,0,0,0.58)] p-4 sm:p-5 text-white flex flex-col max-h-full overflow-hidden'
+          ? 'relative w-full h-full flex-1 flex flex-col bg-[#0d1217] border-t border-white/[0.10] text-[#dfe5ec] overflow-hidden min-h-0'
+          : 'relative rounded-[28px] bg-[#0d1217] border border-white/[0.14] shadow-[0_24px_64px_rgba(0,0,0,0.72)] text-[#dfe5ec] flex flex-col max-h-full overflow-hidden'
       }
     >
       {/* Hidden File Inputs for Custom Photo Uploads */}
@@ -1246,1275 +1046,871 @@ export const CharacterProfileModal: React.FC<CharacterProfileModalProps> = ({
         className="hidden"
         onChange={(e) => handleUploadPhotoFile('avatar', e)}
       />
-      <input
-        ref={feedUploadInputRef}
-        type="file"
-        accept="image/*"
-        className="hidden"
-        onChange={handleUploadFeedPhoto}
-      />
 
-      {/* TOP HEADER BAR */}
+      {/* PINNED TOP BAR: Clean Title + Interactive Role Badge Switcher */}
       <div
-        className={`flex items-center justify-between gap-2 border-b border-white/15 shrink-0 ${
-          embeddedInPhone ? 'pb-2.5' : 'pb-3'
+        ref={rolePickerRef}
+        className={`relative shrink-0 flex items-center justify-between gap-2 border-b border-white/[0.08] bg-[#13191f] ${
+          embeddedInPhone ? 'px-3 py-2' : 'px-4 py-2.5'
         }`}
       >
-        <div className="flex items-center gap-1.5 flex-wrap min-w-0">
-          <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/10 border border-white/20 text-[11px] font-semibold text-white/95">
-            <User className="w-3.5 h-3.5 text-sky-400 stroke-[2.2]" aria-hidden="true" />
-            <span>
-              {isSelfProfile ? 'Citizen Profile' : isNpcProfile ? 'NPC Profile' : 'Player Profile'}
-            </span>
-          </div>
-
-          {/* Role Badge Pill in header */}
-          <div
-            data-profile-emblem-badge="true"
-            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-[10.5px] font-semibold bg-white/10 text-white/95 border-white/20"
-          >
-            <RoleBadgeCircle
-              roleId={effectiveRoleBadgeId}
-              isNpcMerchant={isMerchantNpc}
-              isNpcCitizen={isNpcProfile && !isMerchantNpc}
-              size="xs"
-            />
-            <span className="truncate max-w-[110px]">
-              {isNpcProfile ? npcDisplay.headerRoleLabel : effectiveRoleSpec.label}
-            </span>
-          </div>
-
-          {/* Level Badge (Shown for Players only; NPCs already show NPC Profile & role) */}
-          {!isNpcProfile && (
-            <div
-              data-profile-level-badge="true"
-              className="inline-flex items-center px-2.5 py-1 rounded-full bg-emerald-500/20 text-emerald-200 border border-emerald-400/35 text-[10.5px] font-semibold"
-            >
-              <span>{`Lv ${playerLevel}`}</span>
-            </div>
+        <div className="flex items-center gap-1.5 min-w-0">
+          <span className="text-[12.5px] font-semibold tracking-tight text-white whitespace-nowrap">
+            {isEditingProfile
+              ? 'Edit Profile'
+              : isSelfProfile
+                ? embeddedInPhone
+                  ? 'Profile'
+                  : 'Citizen Profile'
+                : isNpcProfile
+                  ? 'NPC Profile'
+                  : 'Player Profile'}
+          </span>
+          {!isNpcProfile && !isEditingProfile && (
+            <>
+              <span className="text-[#5b6876] text-[11px]" aria-hidden="true">
+                ·
+              </span>
+              <span
+                data-profile-level-badge="true"
+                className="font-mono tabular-nums text-[11px] font-semibold text-[#5cce14] shrink-0"
+              >
+                {`Lv ${playerLevel}`}
+              </span>
+            </>
           )}
         </div>
 
-        {!embeddedInPhone && (
-          <button
-            type="button"
-            onClick={() => {
-              soundEngine.playUiClick();
-              onClose();
-            }}
-            aria-label="Close Profile"
-            data-profile-close-btn="true"
-            className="w-8 h-8 rounded-full bg-white/10 hover:bg-rose-500/25 text-white/80 hover:text-rose-200 border border-white/20 flex items-center justify-center cursor-pointer active:scale-95 transition-all shrink-0"
+        <div className="flex items-center gap-1.5 shrink-0">
+          {/* Role Badge — Clickable on Self Profile to Switch Badge Directly */}
+          {isSelfProfile ? (
+            <button
+              type="button"
+              data-profile-emblem-badge="true"
+              onClick={() => {
+                soundEngine.playUiClick();
+                setIsRolePickerOpen((prev) => !prev);
+              }}
+              title="Tap to change your role badge"
+              aria-expanded={isRolePickerOpen}
+              className={`inline-flex items-center gap-1.5 pl-1.5 pr-2 py-1 rounded-xl border text-[11px] font-semibold transition-colors cursor-pointer ${
+                isRolePickerOpen
+                  ? 'bg-[#19212a] border-[#5cce14]/70 text-white'
+                  : 'bg-[#0a0e12] hover:bg-[#19212a] border-white/[0.12] text-[#dfe5ec]'
+              }`}
+            >
+              <RoleBadgeCircle roleId={effectiveRoleBadgeId} size="xs" />
+              <span className="truncate max-w-[92px]">{effectiveRoleSpec.label}</span>
+              <ChevronDown
+                className={`w-3 h-3 text-[#8796a6] transition-transform duration-150 ${
+                  isRolePickerOpen ? 'rotate-180 text-[#5cce14]' : ''
+                }`}
+                aria-hidden="true"
+              />
+            </button>
+          ) : (
+            <div
+              data-profile-emblem-badge="true"
+              className="inline-flex items-center gap-1.5 pl-1.5 pr-2.5 py-1 rounded-xl bg-[#0a0e12] border border-white/[0.10] text-[11px] font-semibold text-[#dfe5ec]"
+            >
+              <RoleBadgeCircle
+                roleId={effectiveRoleBadgeId}
+                isNpcMerchant={isMerchantNpc}
+                isNpcCitizen={isNpcProfile && !isMerchantNpc}
+                size="xs"
+              />
+              <span className="truncate max-w-[100px]">
+                {isNpcProfile ? npcDisplay.headerRoleLabel : effectiveRoleSpec.label}
+              </span>
+            </div>
+          )}
+
+          {!embeddedInPhone && (
+            <button
+              type="button"
+              onClick={() => {
+                soundEngine.playUiClick();
+                onClose();
+              }}
+              aria-label="Close Profile"
+              data-profile-close-btn="true"
+              className="w-7 h-7 rounded-xl bg-[#0a0e12] hover:bg-rose-500/20 text-[#8796a6] hover:text-rose-300 border border-white/[0.10] flex items-center justify-center cursor-pointer active:scale-95 transition-all shrink-0"
+            >
+              <X className="w-3.5 h-3.5 stroke-[2.2]" aria-hidden="true" />
+            </button>
+          )}
+        </div>
+
+        {/* Quick Role Badge Selector Popover */}
+        {isSelfProfile && isRolePickerOpen && (
+          <div
+            data-profile-role-picker="true"
+            className="absolute right-3 top-[calc(100%+6px)] z-30 w-[205px] rounded-2xl bg-[#13191f] border border-white/[0.14] shadow-[0_18px_40px_rgba(0,0,0,0.72)] p-1.5 space-y-0.5 cerria-popover-enter"
           >
-            <X className="w-4 h-4 stroke-[2.2]" aria-hidden="true" />
-          </button>
+            <div className="px-2 pt-1 pb-1.5 text-[10px] font-medium text-[#8796a6]">
+              Choose role badge
+            </div>
+            {PLAYER_ROLE_BADGES.map((roleOpt) => {
+              const isSelected = activeProfileIdentity.roleBadge === roleOpt.id;
+              return (
+                <button
+                  key={roleOpt.id}
+                  type="button"
+                  data-profile-role-option={roleOpt.id}
+                  onClick={() => handleQuickSelectRole(roleOpt.id)}
+                  className={`w-full flex items-center justify-between gap-2 px-2 py-1.5 rounded-xl text-[11.5px] font-semibold transition-colors cursor-pointer ${
+                    isSelected
+                      ? 'bg-[#19212a] text-white border border-[#5cce14]/45'
+                      : 'text-[#cfd9e4] hover:bg-white/[0.06] border border-transparent'
+                  }`}
+                >
+                  <span className="flex items-center gap-2 min-w-0">
+                    <RoleBadgeCircle roleId={roleOpt.id} size="xs" />
+                    <span className="truncate">{roleOpt.label}</span>
+                  </span>
+                  {isSelected && (
+                    <Check className="w-3.5 h-3.5 text-[#5cce14] stroke-[2.5] shrink-0" aria-hidden="true" />
+                  )}
+                </button>
+              );
+            })}
+          </div>
         )}
       </div>
 
-      {/* SCROLLABLE BODY */}
-      <div
-        ref={scrollBodyRef}
-        className={`flex-1 overflow-y-auto overflow-x-hidden pr-0.5 min-h-0 ${
-          embeddedInPhone ? 'mt-2.5 space-y-2.5' : 'mt-3 space-y-3'
-        }`}
-      >
-        {/* 1. FROSTED PEARL HERO COVER + OVERLAPPING AVATAR + IDENTITY */}
-        <div className="rounded-2xl bg-[#eef0f4]/92 border border-white/80 overflow-hidden shadow-[0_8px_22px_rgba(15,23,42,0.16)] text-slate-900">
-          {/* Cover Photo Banner */}
-          <div
-            data-profile-status-photo-frame="true"
-            className={`relative w-full bg-slate-200 overflow-hidden ${
-              embeddedInPhone ? (isNpcProfile ? 'h-[92px]' : 'h-[108px]') : 'h-[132px]'
-            }`}
-          >
-            <img
-              src={resolvedStatusPhotoUrl}
-              alt={`${profileDisplayName} Status Showcase`}
-              draggable={false}
-              className={`w-full h-full select-none ${getPhotoCropClassName(resolvedStatusPhotoUrl)}`}
-            />
-            <div className="absolute inset-0 bg-gradient-to-t from-slate-900/45 via-transparent to-black/20 pointer-events-none" />
+      {/* MAIN BODY: UNIFIED EDIT VIEW OR SINGLE-PAGE PROFILE VIEW */}
+      {isSelfProfile && isEditingProfile ? (
+        <div className="flex-1 min-h-0 flex flex-col overflow-hidden cerria-tab-enter">
+          <div className="flex-1 min-h-0 overflow-y-auto px-3.5 py-3 space-y-3">
+            {/* Photos Row: Cover + Avatar */}
+            <div className="grid grid-cols-2 gap-2">
+              <div className="rounded-xl bg-[#13191f] border border-white/[0.09] p-2 space-y-2">
+                <div className="flex items-center justify-between gap-1">
+                  <span className="text-[10.5px] font-semibold text-[#cfd9e4]">Cover</span>
+                  {customStatusPhotoUrl && (
+                    <button
+                      type="button"
+                      onClick={() => handleResetPhotoToDefault('status')}
+                      title="Reset to 3D default"
+                      className="inline-flex items-center gap-0.5 text-[10px] text-[#8796a6] hover:text-white cursor-pointer"
+                    >
+                      <RotateCcw className="w-2.5 h-2.5" aria-hidden="true" />
+                      <span>3D</span>
+                    </button>
+                  )}
+                </div>
+                <div className="h-12 rounded-lg overflow-hidden bg-[#0a0e12] border border-white/[0.08]">
+                  <img
+                    src={resolvedStatusPhotoUrl}
+                    alt="Cover preview"
+                    className={`w-full h-full ${getPhotoCropClassName(resolvedStatusPhotoUrl)}`}
+                  />
+                </div>
+                <button
+                  type="button"
+                  data-edit-status-photo-btn="true"
+                  onClick={() => {
+                    soundEngine.playUiClick();
+                    statusFileInputRef.current?.click();
+                  }}
+                  className="w-full py-1.5 rounded-lg bg-[#0a0e12] hover:bg-[#19212a] border border-white/[0.12] text-[10.5px] font-semibold text-[#dfe5ec] flex items-center justify-center gap-1 cursor-pointer transition-colors"
+                >
+                  <Upload className="w-3 h-3 text-[#5cce14]" aria-hidden="true" />
+                  <span>Upload</span>
+                </button>
+              </div>
 
-            {/* Top-left Status Cover Label (Players only) */}
-            {!isNpcProfile && (
-              <div className="absolute top-2.5 left-2.5 px-2.5 py-0.5 rounded-full bg-white/85 backdrop-blur-md text-slate-800 border border-white text-[10px] font-semibold tracking-wide shadow-xs">
-                <span>Status cover</span>
+              <div className="rounded-xl bg-[#13191f] border border-white/[0.09] p-2 space-y-2">
+                <div className="flex items-center justify-between gap-1">
+                  <span className="text-[10.5px] font-semibold text-[#cfd9e4]">Avatar</span>
+                  {customAvatarPhotoUrl && (
+                    <button
+                      type="button"
+                      onClick={() => handleResetPhotoToDefault('avatar')}
+                      title="Reset to 3D default"
+                      className="inline-flex items-center gap-0.5 text-[10px] text-[#8796a6] hover:text-white cursor-pointer"
+                    >
+                      <RotateCcw className="w-2.5 h-2.5" aria-hidden="true" />
+                      <span>3D</span>
+                    </button>
+                  )}
+                </div>
+                <div className="h-12 flex items-center justify-center">
+                  <div className="w-12 h-12 rounded-full overflow-hidden bg-[#0a0e12] border border-white/[0.14]">
+                    <img
+                      src={resolvedAvatarPhotoUrl}
+                      alt="Avatar preview"
+                      className={`w-full h-full ${getPhotoCropClassName(resolvedAvatarPhotoUrl)}`}
+                    />
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  data-edit-avatar-photo-btn="true"
+                  onClick={() => {
+                    soundEngine.playUiClick();
+                    avatarFileInputRef.current?.click();
+                  }}
+                  className="w-full py-1.5 rounded-lg bg-[#0a0e12] hover:bg-[#19212a] border border-white/[0.12] text-[10.5px] font-semibold text-[#dfe5ec] flex items-center justify-center gap-1 cursor-pointer transition-colors"
+                >
+                  <Upload className="w-3 h-3 text-[#5cce14]" aria-hidden="true" />
+                  <span>Upload</span>
+                </button>
+              </div>
+            </div>
+
+            {/* Username */}
+            {onChangePlayerName && (
+              <div className="space-y-1">
+                <div className="flex items-center justify-between text-[10.5px]">
+                  <label className="font-semibold text-[#cfd9e4]">Username</label>
+                  <span className="font-mono tabular-nums text-[#8796a6]">
+                    {draftPlayerName.trim().length}/{MAX_USERNAME_LENGTH}
+                  </span>
+                </div>
+                <input
+                  type="text"
+                  value={draftPlayerName}
+                  maxLength={MAX_USERNAME_LENGTH}
+                  placeholder="4–8 chars"
+                  onChange={(e) => {
+                    setRenameError(null);
+                    setDraftPlayerName(sanitizeUsernameDraft(e.target.value));
+                  }}
+                  onKeyDown={(e) => e.stopPropagation()}
+                  className="w-full rounded-xl bg-[#0a0e12] border border-white/[0.12] focus:border-[#5cce14] px-3 py-2 text-[12px] font-semibold text-white placeholder:text-[#5b6876] focus:outline-none transition-colors"
+                />
+                {renameError && (
+                  <div
+                    data-profile-rename-error="true"
+                    className="text-[10.5px] font-medium text-rose-400"
+                  >
+                    {renameError}
+                  </div>
+                )}
               </div>
             )}
 
-            {/* Top-right Customize Cover Photo Button (Self Only) */}
-            {isSelfProfile && (
-              <button
-                type="button"
-                data-edit-status-photo-btn="true"
-                onClick={() => {
-                  soundEngine.playUiClick();
-                  setActivePhotoPicker((prev) => (prev === 'status' ? 'none' : 'status'));
-                }}
-                className="absolute top-2.5 right-2.5 px-2.5 py-1 rounded-full bg-white/90 hover:bg-white text-slate-800 backdrop-blur-md border border-white text-[10px] font-semibold cursor-pointer transition-colors shadow-xs"
-              >
-                <span className="flex items-center gap-1">
-                  <Camera className="w-3 h-3 text-sky-600 stroke-[2.2]" aria-hidden="true" />
-                  <span>Change cover</span>
-                </span>
-              </button>
-            )}
+            {/* Status Headline + Quick Presets */}
+            <div className="space-y-1.5">
+              <label className="block text-[10.5px] font-semibold text-[#cfd9e4]">Status</label>
+              <input
+                type="text"
+                data-profile-status-input="true"
+                value={draftCaption}
+                maxLength={80}
+                onChange={(e) => setDraftCaption(e.target.value)}
+                onKeyDown={(e) => e.stopPropagation()}
+                placeholder="Write a short status..."
+                className="w-full rounded-xl bg-[#0a0e12] border border-white/[0.12] focus:border-[#5cce14] px-3 py-2 text-[12px] text-white placeholder:text-[#5b6876] focus:outline-none transition-colors"
+              />
+              <div data-profile-status-presets="true" className="flex items-center gap-1 flex-wrap">
+                {STATUS_PRESET_OPTIONS.map((preset) => {
+                  const isPresetActive = draftCaption.trim() === preset;
+                  return (
+                    <button
+                      key={preset}
+                      type="button"
+                      data-profile-status-preset={preset}
+                      onClick={() => {
+                        soundEngine.playUiClick();
+                        setDraftCaption(preset);
+                      }}
+                      className={`px-2 py-0.5 rounded-lg text-[10px] font-semibold border transition-colors cursor-pointer ${
+                        isPresetActive
+                          ? 'bg-[#4bcc00]/18 text-[#7be33b] border-[#5cce14]/60'
+                          : 'bg-[#13191f] text-[#8796a6] border-white/[0.08] hover:text-white'
+                      }`}
+                    >
+                      {preset}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Building Project */}
+            <div className="space-y-1">
+              <label className="block text-[10.5px] font-semibold text-[#cfd9e4]">Building</label>
+              <input
+                type="text"
+                data-profile-building-input="true"
+                value={draftBuildingProject}
+                maxLength={60}
+                onChange={(e) => setDraftBuildingProject(e.target.value)}
+                onKeyDown={(e) => e.stopPropagation()}
+                placeholder="What are you building?"
+                className="w-full rounded-xl bg-[#0a0e12] border border-white/[0.12] focus:border-[#5cce14] px-3 py-2 text-[12px] text-white placeholder:text-[#5b6876] focus:outline-none transition-colors"
+              />
+            </div>
+
+            {/* Optional Social Links */}
+            <div className="space-y-1.5">
+              <div className="text-[10.5px] font-semibold text-[#cfd9e4]">Links (optional)</div>
+              <div className="grid grid-cols-1 gap-1.5">
+                <input
+                  type="text"
+                  data-profile-link-input="x"
+                  value={draftLinkX}
+                  maxLength={120}
+                  onChange={(e) => setDraftLinkX(e.target.value)}
+                  onKeyDown={(e) => e.stopPropagation()}
+                  placeholder="X (@handle or URL)"
+                  className="w-full rounded-xl bg-[#0a0e12] border border-white/[0.12] focus:border-[#5cce14] px-3 py-1.5 text-[11px] text-white placeholder:text-[#5b6876] focus:outline-none transition-colors"
+                />
+                <input
+                  type="text"
+                  data-profile-link-input="github"
+                  value={draftLinkGithub}
+                  maxLength={120}
+                  onChange={(e) => setDraftLinkGithub(e.target.value)}
+                  onKeyDown={(e) => e.stopPropagation()}
+                  placeholder="GitHub (user or URL)"
+                  className="w-full rounded-xl bg-[#0a0e12] border border-white/[0.12] focus:border-[#5cce14] px-3 py-1.5 text-[11px] text-white placeholder:text-[#5b6876] focus:outline-none transition-colors"
+                />
+                <input
+                  type="text"
+                  data-profile-link-input="website"
+                  value={draftLinkWebsite}
+                  maxLength={120}
+                  onChange={(e) => setDraftLinkWebsite(e.target.value)}
+                  onKeyDown={(e) => e.stopPropagation()}
+                  placeholder="Website URL"
+                  className="w-full rounded-xl bg-[#0a0e12] border border-white/[0.12] focus:border-[#5cce14] px-3 py-1.5 text-[11px] text-white placeholder:text-[#5b6876] focus:outline-none transition-colors"
+                />
+              </div>
+            </div>
           </div>
 
-          {/* Overlapping Avatar + Display Name + Live Status Caption */}
-          <div className="px-3.5 pb-3.5 -mt-8 relative z-10 space-y-2.5">
-            <div className="flex items-start justify-between gap-2.5">
-              {/* Overlapping Circular Avatar + Top-Left Role Badge + Role Name Under Avatar */}
-              <div className="flex flex-col items-center shrink-0">
-                <div className="relative">
-                  <div
-                    data-profile-circular-avatar="true"
-                    className={`rounded-full p-[2.5px] shadow-[0_8px_18px_rgba(15,23,42,0.22)] ${
-                      embeddedInPhone ? 'w-16 h-16' : 'w-[70px] h-[70px]'
-                    } ${
-                      isNpcProfile
-                        ? 'bg-gradient-to-tr from-amber-400 to-yellow-400'
-                        : effectiveTeam === 'red'
-                          ? 'bg-gradient-to-tr from-rose-500 to-pink-400'
-                          : 'bg-gradient-to-tr from-sky-500 to-teal-400'
-                    }`}
-                  >
-                    <div className="w-full h-full rounded-full overflow-hidden bg-slate-200 ring-2 ring-[#eef0f4]">
-                      <img
-                        src={resolvedAvatarPhotoUrl}
-                        alt={`${cleanTargetName} Avatar`}
-                        draggable={false}
-                        className={`w-full h-full select-none ${getPhotoCropClassName(resolvedAvatarPhotoUrl)}`}
+          {/* Sticky Bottom Save / Cancel Bar */}
+          <div className="shrink-0 flex items-center gap-2 px-3.5 py-2.5 border-t border-white/[0.08] bg-[#13191f]">
+            <button
+              type="button"
+              onClick={() => {
+                soundEngine.playUiClick();
+                setRenameError(null);
+                setIsEditingProfile(false);
+              }}
+              className="flex-1 py-2 rounded-xl bg-[#0a0e12] hover:bg-[#19212a] border border-white/[0.12] text-[#cfd9e4] text-[11.5px] font-semibold cursor-pointer transition-colors"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              data-profile-save-identity-btn="true"
+              disabled={isSavingProfile}
+              onClick={() => void handleSaveUnifiedProfile()}
+              className="flex-1 py-2 rounded-xl bg-[#4bcc00] hover:bg-[#5cce14] disabled:opacity-50 text-[#081004] text-[11.5px] font-bold cursor-pointer transition-colors"
+            >
+              {isSavingProfile ? 'Saving...' : 'Save Changes'}
+            </button>
+          </div>
+        </div>
+      ) : (
+        /* SINGLE-PAGE NO-SCROLL CITIZEN PROFILE VIEW */
+        <div
+          className={`flex-1 min-h-0 flex flex-col justify-between overflow-y-auto overflow-x-hidden ${
+            embeddedInPhone ? 'p-3 gap-2.5' : 'p-4 gap-3'
+          }`}
+        >
+          <div className="space-y-2.5">
+            {/* 1. OBSIDIAN HERO IDENTITY CARD */}
+            <div className="rounded-2xl bg-[#13191f] border border-white/[0.09] overflow-hidden">
+              {/* Spacious Cover Banner with Avatar Anchored at Bottom-Left */}
+              <div
+                data-profile-status-photo-frame="true"
+                className={`relative w-full bg-[#0a0e12] border-b border-white/[0.14] overflow-hidden ${
+                  embeddedInPhone ? (isNpcProfile ? 'h-[116px]' : 'h-[126px]') : 'h-[152px]'
+                }`}
+              >
+                <img
+                  src={resolvedStatusPhotoUrl}
+                  alt={`${profileDisplayName} Cover`}
+                  draggable={false}
+                  className="w-full h-full select-none object-cover object-[50%_18%]"
+                />
+
+                {/* Circular Avatar sitting cleanly at the bottom-left edge of the cover */}
+                <div className="absolute bottom-2.5 left-3.5 z-10">
+                  <div className="relative shrink-0">
+                    <div
+                      data-profile-circular-avatar="true"
+                      className={`rounded-full p-[2px] shadow-[0_8px_20px_rgba(0,0,0,0.5)] ${
+                        embeddedInPhone ? 'w-[58px] h-[58px]' : 'w-[66px] h-[66px]'
+                      } ${
+                        isNpcProfile
+                          ? 'bg-gradient-to-tr from-amber-400 to-yellow-300'
+                          : effectiveTeam === 'red'
+                            ? 'bg-gradient-to-tr from-rose-500 to-pink-400'
+                            : 'bg-gradient-to-tr from-sky-400 to-emerald-400'
+                      }`}
+                    >
+                      <div className="w-full h-full rounded-full overflow-hidden bg-[#0a0e12] ring-2 ring-[#13191f]">
+                        <img
+                          src={resolvedAvatarPhotoUrl}
+                          alt={`${cleanTargetName} Avatar`}
+                          draggable={false}
+                          className={`w-full h-full select-none ${getPhotoCropClassName(resolvedAvatarPhotoUrl)}`}
+                        />
+                      </div>
+                    </div>
+                    <div
+                      data-profile-avatar-role-badge={
+                        isNpcProfile && !isMerchantNpc ? 'npc_citizen' : effectiveRoleSpec.id
+                      }
+                      className="absolute -top-1 -left-1 z-10"
+                    >
+                      <RoleBadgeCircle
+                        roleId={effectiveRoleBadgeId}
+                        isNpcMerchant={isMerchantNpc}
+                        isNpcCitizen={isNpcProfile && !isMerchantNpc}
+                        size="sm"
                       />
                     </div>
                   </div>
-                  {/* Top-left Role Badge Circle */}
-                  <div
-                    data-profile-avatar-role-badge={
-                      isNpcProfile && !isMerchantNpc ? 'npc_citizen' : effectiveRoleSpec.id
-                    }
-                    className="absolute -top-1 -left-1 z-10"
-                  >
-                    <RoleBadgeCircle
-                      roleId={effectiveRoleBadgeId}
-                      isNpcMerchant={isMerchantNpc}
-                      isNpcCitizen={isNpcProfile && !isMerchantNpc}
-                      size="md"
-                    />
+                </div>
+              </div>
+
+              {/* Identity Details + Right-Aligned Icon-Only Edit Button */}
+              <div className="px-3.5 pt-2.5 pb-3 space-y-2">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="space-y-0.5 min-w-0 flex-1">
+                    <div className="flex items-center gap-1.5 flex-wrap min-w-0">
+                      <h2
+                        data-profile-display-name="true"
+                        className={`font-bold tracking-tight text-white leading-tight break-words min-w-0 ${
+                          embeddedInPhone ? 'text-[17px]' : 'text-lg'
+                        }`}
+                      >
+                        {profileDisplayName}
+                      </h2>
+                      {isSelfProfile && isSelfVerifiedCitizen && (
+                        <VerifiedCitizenBadge size="sm" />
+                      )}
+                    </div>
+
+                    <div className="flex items-center gap-1.5 text-[11px] font-medium text-[#8796a6] flex-wrap">
+                      <span
+                        className={
+                          isNpcProfile ? 'text-amber-300 font-semibold' : 'text-[#5cce14] font-semibold'
+                        }
+                      >
+                        {isSelfProfile ? 'Active' : isNpcProfile ? 'NPC' : 'Online'}
+                      </span>
+                      <span aria-hidden="true">·</span>
+                      <span>{effectiveGenderLabel}</span>
+                      {isNpcProfile && npcDisplay.shortDistrict && (
+                        <>
+                          <span aria-hidden="true">·</span>
+                          <span>{npcDisplay.shortDistrict}</span>
+                        </>
+                      )}
+                    </div>
                   </div>
+
+                  {/* Single Icon-Only Edit Button (Self Only) */}
                   {isSelfProfile && (
                     <button
                       type="button"
-                      data-edit-avatar-photo-btn="true"
-                      onClick={() => {
-                        soundEngine.playUiClick();
-                        setActivePhotoPicker((prev) => (prev === 'avatar' ? 'none' : 'avatar'));
-                      }}
-                      title="Change Circular Profile Avatar"
-                      className="absolute -bottom-0.5 -right-0.5 w-6 h-6 rounded-full bg-slate-900 hover:bg-slate-800 text-white border-2 border-[#eef0f4] shadow-sm flex items-center justify-center cursor-pointer transition-colors"
+                      data-profile-edit-btn="true"
+                      onClick={openUnifiedProfileEditor}
+                      aria-label="Edit Profile"
+                      title="Edit Profile"
+                      className="w-8 h-8 rounded-xl bg-[#19212a] hover:bg-[#232e3b] border border-white/[0.12] text-[#5cce14] hover:text-[#7be33b] flex items-center justify-center cursor-pointer active:scale-95 transition-all shrink-0"
                     >
-                      <Camera className="w-3 h-3 stroke-[2.2]" aria-hidden="true" />
+                      <Edit3 className="w-3.5 h-3.5 stroke-[2.2]" aria-hidden="true" />
                     </button>
                   )}
                 </div>
-                {/* Role Name Under Avatar (Players only; NPC header + title already display role cleanly) */}
-                {!isNpcProfile && (
-                  <span
-                    data-profile-avatar-role-label="true"
-                    className="mt-1 text-[10.5px] font-semibold text-slate-700 leading-none"
-                  >
-                    {effectiveRoleSpec.label}
-                  </span>
-                )}
-              </div>
 
-              {/* Right Header Quick Actions (Rename & Edit Profile) */}
-              <div className="flex items-center gap-1.5 pt-9 pb-0.5 flex-wrap justify-end">
-                {isSelfProfile && onChangePlayerName && !isEditingName && (
-                  <button
-                    type="button"
-                    data-profile-edit-username-btn="true"
-                    onClick={() => {
-                      soundEngine.playUiClick();
-                      setRenameError(null);
-                      setDraftPlayerName(cleanTargetName.slice(0, MAX_USERNAME_LENGTH));
-                      setIsEditingName(true);
-                    }}
-                    className="px-2.5 py-1 rounded-full bg-white hover:bg-slate-50 text-slate-800 border border-slate-200/90 shadow-xs text-[10.5px] font-semibold cursor-pointer transition-colors"
-                  >
-                    <span className="flex items-center gap-1">
-                      <Edit3 className="w-3 h-3 text-sky-600 stroke-[2.2]" aria-hidden="true" />
-                      <span>Rename</span>
-                    </span>
-                  </button>
-                )}
-              </div>
-            </div>
-
-            {/* Name + Online Indicator + Project Line + Handle + Links */}
-            <div className="space-y-1.5">
-              {isSelfProfile && onChangePlayerName && isEditingName ? (
+                {/* Status Caption & Building Project */}
                 <div className="space-y-1">
-                  <div className="flex items-center gap-1.5">
-                    <input
-                      type="text"
-                      value={draftPlayerName}
-                      maxLength={MAX_USERNAME_LENGTH}
-                      placeholder="4–8 chars"
-                      onChange={(e) => {
-                        setRenameError(null);
-                        setDraftPlayerName(sanitizeUsernameDraft(e.target.value));
-                      }}
-                      onKeyDown={(e) => {
-                        e.stopPropagation();
-                        if (e.key === 'Enter') {
-                          e.preventDefault();
-                          void handleSaveUsername();
-                        }
-                      }}
-                      className="flex-1 min-w-0 px-3 py-1.5 rounded-xl bg-white text-slate-900 font-semibold text-xs border border-slate-300 focus:outline-none focus:ring-2 focus:ring-slate-400"
-                    />
-                    <span className="font-mono text-[10.5px] font-semibold tabular-nums text-slate-500 shrink-0">
-                      {draftPlayerName.trim().length}/{MAX_USERNAME_LENGTH}
-                    </span>
+                  <p
+                    data-profile-status-caption="true"
+                    className="text-[12px] text-[#cfd9e4] leading-snug line-clamp-2"
+                  >
+                    {isSelfProfile
+                      ? statusCaption || 'Just visiting'
+                      : isNpcProfile
+                        ? npcDisplay.roleTitle
+                        : targetUser?.status || 'Just visiting'}
+                  </p>
+
+                  {effectiveBuildingProject && (
+                    <div
+                      data-profile-building-project="true"
+                      className="text-[11px] text-[#8796a6] leading-snug truncate"
+                    >
+                      Building —{' '}
+                      <span className="font-semibold text-white">{effectiveBuildingProject}</span>
+                    </div>
+                  )}
+                </div>
+
+                {/* Single Copyable Solana Wallet Address */}
+                {effectiveNearHandle && (
+                  <div
+                    data-profile-near-handle="true"
+                    className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl bg-[#0a0e12] border border-white/[0.08]"
+                  >
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <Wallet
+                        className="w-3 h-3 text-[#5cce14] stroke-[2.2] shrink-0"
+                        aria-hidden="true"
+                      />
+                      <span
+                        data-profile-wallet-id="true"
+                        className="font-mono text-[10.5px] font-medium text-[#9fb0c2] truncate"
+                        title={effectiveNearHandle}
+                      >
+                        {effectiveNearHandle}
+                      </span>
+                    </div>
                     <button
                       type="button"
-                      disabled={isCheckingRename}
-                      onClick={() => void handleSaveUsername()}
-                      className="px-3 py-1.5 rounded-full bg-slate-900 hover:bg-slate-800 disabled:opacity-50 text-white font-semibold text-[11px] cursor-pointer shrink-0 transition-colors"
+                      data-profile-copy-handle-btn="true"
+                      onClick={handleCopyNearHandle}
+                      aria-label="Copy wallet address"
+                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-[#19212a] hover:bg-[#232e3b] border border-white/[0.08] text-[10px] font-semibold text-[#dfe5ec] cursor-pointer transition-colors shrink-0"
                     >
-                      <span>{isCheckingRename ? '...' : 'Save'}</span>
+                      {copiedHandle ? (
+                        <>
+                          <Check className="w-2.5 h-2.5 text-[#5cce14] stroke-[2.5]" aria-hidden="true" />
+                          <span className="text-[#5cce14]">Copied</span>
+                        </>
+                      ) : (
+                        <>
+                          <Copy className="w-2.5 h-2.5 stroke-[2.2]" aria-hidden="true" />
+                          <span>Copy</span>
+                        </>
+                      )}
                     </button>
                   </div>
-                  {renameError && (
-                    <div
-                      data-profile-rename-error="true"
-                      className="text-[11px] font-semibold text-rose-600"
-                    >
-                      {renameError}
-                    </div>
-                  )}
-                </div>
-              ) : (
-                <div className="flex items-center gap-2 flex-wrap min-w-0">
-                  <h2
-                    data-profile-display-name="true"
-                    className={`font-bold tracking-normal text-slate-900 leading-tight break-words min-w-0 ${
-                      embeddedInPhone ? 'text-[17px]' : 'text-lg'
-                    }`}
+                )}
+
+                {/* Optional Links Row (X, GitHub, Website) */}
+                {resolvedProfileLinks.length > 0 && (
+                  <div
+                    data-profile-links-row="true"
+                    className="flex items-center gap-1.5 flex-wrap"
                   >
-                    {profileDisplayName}
-                  </h2>
-                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-100 border border-emerald-200 text-[10px] font-semibold text-emerald-800 shrink-0">
-                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
-                    <span>
-                      {isSelfProfile ? 'Active' : isNpcProfile ? 'NPC' : 'Online'}
-                    </span>
-                  </span>
-                </div>
-              )}
-
-              {/* Project Line: "Building — [project name]" */}
-              {effectiveBuildingProject && (
-                <div
-                  data-profile-building-project="true"
-                  className="text-[12px] font-medium text-slate-700 leading-snug"
-                >
-                  Building — <span className="font-semibold text-slate-900">{effectiveBuildingProject}</span>
-                </div>
-              )}
-
-              {/* Solana Wallet Address (Copyable) */}
-              {effectiveNearHandle && (
-                <div
-                  data-profile-near-handle="true"
-                  className="inline-flex items-center gap-1.5 max-w-full px-2 py-0.5 rounded-lg bg-white/80 border border-slate-200/90 text-[11px] text-slate-700"
-                >
-                  <span className="font-mono font-medium truncate">
-                    {effectiveNearHandle}
-                  </span>
-                  <button
-                    type="button"
-                    data-profile-copy-handle-btn="true"
-                    onClick={handleCopyNearHandle}
-                    aria-label="Copy handle"
-                    className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md bg-slate-100 hover:bg-slate-200 text-slate-700 text-[10px] font-semibold cursor-pointer transition-colors shrink-0"
-                  >
-                    {copiedHandle ? (
-                      <>
-                        <Check className="w-2.5 h-2.5 text-emerald-600 stroke-[2.4]" aria-hidden="true" />
-                        <span>Copied</span>
-                      </>
-                    ) : (
-                      <>
-                        <Copy className="w-2.5 h-2.5 stroke-[2.2]" aria-hidden="true" />
-                        <span>Copy</span>
-                      </>
-                    )}
-                  </button>
-                </div>
-              )}
-
-              {/* Optional Links Row (X, GitHub, Website — shown only when filled) */}
-              {resolvedProfileLinks.length > 0 && (
-                <div
-                  data-profile-links-row="true"
-                  className="flex items-center gap-1.5 flex-wrap pt-0.5"
-                >
-                  {resolvedProfileLinks.map((link) => {
-                    let safeHref: string | null = null;
-                    if (link.href) {
-                      try {
-                        const parsed = new URL(link.href, window.location.origin);
-                        if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
-                          safeHref = parsed.href;
-                        }
-                      } catch {
-                        safeHref = null;
-                      }
-                    }
-                    return safeHref ? (
-                      <a
-                        key={link.kind}
-                        href={safeHref}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        data-profile-link={link.kind}
-                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white hover:bg-slate-50 text-slate-700 hover:text-slate-950 border border-slate-200/90 text-[10.5px] font-medium transition-colors max-w-[165px]"
-                      >
-                        <Globe className="w-2.5 h-2.5 text-slate-500 shrink-0" aria-hidden="true" />
-                        <span className="font-semibold text-slate-500 shrink-0">{link.label}</span>
-                        <span className="truncate">{link.display}</span>
-                        <ExternalLink className="w-2.5 h-2.5 text-slate-400 shrink-0" aria-hidden="true" />
-                      </a>
-                    ) : (
-                      <span
-                        key={link.kind}
-                        data-profile-link={link.kind}
-                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white/80 text-slate-700 border border-slate-200/90 text-[10.5px] font-medium max-w-[165px]"
-                      >
-                        <span className="font-semibold text-slate-500 shrink-0">{link.label}</span>
-                        <span className="truncate">{link.display}</span>
-                      </span>
-                    );
-                  })}
-                </div>
-              )}
-
-              {/* Live Status Headline & Profile Identity Editor Row */}
-              <div className="rounded-xl bg-[#dfe4ec]/85 border border-slate-300/60 px-2.5 py-2">
-                {isSelfProfile && isEditingCaption ? (
-                  <div className="space-y-2.5 py-0.5">
-                    {/* Role Badge Picker (5 Player Roles Only — No Merchant) */}
-                    <div className="space-y-1">
-                      <div className="text-[10px] font-semibold text-slate-600">Role</div>
-                      <div
-                        data-profile-role-picker="true"
-                        className="flex items-center gap-1.5 flex-wrap"
-                      >
-                        {PLAYER_ROLE_BADGES.map((roleOpt) => {
-                          const isSelected = draftRoleBadge === roleOpt.id;
-                          return (
-                            <button
-                              key={roleOpt.id}
-                              type="button"
-                              data-profile-role-option={roleOpt.id}
-                              onClick={() => {
-                                soundEngine.playUiClick();
-                                setDraftRoleBadge(roleOpt.id);
-                              }}
-                              className={`inline-flex items-center gap-1.5 pl-1 pr-2.5 py-1 rounded-full text-[10.5px] font-semibold border transition-all cursor-pointer ${
-                                isSelected
-                                  ? 'bg-slate-900 text-white border-slate-900 shadow-xs'
-                                  : 'bg-white/90 text-slate-700 border-slate-300/80 hover:bg-white'
-                              }`}
-                            >
-                              <RoleBadgeCircle roleId={roleOpt.id} size="xs" />
-                              <span>{roleOpt.label}</span>
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
-
-                    {/* Project Line Input */}
-                    <div className="space-y-1">
-                      <label className="block text-[10px] font-semibold text-slate-600">
-                        Building
-                      </label>
-                      <input
-                        type="text"
-                        data-profile-building-input="true"
-                        value={draftBuildingProject}
-                        maxLength={60}
-                        onChange={(e) => setDraftBuildingProject(e.target.value)}
-                        onKeyDown={(e) => {
-                          e.stopPropagation();
-                          if (e.key === 'Enter') {
-                            e.preventDefault();
-                            handleSaveCaption();
+                    {resolvedProfileLinks.map((link) => {
+                      let safeHref: string | null = null;
+                      if (link.href) {
+                        try {
+                          const parsed = new URL(link.href, window.location.origin);
+                          if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+                            safeHref = parsed.href;
                           }
-                        }}
-                        placeholder="What are you building?"
-                        className="w-full rounded-lg bg-white text-slate-900 px-2.5 py-1 text-[11px] font-medium border border-slate-300 placeholder:text-slate-400 focus:outline-none focus:ring-1 focus:ring-slate-400"
-                      />
-                    </div>
-
-                    {/* Optional Links Inputs: X, GitHub, Website */}
-                    <div className="space-y-1">
-                      <div className="text-[10px] font-semibold text-slate-600">
-                        Links (optional)
-                      </div>
-                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-1.5">
-                        <input
-                          type="text"
-                          data-profile-link-input="x"
-                          value={draftLinkX}
-                          maxLength={120}
-                          onChange={(e) => setDraftLinkX(e.target.value)}
-                          onKeyDown={(e) => e.stopPropagation()}
-                          placeholder="X (@handle or URL)"
-                          className="min-w-0 rounded-lg bg-white text-slate-900 px-2 py-1 text-[10.5px] font-medium border border-slate-300 placeholder:text-slate-400 focus:outline-none focus:ring-1 focus:ring-slate-400"
-                        />
-                        <input
-                          type="text"
-                          data-profile-link-input="github"
-                          value={draftLinkGithub}
-                          maxLength={120}
-                          onChange={(e) => setDraftLinkGithub(e.target.value)}
-                          onKeyDown={(e) => e.stopPropagation()}
-                          placeholder="GitHub (user or URL)"
-                          className="min-w-0 rounded-lg bg-white text-slate-900 px-2 py-1 text-[10.5px] font-medium border border-slate-300 placeholder:text-slate-400 focus:outline-none focus:ring-1 focus:ring-slate-400"
-                        />
-                        <input
-                          type="text"
-                          data-profile-link-input="website"
-                          value={draftLinkWebsite}
-                          maxLength={120}
-                          onChange={(e) => setDraftLinkWebsite(e.target.value)}
-                          onKeyDown={(e) => e.stopPropagation()}
-                          placeholder="Website URL"
-                          className="min-w-0 rounded-lg bg-white text-slate-900 px-2 py-1 text-[10.5px] font-medium border border-slate-300 placeholder:text-slate-400 focus:outline-none focus:ring-1 focus:ring-slate-400"
-                        />
-                      </div>
-                    </div>
-
-                    {/* Status Presets + Free-Text Status Input */}
-                    <div className="space-y-1">
-                      <div className="text-[10px] font-semibold text-slate-600">Status</div>
-                      <div
-                        data-profile-status-presets="true"
-                        className="flex items-center gap-1 flex-wrap"
-                      >
-                        {STATUS_PRESET_OPTIONS.map((preset) => {
-                          const isPresetActive = draftCaption.trim() === preset;
-                          return (
-                            <button
-                              key={preset}
-                              type="button"
-                              data-profile-status-preset={preset}
-                              onClick={() => {
-                                soundEngine.playUiClick();
-                                setDraftCaption(preset);
-                              }}
-                              className={`px-2 py-0.5 rounded-lg text-[10px] font-semibold border transition-colors cursor-pointer ${
-                                isPresetActive
-                                  ? 'bg-slate-900 text-white border-slate-900 shadow-xs'
-                                  : 'bg-white/85 text-slate-700 border-slate-300/80 hover:bg-white'
-                              }`}
-                            >
-                              {preset}
-                            </button>
-                          );
-                        })}
-                      </div>
-                      <div className="flex items-center gap-1.5 w-full">
-                        <input
-                          type="text"
-                          data-profile-status-input="true"
-                          value={draftCaption}
-                          maxLength={80}
-                          onChange={(e) => setDraftCaption(e.target.value)}
-                          onKeyDown={(e) => {
-                            e.stopPropagation();
-                            if (e.key === 'Enter') {
-                              e.preventDefault();
-                              handleSaveCaption();
-                            }
-                          }}
-                          placeholder="Write your own status..."
-                          className="flex-1 min-w-0 rounded-lg bg-white text-slate-900 px-2.5 py-1 text-[11px] font-medium border border-slate-300 placeholder:text-slate-400 focus:outline-none focus:ring-1 focus:ring-slate-400"
-                        />
-                      </div>
-                    </div>
-
-                    {/* Save / Cancel Row */}
-                    <div className="flex items-center justify-end gap-1.5 pt-0.5">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          soundEngine.playUiClick();
-                          setIsEditingCaption(false);
-                        }}
-                        className="px-2.5 py-1 rounded-full bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 text-[10px] font-semibold cursor-pointer transition-colors"
-                      >
-                        <span>Cancel</span>
-                      </button>
-                      <button
-                        type="button"
-                        data-profile-save-identity-btn="true"
-                        onClick={handleSaveCaption}
-                        className="px-3 py-1 rounded-full bg-slate-900 hover:bg-slate-800 text-white text-[10px] font-semibold cursor-pointer transition-colors"
-                      >
-                        <span>Save</span>
-                      </button>
-                    </div>
-                  </div>
-                ) : (
-                  <div className="flex items-center justify-between gap-2">
-                    <div
-                      data-profile-status-caption="true"
-                      className={`text-[11.5px] font-medium text-slate-700 ${
-                        isNpcProfile ? 'leading-snug' : 'truncate'
-                      }`}
-                    >
-                      {isSelfProfile
-                        ? statusCaption || 'Just visiting'
-                        : isNpcProfile
-                          ? npcDisplay.roleTitle
-                          : targetUser?.status || 'Just visiting'}
-                    </div>
-                    {isSelfProfile && (
-                      <button
-                        type="button"
-                        data-edit-status-caption-btn="true"
-                        onClick={openProfileEditor}
-                        className="px-2 py-0.5 rounded-full bg-white hover:bg-slate-50 text-slate-700 hover:text-slate-950 border border-slate-200/90 shadow-xs text-[10px] font-semibold shrink-0 flex items-center gap-1 cursor-pointer transition-colors"
-                      >
-                        <Edit3 className="w-2.5 h-2.5 stroke-[2.2]" aria-hidden="true" />
-                        <span>Edit</span>
-                      </button>
-                    )}
-                  </div>
-                )}
-              </div>
-
-              <div className="flex items-center gap-1.5 text-[10.5px] font-medium text-slate-500 pt-0.5 flex-wrap">
-                <span>{effectiveGenderLabel === 'FEMALE' ? 'Female' : 'Male'}</span>
-                {isNpcProfile && npcDisplay.shortDistrict && (
-                  <>
-                    <span aria-hidden="true">·</span>
-                    <span>{npcDisplay.shortDistrict}</span>
-                  </>
-                )}
-                {isSelfProfile && (
-                  <>
-                    <span aria-hidden="true">·</span>
-                    <span className="tabular-nums">
-                      {statusFeed.length} {statusFeed.length === 1 ? 'post' : 'posts'}
-                    </span>
-                  </>
-                )}
-              </div>
-            </div>
-
-            {/* INLINE PHOTO PICKER DRAWER */}
-            {isSelfProfile && activePhotoPicker !== 'none' && (
-              <div
-                data-profile-photo-picker={activePhotoPicker}
-                className="p-2.5 rounded-2xl bg-[#dfe4ec]/90 border border-slate-300/70 space-y-2 text-slate-900"
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-[11px] font-semibold text-slate-800 truncate">
-                    {activePhotoPicker === 'status'
-                      ? 'Cover photo'
-                      : 'Profile avatar'}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      soundEngine.playUiClick();
-                      setActivePhotoPicker('none');
-                    }}
-                    aria-label="Close photo picker"
-                    className="w-5 h-5 rounded-full bg-white/75 hover:bg-white text-slate-600 flex items-center justify-center cursor-pointer transition-colors"
-                  >
-                    <X className="w-3 h-3 stroke-[2.2]" aria-hidden="true" />
-                  </button>
-                </div>
-
-                <div className="grid grid-cols-2 gap-1.5">
-                  {(() => {
-                    const isDefaultActive =
-                      activePhotoPicker === 'status'
-                        ? !customStatusPhotoUrl
-                        : !customAvatarPhotoUrl;
-                    const livePreviewUrl =
-                      activePhotoPicker === 'status'
-                        ? defaultStatusCoverUrl
-                        : defaultAvatarPhotoUrl;
-                    return (
-                      <button
-                        type="button"
-                        onClick={() => handleResetPhotoToDefault(activePhotoPicker)}
-                        className={`p-1.5 rounded-xl border transition-all cursor-pointer flex items-center gap-2 min-w-0 text-left ${
-                          isDefaultActive
-                            ? 'bg-white text-slate-900 border-slate-900 ring-1 ring-slate-900/20 shadow-xs'
-                            : 'bg-white/70 text-slate-700 border-slate-200/80 hover:border-slate-300 hover:bg-white'
-                        }`}
-                      >
-                        <div className="w-9 h-9 rounded-lg overflow-hidden bg-slate-200 shrink-0">
-                          <img
-                            src={livePreviewUrl}
-                            alt="Character 3D"
-                            className="w-full h-full object-cover object-center"
-                          />
-                        </div>
-                        <div className="min-w-0 flex-1">
-                          <div className="text-[10px] font-semibold truncate">Character 3D</div>
-                          <div className="text-[9px] text-slate-500 truncate">
-                            {isDefaultActive ? 'Active default' : 'Use default'}
-                          </div>
-                        </div>
-                      </button>
-                    );
-                  })()}
-
-                  <button
-                    type="button"
-                    onClick={() => {
-                      soundEngine.playUiClick();
-                      if (activePhotoPicker === 'status') {
-                        statusFileInputRef.current?.click();
-                      } else {
-                        avatarFileInputRef.current?.click();
+                        } catch {
+                          safeHref = null;
+                        }
                       }
-                    }}
-                    className="p-1.5 rounded-xl border border-slate-200/80 bg-white/70 hover:border-slate-300 hover:bg-white text-slate-800 transition-all cursor-pointer flex items-center gap-2 min-w-0 text-left"
-                  >
-                    <div className="w-9 h-9 rounded-lg bg-slate-900 text-white flex items-center justify-center shrink-0">
-                      <Upload className="w-4 h-4 stroke-[2.2]" aria-hidden="true" />
-                    </div>
-                    <div className="min-w-0 flex-1">
-                      <div className="text-[10px] font-semibold truncate">Upload photo</div>
-                      <div className="text-[9px] text-slate-500 truncate">From device</div>
-                    </div>
-                  </button>
-                </div>
+                      return safeHref ? (
+                        <a
+                          key={link.kind}
+                          href={safeHref}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          data-profile-link={link.kind}
+                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-[#0a0e12] hover:bg-[#19212a] text-[#cfd9e4] hover:text-white border border-white/[0.09] text-[10px] font-medium transition-colors max-w-[148px]"
+                        >
+                          <Globe className="w-2.5 h-2.5 text-[#8796a6] shrink-0" aria-hidden="true" />
+                          <span className="text-[#8796a6] shrink-0">{link.label}</span>
+                          <span className="truncate">{link.display}</span>
+                          <ExternalLink className="w-2.5 h-2.5 text-[#5b6876] shrink-0" aria-hidden="true" />
+                        </a>
+                      ) : (
+                        <span
+                          key={link.kind}
+                          data-profile-link={link.kind}
+                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-[#0a0e12] text-[#cfd9e4] border border-white/[0.09] text-[10px] font-medium max-w-[148px]"
+                        >
+                          <span className="text-[#8796a6] shrink-0">{link.label}</span>
+                          <span className="truncate">{link.display}</span>
+                        </span>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
-            )}
-          </div>
-        </div>
+            </div>
 
-        {/* 2. COMPACT SCHEDULE (FOR NPC) OR STATUS FEED COMPOSER & TIMELINE (FOR PLAYERS) */}
-        {isNpcProfile ? (
-          <div
-            data-profile-npc-schedule="true"
-            className={`rounded-2xl bg-[#eef0f4]/92 border border-white/80 shadow-[0_8px_22px_rgba(15,23,42,0.16)] text-slate-900 space-y-2 ${
-              embeddedInPhone ? 'p-3' : 'p-3.5'
-            }`}
-          >
-            <div className="flex items-center gap-1.5">
-              <Clock className="w-3.5 h-3.5 text-sky-600 stroke-[2.2]" aria-hidden="true" />
-              <span className="text-[11.5px] font-semibold text-slate-900">Schedule</span>
-            </div>
-            <div className="space-y-1.5 text-[11px]">
-              {npcDisplay.workScheduleLine && (
-                <div className="flex items-start gap-2">
-                  <span className="px-1.5 py-0.5 rounded-md bg-emerald-100 text-emerald-800 border border-emerald-200 text-[9.5px] font-bold shrink-0">
-                    Work
-                  </span>
-                  <span className="text-slate-700 font-medium leading-snug">
-                    {npcDisplay.workScheduleLine}
-                  </span>
-                </div>
-              )}
-              {npcDisplay.breakScheduleLine && (
-                <div className="flex items-start gap-2">
-                  <span className="px-1.5 py-0.5 rounded-md bg-amber-100 text-amber-800 border border-amber-200 text-[9.5px] font-bold shrink-0">
-                    Break
-                  </span>
-                  <span className="text-slate-600 font-medium leading-snug">
-                    {npcDisplay.breakScheduleLine}
-                  </span>
-                </div>
-              )}
-            </div>
-            {npcDisplay.favoriteTags.length > 0 && (
-              <div className="flex items-center gap-1 flex-wrap pt-0.5">
-                {npcDisplay.favoriteTags.map((tag) => (
-                  <span
-                    key={tag}
-                    className="px-2 py-0.5 rounded-lg bg-[#dfe4ec]/85 border border-slate-300/60 text-[10px] font-medium text-slate-700"
+            {/* 2. OWNED ASSETS TILES (SELF PROFILE — NO "My things" TITLE TEXT) */}
+            {showProfileAssetTiles && (
+              <div
+                data-profile-asset-strip="true"
+                data-profile-asset-tiles="true"
+                className={`grid gap-1.5 ${
+                  embeddedInPhone ? 'grid-cols-3' : 'grid-cols-3 sm:grid-cols-6'
+                }`}
+              >
+                {profileAssetTiles.map((tile) => (
+                  <div
+                    key={tile.id}
+                    data-profile-asset-tile={tile.id}
+                    className="min-w-0 px-1.5 py-2 rounded-xl bg-[#13191f] border border-white/[0.08] flex flex-col items-center justify-center gap-0.5 text-center"
                   >
-                    {tag}
-                  </span>
+                    {renderProfileAssetTileIcon(tile.id)}
+                    <div className="text-[13px] font-bold text-white leading-tight tabular-nums">
+                      {tile.count}
+                    </div>
+                    <div className="text-[9.5px] font-medium text-[#8796a6] leading-none truncate max-w-full">
+                      {tile.label}
+                    </div>
+                  </div>
                 ))}
               </div>
             )}
-          </div>
-        ) : (
-        <div
-          data-profile-status-feed="true"
-          className={`rounded-2xl bg-[#eef0f4]/92 border border-white/80 shadow-[0_8px_22px_rgba(15,23,42,0.16)] text-slate-900 space-y-2.5 ${
-            embeddedInPhone ? 'p-3' : 'p-3.5'
-          }`}
-        >
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-1.5">
-              <Sparkles className="w-3.5 h-3.5 text-sky-600 stroke-[2.2]" aria-hidden="true" />
-              <span className="text-[11.5px] font-semibold text-slate-900">Status Feed</span>
-            </div>
-            {isSelfProfile && (
-              <span className="text-[10px] font-medium text-slate-500">
-                Syncs with City Feed
-              </span>
+
+            {/* 3. COMPACT NPC SCHEDULE (FOR NPC PROFILES) */}
+            {isNpcProfile && (
+              <div
+                data-profile-npc-schedule="true"
+                className="rounded-2xl bg-[#13191f] border border-white/[0.09] p-3 space-y-2"
+              >
+                <div className="flex items-center gap-1.5 text-[11px] font-semibold text-white">
+                  <Clock className="w-3.5 h-3.5 text-sky-400 stroke-[2.2]" aria-hidden="true" />
+                  <span>Schedule</span>
+                </div>
+                <div className="space-y-1.5 text-[11px]">
+                  {npcDisplay.workScheduleLine && (
+                    <div className="flex items-baseline gap-2">
+                      <span className="text-[10px] font-semibold text-[#5cce14] shrink-0 w-10">
+                        Work
+                      </span>
+                      <span className="text-[#cfd9e4] leading-snug">
+                        {npcDisplay.workScheduleLine}
+                      </span>
+                    </div>
+                  )}
+                  {npcDisplay.breakScheduleLine && (
+                    <div className="flex items-baseline gap-2">
+                      <span className="text-[10px] font-semibold text-amber-300 shrink-0 w-10">
+                        Break
+                      </span>
+                      <span className="text-[#8796a6] leading-snug">
+                        {npcDisplay.breakScheduleLine}
+                      </span>
+                    </div>
+                  )}
+                </div>
+                {npcDisplay.favoriteTags.length > 0 && (
+                  <div className="text-[10.5px] text-[#8796a6] pt-1 border-t border-white/[0.07] truncate">
+                    {npcDisplay.favoriteTags.join(' · ')}
+                  </div>
+                )}
+              </div>
             )}
           </div>
 
-          {isSelfProfile ? (
-            <>
-              {/* Composer Box */}
-              <div className="rounded-xl bg-[#dfe4ec]/85 border border-slate-300/60 p-2.5 space-y-2">
-                <textarea
-                  rows={2}
-                  maxLength={220}
-                  value={feedComposerText}
-                  onChange={(e) => setFeedComposerText(e.target.value)}
-                  onKeyDown={(e) => {
-                    e.stopPropagation();
-                    if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
-                      e.preventDefault();
-                      void handlePublishFeedPost();
-                    }
-                  }}
-                  placeholder={`Share a moment with players in ${CERRIA_CITY_NAME}...`}
-                  data-profile-status-feed-input="true"
-                  className="w-full resize-none bg-transparent text-[12px] text-slate-900 placeholder:text-slate-400 focus:outline-none leading-snug"
-                />
+          {/* BOTTOM ZONE: COMPACT ACCOUNT STRIP (SELF) OR DIRECT ACTIONS (PEER / NPC) */}
+          {isSelfProfile && (
+            <div className="rounded-xl bg-[#13191f] border border-white/[0.08] px-3 py-2 flex items-center justify-between gap-2 shrink-0">
+              <span className="text-[11px] font-medium text-[#cfd9e4] truncate">
+                {connectedAccountEmail || (playerUid ? 'Connected Citizen Account' : 'Guest Session')}
+              </span>
+              <span
+                className={`text-[10.5px] font-semibold shrink-0 ${
+                  playerUid ? 'text-[#5cce14]' : 'text-[#8796a6]'
+                }`}
+              >
+                {playerUid ? 'Registered' : 'Guest'}
+              </span>
+            </div>
+          )}
 
-                {feedPhotoUrl && (
-                  <div className="relative w-full h-24 rounded-xl overflow-hidden border border-slate-300/70 bg-slate-200">
-                    <img
-                      src={feedPhotoUrl}
-                      alt="Attached preview"
-                      referrerPolicy="no-referrer"
-                      className={`w-full h-full ${getPhotoCropClassName(feedPhotoUrl)}`}
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setFeedPhotoUrl('')}
-                      aria-label="Remove attached photo"
-                      className="absolute top-1.5 right-1.5 w-6 h-6 rounded-full bg-slate-900/75 hover:bg-slate-900 text-white flex items-center justify-center cursor-pointer"
+          {/* REMOTE REAL PLAYER ACTIONS */}
+          {!isSelfProfile && !isNpcProfile && targetUser && (
+            <div className="space-y-1.5 shrink-0">
+              {!isTargetBlocked && (
+                <div className="grid grid-cols-2 gap-1.5">
+                  {isTargetFriend ? (
+                    <div
+                      data-profile-friends-badge="true"
+                      className="py-2 px-2.5 rounded-xl bg-[#4bcc00]/15 border border-[#5cce14]/35 text-[#7be33b] font-semibold text-[11px] flex items-center justify-between gap-1"
                     >
-                      <X className="w-3.5 h-3.5" aria-hidden="true" />
-                    </button>
-                  </div>
-                )}
-
-                {/* Mood Chips */}
-                <div className="flex items-center gap-1 overflow-x-auto pb-0.5">
-                  {STATUS_MOOD_OPTIONS.map((mood) => {
-                    const active = selectedMood === mood;
-                    return (
-                      <button
-                        key={mood}
-                        type="button"
-                        onClick={() => {
-                          soundEngine.playUiClick();
-                          setSelectedMood(active ? '' : mood);
-                        }}
-                        className={`px-2 py-0.5 rounded-lg text-[10px] font-semibold border whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
-                          active
-                            ? 'bg-slate-900 text-white border-slate-900 shadow-xs'
-                            : 'bg-white/80 text-slate-600 border-slate-200/90 hover:bg-white hover:text-slate-900'
-                        }`}
-                      >
-                        {mood}
-                      </button>
-                    );
-                  })}
-                </div>
-
-                {/* Action Row */}
-                <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-slate-300/60">
-                  <div className="flex items-center gap-1.5">
+                      <span className="inline-flex items-center gap-1 truncate">
+                        <UserCheck className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                        <span>Friends</span>
+                      </span>
+                      {onRemoveFriend && (
+                        <button
+                          type="button"
+                          data-profile-remove-friend-btn="true"
+                          onClick={() => {
+                            soundEngine.playUiClick();
+                            onRemoveFriend(String(targetLookupId || cleanTargetName));
+                          }}
+                          className="p-1 rounded-lg hover:bg-rose-500/25 text-[#cfd9e4] hover:text-rose-300 cursor-pointer transition-colors shrink-0"
+                          title="Remove friend"
+                          aria-label="Remove friend"
+                        >
+                          <UserMinus className="w-3 h-3" aria-hidden="true" />
+                        </button>
+                      )}
+                    </div>
+                  ) : showAddFriendButton && onSendFriendRequest ? (
                     <button
                       type="button"
+                      data-profile-add-friend-btn="true"
+                      disabled={isTargetFriendRequestPending || friendRequestBusy}
+                      onClick={async () => {
+                        if (isTargetFriendRequestPending || friendRequestBusy) return;
+                        soundEngine.playUiClick();
+                        setFriendRequestBusy(true);
+                        setFriendRequestNotice(null);
+                        try {
+                          const res = await onSendFriendRequest(targetUser);
+                          if (!res.ok && res.reason) {
+                            setFriendRequestNotice(res.reason);
+                          }
+                        } finally {
+                          setFriendRequestBusy(false);
+                        }
+                      }}
+                      className="py-2 px-3 rounded-xl bg-[#4bcc00] hover:bg-[#5cce14] disabled:bg-[#19212a] disabled:text-[#8796a6] text-[#081004] font-bold text-[11px] flex items-center justify-center gap-1.5 cursor-pointer disabled:cursor-default active:scale-[0.98] transition-all"
+                    >
+                      {isTargetFriendRequestPending ? (
+                        <>
+                          <Check className="w-3.5 h-3.5 stroke-[2.3]" aria-hidden="true" />
+                          <span>Sent</span>
+                        </>
+                      ) : (
+                        <>
+                          <UserPlus className="w-3.5 h-3.5 stroke-[2.2]" aria-hidden="true" />
+                          <span>{friendRequestBusy ? '...' : 'Add Friend'}</span>
+                        </>
+                      )}
+                    </button>
+                  ) : null}
+
+                  {onToggleFollowPlayer && (
+                    <button
+                      type="button"
+                      data-profile-follow-btn="true"
                       onClick={() => {
                         soundEngine.playUiClick();
-                        setFeedPhotoUrl((prev) => (prev ? '' : resolvedStatusPhotoUrl));
+                        onToggleFollowPlayer(targetUser);
                       }}
-                      title="Attach your profile cover snapshot"
-                      className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-xl text-[10px] font-semibold border cursor-pointer transition-colors shadow-xs whitespace-nowrap shrink-0 ${
-                        feedPhotoUrl === resolvedStatusPhotoUrl
-                          ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                          : 'bg-white text-slate-700 border-slate-200/90 hover:bg-slate-50'
+                      className={`py-2 px-3 rounded-xl border font-semibold text-[11px] flex items-center justify-center gap-1.5 cursor-pointer active:scale-[0.98] transition-all ${
+                        isTargetFollowing
+                          ? 'bg-[#19212a] hover:bg-[#232e3b] text-white border-white/[0.16]'
+                          : 'bg-[#13191f] hover:bg-[#19212a] text-[#dfe5ec] border-white/[0.12]'
                       }`}
                     >
-                      <ImageIcon className="w-3 h-3 stroke-[2.2]" aria-hidden="true" />
-                      <span>{feedPhotoUrl ? 'Clear photo' : 'Snapshot'}</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => {
-                        soundEngine.playUiClick();
-                        feedUploadInputRef.current?.click();
-                      }}
-                      title="Upload image"
-                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-white hover:bg-slate-50 text-slate-700 border border-slate-200/90 shadow-xs text-[10px] font-semibold cursor-pointer transition-colors whitespace-nowrap shrink-0"
-                    >
-                      <Camera className="w-3 h-3 stroke-[2.2]" aria-hidden="true" />
-                      <span>Upload</span>
-                    </button>
-                  </div>
-
-                  <button
-                    type="button"
-                    data-profile-post-status-btn="true"
-                    disabled={!feedComposerText.trim() || isSubmittingFeedPost}
-                    onClick={() => void handlePublishFeedPost()}
-                    className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl bg-slate-900 hover:bg-slate-800 disabled:bg-slate-300/80 disabled:text-slate-500 text-white text-[10.5px] font-semibold cursor-pointer disabled:cursor-not-allowed transition-colors shadow-xs whitespace-nowrap shrink-0"
-                  >
-                    <Send className="w-3 h-3 stroke-[2.2]" aria-hidden="true" />
-                    <span>Post</span>
-                  </button>
-                </div>
-              </div>
-
-              {/* Feed Timeline */}
-              {statusFeed.length === 0 ? (
-                <div className="rounded-xl border border-dashed border-slate-300/80 bg-[#dfe4ec]/55 py-4 px-3 text-center text-[11px] text-slate-500">
-                  No status posts yet. Write your first update above.
-                </div>
-              ) : (
-                <div className="space-y-2">
-                  {statusFeed.map((post) => (
-                    <article
-                      key={post.id}
-                      data-profile-feed-item="true"
-                      className="rounded-xl bg-white/85 border border-slate-200/90 p-2.5 space-y-2 shadow-xs"
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <div className="flex items-center gap-2 min-w-0">
-                          <div className="w-6 h-6 rounded-full overflow-hidden bg-slate-200 border border-white shadow-xs shrink-0">
-                            <img
-                              src={resolvedAvatarPhotoUrl}
-                              alt={cleanTargetName}
-                              className={`w-full h-full ${getPhotoCropClassName(resolvedAvatarPhotoUrl)}`}
-                            />
-                          </div>
-                          <div className="min-w-0">
-                            <div className="text-[11px] font-semibold text-slate-900 truncate">
-                              {cleanTargetName}
-                            </div>
-                            <div className="flex items-center gap-1 text-[9.5px] text-slate-500">
-                              {post.mood && <span>{post.mood}</span>}
-                              {post.mood && <span aria-hidden="true">·</span>}
-                              <span>{formatRelativeFeedTime(post.createdAtMs, nowMs)}</span>
-                            </div>
-                          </div>
-                        </div>
-
-                        <button
-                          type="button"
-                          onClick={() => handleDeleteFeedPost(post.id)}
-                          aria-label="Delete status post"
-                          className="w-6 h-6 rounded-full bg-slate-100 hover:bg-rose-50 text-slate-400 hover:text-rose-600 flex items-center justify-center cursor-pointer transition-colors shrink-0"
-                        >
-                          <Trash2 className="w-3 h-3 stroke-[2]" aria-hidden="true" />
-                        </button>
-                      </div>
-
-                      <p className="text-[11.5px] text-slate-800 leading-relaxed break-words">
-                        {post.text}
-                      </p>
-
-                      {post.photoUrl && (
-                        <div className="w-full rounded-lg overflow-hidden border border-slate-200 bg-slate-900/5">
-                          <img
-                            src={post.photoUrl}
-                            alt="Status snapshot"
-                            className="w-full h-auto max-h-72 object-contain mx-auto block"
-                          />
-                        </div>
+                      {isTargetFollowing ? (
+                        <>
+                          <Check className="w-3.5 h-3.5 text-[#5cce14] stroke-[2.3]" aria-hidden="true" />
+                          <span>Following</span>
+                        </>
+                      ) : (
+                        <span>Follow</span>
                       )}
-
-                      <div className="flex items-center justify-between pt-0.5">
-                        <button
-                          type="button"
-                          onClick={() => handleToggleLikePost(post.id)}
-                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[10px] font-semibold border cursor-pointer transition-colors tabular-nums ${
-                            post.likedBySelf
-                              ? 'bg-rose-50 text-rose-600 border-rose-200'
-                              : 'bg-slate-100/90 text-slate-600 border-slate-200 hover:bg-slate-200/70'
-                          }`}
-                        >
-                          <Heart
-                            className={`w-3 h-3 stroke-[2.2] ${
-                              post.likedBySelf ? 'fill-rose-500 text-rose-500' : ''
-                            }`}
-                            aria-hidden="true"
-                          />
-                          <span>{post.likes}</span>
-                        </button>
-                      </div>
-                    </article>
-                  ))}
+                    </button>
+                  )}
                 </div>
               )}
-            </>
-          ) : (
-            (() => {
-              const targetIdLower = String(targetUser?.id ?? '').trim().toLowerCase();
-              const targetNearLower = String(targetUser?.nearAccountId ?? '').trim().toLowerCase();
-              const targetNameLower = cleanTargetName.toLowerCase();
-              const peerPosts = isNpcProfile
-                ? []
-                : cityFeedSnapshot.filter(
-                    (p) =>
-                      (targetIdLower && p.authorId.toLowerCase() === targetIdLower) ||
-                      (targetNearLower &&
-                        p.authorNearAccount?.toLowerCase() === targetNearLower) ||
-                      (targetNameLower && p.authorName.toLowerCase() === targetNameLower),
-                  );
 
-              if (peerPosts.length === 0) {
-                return (
-                  <div className="rounded-xl bg-[#dfe4ec]/85 border border-slate-300/60 p-2.5 space-y-1.5">
-                    <div className="text-[10px] font-medium text-slate-500">Latest broadcast</div>
-                    <p className="text-[12px] text-slate-800 leading-relaxed">
-                      {isNpcProfile
-                        ? 'Official Exchange & Supply Merchant in Central Plaza.'
-                        : targetUser?.status || `Exploring ${CERRIA_CITY_NAME}`}
-                    </p>
-                  </div>
-                );
-              }
-
-              return (
-                <div className="space-y-2">
-                  {peerPosts.slice(0, 6).map((post) => (
-                    <article
-                      key={post.id}
-                      className="rounded-xl bg-white/85 border border-slate-200/90 p-2.5 space-y-1.5 shadow-xs"
-                    >
-                      <div className="flex items-center gap-1.5 text-[10px] text-slate-500">
-                        {post.location && <span>{post.location}</span>}
-                        {post.location && post.mood && <span aria-hidden="true">·</span>}
-                        {post.mood && <span>{post.mood}</span>}
-                        {(post.location || post.mood) && <span aria-hidden="true">·</span>}
-                        <span>{formatRelativeFeedTime(post.createdAtMs, nowMs)}</span>
-                      </div>
-                      <p className="text-[11.5px] text-slate-800 leading-relaxed break-words">
-                        {post.text}
-                      </p>
-                      {post.photoUrl && (
-                        <div className="w-full rounded-lg overflow-hidden border border-slate-200 bg-slate-900/5">
-                          <img
-                            src={post.photoUrl}
-                            alt="Status snapshot"
-                            className="w-full h-auto max-h-72 object-contain mx-auto block"
-                          />
-                        </div>
-                      )}
-                    </article>
-                  ))}
+              {friendRequestNotice && (
+                <div className="px-2.5 py-1.5 rounded-xl bg-amber-500/15 border border-amber-400/30 text-amber-200 text-[10.5px] font-medium text-center">
+                  {friendRequestNotice}
                 </div>
-              );
-            })()
-          )}
-        </div>
-        )}
+              )}
 
-        {/* 3. OWNED THINGS SUMMARY TILES (FOR SELF PROFILE, RESPECTING PRIVACY) */}
-        {showProfileAssetTiles && (
-          <div
-            data-profile-asset-strip="true"
-            className={`rounded-2xl bg-[#eef0f4]/92 border border-white/80 shadow-[0_8px_22px_rgba(15,23,42,0.16)] text-slate-900 space-y-2 ${
-              embeddedInPhone ? 'p-3' : 'p-3.5'
-            }`}
-          >
-            <div className="text-[11px] font-semibold text-slate-700">
-              My things
-            </div>
+              <div className="grid grid-cols-2 gap-1.5">
+                {onStartWhisper && (
+                  <button
+                    type="button"
+                    data-profile-whisper-btn="true"
+                    disabled={!isTargetAcceptingPrivateMessages}
+                    onClick={() => {
+                      if (!isTargetAcceptingPrivateMessages) return;
+                      soundEngine.playUiClick();
+                      onStartWhisper(targetUser);
+                    }}
+                    className={`${
+                      onSendGift && effectiveShowWalletAddress && !isTargetBlocked
+                        ? ''
+                        : 'col-span-2'
+                    } py-2 px-3 rounded-xl bg-[#13191f] hover:bg-[#19212a] disabled:opacity-45 text-white border border-white/[0.12] font-semibold text-[11px] flex items-center justify-center gap-1.5 cursor-pointer disabled:cursor-not-allowed active:scale-[0.98] transition-all`}
+                  >
+                    <MessageCircle className="w-3.5 h-3.5 text-sky-400 stroke-[2.2]" aria-hidden="true" />
+                    <span className="truncate">
+                      {pmPermissionCheck.reason === 'blocked'
+                        ? 'Blocked'
+                        : pmPermissionCheck.reason === 'recipient_disabled'
+                          ? 'PM Off'
+                          : pmPermissionCheck.reason === 'recipient_friends_only'
+                            ? 'Friends Only'
+                            : 'Message'}
+                    </span>
+                  </button>
+                )}
 
-            <div
-              data-profile-asset-tiles="true"
-              className={`grid gap-1.5 ${
-                embeddedInPhone ? 'grid-cols-3' : 'grid-cols-3 sm:grid-cols-6'
-              }`}
-            >
-              {profileAssetTiles.map((tile) => (
-                <div
-                  key={tile.id}
-                  data-profile-asset-tile={tile.id}
-                  className="min-w-0 px-1.5 py-2 rounded-xl bg-[#dfe4ec]/85 border border-slate-300/60 flex flex-col items-center justify-center gap-0.5 text-center"
-                >
-                  {renderProfileAssetTileIcon(tile.id)}
-                  <div className="text-[13px] font-bold text-slate-900 leading-tight tabular-nums">
-                    {tile.count}
-                  </div>
-                  <div className="text-[9.5px] font-medium text-slate-600 leading-none truncate max-w-full">
-                    {tile.label}
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
-
-        {/* 4. ACCOUNT & SOLANA WALLET IDENTITY (FOR PLAYERS ONLY — NPC ALREADY SHOWS COMPACT SCHEDULE ABOVE) */}
-        {!isNpcProfile && (
-        <div
-          className={`rounded-2xl bg-[#eef0f4]/92 border border-white/80 shadow-[0_8px_22px_rgba(15,23,42,0.16)] text-slate-900 space-y-2.5 ${
-            embeddedInPhone ? 'p-3' : 'p-3.5'
-          }`}
-        >
-          <div className="flex items-center justify-between gap-2">
-            <div className="min-w-0">
-              <div className="text-[10.5px] font-medium text-slate-500">
-                {isSelfProfile ? 'Account session' : 'Citizen identity'}
+                {onSendGift && effectiveShowWalletAddress && !isTargetBlocked && (
+                  <button
+                    type="button"
+                    data-profile-gift-btn="true"
+                    onClick={() => {
+                      soundEngine.playUiClick();
+                      onSendGift(targetUser);
+                    }}
+                    className="py-2 px-3 rounded-xl bg-[#13191f] hover:bg-[#19212a] text-[#7be33b] border border-[#5cce14]/35 font-semibold text-[11px] flex items-center justify-center gap-1.5 cursor-pointer active:scale-[0.98] transition-all"
+                  >
+                    <Gift className="w-3.5 h-3.5 stroke-[2.2]" aria-hidden="true" />
+                    <span>Send Gift</span>
+                  </button>
+                )}
               </div>
-              <div className="text-xs font-semibold text-slate-900 truncate mt-0.5">
-                {isSelfProfile
-                  ? connectedAccountEmail || (playerUid ? 'Connected Citizen Account' : 'Guest Session')
-                  : cleanTargetName}
-              </div>
-            </div>
-            <span className="px-2.5 py-0.5 rounded-full bg-white border border-slate-200/90 text-[10px] font-semibold text-slate-700 shrink-0 shadow-xs">
-              {isSelfProfile
-                ? playerUid
-                  ? 'Registered'
-                  : 'Guest mode'
-                : 'Live peer'}
-            </span>
-          </div>
 
-          {isSelfProfile && effectiveShowWalletAddress && (
-            <div className="p-2.5 rounded-xl bg-[#dfe4ec]/85 border border-slate-300/60 flex items-center justify-between gap-2">
-              <div className="min-w-0">
-                <div className="flex items-center gap-1 text-[10px] font-semibold text-emerald-700">
-                  <Wallet className="w-3 h-3 stroke-[2.2]" aria-hidden="true" />
-                  <span>Wallet address</span>
-                </div>
-                <div
-                  data-profile-wallet-id="true"
-                  className="text-[11px] font-mono font-medium text-slate-700 break-all mt-0.5"
-                >
-                  {playerUid || 'Not connected yet (Guest Session)'}
-                </div>
-              </div>
-              {playerUid && (
+              {(onBlockPlayer || onUnblockPlayer) && (
                 <button
                   type="button"
-                  onClick={handleCopyAccountId}
-                  className="px-3 py-1 rounded-full bg-white hover:bg-slate-50 text-slate-800 border border-slate-200/90 shadow-xs font-semibold text-[10.5px] cursor-pointer shrink-0 transition-colors"
+                  data-profile-block-btn="true"
+                  onClick={() => {
+                    soundEngine.playUiClick();
+                    if (isTargetBlocked) {
+                      onUnblockPlayer?.(
+                        String(targetUser.nearAccountId || targetUser.id || cleanTargetName),
+                      );
+                    } else {
+                      onBlockPlayer?.({
+                        id: targetUser.nearAccountId || targetUser.id,
+                        name: cleanTargetName,
+                      });
+                    }
+                  }}
+                  className={`w-full py-1.5 px-3 rounded-xl border font-semibold text-[10.5px] flex items-center justify-center gap-1.5 cursor-pointer active:scale-[0.98] transition-all ${
+                    isTargetBlocked
+                      ? 'bg-[#19212a] hover:bg-[#232e3b] text-white border-white/[0.15]'
+                      : 'bg-transparent hover:bg-rose-500/12 text-rose-300/85 hover:text-rose-200 border-rose-400/20'
+                  }`}
                 >
-                  <span className="flex items-center gap-1">
-                    {copiedUid ? (
-                      <>
-                        <Check className="w-3 h-3 text-emerald-600 stroke-[2.2]" aria-hidden="true" />
-                        <span>Copied</span>
-                      </>
-                    ) : (
-                      <>
-                        <Copy className="w-3 h-3 stroke-[2.2]" aria-hidden="true" />
-                        <span>Copy</span>
-                      </>
-                    )}
-                  </span>
+                  <Ban className="w-3 h-3 stroke-[2.2]" aria-hidden="true" />
+                  <span>{isTargetBlocked ? 'Unblock player' : 'Block player'}</span>
                 </button>
               )}
             </div>
           )}
+
+          {/* NPC DIRECT ACTION */}
+          {isNpcProfile && targetUser && onTalkNpc && (
+            <button
+              type="button"
+              data-profile-talk-npc-btn="true"
+              onClick={() => {
+                soundEngine.playUiClick();
+                onTalkNpc(targetUser);
+              }}
+              className="w-full py-2.5 px-4 rounded-xl bg-[#4bcc00] hover:bg-[#5cce14] text-[#081004] font-bold text-[12px] flex items-center justify-center gap-2 cursor-pointer active:scale-[0.98] transition-all shrink-0"
+            >
+              <MessageCircle className="w-4 h-4 stroke-[2.3]" aria-hidden="true" />
+              <span>Talk to {profileDisplayName}</span>
+            </button>
+          )}
         </div>
-        )}
-
-        {/* 5. REMOTE REAL PLAYER ACTIONS: FRIEND, FOLLOW, PRIVATE MESSAGE, GIFT, BLOCK/UNBLOCK */}
-        {!isSelfProfile && !isNpcProfile && targetUser && (
-          <div className="space-y-2">
-            {/* Friends & Follow row */}
-            {!isTargetBlocked && (
-              <div className="flex items-center gap-2">
-                {isTargetFriend ? (
-                  <div
-                    data-profile-friends-badge="true"
-                    className="flex-1 py-2 px-3 rounded-full bg-emerald-500/20 border border-emerald-300/40 text-emerald-100 font-semibold text-xs flex items-center justify-between gap-2"
-                  >
-                    <span className="inline-flex items-center gap-1.5 truncate">
-                      <UserCheck className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                      <span>Friends</span>
-                    </span>
-                    {onRemoveFriend && (
-                      <button
-                        type="button"
-                        data-profile-remove-friend-btn="true"
-                        onClick={() => {
-                          soundEngine.playUiClick();
-                          onRemoveFriend(String(targetLookupId || cleanTargetName));
-                        }}
-                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white/15 hover:bg-rose-500/70 text-white text-[10px] font-semibold cursor-pointer transition-colors shrink-0"
-                        title="Remove friend"
-                      >
-                        <UserMinus className="w-3 h-3" aria-hidden="true" />
-                        <span>Remove</span>
-                      </button>
-                    )}
-                  </div>
-                ) : showAddFriendButton && onSendFriendRequest ? (
-                  <button
-                    type="button"
-                    data-profile-add-friend-btn="true"
-                    disabled={isTargetFriendRequestPending || friendRequestBusy}
-                    onClick={async () => {
-                      if (isTargetFriendRequestPending || friendRequestBusy) return;
-                      soundEngine.playUiClick();
-                      setFriendRequestBusy(true);
-                      setFriendRequestNotice(null);
-                      try {
-                        const res = await onSendFriendRequest(targetUser);
-                        if (!res.ok && res.reason) {
-                          setFriendRequestNotice(res.reason);
-                        }
-                      } finally {
-                        setFriendRequestBusy(false);
-                      }
-                    }}
-                    className="flex-1 py-2.5 px-3.5 rounded-full bg-indigo-500 hover:bg-indigo-400 disabled:bg-white/20 disabled:text-white/80 text-white font-semibold text-xs flex items-center justify-center gap-1.5 cursor-pointer disabled:cursor-default active:scale-[0.99] transition-all shadow-sm"
-                  >
-                    {isTargetFriendRequestPending ? (
-                      <>
-                        <Check className="w-3.5 h-3.5 stroke-[2.3]" aria-hidden="true" />
-                        <span>Request sent</span>
-                      </>
-                    ) : (
-                      <>
-                        <UserPlus className="w-3.5 h-3.5 stroke-[2.2]" aria-hidden="true" />
-                        <span>{friendRequestBusy ? 'Sending...' : 'Add Friend'}</span>
-                      </>
-                    )}
-                  </button>
-                ) : null}
-
-                {onToggleFollowPlayer && (
-                  <button
-                    type="button"
-                    data-profile-follow-btn="true"
-                    onClick={() => {
-                      soundEngine.playUiClick();
-                      onToggleFollowPlayer(targetUser);
-                    }}
-                    className={`flex-1 py-2.5 px-3.5 rounded-full border font-semibold text-xs flex items-center justify-center gap-1.5 cursor-pointer active:scale-[0.99] transition-all ${
-                      isTargetFollowing
-                        ? 'bg-white/18 hover:bg-white/26 text-white border-white/30'
-                        : 'bg-white hover:bg-slate-50 text-slate-900 border-white/90 shadow-xs'
-                    }`}
-                  >
-                    {isTargetFollowing ? (
-                      <>
-                        <Check className="w-3.5 h-3.5 stroke-[2.3]" aria-hidden="true" />
-                        <span>Following</span>
-                      </>
-                    ) : (
-                      <span>Follow</span>
-                    )}
-                  </button>
-                )}
-              </div>
-            )}
-
-            {friendRequestNotice && (
-              <div className="px-3 py-1.5 rounded-xl bg-amber-500/20 border border-amber-300/40 text-amber-100 text-[11px] font-medium text-center">
-                {friendRequestNotice}
-              </div>
-            )}
-
-            {onStartWhisper && (
-              <button
-                type="button"
-                data-profile-whisper-btn="true"
-                disabled={!isTargetAcceptingPrivateMessages}
-                onClick={() => {
-                  if (!isTargetAcceptingPrivateMessages) return;
-                  soundEngine.playUiClick();
-                  onStartWhisper(targetUser);
-                }}
-                className="w-full py-2.5 px-4 rounded-full bg-white hover:bg-slate-50 disabled:bg-white/40 disabled:text-slate-500 text-slate-900 border border-white/90 shadow-[0_6px_18px_rgba(15,23,42,0.18)] font-semibold text-xs flex items-center justify-center gap-2 cursor-pointer disabled:cursor-not-allowed active:scale-[0.99] transition-all"
-              >
-                <MessageCircle className="w-4 h-4 text-sky-600 stroke-[2.2]" aria-hidden="true" />
-                <span>
-                  {pmPermissionCheck.reason === 'blocked'
-                    ? 'Player blocked'
-                    : pmPermissionCheck.reason === 'recipient_disabled'
-                      ? 'Private messages off'
-                      : pmPermissionCheck.reason === 'recipient_friends_only'
-                        ? 'Friends only'
-                        : 'Send private message'}
-                </span>
-              </button>
-            )}
-
-            {onSendGift && effectiveShowWalletAddress && !isTargetBlocked && (
-              <button
-                type="button"
-                data-profile-gift-btn="true"
-                onClick={() => {
-                  soundEngine.playUiClick();
-                  onSendGift(targetUser);
-                }}
-                className="w-full py-2.5 px-4 rounded-full bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold text-xs flex items-center justify-center gap-2 cursor-pointer active:scale-[0.99] transition-all"
-              >
-                <Gift className="w-4 h-4 stroke-[2.2]" aria-hidden="true" />
-                <span>Send gift</span>
-              </button>
-            )}
-
-            {(onBlockPlayer || onUnblockPlayer) && (
-              <button
-                type="button"
-                data-profile-block-btn="true"
-                onClick={() => {
-                  soundEngine.playUiClick();
-                  if (isTargetBlocked) {
-                    onUnblockPlayer?.(String(targetUser.nearAccountId || targetUser.id || cleanTargetName));
-                  } else {
-                    onBlockPlayer?.({
-                      id: targetUser.nearAccountId || targetUser.id,
-                      name: cleanTargetName,
-                    });
-                  }
-                }}
-                className={`w-full py-2 px-4 rounded-full border font-semibold text-xs flex items-center justify-center gap-2 cursor-pointer active:scale-[0.99] transition-all ${
-                  isTargetBlocked
-                    ? 'bg-white/15 hover:bg-white/25 text-white border-white/25'
-                    : 'bg-rose-500/18 hover:bg-rose-500/30 text-rose-100 border-rose-300/35'
-                }`}
-              >
-                <Ban className="w-3.5 h-3.5 stroke-[2.2]" aria-hidden="true" />
-                <span>{isTargetBlocked ? 'Unblock player' : 'Block player'}</span>
-              </button>
-            )}
-          </div>
-        )}
-
-        {/* 6. NPC DIRECT ACTION (When inspecting an NPC) */}
-        {isNpcProfile && targetUser && onTalkNpc && (
-          <button
-            type="button"
-            data-profile-talk-npc-btn="true"
-            onClick={() => {
-              soundEngine.playUiClick();
-              onTalkNpc(targetUser);
-            }}
-            className="w-full py-2.5 px-4 rounded-full bg-white hover:bg-slate-50 text-slate-900 border border-white/90 shadow-[0_6px_18px_rgba(15,23,42,0.18)] font-semibold text-xs flex items-center justify-center gap-2 cursor-pointer active:scale-[0.99] transition-all"
-          >
-            <MessageCircle className="w-4 h-4 text-sky-600 stroke-[2.2]" aria-hidden="true" />
-            <span>Talk to {profileDisplayName}</span>
-          </button>
-        )}
-      </div>
+      )}
     </div>
   );
 
@@ -2539,7 +1935,7 @@ export const CharacterProfileModal: React.FC<CharacterProfileModalProps> = ({
       inert={(!isOpen || !targetUser) || undefined}
       aria-label="Character Profile"
       data-character-profile-modal="true"
-      className={`fixed inset-x-2.5 sm:inset-x-auto sm:left-4 top-[max(0.5rem,var(--safe-top))] sm:top-16 bottom-[max(0.5rem,var(--safe-bottom))] sm:bottom-20 z-40 sm:w-[min(32rem,calc(100vw-2rem))] max-w-lg mx-auto sm:mx-0 flex flex-col select-none transition-all duration-300 ease-out transform ${
+      className={`fixed inset-x-2.5 sm:inset-x-auto sm:left-4 top-[max(0.5rem,var(--safe-top))] sm:top-16 bottom-[max(0.5rem,var(--safe-bottom))] sm:bottom-20 z-40 sm:w-[min(26rem,calc(100vw-2rem))] max-w-md mx-auto sm:mx-0 flex flex-col select-none transition-all duration-300 ease-out transform ${
         isOpen && targetUser
           ? 'translate-x-0 opacity-100 visible pointer-events-auto'
           : '-translate-x-[120%] opacity-0 invisible pointer-events-none'

@@ -216,12 +216,49 @@ test('Headless Three.js smoke tests for Fishing Club Lodge and isolated Hidden F
   assert.equal(lodge.group.position.y, FISHING_CLUB_LODGE_SPEC.baseY);
   assert.equal(lodge.group.position.z, FISHING_CLUB_LODGE_SPEC.centerZ);
   assert.ok(lodge.group.children.length > 10);
+  assert.ok(
+    lodge.bakedStaticMeshCount >= 6 && lodge.bakedStaticMeshCount <= 12,
+    `Expected static Woodland Lodge geometry to bake into 6–12 material draw calls (got ${lodge.bakedStaticMeshCount})`,
+  );
+  assert.ok(
+    FISHING_CLUB_LODGE_SPEC.avatarScale >= 1.5,
+    'Lodge architecture must be calibrated >= 1.5× for Cerria 3.31m outdoor avatar',
+  );
+  const bakedBox = new THREE.Box3();
+  for (const child of lodge.group.children) {
+    if (child instanceof THREE.Mesh && child.name.startsWith('BakedWoodlandLodge_')) {
+      child.geometry.computeBoundingBox();
+      if (child.geometry.boundingBox) bakedBox.union(child.geometry.boundingBox);
+    }
+  }
+  assert.ok(
+    bakedBox.max.y >= 11.5,
+    `Expected avatar-scaled Woodland Lodge height >= 11.5m (got ${bakedBox.max.y.toFixed(2)}m)`,
+  );
+  lodge.updateVisuals(8.4, 0.85);
   lodge.dispose();
 
   const hollow = buildHiddenForestHollowScene({ enableShadows: false });
   assert.equal(hollow.group.visible, false, 'Isolated Hollow must start hidden (0 main-city draw calls)');
   assert.equal(hollow.group.position.y, HIDDEN_FOREST_ORIGIN_Y);
   assert.ok(hollow.terrainMesh.geometry.attributes.position.count > 1000);
+
+  const wfMain = hollow.group.getObjectByName('HiddenForestWaterfallMain') as THREE.Mesh | undefined;
+  assert.ok(wfMain, 'Expected HiddenForestWaterfallMain mesh in Hollow scene');
+  const wfPos = wfMain.geometry.attributes.position as THREE.BufferAttribute;
+  for (let i = 0; i < wfPos.count; i++) {
+    const wx = wfMain.position.x + wfPos.getX(i);
+    const wy = wfMain.position.y + wfPos.getY(i);
+    const wz = wfMain.position.z + wfPos.getZ(i);
+    if (wy > HIDDEN_FOREST_WATER_SURFACE_Y + 0.05) {
+      const ty = getHiddenForestTerrainY(wx, wz);
+      assert.ok(
+        wy > ty + 0.15,
+        `Waterfall vertex at (${wx.toFixed(2)}, ${wy.toFixed(2)}, ${wz.toFixed(2)}) clipped behind terrain (ty=${ty.toFixed(2)})`,
+      );
+    }
+  }
+
   hollow.updateVisuals(12.5, 'night', 'kabut', 2.0);
   hollow.updateVisuals(25.0, 'day', 'cerah', 12.0);
   hollow.dispose();
@@ -325,6 +362,7 @@ test('Hidden Forest Hollow night lighting rig activates cleanly at 02:00 live cl
     if (obj.name) meshNames.add(obj.name);
   });
   assert.ok(meshNames.has('HiddenForestOasisWaterSurface'), 'Missing Oasis optical water surface');
+  assert.ok(meshNames.has('HiddenForestExitGroundCircle'), 'Missing trailhead exit ground circle marker');
   assert.ok(meshNames.has('HollowSpeckledGraniteBoulders'), 'Missing speckled granite boulders');
   assert.ok(meshNames.has('HollowMossCappedLakeBoulders'), 'Missing moss-capped lake boulders');
   assert.ok(meshNames.has('HollowSubmergedLakePebbles'), 'Missing submerged lakebed pebbles');
@@ -467,5 +505,65 @@ test('Biologically accurate 5-habitat fish mapping separates City Oasis Lake, Hi
   const northSeawallSpot = detectNearbyFishingWaterZone(112.0, -120.0);
   assert.equal(northSeawallSpot.canFish, true);
   assert.equal(northSeawallSpot.zoneId, 'east_harbor');
+});
+
+test('Stylized GLSL campfire shader powers both Woodland Lodge and Hidden Forest Hollow campfires cleanly', () => {
+  const lodge = buildFishingClubLodge3D({ enableShadows: false });
+  const hollow = buildHiddenForestHollowScene({ enableShadows: false });
+
+  const collectShaderFireNames = (root: THREE.Object3D) => {
+    const found = new Map<string, THREE.Object3D>();
+    root.traverse((obj) => {
+      if (obj.name.startsWith('StylizedCampfire')) {
+        found.set(obj.name, obj);
+      }
+    });
+    return found;
+  };
+
+  for (const [label, sceneRoot] of [
+    ['WoodlandLodge', lodge.group],
+    ['HiddenForestHollow', hollow.group],
+  ] as const) {
+    const parts = collectShaderFireNames(sceneRoot);
+    for (const reqName of [
+      'StylizedCampfireEmberBed',
+      'StylizedCampfireOuterFlame',
+      'StylizedCampfireInnerCore',
+      'StylizedCampfireGlowAura',
+      'StylizedCampfireSparks',
+    ]) {
+      assert.ok(parts.has(reqName), `${label} must include ${reqName}`);
+    }
+
+    const outer = parts.get('StylizedCampfireOuterFlame') as THREE.Mesh;
+    const outerMat = outer.material as THREE.ShaderMaterial;
+    assert.ok(outerMat instanceof THREE.ShaderMaterial, `${label} outer flame must use ShaderMaterial`);
+    assert.ok(outerMat.uniforms.uTime, `${label} outer flame must expose uTime`);
+    assert.ok(outerMat.uniforms.uNightFactor, `${label} outer flame must expose uNightFactor`);
+
+    const sparks = parts.get('StylizedCampfireSparks') as THREE.Points;
+    assert.ok(sparks.isPoints, `${label} sparks must use THREE.Points`);
+    assert.ok(sparks.geometry.attributes.aSeed, `${label} sparks must define GPU aSeed attribute`);
+    assert.ok(sparks.geometry.attributes.aSpeed, `${label} sparks must define GPU aSpeed attribute`);
+  }
+
+  lodge.updateVisuals(18.5, 0.9);
+  hollow.updateVisuals(18.5, 'night', 'cerah', 23.0);
+
+  const lodgeOuterMat = (
+    lodge.group.getObjectByName('StylizedCampfireOuterFlame') as THREE.Mesh
+  ).material as THREE.ShaderMaterial;
+  assert.equal(lodgeOuterMat.uniforms.uTime.value, 18.5);
+  assert.equal(lodgeOuterMat.uniforms.uNightFactor.value, 0.9);
+
+  const hollowOuterMat = (
+    hollow.group.getObjectByName('StylizedCampfireOuterFlame') as THREE.Mesh
+  ).material as THREE.ShaderMaterial;
+  assert.equal(hollowOuterMat.uniforms.uTime.value, 18.5);
+  assert.ok(hollowOuterMat.uniforms.uNightFactor.value >= 0.95);
+
+  lodge.dispose();
+  hollow.dispose();
 });
 

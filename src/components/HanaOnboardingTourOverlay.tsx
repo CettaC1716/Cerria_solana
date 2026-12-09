@@ -30,67 +30,67 @@ export interface HanaBottomDockTourStep {
   anchorClassName: string;
 }
 
-export const HANA_CORAL_GUIDE_PORTRAIT_URL = '/assets/portraits/hana-coral-guide.png';
+export const HANA_CORAL_GUIDE_PORTRAIT_URL = '/assets/portraits/hana-coral-guide.png?v=2';
 
 export const HANA_WELCOME_TOUR_STEPS: readonly HanaWelcomeTourStep[] = [
   {
     targetId: 'welcome_greeting',
-    title: 'Welcome to Cerria! · First Day in Town',
-    body: "Hi there, neighbor! Welcome to Cerria—I'm Hana, the West Plaza Manager. We're so happy you just arrived in our seaside city!",
+    title: 'Welcome to Cerria City',
+    body: "Welcome to Cerria City! I'm Hana, the West Plaza Manager and your guide here. I heard you just moved to town—here you can explore the city, take on all kinds of jobs, and even own your own property if you work hard for it.",
   },
   {
     targetId: 'game_overview',
-    title: 'Life in Cerria · Explore, Socialize & Build',
-    body: 'Here in Cerria, you can cruise around town, fish by the coast, style your outfit, decorate your own home, open a shop, and hang out with players and local citizens.',
+    title: 'Your City Phone',
+    body: "See your lockscreen portrait card glowing down below? That's your city phone—tap it anytime to open your apps. Let's unlock it now!",
   },
 ];
 
 export const HANA_SMARTPHONE_TOUR_STEPS: readonly HanaSmartphoneTourStep[] = [
   {
     targetId: 'my_things',
-    title: 'My Things · Your Starter Gear',
-    body: "Let's start with your Cerria OS phone! Inside My Things, I've packed a free Push Scooter and Fishing Rod so you can ride around or fish right away.",
+    title: 'Backpack',
+    body: "Here's your city phone! I packed a starter Scooter and Fishing Rod in the Backpack menu—or you can access them straight from the Bag and Scooter buttons on your bottom dock whenever you want to explore the city or get to work.",
   },
   {
     targetId: 'wallet',
-    title: 'Wallet · Balances & Exchange',
-    body: 'Track your CerBucks, CerCoins, and RESPITE here. You can exchange currencies anytime or send RESPITE with a personal note to friends.',
+    title: 'Wallet',
+    body: 'The Wallet menu keeps track of your CerBucks, CerCoins, and RESPITE whenever you shop, trade, or send gifts to friends.',
   },
   {
     targetId: 'missions',
-    title: 'Missions · Daily City Guide',
-    body: 'Not sure where to go first? Open Missions for daily goals that reward CerBucks & XP—tap any task and golden arrows will guide your way.',
+    title: 'Missions',
+    body: 'Open the Missions menu anytime for daily errands that pay CerBucks and XP. Tap any goal and the street arrows will point the way.',
   },
   {
     targetId: 'contacts',
-    title: 'Contacts · Friends & NPCs',
-    body: 'Manage your Friends, Friend Requests, and NPC work contacts—or search for any player by name or handle.',
+    title: 'Contacts',
+    body: 'Use the Contacts menu to keep up with friends and local residents—once you meet people around town, they can even call you with side jobs.',
   },
 ];
 
 export const HANA_BOTTOM_DOCK_TOUR_STEPS: readonly HanaBottomDockTourStep[] = [
   {
     targetId: 'chat_bar',
-    title: 'Chat & Quick Emotes',
-    body: 'Say hello to nearby neighbors here, or type /wave and /dance whenever you want to strike a quick emote!',
+    title: 'Chat Bar',
+    body: 'Use the chat bar on the bottom-left to talk with people around you.',
     anchorClassName: 'left-4 right-4 sm:left-6 sm:right-6 bottom-24',
   },
   {
     targetId: 'action_buttons',
-    title: 'Poses, Camera & Smartphone',
-    body: 'Strike solo or duo poses, capture memories in Photo Mode, or reopen your Smartphone anytime from the lower buttons.',
+    title: 'Phone Card & Quick Actions',
+    body: 'Down in your center dock, tap your lockscreen portrait card to toggle your phone, or use the quick icons beside it for Camera Mode, poses, your bag, and scooters.',
     anchorClassName: 'left-4 right-4 sm:left-6 sm:right-6 bottom-24',
   },
   {
     targetId: 'avatar_dock',
-    title: 'Meet Your Neighbors',
-    body: 'Tap anyone nearby to view their profile, add them as a friend, share a gift, or hop onto an Electric Scooter together.',
+    title: 'Nearby Players & Residents',
+    body: 'Whenever you tap a player or resident nearby, this center dock switches to their card so you can chat, add friends, give a gift, or ride a two-seat scooter together.',
     anchorClassName: 'left-4 right-4 sm:left-6 sm:right-6 bottom-24',
   },
   {
     targetId: 'clock_weather',
-    title: 'See You at West Plaza!',
-    body: 'Once you say hi to me at West Plaza, your world syncs to the live city clock and you will join online neighbors exploring Cerria.',
+    title: 'Come Find Me at the Plaza',
+    body: 'Come talk to me over by the West Plaza studio when you are ready—I have a welcome gift waiting for you, and then you will join the live city!',
     anchorClassName: 'left-4 right-4 sm:left-6 sm:right-6 bottom-24',
   },
 ];
@@ -139,6 +139,7 @@ export function resetHanaOnboardingTourCompleted(accountKey?: string): void {
 export interface HanaOnboardingTourOverlayProps {
   phase: HanaOnboardingTourPhase;
   stepIndex: number;
+  playerName?: string;
   onNext: () => void;
   onSkip: () => void;
 }
@@ -146,6 +147,7 @@ export interface HanaOnboardingTourOverlayProps {
 export const HanaOnboardingTourOverlay: React.FC<HanaOnboardingTourOverlayProps> = ({
   phase,
   stepIndex,
+  playerName,
   onNext,
   onSkip,
 }) => {
@@ -158,7 +160,17 @@ export const HanaOnboardingTourOverlay: React.FC<HanaOnboardingTourOverlayProps>
       : HANA_BOTTOM_DOCK_TOUR_STEPS;
   const clampedIdx = Math.max(0, Math.min(steps.length - 1, stepIndex));
   const currentStep = steps[clampedIdx];
-  const fullBody = phase === 'none' ? '' : currentStep.body;
+  const cleanPlayerName = (playerName ?? '').trim();
+  const hasCustomName =
+    Boolean(cleanPlayerName) &&
+    cleanPlayerName.toUpperCase() !== 'CITIZEN' &&
+    cleanPlayerName.toUpperCase() !== 'CERRIA CITIZEN' &&
+    cleanPlayerName.toUpperCase() !== 'GUEST';
+  const resolvedBody =
+    isWelcomePhase && currentStep.targetId === 'welcome_greeting' && hasCustomName
+      ? `Welcome to Cerria City, ${cleanPlayerName}! I'm Hana, the West Plaza Manager and your guide here. I heard you just moved to town—here you can explore the city, take on all kinds of jobs, and even own your own property if you work hard for it.`
+      : currentStep.body;
+  const fullBody = phase === 'none' ? '' : resolvedBody;
   const [typedLen, setTypedLen] = useState<number>(0);
 
   // Reset typewriter whenever phase or step changes
@@ -191,7 +203,7 @@ export const HanaOnboardingTourOverlay: React.FC<HanaOnboardingTourOverlayProps>
 
   const ctaLabel = isWelcomePhase
     ? isLastInPhase
-      ? 'Open Phone Guide'
+      ? 'Unlock Phone'
       : 'Next'
     : isSmartphonePhase
       ? isLastInPhase
@@ -210,24 +222,29 @@ export const HanaOnboardingTourOverlay: React.FC<HanaOnboardingTourOverlayProps>
     onNext();
   };
 
-  // Welcome phase: centered cleanly at bottom while Smartphone is still closed so player sees West Plaza.
-  // Phase 1 (Smartphone open on the left, right edge at ~372px): generous breathing gap (60-80px)
-  // between the Smartphone frame and Hana's dialogue box so nothing feels cramped.
-  // Phase 2 (City HUD spotlight): other bottom docks are hidden so Hana + dialogue box sit
-  // proportionally right above the spotlighted dock with clean vertical clearance.
-  const isRightAlignedDock =
-    !isWelcomePhase && !isSmartphonePhase && currentStep.targetId === 'clock_weather';
-  const portraitOnRight = isWelcomePhase || isSmartphonePhase || isRightAlignedDock;
+  // Consistent portrait orientation: keep Hana standing cleanly on the right side of her speech
+  // bubble across every phase so the dialogue box never flips or collides with the left-side
+  // Lockscreen Portrait Card on the bottom-center dock.
+  const portraitOnRight = true;
 
-  const containerPositionClass = isWelcomePhase
-    ? 'left-3 right-3 sm:left-1/2 sm:-translate-x-1/2 bottom-5 sm:bottom-8 sm:w-[min(680px,calc(100vw-4rem))]'
-    : isSmartphonePhase
-      ? 'left-3 right-3 bottom-4 sm:left-[432px] md:left-[452px] sm:right-8 sm:bottom-8 max-w-[640px]'
-      : currentStep.targetId === 'avatar_dock'
-        ? 'left-3 right-3 sm:left-1/2 sm:-translate-x-1/2 bottom-[126px] sm:w-[min(700px,calc(100vw-4rem))]'
-        : currentStep.targetId === 'clock_weather'
-          ? 'left-3 right-3 sm:left-auto sm:right-8 bottom-[106px] sm:w-[min(700px,calc(100vw-4rem))]'
-          : 'left-3 right-3 sm:left-8 sm:right-auto bottom-[106px] sm:w-[min(700px,calc(100vw-4rem))]';
+  // Vertical & horizontal clearance rules:
+  // - Container & Hana's portrait are permanently anchored at `bottom-0` so her mid-thigh crop
+  //   rests flush on the bottom edge of the viewport (to the right of the center HUD dock) and
+  //   never floats in mid-air.
+  // - Speech bubble sits elevated above Hana's lower body and above the bottom HUD dock
+  //   (`sm:mb-[176px]` whenever the bottom dock / phone card is active, or `sm:mb-[136px]` on
+  //   Welcome Step 1 before the dock appears) so the chat bubble floats cleanly at chest/shoulder
+  //   height with full clearance above the spotlighted lockscreen phone card.
+  const containerPositionClass = isSmartphonePhase
+    ? 'left-3 right-3 bottom-0 sm:left-[416px] md:left-[432px] sm:right-6 max-w-[680px]'
+    : 'left-3 right-3 bottom-0 sm:left-1/2 sm:-translate-x-[45%] sm:w-[min(720px,calc(100vw-2.5rem))]';
+
+  const speechBubbleBottomMarginClass =
+    isWelcomePhase && currentStep.targetId === 'welcome_greeting'
+      ? 'mb-5 sm:mb-[136px]'
+      : isSmartphonePhase
+        ? 'mb-4 sm:mb-[176px]'
+        : 'mb-[168px] sm:mb-[176px]';
 
   return (
     <div
@@ -237,10 +254,10 @@ export const HanaOnboardingTourOverlay: React.FC<HanaOnboardingTourOverlayProps>
         portraitOnRight ? 'flex-row-reverse' : 'flex-row'
       } ${containerPositionClass}`}
     >
-      {/* Coral Island-style waist-up Hana portrait standing cleanly beside the speech box */}
+      {/* Coral Island-style Hana portrait anchored flush to the bottom edge of the screen (bottom-0) */}
       <div
-        className={`relative shrink-0 pointer-events-none select-none z-20 hidden sm:block ${
-          portraitOnRight ? 'w-[176px] -ml-5 -mb-5' : 'w-[196px] -mr-6 -mb-5'
+        className={`relative shrink-0 pointer-events-none select-none z-20 hidden sm:block self-end ${
+          portraitOnRight ? 'w-[200px] md:w-[216px] -ml-4 mb-0' : 'w-[200px] md:w-[216px] -mr-5 mb-0'
         }`}
       >
         <img
@@ -255,8 +272,10 @@ export const HanaOnboardingTourOverlay: React.FC<HanaOnboardingTourOverlayProps>
         />
       </div>
 
-      {/* Warm Cream-Ivory Dialogue Box + Apricot Nameplate */}
-      <div className="relative flex-1 min-w-0 pointer-events-auto mb-1">
+      {/* Warm Cream-Ivory Dialogue Box + Apricot Nameplate elevated above the bottom dock and alongside Hana's upper body */}
+      <div
+        className={`relative flex-1 min-w-0 pointer-events-auto transition-all duration-300 ${speechBubbleBottomMarginClass}`}
+      >
         {/* Compact mobile avatar badge (visible only on small screens where side bust hides) */}
         <div className="sm:hidden absolute -top-9 right-3 z-30 w-14 h-14 rounded-full overflow-hidden border-2 border-[#e2c698] bg-[#f8e9cf] shadow-md">
           <img
@@ -286,7 +305,7 @@ export const HanaOnboardingTourOverlay: React.FC<HanaOnboardingTourOverlayProps>
             ♡
           </span>
           <span className="pl-1.5 ml-0.5 border-l border-[#9b642c]/25 text-[9.5px] font-extrabold uppercase tracking-[0.08em] text-[#8f6a45]">
-            {isSmartphonePhase ? 'Phone Guide' : 'West Plaza Manager'}
+            City Guide
           </span>
         </div>
 
@@ -301,7 +320,7 @@ export const HanaOnboardingTourOverlay: React.FC<HanaOnboardingTourOverlayProps>
               handleAdvance();
             }
           }}
-          className="relative rounded-[18px] border-[1.5px] px-5 pt-6 pb-3.5 min-h-[144px] flex flex-col justify-between gap-3 cursor-pointer select-none transition-transform active:scale-[0.995]"
+          className="relative rounded-[18px] border-[1.5px] px-5 pt-6 pb-3.5 min-h-[132px] flex flex-col justify-between gap-3 cursor-pointer select-none transition-transform active:scale-[0.995]"
           style={{
             background: 'linear-gradient(180deg, #fcfaf3 0%, #f6f0e2 100%)',
             borderColor: 'rgba(214, 194, 160, 0.88)',
@@ -320,11 +339,8 @@ export const HanaOnboardingTourOverlay: React.FC<HanaOnboardingTourOverlayProps>
             style={{ borderColor: 'rgba(214, 194, 160, 0.88)' }}
           />
 
-          <div className="relative z-10 space-y-1">
-            <h3 className="text-[11px] font-extrabold tracking-[0.02em] text-[#a16236]">
-              {currentStep.title}
-            </h3>
-            <p className="text-[14px] leading-[1.55] font-semibold text-[#3c332c] min-h-[44px]">
+          <div className="relative z-10">
+            <p className="text-[14.5px] leading-[1.6] font-semibold text-[#3c332c] min-h-[46px]">
               {visibleBody}
               {isTyping && (
                 <span

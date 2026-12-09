@@ -25,6 +25,11 @@ import type {
   SolanaCluster,
   SolanaCollectibleOwnershipEntry,
 } from './solanaTypes';
+import {
+  readCollectionPassMarketListings,
+  saveCollectionPassMarketListings,
+  type CollectionPassMarketListing,
+} from './citizenPassport';
 import { getStoredSolanaSession } from './solanaClient';
 import {
   FISH_SPECIES_CATALOG,
@@ -1734,6 +1739,109 @@ export async function syncFishMarketplaceListingsToSupabase(params: {
       });
     }
     return persisted;
+  } catch {
+    return false;
+  }
+}
+
+const COLLECTION_PASS_MARKETPLACE_ROW_ID = 'cerria_collection_pass_marketplace_v1';
+
+/**
+ * Fetches active Collection Pass NFT Marketplace listings from Supabase `cerria_gamepass_nfts`
+ * merged seamlessly with localStorage fallback so listings persist reliably across offline/online sessions.
+ */
+export async function fetchCollectionPassMarketplaceListingsFromSupabase(): Promise<
+  CollectionPassMarketListing[]
+> {
+  const localListings = readCollectionPassMarketListings();
+  if (!supabase) return localListings;
+  try {
+    const { data, error } = await supabase
+      .from('cerria_gamepass_nfts')
+      .select('ownership_history')
+      .eq('token_id', COLLECTION_PASS_MARKETPLACE_ROW_ID)
+      .maybeSingle();
+
+    if (!error && data && Array.isArray(data.ownership_history)) {
+      const remoteListings = (data.ownership_history as unknown as CollectionPassMarketListing[]).filter(
+        (item) =>
+          Boolean(item) &&
+          typeof item.listingId === 'string' &&
+          typeof item.serialId === 'string' &&
+          typeof item.sellerWallet === 'string' &&
+          typeof item.priceRespite === 'number' &&
+          item.priceRespite > 0,
+      );
+      saveCollectionPassMarketListings(remoteListings);
+      return remoteListings;
+    }
+    return localListings;
+  } catch {
+    return localListings;
+  }
+}
+
+/**
+ * Persists Collection Pass NFT Marketplace listings to localStorage + Supabase `cerria_gamepass_nfts`
+ * and logs trade/listing activity to `cerria_market_transactions`.
+ */
+export async function syncCollectionPassMarketplaceListingsToSupabase(params: {
+  listings: CollectionPassMarketListing[];
+  actorWalletAddress?: string;
+  txSignature?: string;
+  transaction?: {
+    actor_wallet_address?: string;
+    action_type?: string;
+    item_id?: string;
+    collectible_token_id?: string;
+    currency?: 'CERBUCK' | 'CERCOIN' | 'RESPITE' | 'SOL' | 'USDC' | 'NEAR';
+    amount?: number;
+    unit_price?: number;
+    reasoning_summary?: string;
+    tx_signature?: string;
+  };
+}): Promise<boolean> {
+  const boundedListings = params.listings.slice(0, 60);
+  saveCollectionPassMarketListings(boundedListings);
+  if (!supabase) return false;
+  const cleanActor = sanitizeAccountId(
+    params.actorWalletAddress || params.transaction?.actor_wallet_address || '',
+  );
+  const txSig = params.txSignature || params.transaction?.tx_signature || '';
+  const defaultTreasuryLabel = SOLANA_CONFIG.treasuryWallet || 'CerriaSolanaCitizen';
+  try {
+    const { error } = await supabase.from('cerria_gamepass_nfts').upsert(
+      {
+        token_id: COLLECTION_PASS_MARKETPLACE_ROW_ID,
+        owner_wallet_address: cleanActor || defaultTreasuryLabel,
+        embedded_wallet_address: defaultTreasuryLabel,
+        treasury_respite: 0,
+        total_earned_respite: 0,
+        total_paid_out_respite: 0,
+        pending_payout_respite: 0,
+        active_access_key: 'cerria_collection_pass_marketplace',
+        ownership_history: boundedListings,
+        network: SOLANA_CONFIG.cluster,
+        tx_signature: (txSig || 'cerria-pass-marketplace-sync').slice(0, 96),
+        updated_at: new Date().toISOString(),
+      },
+      { onConflict: 'token_id' },
+    );
+    if (params.transaction && cleanActor.length >= 2) {
+      await logMarketTransactionToSupabase({
+        merchant_id: 'beach_house',
+        actor_wallet_address: cleanActor,
+        action_type: params.transaction.action_type ?? 'COLLECTION_PASS_TRADE',
+        item_id: params.transaction.item_id ?? 'solana_citizen_onchain_passport',
+        collectible_token_id: params.transaction.collectible_token_id,
+        currency: params.transaction.currency ?? 'RESPITE',
+        amount: params.transaction.amount ?? 1,
+        unit_price: params.transaction.unit_price ?? 0,
+        reasoning_summary: params.transaction.reasoning_summary ?? '',
+        tx_signature: txSig,
+      });
+    }
+    return !error;
   } catch {
     return false;
   }

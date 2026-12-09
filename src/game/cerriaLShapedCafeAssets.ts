@@ -4699,108 +4699,153 @@ export function buildSouthPlazaLShapedGlasshouseCafe(rawStyler: CafeAssetStyler)
     parquetTex: herringboneTex,
   });
 
-  // 4. RATIONAL GLOBAL PLAYER-SCALE INTERIOR COFFEE SHOP ASSETS (Calibrated to 3.312m Buddy Player & Outdoor Plaza Tables, Zero Static Dummy NPCs!)
+  // 4. 1:1 INTERIOR-MIRRORED GLASSHOUSE CAFE LAYOUT (Exact 180-degree rotation of `cerriaCafeInteriorBuilder.ts`,
+  //    scaled to 3.312m Plaza avatar proportions so the transparent exterior reflects the real interior with zero overlaps!)
+  const { oak: sharedOakTex } = getSharedTextures(styler);
+
+  // 4A. Dark Walnut Barista Deck spanning seamlessly under both the Espresso Bar and Joined Work Shift Board Wing
+  const exteriorBarScale = CAFE_GLOBAL_SCALE_SPEC.exteriorEspressoBarScale;
+  const barCenterX = 2.65;
+  const barCenterZ = 33.48;
+  addPart(
+    root,
+    styler,
+    makeRoundedBoxGeo(12.80, 0.036, 5.15, 0.02, 2),
+    '#9a6838',
+    [0.95, 0.076, 33.85],
+    [0, 0, 0],
+    0,
+    { tex: sharedOakTex, roughness: 0.58 },
+  );
+
+  // 4B. 1:1 Rounded Espresso Bar, Pastry Counter, Grinders, Brass Lamps & Hanging Menu (facing -Z entrance doorway)
   const barGroup = buildCompleteEspressoBarAssembly(
     styler,
     flutedTex,
     marbleTex,
     menuTex,
-    CAFE_GLOBAL_SCALE_SPEC.exteriorEspressoBarScale,
+    exteriorBarScale,
   );
-  barGroup.position.set(3.20, 0.06, 33.45);
+  barGroup.position.set(barCenterX, 0.095, barCenterZ);
   barGroup.rotation.y = Math.PI;
   root.add(barGroup);
 
-  // Seamless Joined Wooden Cabinet + 1:1 Wall-Mounted Work Shift Board flush to the bartender bar
+  // 4C. Seamless Joined Wooden Base Cabinet + 1:1 Wall-Mounted Work Shift Board (flush to -X side of bar & rear glass wall)
   const exteriorShiftWing = buildJoinedShiftBoardCounterWing(
     styler,
     marbleTex,
-    CAFE_GLOBAL_SCALE_SPEC.exteriorEspressoBarScale,
+    exteriorBarScale,
   );
   exteriorShiftWing.position.set(
-    3.20 - 2.60 * CAFE_GLOBAL_SCALE_SPEC.exteriorEspressoBarScale,
-    0.06,
-    33.45 + 1.12 * CAFE_GLOBAL_SCALE_SPEC.exteriorEspressoBarScale,
+    barCenterX - 2.60 * exteriorBarScale,
+    0.095,
+    barCenterZ + 1.14 * exteriorBarScale,
   );
   exteriorShiftWing.rotation.y = Math.PI;
   root.add(exteriorShiftWing);
 
-  // Matching 1:1 Industrial Bank Cash ATM inside South Plaza Glasshouse Cafe (flush to rear wall, +0 extra static draw calls)
+  // 4D. 1:1 Industrial Bank Cash ATM on +X side of Espresso Bar (180-deg mirror of interior (-4.25, -4.95), flush to rear wall)
   const exteriorAtm = buildStandardBankCashAtm(styler, CAFE_GLOBAL_SCALE_SPEC.exteriorAtmScale);
-  exteriorAtm.position.set(8.85, 0.06, 36.22);
+  exteriorAtm.position.set(9.25, 0.06, 36.02);
   exteriorAtm.rotation.y = Math.PI;
   root.add(exteriorAtm);
 
-  // Matching 1:1 Standalone Arcade Cabinet Machine shifted cleanly in front of West conservatory plinth (-12.06)
+  // 4E. 1:1 Standalone Arcade Cabinet ("NEO-STRIKE SLOTS") in its dedicated West-wall niche between Main Hall & Projecting Wing
+  //     (180-deg mirror of interior (6.32, +4.33), completely clear of both banquettes and chairs!)
   const exteriorArcade = buildStandaloneArcadeCabinet(styler, CAFE_GLOBAL_SCALE_SPEC.exteriorAtmScale);
-  exteriorArcade.position.set(-12.06, 0.06, 24.50);
+  exteriorArcade.position.set(-12.02, 0.06, 24.80);
   exteriorArcade.rotation.y = Math.PI / 2;
   root.add(exteriorArcade);
 
-  const addBanquetteLoungeSet = (bx: number, bz: number, rotY: number, twoFacingChairs = true) => {
-    const bSet = new THREE.Group();
-    bSet.position.set(bx, 0.06, bz);
-    bSet.rotation.y = rotY;
-    root.add(bSet);
+  // 4F. Long Continuous West Wall (-X = 180-deg mirror of interior +X wall):
+  //     - Main Hall Tufted Caramel Leather Banquette + 2 Bistro Tables & 2 Aisle Chairs (`z = 28.95` & `31.85`)
+  //     - Projecting West L-Wing Tufted Caramel Leather Banquette + 1 Bistro Table & 1 Aisle Chair (`z = 18.80`)
+  const mainHallWestBanquette = buildTuftedLeatherBanquette(
+    styler,
+    2.32,
+    CAFE_GLOBAL_SCALE_SPEC.exteriorBanquetteScale,
+  );
+  mainHallWestBanquette.position.set(-11.90, 0.06, 30.40);
+  mainHallWestBanquette.rotation.y = Math.PI / 2;
+  root.add(mainHallWestBanquette);
 
-    const sofa = buildTuftedLeatherBanquette(styler, 2.35, CAFE_GLOBAL_SCALE_SPEC.exteriorBanquetteScale);
-    sofa.position.set(0, 0, -0.76);
-    bSet.add(sofa);
+  const leftWingWestBanquette = buildTuftedLeatherBanquette(
+    styler,
+    2.12,
+    CAFE_GLOBAL_SCALE_SPEC.exteriorBanquetteScale,
+  );
+  leftWingWestBanquette.position.set(-11.90, 0.06, 18.80);
+  leftWingWestBanquette.rotation.y = Math.PI / 2;
+  root.add(leftWingWestBanquette);
 
+  const addExteriorBistroGroup = (opts: {
+    tableX: number;
+    tableZ: number;
+    chairX: number;
+    chairYaw: number;
+    windowChairX?: number;
+    windowChairYaw?: number;
+  }) => {
     const tbl = buildRoundOakBistroTable(styler, CAFE_GLOBAL_SCALE_SPEC.exteriorTableScale, true);
-    tbl.position.set(0, 0, 0.78);
-    bSet.add(tbl);
+    tbl.position.set(opts.tableX, 0.06, opts.tableZ);
+    root.add(tbl);
 
-    if (twoFacingChairs) {
-      for (const side of [-1, 1]) {
-        const ch = buildBentwoodRattanChair(styler, rattanTex, CAFE_GLOBAL_SCALE_SPEC.exteriorChairScale);
-        ch.position.set(side * 1.02, 0, 1.98);
-        ch.rotation.y = Math.PI + side * 0.34;
-        bSet.add(ch);
-      }
-    } else {
-      const ch = buildBentwoodRattanChair(styler, rattanTex, CAFE_GLOBAL_SCALE_SPEC.exteriorChairScale);
-      ch.position.set(0, 0, 2.10);
-      ch.rotation.y = Math.PI;
-      bSet.add(ch);
+    const aisleChair = buildBentwoodRattanChair(
+      styler,
+      rattanTex,
+      CAFE_GLOBAL_SCALE_SPEC.exteriorChairScale,
+    );
+    aisleChair.position.set(opts.chairX, 0.06, opts.tableZ);
+    aisleChair.rotation.y = opts.chairYaw;
+    root.add(aisleChair);
+
+    if (opts.windowChairX !== undefined && opts.windowChairYaw !== undefined) {
+      const windowChair = buildBentwoodRattanChair(
+        styler,
+        rattanTex,
+        CAFE_GLOBAL_SCALE_SPEC.exteriorChairScale,
+      );
+      windowChair.position.set(opts.windowChairX, 0.06, opts.tableZ);
+      windowChair.rotation.y = opts.windowChairYaw;
+      root.add(windowChair);
     }
   };
-  // East Wall Banquette Lounge & Projecting West L-Wing Banquette Lounge
-  addBanquetteLoungeSet(11.30, 30.85, -Math.PI / 2, false);
-  addBanquetteLoungeSet(-11.30, 24.60, Math.PI / 2, true);
 
-  const addBistroPairSet = (tx: number, tz: number, ang = 0) => {
-    const pSet = new THREE.Group();
-    pSet.position.set(tx, 0.06, tz);
-    pSet.rotation.y = ang;
-    root.add(pSet);
-    pSet.add(buildRoundOakBistroTable(styler, CAFE_GLOBAL_SCALE_SPEC.exteriorTableScale, true));
-    const cL = buildBentwoodRattanChair(styler, rattanTex, CAFE_GLOBAL_SCALE_SPEC.exteriorChairScale);
-    cL.position.set(-1.38, 0, 0);
-    cL.rotation.y = Math.PI / 2;
-    pSet.add(cL);
-    const cR = buildBentwoodRattanChair(styler, rattanTex, CAFE_GLOBAL_SCALE_SPEC.exteriorChairScale);
-    cR.position.set(1.38, 0, 0);
-    cR.rotation.y = -Math.PI / 2;
-    pSet.add(cR);
-  };
-  // Spacious Global-Scale Bistro Pair Sets matching Outdoor Plaza Table & Chair proportions 1:1
-  addBistroPairSet(-1.15, 26.25, 0.18);
-  addBistroPairSet(6.45, 26.25, -0.18);
-  addBistroPairSet(-6.35, 18.10, 0.12);
-  addBistroPairSet(-6.20, 31.40, -0.22);
+  // Exact 5 Bistro Table groupings matching `cerriaCafeInteriorBuilder.ts` lines 908-930 (rotated 180 deg):
+  // 1-2. Main Hall West Banquette bistro tables + single aisle chairs facing West (-X)
+  addExteriorBistroGroup({ tableX: -10.15, tableZ: 31.85, chairX: -8.62, chairYaw: -Math.PI / 2 });
+  addExteriorBistroGroup({ tableX: -10.15, tableZ: 28.95, chairX: -8.62, chairYaw: -Math.PI / 2 });
+  // 3. Projecting West L-Wing banquette bistro table + single aisle chair facing West (-X)
+  addExteriorBistroGroup({ tableX: -10.15, tableZ: 18.80, chairX: -8.62, chairYaw: -Math.PI / 2 });
+  // 4-5. East Wall (+X = 180-deg mirror of interior -X wall) 2-seat window bistro sets (no phantom banquette!)
+  addExteriorBistroGroup({
+    tableX: 10.18,
+    tableZ: 31.65,
+    chairX: 8.65,
+    chairYaw: Math.PI / 2,
+    windowChairX: 11.71,
+    windowChairYaw: -Math.PI / 2,
+  });
+  addExteriorBistroGroup({
+    tableX: 10.18,
+    tableZ: 27.65,
+    chairX: 8.65,
+    chairYaw: Math.PI / 2,
+    windowChairX: 11.71,
+    windowChairYaw: -Math.PI / 2,
+  });
 
+  // 4G. Exterior Entrance Planters + Exact 5 Interior Corner Potted Plants (180-deg mirror of interior `cornerPlants`)
   const plantPlacements: Array<{ x: number; z: number; scale: number; variant: 'monstera' | 'fiddle' }> = [
-    // Flanking entrance planters outside front double doors (proportional to 3.312m player!)
-    { x: 0.05, z: 21.95, scale: 1.76, variant: 'monstera' },
-    { x: 4.35, z: 21.95, scale: 1.74, variant: 'fiddle' },
-    // Interior conservatory corner specimen planters
+    // Flanking entrance planters outside front double doors (clear of outward-swung glass door leaves!)
+    { x: -0.45, z: 21.55, scale: 1.76, variant: 'monstera' },
+    { x: 4.85, z: 21.55, scale: 1.74, variant: 'fiddle' },
+    // Exact 5 interior conservatory corner specimen planters matching `cerriaCafeInteriorBuilder.ts`
+    { x: 11.45, z: 35.35, scale: CAFE_GLOBAL_SCALE_SPEC.exteriorPlantScale, variant: 'monstera' },
+    { x: -11.45, z: 35.35, scale: 1.84, variant: 'fiddle' },
+    { x: 11.45, z: 24.65, scale: 1.80, variant: 'fiddle' },
     { x: -11.45, z: 15.35, scale: CAFE_GLOBAL_SCALE_SPEC.exteriorPlantScale, variant: 'monstera' },
     { x: -3.75, z: 15.35, scale: 1.80, variant: 'fiddle' },
-    { x: -11.45, z: 35.25, scale: 1.90, variant: 'monstera' },
-    { x: 11.45, z: 35.25, scale: CAFE_GLOBAL_SCALE_SPEC.exteriorPlantScale, variant: 'monstera' },
-    { x: 11.45, z: 24.75, scale: 1.80, variant: 'fiddle' },
-    { x: -2.45, z: 34.85, scale: 1.82, variant: 'fiddle' },
   ];
   for (const pp of plantPlacements) {
     const pot = buildPottedMonsteraOnStand(styler, pp.scale, pp.variant);
@@ -4808,41 +4853,45 @@ export function buildSouthPlazaLShapedGlasshouseCafe(rawStyler: CafeAssetStyler)
     root.add(pot);
   }
 
+  // 4H. 6 Hanging Macrame Ferns matching interior canopy positions (high eaves clearance above arcade & furniture)
   const hangingFernSpots: [number, number, number][] = [
-    [7.4, 4.32, 25.0],
-    [10.2, 4.42, 30.2],
-    [-4.8, 4.32, 16.0],
-    [-9.8, 4.32, 16.0],
-    [-4.6, 4.42, 21.8],
-    [-0.6, 4.32, 24.8],
+    [10.9, 4.55, 32.8],
+    [10.9, 4.55, 26.2],
+    [-10.9, 4.55, 32.8],
+    [-10.9, 4.55, 26.8],
+    [-10.6, 4.55, 20.6],
+    [-4.4, 4.55, 17.8],
   ];
   for (const [fx, fy, fz] of hangingFernSpots) {
-    const fern = buildHangingMacrameFern(styler, 0.86, 1.65);
+    const fern = buildHangingMacrameFern(styler, 0.68, 1.35);
     fern.position.set(fx, fy, fz);
     root.add(fern);
   }
 
+  // 4I. Cascading Purple Wisteria Clusters matching interior barrel vault layout + high conservatory roof ridge
+  //     (hung strictly high in the vault at y = 5.15..6.28m, completely clear of Espresso Bar pendants, ferns & arcade!)
   const wisteriaSpots: [number, number, number, number][] = [
-    [-1.4, 4.48, 24.1, 0.96],
-    [0.1, 4.50, 24.2, 1.02],
-    [4.4, 4.50, 24.2, 0.98],
-    [7.2, 4.48, 24.1, 1.05],
-    [10.2, 4.48, 24.1, 0.96],
-    [11.4, 4.55, 26.8, 1.02],
-    [11.4, 4.55, 31.8, 1.06],
-    [0.8, 5.85, 32.8, 1.15],
-    [4.2, 5.85, 32.8, 1.12],
-    [-4.2, 4.58, 15.2, 1.04],
-    [-7.6, 5.95, 15.8, 1.16],
-    [-11.0, 4.58, 15.2, 1.02],
-    [-3.5, 4.55, 18.8, 1.00],
-    [-3.5, 4.55, 22.0, 0.98],
-    [-11.4, 4.55, 19.4, 1.04],
-    [-11.4, 4.55, 29.8, 1.05],
-    [-7.6, 6.05, 26.5, 1.18],
+    [8.6, 5.25, 34.4, 0.72],
+    [4.4, 5.95, 27.4, 0.78],
+    [0.0, 6.28, 27.0, 0.84],
+    [-4.6, 6.25, 28.4, 0.72],
+    [6.6, 5.85, 27.6, 0.72],
+    [-4.4, 5.85, 31.6, 0.78],
+    [-8.6, 5.25, 34.4, 0.72],
+    [8.6, 5.25, 25.4, 0.74],
+    [-8.6, 5.25, 25.4, 0.74],
+    // High courtyard facade eaves above entrance doorway
+    [0.2, 5.15, 23.85, 0.62],
+    [4.2, 5.15, 23.85, 0.62],
+    [7.8, 5.15, 23.85, 0.62],
+    // Cascading Purple Wisteria inside Projecting West (-X) Wing Barrel Vault
+    [-7.6, 6.18, 23.2, 0.72],
+    [-7.6, 5.95, 20.6, 0.80],
+    [-7.6, 5.95, 16.4, 0.80],
+    [-4.2, 5.25, 21.4, 0.72],
   ];
   wisteriaSpots.forEach(([wx, wy, wz, drop], idx) => {
-    const w = buildWisteriaCluster(styler, drop, 1.65);
+    const w = buildWisteriaCluster(styler, drop, 1.32);
     w.position.set(wx, wy, wz);
     w.rotation.y = idx * 0.7;
     root.add(w);

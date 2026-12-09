@@ -805,27 +805,45 @@ const GLASS_CORNER_EXCLUDED_LAMP_BOXES: readonly AxisAlignedTrimBox[] = [
 ];
 
 /**
- * Wide scaled bounding box of the small built-in North-facade bench inside
- * `shop_canopy_storefront_2story.glb` that overlaps the double glass entrance doors
- * (sparing the separate East front-facade bench at local Z > +6.0).
+ * Wide scaled bounding boxes of both undersized built-in GLB benches inside
+ * `shop_canopy_storefront_2story.glb`:
+ * - East (+X) bench (`X[7.04..7.87], Z[-2.80..-0.55]`) that overlaps the East double entrance doors.
+ * - South (+Z) front bench (`X[1.76..4.02], Z[7.04..7.87]`, only 2.25m wide x 1.25m tall) so it
+ *   can be replaced with a full avatar-proportioned 2.90m wide x 1.60m tall architectural bench
+ *   positioned cleanly clear of the South double doors (`X[-1.53..+1.53]`).
  * Starts well below Y=0.121 (Sidewalk_Granite top) so zero steel leg/foot triangles remain.
  */
 const CANOPY_STOREFRONT_EXCLUDED_NORTH_BENCH_BOXES: readonly AxisAlignedTrimBox[] = [
   { minX: 5.5, maxX: 9.0, minY: -1.0, maxY: 3.0, minZ: -4.0, maxZ: 2.0 },
+  { minX: 1.5, maxX: 4.5, minY: -1.0, maxY: 3.0, minZ: 6.5, maxZ: 8.5 },
 ];
 
 /**
- * Appends an enlarged, avatar-proportioned architectural hardwood-slat & anthracite-steel
- * bench (2.90m wide x 0.90m deep, seat +0.76m, backrest +1.60m above granite sidewalk)
- * against the blank West courtyard stucco wall of `canopy_storefront_2story` (local X=+3.95,
- * Z=-7.36, facing local -Z / World West -X into the courtyard). Baked into the shared
- * vertex-colored opaque mesh for 0 extra draw calls.
+ * Exact local coordinates of the two avatar-proportioned (2.90m wide x 0.90m deep, seat +0.76m,
+ * backrest +1.60m above granite sidewalk) architectural hardwood-slat & anthracite-steel benches
+ * baked into `canopy_storefront_2story`:
+ * - North rear bench (`cx = +3.95, cz = -7.36`, facing local `-Z` / North): clear of blank rear wall.
+ * - South front bench (`cx = +3.95, cz = +7.36`, facing local `+Z` / South Promenade): sits at
+ *   `X[+2.50..+5.40]`, keeping `0.97m` clear of the South double glass entrance doors (`X <= +1.533`),
+ *   `0.30m` clear of the front welcome mat (`X <= +2.20`), and `0.44m` clear of the shifted SE
+ *   tree planter (`X[+5.84..+7.24]`).
  */
-function appendEnlargedCanopyCourtyardBench(untexturedOpaqueGeos: THREE.BufferGeometry[]): void {
-  const cx = 3.95;
-  const baseY = 0.121; // Exact Sidewalk_Granite top inside canopy_storefront_2story
-  const cz = -7.36; // Backrest clears the Z=-6.716 stucco wall by ~17cm; front leaves ~1.9m walkway
-  const benchWidth = 2.9;
+export const CANOPY_STOREFRONT_AVATAR_BENCHES_SPEC = {
+  benchWidthM: 2.9,
+  baseY: 0.121,
+  northBench: { cx: 3.95, cz: -7.36, facingSignZ: -1 as const },
+  southFrontBench: { cx: 3.95, cz: 7.36, facingSignZ: 1 as const },
+  sePlanterShiftDxM: 1.4,
+} as const;
+
+function appendEnlargedCanopyArchitecturalBench(
+  untexturedOpaqueGeos: THREE.BufferGeometry[],
+  cx: number,
+  cz: number,
+  facingSignZ: 1 | -1,
+): void {
+  const baseY = CANOPY_STOREFRONT_AVATAR_BENCHES_SPEC.baseY;
+  const benchWidth = CANOPY_STOREFRONT_AVATAR_BENCHES_SPEC.benchWidthM;
 
   const steelColor = new THREE.Color('#252a34');
   const steelDarkColor = new THREE.Color('#1c2028');
@@ -836,6 +854,10 @@ function appendEnlargedCanopyCourtyardBench(untexturedOpaqueGeos: THREE.BufferGe
   const quat = new THREE.Quaternion();
   const scaleVec = new THREE.Vector3(1, 1, 1);
   const posVec = new THREE.Vector3();
+
+  // `lz` is defined in the bench's canonical frame where front = -lz and backrest/wall = +lz.
+  // Multiplying `lz` and `rotX` by `-facingSignZ` orients the bench cleanly toward `facingSignZ * +Z`.
+  const dirZ = -facingSignZ;
 
   const pushPart = (
     w: number,
@@ -848,8 +870,8 @@ function appendEnlargedCanopyCourtyardBench(untexturedOpaqueGeos: THREE.BufferGe
     rotX = 0,
   ) => {
     const geo = new THREE.BoxGeometry(w, h, d);
-    posVec.set(cx + lx, baseY + ly, cz + lz);
-    quat.setFromEuler(new THREE.Euler(rotX, 0, 0));
+    posVec.set(cx + lx, baseY + ly, cz + dirZ * lz);
+    quat.setFromEuler(new THREE.Euler(dirZ * rotX, 0, 0));
     mat4.compose(posVec, quat, scaleVec);
     const norm = normalizeGeometryForMerge(geo, mat4, {
       includeUv: false,
@@ -859,7 +881,6 @@ function appendEnlargedCanopyCourtyardBench(untexturedOpaqueGeos: THREE.BufferGe
     if (norm) untexturedOpaqueGeos.push(norm);
   };
 
-  // Positive rotX leans local +Y backward toward +Z (the stucco wall), keeping backrest reclined ergonomically.
   const backTilt = 0.2;
   const cosT = Math.cos(backTilt);
   const sinT = Math.sin(backTilt);
@@ -870,15 +891,11 @@ function appendEnlargedCanopyCourtyardBench(untexturedOpaqueGeos: THREE.BufferGe
 
   // 1. Three sturdy anthracite steel support frames (left, center, right) + flush anchor feet
   for (const fx of [-1.32, 0.0, 1.32]) {
-    // Ground foot pads sitting flush on Sidewalk_Granite (baseY = 0.121)
     pushPart(0.14, 0.036, 0.18, fx, 0.018, -0.32, steelDarkColor);
     pushPart(0.14, 0.036, 0.18, fx, 0.018, 0.26, steelDarkColor);
-    // Front & rear vertical steel legs
     pushPart(0.08, 0.68, 0.08, fx, 0.36, -0.32, steelColor);
     pushPart(0.08, 0.68, 0.08, fx, 0.36, 0.26, steelColor);
-    // Under-seat steel cradle rail (top at ly = 0.72) connecting front & rear legs cleanly
     pushPart(0.08, 0.08, 0.68, fx, 0.68, -0.03, steelColor);
-    // Reclined steel backrest upright positioned cleanly behind the wood slats (n = +0.03)
     const uprightLen = 0.92;
     pushPart(
       0.075,
@@ -891,7 +908,6 @@ function appendEnlargedCanopyCourtyardBench(untexturedOpaqueGeos: THREE.BufferGe
       backTilt,
     );
 
-    // Side armrests on outer end frames joining front post straight into reclined rear upright
     if (fx !== 0.0) {
       const armY = 1.04;
       const armU = (armY - spineOriginY) / cosT;
@@ -903,7 +919,6 @@ function appendEnlargedCanopyCourtyardBench(untexturedOpaqueGeos: THREE.BufferGe
     }
   }
 
-  // Longitudinal steel tie-beam bracing all three frames beneath the seat
   pushPart(benchWidth - 0.18, 0.075, 0.085, 0, 0.52, -0.03, steelDarkColor);
 
   // 2. Five thick contoured hardwood teak seat slats resting strictly ON TOP of steel cradles (ly >= 0.72)
@@ -937,6 +952,22 @@ function appendEnlargedCanopyCourtyardBench(untexturedOpaqueGeos: THREE.BufferGe
       backTilt,
     );
   }
+}
+
+function appendEnlargedCanopyCourtyardBench(untexturedOpaqueGeos: THREE.BufferGeometry[]): void {
+  const { northBench, southFrontBench } = CANOPY_STOREFRONT_AVATAR_BENCHES_SPEC;
+  appendEnlargedCanopyArchitecturalBench(
+    untexturedOpaqueGeos,
+    northBench.cx,
+    northBench.cz,
+    northBench.facingSignZ,
+  );
+  appendEnlargedCanopyArchitecturalBench(
+    untexturedOpaqueGeos,
+    southFrontBench.cx,
+    southFrontBench.cz,
+    southFrontBench.facingSignZ,
+  );
 }
 
 function stripTrianglesInBoxes(
@@ -1004,6 +1035,534 @@ function stripTrianglesInBoxes(
   }
   geo.dispose();
   return filtered;
+}
+
+/**
+ * Exact scaled local paving bounds of `shop_canopy_storefront_2story.glb` (`glbScale = 1.46`,
+ * `glbGroundOffsetY = 0.105`) matching the right (`+X`) & front (`+Z`) architectural symmetry.
+ */
+export const CANOPY_STOREFRONT_SYMMETRIC_SIDEWALK_SPEC = {
+  graniteHalfExtentX: 8.234,
+  tactileOuterExtentX: 8.672,
+  rightTactileBandMinX: 8.2,
+  rightTactileBandMaxZ: 8.26,
+} as const;
+
+function computeTrianglePlanarUvAtClampedX(
+  targetX: number,
+  vy: number,
+  vz: number,
+  x0: number,
+  y0: number,
+  z0: number,
+  u0: number,
+  v0: number,
+  x1: number,
+  y1: number,
+  z1: number,
+  u1: number,
+  v1: number,
+  x2: number,
+  y2: number,
+  z2: number,
+  u2: number,
+  v2: number,
+): [number, number] | null {
+  const detXZ = (z1 - z2) * (x0 - x2) + (x2 - x1) * (z0 - z2);
+  if (Math.abs(detXZ) > 1e-6) {
+    const w0 = ((z1 - z2) * (targetX - x2) + (x2 - x1) * (vz - z2)) / detXZ;
+    const w1 = ((z2 - z0) * (targetX - x2) + (x0 - x2) * (vz - z2)) / detXZ;
+    const w2 = 1 - w0 - w1;
+    return [w0 * u0 + w1 * u1 + w2 * u2, w0 * v0 + w1 * v1 + w2 * v2];
+  }
+  const detXY = (y1 - y2) * (x0 - x2) + (x2 - x1) * (y0 - y2);
+  if (Math.abs(detXY) > 1e-6) {
+    const w0 = ((y1 - y2) * (targetX - x2) + (x2 - x1) * (vy - y2)) / detXY;
+    const w1 = ((y2 - y0) * (targetX - x2) + (x0 - x2) * (vy - y2)) / detXY;
+    const w2 = 1 - w0 - w1;
+    return [w0 * u0 + w1 * u1 + w2 * u2, w0 * v0 + w1 * v1 + w2 * v2];
+  }
+  return null;
+}
+
+function computeTrianglePlanarUvAtClampedZ(
+  targetZ: number,
+  vx: number,
+  vy: number,
+  x0: number,
+  y0: number,
+  z0: number,
+  u0: number,
+  v0: number,
+  x1: number,
+  y1: number,
+  z1: number,
+  u1: number,
+  v1: number,
+  x2: number,
+  y2: number,
+  z2: number,
+  u2: number,
+  v2: number,
+): [number, number] | null {
+  const detXZ = (z1 - z2) * (x0 - x2) + (x2 - x1) * (z0 - z2);
+  if (Math.abs(detXZ) > 1e-6) {
+    const w0 = ((z1 - z2) * (vx - x2) + (x2 - x1) * (targetZ - z2)) / detXZ;
+    const w1 = ((z2 - z0) * (vx - x2) + (x0 - x2) * (targetZ - z2)) / detXZ;
+    const w2 = 1 - w0 - w1;
+    return [w0 * u0 + w1 * u1 + w2 * u2, w0 * v0 + w1 * v1 + w2 * v2];
+  }
+  const detZY = (y1 - y2) * (z0 - z2) + (z2 - z1) * (y0 - y2);
+  if (Math.abs(detZY) > 1e-6) {
+    const w0 = ((y1 - y2) * (targetZ - z2) + (z2 - z1) * (vy - y2)) / detZY;
+    const w1 = ((y2 - y0) * (targetZ - z2) + (z0 - z2) * (vy - y2)) / detZY;
+    const w2 = 1 - w0 - w1;
+    return [w0 * u0 + w1 * u1 + w2 * u2, w0 * v0 + w1 * v1 + w2 * v2];
+  }
+  return null;
+}
+
+function clampGeometryVerticesMinX(geo: THREE.BufferGeometry, minX: number): void {
+  const posAttr = geo.getAttribute('position') as THREE.BufferAttribute | undefined;
+  if (!posAttr || posAttr.count < 3) return;
+  const uvAttr = geo.getAttribute('uv') as THREE.BufferAttribute | undefined;
+
+  for (let i = 0; i + 2 < posAttr.count; i += 3) {
+    const x0 = posAttr.getX(i);
+    const x1 = posAttr.getX(i + 1);
+    const x2 = posAttr.getX(i + 2);
+    if (x0 >= minX && x1 >= minX && x2 >= minX) continue;
+
+    if (x0 < minX && x1 < minX && x2 < minX) {
+      posAttr.setX(i, minX);
+      posAttr.setX(i + 1, minX);
+      posAttr.setX(i + 2, minX);
+      continue;
+    }
+
+    const y0 = posAttr.getY(i);
+    const z0 = posAttr.getZ(i);
+    const y1 = posAttr.getY(i + 1);
+    const z1 = posAttr.getZ(i + 1);
+    const y2 = posAttr.getY(i + 2);
+    const z2 = posAttr.getZ(i + 2);
+
+    const u0 = uvAttr ? uvAttr.getX(i) : 0;
+    const v0 = uvAttr ? uvAttr.getY(i) : 0;
+    const u1 = uvAttr ? uvAttr.getX(i + 1) : 0;
+    const v1 = uvAttr ? uvAttr.getY(i + 1) : 0;
+    const u2 = uvAttr ? uvAttr.getX(i + 2) : 0;
+    const v2 = uvAttr ? uvAttr.getY(i + 2) : 0;
+
+    const verts: ReadonlyArray<[number, number, number, number]> = [
+      [i, x0, y0, z0],
+      [i + 1, x1, y1, z1],
+      [i + 2, x2, y2, z2],
+    ];
+    for (const [idx, vx, vy, vz] of verts) {
+      if (vx >= minX) continue;
+      if (uvAttr) {
+        const mapped = computeTrianglePlanarUvAtClampedX(
+          minX,
+          vy,
+          vz,
+          x0,
+          y0,
+          z0,
+          u0,
+          v0,
+          x1,
+          y1,
+          z1,
+          u1,
+          v1,
+          x2,
+          y2,
+          z2,
+          u2,
+          v2,
+        );
+        if (mapped) {
+          uvAttr.setXY(idx, mapped[0], mapped[1]);
+        }
+      }
+      posAttr.setX(idx, minX);
+    }
+  }
+
+  posAttr.needsUpdate = true;
+  if (uvAttr) uvAttr.needsUpdate = true;
+}
+
+function clampGeometryVerticesMinZ(geo: THREE.BufferGeometry, minZ: number): void {
+  const posAttr = geo.getAttribute('position') as THREE.BufferAttribute | undefined;
+  if (!posAttr || posAttr.count < 3) return;
+  const uvAttr = geo.getAttribute('uv') as THREE.BufferAttribute | undefined;
+
+  for (let i = 0; i + 2 < posAttr.count; i += 3) {
+    const z0 = posAttr.getZ(i);
+    const z1 = posAttr.getZ(i + 1);
+    const z2 = posAttr.getZ(i + 2);
+    if (z0 >= minZ && z1 >= minZ && z2 >= minZ) continue;
+
+    if (z0 < minZ && z1 < minZ && z2 < minZ) {
+      posAttr.setZ(i, minZ);
+      posAttr.setZ(i + 1, minZ);
+      posAttr.setZ(i + 2, minZ);
+      continue;
+    }
+
+    const x0 = posAttr.getX(i);
+    const y0 = posAttr.getY(i);
+    const x1 = posAttr.getX(i + 1);
+    const y1 = posAttr.getY(i + 1);
+    const x2 = posAttr.getX(i + 2);
+    const y2 = posAttr.getY(i + 2);
+
+    const u0 = uvAttr ? uvAttr.getX(i) : 0;
+    const v0 = uvAttr ? uvAttr.getY(i) : 0;
+    const u1 = uvAttr ? uvAttr.getX(i + 1) : 0;
+    const v1 = uvAttr ? uvAttr.getY(i + 1) : 0;
+    const u2 = uvAttr ? uvAttr.getX(i + 2) : 0;
+    const v2 = uvAttr ? uvAttr.getY(i + 2) : 0;
+
+    const verts: ReadonlyArray<[number, number, number, number]> = [
+      [i, x0, y0, z0],
+      [i + 1, x1, y1, z1],
+      [i + 2, x2, y2, z2],
+    ];
+    for (const [idx, vx, vy, vz] of verts) {
+      if (vz >= minZ) continue;
+      if (uvAttr) {
+        const mapped = computeTrianglePlanarUvAtClampedZ(
+          minZ,
+          vx,
+          vy,
+          x0,
+          y0,
+          z0,
+          u0,
+          v0,
+          x1,
+          y1,
+          z1,
+          u1,
+          v1,
+          x2,
+          y2,
+          z2,
+          u2,
+          v2,
+        );
+        if (mapped) {
+          uvAttr.setXY(idx, mapped[0], mapped[1]);
+        }
+      }
+      posAttr.setZ(idx, minZ);
+    }
+  }
+
+  posAttr.needsUpdate = true;
+  if (uvAttr) uvAttr.needsUpdate = true;
+}
+
+/**
+ * Symmetrizes all 4 sides (`-X` West, `+X` East, `+Z` South, and `-Z` North) of `canopy_storefront_2story` paving:
+ * - Trims `Sidewalk_Granite` overhangs on both `-X` and `-Z` from `-9.694` to `-8.234` (uncovering the lot apron & border line cleanly).
+ * - Trims front (`+Z`) `Tactile_Paving` overhang on `-X` to `-8.672` and right (`+X`) `Tactile_Paving` overhang on `-Z` to `-8.234`,
+ *   then mirrors the `+X` yellow strip across `X = 0` onto `-X` (`-8.672..-8.234`) and mirrors the `+Z` yellow strip across `Z = 0`
+ *   onto `-Z` (`-8.672..-8.234`) with preserved upward/outward triangle winding.
+ */
+export function symmetrizeCanopyStorefrontPavingGeo(
+  geo: THREE.BufferGeometry,
+  kind: 'granite' | 'tactile',
+): THREE.BufferGeometry {
+  if (kind === 'granite') {
+    clampGeometryVerticesMinX(geo, -CANOPY_STOREFRONT_SYMMETRIC_SIDEWALK_SPEC.graniteHalfExtentX);
+    clampGeometryVerticesMinZ(geo, -CANOPY_STOREFRONT_SYMMETRIC_SIDEWALK_SPEC.graniteHalfExtentX);
+    return geo;
+  }
+
+  const posAttr = geo.getAttribute('position') as THREE.BufferAttribute | undefined;
+  if (!posAttr || posAttr.count < 3) return geo;
+
+  // Idempotency check before clamping/mirroring
+  let hasExistingLeftStrip = false;
+  let hasExistingNorthStrip = false;
+  for (let i = 0; i + 2 < posAttr.count; i += 3) {
+    const x0 = posAttr.getX(i);
+    const z0 = posAttr.getZ(i);
+    const x1 = posAttr.getX(i + 1);
+    const z1 = posAttr.getZ(i + 1);
+    const x2 = posAttr.getX(i + 2);
+    const z2 = posAttr.getZ(i + 2);
+    const minX = Math.min(x0, x1, x2);
+    const maxX = Math.max(x0, x1, x2);
+    const maxZ = Math.max(z0, z1, z2);
+    if (
+      maxX <= -CANOPY_STOREFRONT_SYMMETRIC_SIDEWALK_SPEC.rightTactileBandMinX &&
+      maxZ <= CANOPY_STOREFRONT_SYMMETRIC_SIDEWALK_SPEC.rightTactileBandMaxZ
+    ) {
+      hasExistingLeftStrip = true;
+    }
+    if (
+      maxZ <= -CANOPY_STOREFRONT_SYMMETRIC_SIDEWALK_SPEC.rightTactileBandMinX &&
+      minX < 0 &&
+      maxX > 0
+    ) {
+      hasExistingNorthStrip = true;
+    }
+  }
+
+  if (hasExistingLeftStrip && hasExistingNorthStrip) {
+    return geo;
+  }
+
+  clampGeometryVerticesMinX(geo, -CANOPY_STOREFRONT_SYMMETRIC_SIDEWALK_SPEC.tactileOuterExtentX);
+  if (!hasExistingNorthStrip) {
+    clampGeometryVerticesMinZ(geo, -CANOPY_STOREFRONT_SYMMETRIC_SIDEWALK_SPEC.graniteHalfExtentX);
+  }
+
+  const mirrorXTriIndices: number[] = [];
+  const mirrorZTriIndices: number[] = [];
+  for (let i = 0; i + 2 < posAttr.count; i += 3) {
+    const x0 = posAttr.getX(i);
+    const z0 = posAttr.getZ(i);
+    const x1 = posAttr.getX(i + 1);
+    const z1 = posAttr.getZ(i + 1);
+    const x2 = posAttr.getX(i + 2);
+    const z2 = posAttr.getZ(i + 2);
+    const minX = Math.min(x0, x1, x2);
+    const minZ = Math.min(z0, z1, z2);
+    const maxZ = Math.max(z0, z1, z2);
+    if (
+      !hasExistingLeftStrip &&
+      minX >= CANOPY_STOREFRONT_SYMMETRIC_SIDEWALK_SPEC.rightTactileBandMinX &&
+      maxZ <= CANOPY_STOREFRONT_SYMMETRIC_SIDEWALK_SPEC.rightTactileBandMaxZ
+    ) {
+      mirrorXTriIndices.push(i);
+    }
+    if (
+      !hasExistingNorthStrip &&
+      minZ >= CANOPY_STOREFRONT_SYMMETRIC_SIDEWALK_SPEC.rightTactileBandMinX
+    ) {
+      mirrorZTriIndices.push(i);
+    }
+  }
+
+  if (mirrorXTriIndices.length === 0 && mirrorZTriIndices.length === 0) {
+    return geo;
+  }
+
+  const origVertCount = posAttr.count;
+  const mirrorVertCount = (mirrorXTriIndices.length + mirrorZTriIndices.length) * 3;
+  const totalVertCount = origVertCount + mirrorVertCount;
+
+  const combined = new THREE.BufferGeometry();
+  const attrNames = Object.keys(geo.attributes);
+  for (const name of attrNames) {
+    const attr = geo.getAttribute(name) as THREE.BufferAttribute;
+    const itemSize = attr.itemSize;
+    const src = attr.array as Float32Array;
+    const dst = new Float32Array(totalVertCount * itemSize);
+    dst.set(src.subarray(0, origVertCount * itemSize), 0);
+
+    let writeIdx = origVertCount * itemSize;
+    for (const triStart of mirrorXTriIndices) {
+      // Swap (1, 2) on reflection across X = 0 to keep positive outward/upward winding.
+      for (const srcVert of [triStart, triStart + 2, triStart + 1]) {
+        const base = srcVert * itemSize;
+        for (let k = 0; k < itemSize; k++) {
+          let val = src[base + k];
+          if (k === 0 && (name === 'position' || name === 'normal' || name === 'uv')) {
+            val = -val;
+          }
+          dst[writeIdx++] = val;
+        }
+      }
+    }
+    for (const triStart of mirrorZTriIndices) {
+      // Swap (1, 2) on reflection across Z = 0 to keep positive outward/upward winding.
+      for (const srcVert of [triStart, triStart + 2, triStart + 1]) {
+        const base = srcVert * itemSize;
+        for (let k = 0; k < itemSize; k++) {
+          let val = src[base + k];
+          if (k === 2 && (name === 'position' || name === 'normal')) {
+            val = -val;
+          } else if (k === 1 && name === 'uv') {
+            val = -val;
+          }
+          dst[writeIdx++] = val;
+        }
+      }
+    }
+    combined.setAttribute(name, new THREE.BufferAttribute(dst, itemSize));
+  }
+
+  geo.dispose();
+  return combined;
+}
+
+/**
+ * Repositions the `-X` (West courtyard) and `-Z` (North walkway) planters/foliage and bollards
+ * inside `canopy_storefront_2story` strictly inward of the symmetric `±8.234` yellow tactile line
+ * so they sit cleanly on the granite paving.
+ */
+export function repositionCanopyStorefrontWestPropsGeo(
+  geo: THREE.BufferGeometry,
+  category: 'planter_or_foliage' | 'bollard',
+): void {
+  const posAttr = geo.getAttribute('position') as THREE.BufferAttribute | undefined;
+  if (!posAttr || posAttr.count < 3) return;
+
+  let mutated = false;
+  for (let i = 0; i + 2 < posAttr.count; i += 3) {
+    const cx = (posAttr.getX(i) + posAttr.getX(i + 1) + posAttr.getX(i + 2)) / 3;
+    const cz = (posAttr.getZ(i) + posAttr.getZ(i + 1) + posAttr.getZ(i + 2)) / 3;
+
+    let dx = 0;
+    let dz = 0;
+    if (category === 'planter_or_foliage') {
+      if (cx < -5.5 && cz > 5.0) {
+        // SW corner planter + shrub + tree: concrete box [-8.39..-7.09, +6.82..+8.13] -> [-8.09..-6.79, +6.37..+7.68]
+        dx = 0.3;
+        dz = -0.45;
+      } else if (cx < -5.5 && cz > -3.0 && cz < 2.5) {
+        // West courtyard planter + shrub + tree: concrete box [-8.50..-7.04, -1.39..+0.07] -> [-8.18..-6.72, -1.39..+0.07]
+        dx = 0.32;
+      } else if (cx > 3.0 && cx < 6.6 && cz > 6.2) {
+        // SE front planter + shrub + tree: concrete box [+4.44..+5.84, +6.78..+8.17] -> [+5.84..+7.24, +6.78..+8.17]
+        // (makes room for the enlarged 2.90m South front bench at X[+2.50..+5.40] while staying inside +8.234 granite edge)
+        dx = CANOPY_STOREFRONT_AVATAR_BENCHES_SPEC.sePlanterShiftDxM;
+      }
+    } else if (cx > -6.0 && cx < -5.2 && cz > 7.6) {
+      // South bike-rack bollard obstructing the 3-loop bike rack (X[-6.53..-4.33], Z[7.04..8.08]):
+      // relocate to the open West courtyard granite sidewalk inside the -8.234 yellow tactile line,
+      // clearing the Gateway Arch pier (Z=+4.68) and West courtyard planter (Z<=+0.07)
+      dx = -2.36;
+      dz = -5.06;
+    } else if (cx > 6.5 && cx < 7.2 && cz > 7.6) {
+      // SE corner inner front bollard [+6.77..+7.02, +7.94..+8.18] -> [+7.42..+7.67, +7.94..+8.18] (clears shifted SE planter)
+      dx = 0.65;
+    } else if (cx > 7.5 && cz > -2.0 && cz < 2.0) {
+      // East (+X) mid bollard directly in front of the East double glass doors [+7.94..+8.18, -0.56..-0.31]
+      // -> relocated to the North-East side walkway [+6.77..+7.02, -8.17..-7.92] inside the -8.234 North yellow tactile line
+      dx = -1.17;
+      dz = -7.61;
+    } else if (cx > 7.5 && cz < -8.5) {
+      // NE corner bollard [+7.94..+8.18, -9.21..-8.96] -> [+7.94..+8.18, -8.18..-7.93] inside the -8.234 North yellow tactile line
+      dz = 1.03;
+    } else if (cx < -8.5) {
+      if (cz > 7.0) {
+        // SW corner bollard: [-9.29..-9.04, +7.94..+8.18] -> [-8.14..-7.89, +7.94..+8.18]
+        dx = 1.15;
+      } else if (cz > 3.0) {
+        // West south-mid bollard: [-9.21..-8.96, +5.28..+5.53] -> [-8.11..-7.86, +5.28..+5.53]
+        dx = 1.1;
+      } else if (cz > -2.0) {
+        // West mid-north bollard (clears West planter Z=+0.07): [-9.21..-8.96, -0.49..-0.24] -> [-8.11..-7.86, +0.26..+0.51]
+        dx = 1.1;
+        dz = 0.75;
+      } else {
+        // West NW bollard (clears BikeRacks Z=-5.83): [-9.21..-8.96, -6.62..-6.37] -> [-8.11..-7.86, -5.47..-5.22]
+        dx = 1.1;
+        dz = 1.15;
+      }
+    }
+
+    if (dx !== 0 || dz !== 0) {
+      for (let v = i; v < i + 3; v++) {
+        posAttr.setX(v, posAttr.getX(v) + dx);
+        posAttr.setZ(v, posAttr.getZ(v) + dz);
+      }
+      mutated = true;
+    }
+  }
+
+  if (mutated) {
+    posAttr.needsUpdate = true;
+  }
+}
+
+/**
+ * Exact scaled top Y (`0.3846m`) of the ground-floor `Concrete_Trim` knee-wall plinth in
+ * `shop_glass_corner_3story.glb` (`glbScale = 1.44`, `glbGroundOffsetY = -0.105`).
+ * The corner `Bronze_Mullion` column (`X[6.4512..6.7392], Z[6.4512..6.7392]`) extends down
+ * to `Y = 0.1254` with outer faces (`X = 6.7392` and `Z = 6.7392`) coplanar with the plinth,
+ * causing Z-fighting across `Y = 0.1254..0.3846`. Lifting those corner column bottom vertices
+ * to `0.3846` (with exact planar UV interpolation) seats the column cleanly on top of the plinth.
+ */
+export const GLASS_CORNER_PLINTH_TOP_Y = 0.3846;
+
+export function fixGlassCornerMullionPlinthZFightingGeo(geo: THREE.BufferGeometry): void {
+  const posAttr = geo.getAttribute('position') as THREE.BufferAttribute | undefined;
+  if (!posAttr || posAttr.count < 3) return;
+  const uvAttr = geo.getAttribute('uv') as THREE.BufferAttribute | undefined;
+
+  const targetMinY = GLASS_CORNER_PLINTH_TOP_Y;
+  let mutated = false;
+
+  for (let i = 0; i + 2 < posAttr.count; i += 3) {
+    const x0 = posAttr.getX(i);
+    const x1 = posAttr.getX(i + 1);
+    const x2 = posAttr.getX(i + 2);
+    const z0 = posAttr.getZ(i);
+    const z1 = posAttr.getZ(i + 1);
+    const z2 = posAttr.getZ(i + 2);
+
+    // Isolate the corner column (`X >= 6.44, Z >= 6.44`), leaving door jambs at ±1.8144 untouched.
+    if (Math.min(x0, x1, x2) < 6.4 || Math.min(z0, z1, z2) < 6.4) continue;
+
+    const y0 = posAttr.getY(i);
+    const y1 = posAttr.getY(i + 1);
+    const y2 = posAttr.getY(i + 2);
+    const minY = Math.min(y0, y1, y2);
+    const maxY = Math.max(y0, y1, y2);
+    if (minY >= targetMinY - 1e-4) continue;
+
+    if (maxY <= targetMinY + 1e-4) {
+      // Bottom cap at Y = 0.1254 moves up flush to Y = 0.3846
+      posAttr.setY(i, targetMinY);
+      posAttr.setY(i + 1, targetMinY);
+      posAttr.setY(i + 2, targetMinY);
+      mutated = true;
+      continue;
+    }
+
+    const spanY = maxY - minY;
+    const v0 = uvAttr ? uvAttr.getY(i) : 0;
+    const v1 = uvAttr ? uvAttr.getY(i + 1) : 0;
+    const v2 = uvAttr ? uvAttr.getY(i + 2) : 0;
+
+    // Reference top vertex (at maxY) and bottom vertex (at minY) along the same vertical edge
+    const verts: ReadonlyArray<[number, number, number, number, number]> = [
+      [i, x0, y0, z0, v0],
+      [i + 1, x1, y1, z1, v1],
+      [i + 2, x2, y2, z2, v2],
+    ];
+    let vAtMinY = v0;
+    let vAtMaxY = v1;
+    for (const [, , vy, , uvV] of verts) {
+      if (Math.abs(vy - minY) < 1e-4) vAtMinY = uvV;
+      if (Math.abs(vy - maxY) < 1e-4) vAtMaxY = uvV;
+    }
+    const tY = (targetMinY - minY) / spanY;
+    const clampedUvV = vAtMinY + tY * (vAtMaxY - vAtMinY);
+
+    for (const [idx, , vy] of verts) {
+      if (vy >= targetMinY - 1e-4) continue;
+      posAttr.setY(idx, targetMinY);
+      if (uvAttr) {
+        uvAttr.setY(idx, clampedUvV);
+      }
+    }
+    mutated = true;
+  }
+
+  if (mutated) {
+    posAttr.needsUpdate = true;
+    if (uvAttr) uvAttr.needsUpdate = true;
+  }
 }
 
 /**
@@ -1136,8 +1695,48 @@ function optimizeShopGlbTemplate(
     // 6. Opaque Structural / Architectural Meshes (merged by texture or single vertex-color batch)
     const shouldStripCornerLamps =
       formId === 'glass_corner_3story' && /dark_steel/i.test(combinedName);
+    const shouldFixGlassCornerMullionPlinth =
+      formId === 'glass_corner_3story' && /bronze_mullion/i.test(combinedName);
     const shouldStripCanopyNorthBench =
       formId === 'canopy_storefront_2story' && /benches_/i.test(combinedName);
+    const canopyPavingKind: 'granite' | 'tactile' | null =
+      formId === 'canopy_storefront_2story'
+        ? /sidewalk_granite/i.test(combinedName)
+          ? 'granite'
+          : /tactile_paving|tactile_yellow/i.test(combinedName)
+            ? 'tactile'
+            : null
+        : null;
+    const canopyWestPropKind: 'planter_or_foliage' | 'bollard' | null =
+      formId === 'canopy_storefront_2story'
+        ? /planters_|shrubs_|trees_|soil|mulch/i.test(combinedName)
+          ? 'planter_or_foliage'
+          : /bollards_/i.test(combinedName)
+            ? 'bollard'
+            : null
+        : null;
+
+    const applyCanopyStructuralAdjustments = (
+      geo: THREE.BufferGeometry | null,
+    ): THREE.BufferGeometry | null => {
+      let current = geo;
+      if (current && shouldStripCornerLamps) {
+        current = stripTrianglesInBoxes(current, GLASS_CORNER_EXCLUDED_LAMP_BOXES);
+      }
+      if (current && shouldFixGlassCornerMullionPlinth) {
+        fixGlassCornerMullionPlinthZFightingGeo(current);
+      }
+      if (current && shouldStripCanopyNorthBench) {
+        current = stripTrianglesInBoxes(current, CANOPY_STOREFRONT_EXCLUDED_NORTH_BENCH_BOXES);
+      }
+      if (current && canopyPavingKind) {
+        current = symmetrizeCanopyStorefrontPavingGeo(current, canopyPavingKind);
+      }
+      if (current && canopyWestPropKind) {
+        repositionCanopyStorefrontWestPropsGeo(current, canopyWestPropKind);
+      }
+      return current;
+    };
 
     if (mapTex) {
       let bucket = texturedOpaqueBuckets.get(mapTex);
@@ -1145,25 +1744,17 @@ function optimizeShopGlbTemplate(
         bucket = { geos: [], color: baseColor };
         texturedOpaqueBuckets.set(mapTex, bucket);
       }
-      let norm = normalizeGeometryForMerge(mesh.geometry, bakedMatrix, { includeUv: true });
-      if (norm && shouldStripCornerLamps) {
-        norm = stripTrianglesInBoxes(norm, GLASS_CORNER_EXCLUDED_LAMP_BOXES);
-      }
-      if (norm && shouldStripCanopyNorthBench) {
-        norm = stripTrianglesInBoxes(norm, CANOPY_STOREFRONT_EXCLUDED_NORTH_BENCH_BOXES);
-      }
+      const norm = applyCanopyStructuralAdjustments(
+        normalizeGeometryForMerge(mesh.geometry, bakedMatrix, { includeUv: true }),
+      );
       if (norm) bucket.geos.push(norm);
     } else {
-      let norm = normalizeGeometryForMerge(mesh.geometry, bakedMatrix, {
-        includeUv: false,
-        vertexColor: baseColor,
-      });
-      if (norm && shouldStripCornerLamps) {
-        norm = stripTrianglesInBoxes(norm, GLASS_CORNER_EXCLUDED_LAMP_BOXES);
-      }
-      if (norm && shouldStripCanopyNorthBench) {
-        norm = stripTrianglesInBoxes(norm, CANOPY_STOREFRONT_EXCLUDED_NORTH_BENCH_BOXES);
-      }
+      const norm = applyCanopyStructuralAdjustments(
+        normalizeGeometryForMerge(mesh.geometry, bakedMatrix, {
+          includeUv: false,
+          vertexColor: baseColor,
+        }),
+      );
       if (norm) untexturedOpaqueGeos.push(norm);
     }
   });
@@ -1786,10 +2377,11 @@ export function buildCityRentalLotsVisuals(options?: {
   const halfLotW = CITY_RENTAL_LOT_SIZE_M.halfWidth;
   const halfLotD = CITY_RENTAL_LOT_SIZE_M.halfDepth;
 
-  // Full-lot Building Paving ("Trotoar Bangunan"): solid 19.98m x 19.98m architectural terrace slab
-  // filling 100% of the lot land flush to neighboring lots & the inner granite curb of Trotoar Kota
-  const lotPavingGeo = regGeo(new THREE.BoxGeometry(lotW - 0.02, 0.044, lotD - 0.02));
-  const emptyTurfGeo = regGeo(new THREE.BoxGeometry(lotW - 0.04, 0.036, lotD - 0.04));
+  // Full-lot Building Paving ("Trotoar Bangunan") & Empty Lot Turf ("Kavling Kosong"):
+  // 19.994m x 19.994m slabs sunk down to -0.030m (matching Trotoar Blok) so underside faces
+  // sit safely below CurvedPlanetGround and never Z-fight at oblique/high preview altitudes.
+  const lotPavingGeo = regGeo(new THREE.BoxGeometry(lotW - 0.006, 0.134, lotD - 0.006));
+  const emptyTurfGeo = regGeo(new THREE.BoxGeometry(lotW - 0.006, 0.12, lotD - 0.006));
 
   const groundPlaqueFaceGeo = regGeo(new THREE.PlaneGeometry(3.1, 0.96));
   groundPlaqueFaceGeo.rotateX(-Math.PI * 0.5);
@@ -1966,10 +2558,21 @@ export function buildCityRentalLotsVisuals(options?: {
     tileCount: number,
   ): THREE.Material => {
     const makeWorldMat = (fallback: THREE.MeshLambertMaterial, tintHex?: string): THREE.Material => {
+      fallback.side = THREE.FrontSide;
+      fallback.polygonOffset = true;
+      fallback.polygonOffsetFactor = -1;
+      fallback.polygonOffsetUnits = -1;
       if (!windUniforms) return regMat(fallback);
       const tmpGeo = new THREE.BufferGeometry();
       const tmpMesh = new THREE.Mesh(tmpGeo, fallback);
-      upgradeMeshToBlitzWorldMaterial(tmpMesh, windUniforms, tintHex, 0.08);
+      upgradeMeshToBlitzWorldMaterial(
+        tmpMesh,
+        windUniforms,
+        tintHex,
+        0.08,
+        0.0,
+        THREE.FrontSide,
+      );
       fallback.dispose();
       tmpGeo.dispose();
       return tmpMesh.material as THREE.Material;
@@ -2053,8 +2656,16 @@ export function buildCityRentalLotsVisuals(options?: {
     ),
   };
 
-  // Clean manicured lot turf pad for empty lots flush at +0.09m block elevation
-  const emptyLotTurfMat = regMat(new THREE.MeshLambertMaterial({ color: '#6ec44a' }));
+  // Clean manicured lot turf pad for empty lots flush at +0.09m block elevation (FrontSide + -1 bias stops ground depth fighting)
+  const emptyLotTurfMat = regMat(
+    new THREE.MeshLambertMaterial({
+      color: '#6ec44a',
+      side: THREE.FrontSide,
+      polygonOffset: true,
+      polygonOffsetFactor: -1,
+      polygonOffsetUnits: -1,
+    }),
+  );
 
   const gltfLoader = wireGltfDecoders(new GLTFLoader());
   const textureLoader = new THREE.TextureLoader();
@@ -2118,10 +2729,17 @@ export function buildCityRentalLotsVisuals(options?: {
 
     const emptyTurfMesh = new THREE.Mesh(emptyTurfGeo, emptyLotTurfMat);
     emptyTurfMesh.name = `LotEmptyTurf_${spec.slotId}`;
-    emptyTurfMesh.position.set(0, LOT_SURFACE_Y - 0.018, 0);
+    emptyTurfMesh.position.set(0, LOT_SURFACE_Y - 0.06, 0);
     emptyTurfMesh.receiveShadow = true;
     if (windUniforms) {
-      upgradeMeshToBlitzWorldMaterial(emptyTurfMesh, windUniforms, '#6ec44a', 0.12);
+      upgradeMeshToBlitzWorldMaterial(
+        emptyTurfMesh,
+        windUniforms,
+        '#6ec44a',
+        0.12,
+        0.0,
+        THREE.FrontSide,
+      );
     }
     emptyMarkerGroup.add(emptyTurfMesh);
     emptyMarkerGroup.add(boundaryGroup);
@@ -2167,7 +2785,7 @@ export function buildCityRentalLotsVisuals(options?: {
     // 3C. Distinct Full-Lot Building Paving ("Trotoar Bangunan") covering 100% of the 20m x 20m lot
     const lotPavingMesh = new THREE.Mesh(lotPavingGeo, lotPavingMatByForm.glass_corner_3story);
     lotPavingMesh.name = `LotBuildingPaving_${spec.slotId}`;
-    lotPavingMesh.position.set(0, BUILDING_PAVING_TOP_Y - 0.022, 0);
+    lotPavingMesh.position.set(0, BUILDING_PAVING_TOP_Y - 0.067, 0);
     lotPavingMesh.receiveShadow = true;
     lotPavingMesh.visible = false;
     lotPavingMesh.userData.excludeFromNightWindowLighting = true;
@@ -2442,7 +3060,7 @@ export function buildCityRentalLotsVisuals(options?: {
   ) => {
     const pavingMesh = new THREE.Mesh(lotPavingGeo, lotPavingMatByForm[formId]);
     pavingMesh.name = `PermanentFlagshipPaving_${formId}`;
-    pavingMesh.position.set(0, BUILDING_PAVING_TOP_Y - 0.022, 0);
+    pavingMesh.position.set(0, BUILDING_PAVING_TOP_Y - 0.067, 0);
     pavingMesh.receiveShadow = true;
     pavingMesh.userData.excludeFromNightWindowLighting = true;
     targetGroup.add(pavingMesh);

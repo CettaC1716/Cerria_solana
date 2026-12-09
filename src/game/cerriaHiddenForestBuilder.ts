@@ -50,6 +50,7 @@ import {
   type ProceduralTreePrototype,
   type ProceduralTreeSpecies,
 } from './cerriaProceduralTreeEngine';
+import { createStylizedShaderCampfire } from './cerriaStylizedFireEffect';
 
 export interface HiddenForestHollowSceneHandle {
   group: THREE.Group;
@@ -296,6 +297,69 @@ function createMossCappedLakeBoulderGeometry(variant: 0 | 1): THREE.BufferGeomet
 }
 
 /**
+ * Craggy stratified waterfall cliff pillar geometry:
+ * preserves vertical height (no flat hamburger-bun squashing), carves stepped horizontal rock
+ * strata and angular crag facets, and blends dark wet slate flanks into a lush forest-moss crown.
+ */
+function createWaterfallCliffCragGeometry(variant: 0 | 1): THREE.BufferGeometry {
+  const geo = new THREE.SphereGeometry(1.0, 22, 16);
+  const pos = geo.getAttribute('position') as THREE.BufferAttribute;
+  const colors = new Float32Array(pos.count * 3);
+  const seed = variant * 2.83 + 0.91;
+
+  const colWetSlateBase = new THREE.Color(0x2f3b39);
+  const colSlateMid = new THREE.Color(0x4a5753);
+  const colMossLedge = new THREE.Color(0x366838);
+  const colMossCrown = new THREE.Color(0x528a42);
+  const cTmp = new THREE.Color();
+
+  for (let i = 0; i < pos.count; i++) {
+    let x = pos.getX(i);
+    let y = pos.getY(i);
+    let z = pos.getZ(i);
+    const origY = y;
+
+    // Stratified horizontal rock ledges + craggy vertical clefts (avoids uniform oval pill shapes)
+    const strataStep = Math.sin(origY * 5.2 + seed) * 0.085;
+    const verticalCleft = Math.sin(Math.atan2(z, x) * (variant === 0 ? 4.0 : 5.0) + seed) * 0.11;
+    const bodyNoise = Math.sin(x * 2.4 + seed) * Math.cos(z * 2.2 - seed) * 0.12;
+    const taper = 1.0 - Math.max(0, origY) * 0.16;
+    const radial = (1.0 + strataStep + verticalCleft + bodyNoise) * taper;
+
+    x *= radial * (variant === 0 ? 1.12 : 0.96);
+    z *= radial * (variant === 0 ? 0.94 : 1.10);
+    // Keep tall craggy vertical profile with flattened base & terraced crown
+    y = origY < 0 ? origY * 0.78 : Math.pow(origY, 0.86) * 0.96 + strataStep * 0.25;
+    pos.setXYZ(i, x, y, z);
+
+    // Rich dark wet slate flanks with mossy shelf streaks & lush moss top cap
+    const ledgeMoss = Math.max(0, Math.sin(origY * 5.2 + seed)) * THREE.MathUtils.smoothstep(origY, -0.15, 0.45) * 0.45;
+    const crownMask = THREE.MathUtils.smoothstep(
+      origY + Math.sin(x * 3.4 + z * 3.1 + seed) * 0.09,
+      0.32,
+      0.68,
+    );
+    const flankGrad = THREE.MathUtils.clamp((origY + 0.85) / 1.55, 0, 1);
+    cTmp.copy(colWetSlateBase).lerp(colSlateMid, flankGrad);
+    if (ledgeMoss > 0.01) {
+      cTmp.lerp(colMossLedge, ledgeMoss);
+    }
+    if (crownMask > 0.01) {
+      const topLift = THREE.MathUtils.smoothstep(origY, 0.48, 0.92);
+      const mossCol = colMossLedge.clone().lerp(colMossCrown, topLift);
+      cTmp.lerp(mossCol, crownMask);
+    }
+    colors[i * 3] = cTmp.r;
+    colors[i * 3 + 1] = cTmp.g;
+    colors[i * 3 + 2] = cTmp.b;
+  }
+
+  geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  geo.computeVertexNormals();
+  return geo;
+}
+
+/**
  * Notched lotus lily pad geometry (flat sculpted leaf with V-notch like Oasis Lake).
  */
 function createNotchedLilyPadGeometry(): THREE.BufferGeometry {
@@ -315,32 +379,6 @@ function createNotchedLilyPadGeometry(): THREE.BufferGeometry {
   geo.rotateX(-Math.PI / 2);
   geo.computeVertexNormals();
   return geo;
-}
-
-function createExitSignTexture(): THREE.CanvasTexture | null {
-  if (typeof document === 'undefined') return null;
-  const canvas = document.createElement('canvas');
-  canvas.width = 512;
-  canvas.height = 128;
-  const ctx = canvas.getContext('2d');
-  if (!ctx) return null;
-
-  ctx.fillStyle = '#2c1b10';
-  ctx.fillRect(0, 0, 512, 128);
-  ctx.strokeStyle = '#34d399';
-  ctx.lineWidth = 6;
-  ctx.strokeRect(8, 8, 496, 112);
-
-  ctx.fillStyle = '#fef3c7';
-  ctx.font = '800 30px "Segoe UI", system-ui, sans-serif';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText('← RETURN TO FISHING CLUB', 256, 64);
-
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.needsUpdate = true;
-  return tex;
 }
 
 function createSoftGlowCanvasTexture(
@@ -367,6 +405,505 @@ function createSoftGlowCanvasTexture(
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.needsUpdate = true;
   return tex;
+}
+
+interface ProceduralWoodTextureSet {
+  map: THREE.CanvasTexture;
+  bumpMap: THREE.CanvasTexture;
+  roughnessMap: THREE.CanvasTexture;
+}
+
+/**
+ * Procedural weathered cedar/teak plank PBR texture set (albedo + bump + roughness).
+ * Grain runs horizontally along U so boards, pier planks, bridge decking, and handrails
+ * display crisp wood fibers, organic knots, beveled board edges, and wrought-iron nail pegs.
+ */
+function createWoodBoardTextureSet(
+  variant: 'pier_cedar' | 'bridge_timber' | 'trim_walnut',
+): ProceduralWoodTextureSet | null {
+  if (typeof document === 'undefined') return null;
+  const w = 512;
+  const h = 256;
+  const rng = mulberry32(
+    variant === 'pier_cedar' ? 77123 : variant === 'bridge_timber' ? 88451 : 99317,
+  );
+
+  const colorCanvas = document.createElement('canvas');
+  colorCanvas.width = w;
+  colorCanvas.height = h;
+  const cCtx = colorCanvas.getContext('2d');
+
+  const bumpCanvas = document.createElement('canvas');
+  bumpCanvas.width = w;
+  bumpCanvas.height = h;
+  const bCtx = bumpCanvas.getContext('2d');
+
+  const roughCanvas = document.createElement('canvas');
+  roughCanvas.width = w;
+  roughCanvas.height = h;
+  const rCtx = roughCanvas.getContext('2d');
+  if (!cCtx || !bCtx || !rCtx) return null;
+
+  const palettes = {
+    pier_cedar: [
+      ['#98633b', '#83512d', '#ad7649'],
+      ['#8a5733', '#754626', '#9e683f'],
+    ],
+    bridge_timber: [
+      ['#8f5d38', '#794b2a', '#a36f45'],
+      ['#82522f', '#6d4123', '#96633c'],
+    ],
+    trim_walnut: [
+      ['#633d22', '#4e2f19', '#774b2c'],
+      ['#5a361d', '#462814', '#6d4426'],
+    ],
+  } as const;
+
+  const boardRows = 2;
+  const rowH = h / boardRows;
+
+  // Base roughness & bump neutral fill
+  bCtx.fillStyle = '#a8a8a8';
+  bCtx.fillRect(0, 0, w, h);
+  rCtx.fillStyle = '#d4d4d4'; // ~0.83 matte wood
+  rCtx.fillRect(0, 0, w, h);
+
+  for (let row = 0; row < boardRows; row++) {
+    const y0 = row * rowH;
+    const [baseHex, darkHex, lightHex] = palettes[variant][row % 2];
+
+    // Subtle lengthwise warm gradient per board
+    const bg = cCtx.createLinearGradient(0, y0, w, y0 + rowH);
+    bg.addColorStop(0.0, darkHex);
+    bg.addColorStop(0.32, baseHex);
+    bg.addColorStop(0.68, lightHex);
+    bg.addColorStop(1.0, baseHex);
+    cCtx.fillStyle = bg;
+    cCtx.fillRect(0, y0, w, rowH);
+
+    // Flowing organic wood-grain fibers along X
+    const waveFreq = 0.012 + rng() * 0.01;
+    const wavePhase = rng() * Math.PI * 2;
+    const knotX = 72 + rng() * (w - 144);
+    const knotY = y0 + 26 + rng() * (rowH - 52);
+    const knotRx = 18 + rng() * 14;
+    const knotRy = 7 + rng() * 5;
+
+    for (let s = 0; s < 150; s++) {
+      const sy = y0 + 3 + (s / 150) * (rowH - 6);
+      const isDarkFiber = s % 3 !== 0;
+      const alpha = isDarkFiber ? 0.08 + rng() * 0.14 : 0.06 + rng() * 0.11;
+      cCtx.strokeStyle = isDarkFiber
+        ? `rgba(38, 20, 9, ${alpha.toFixed(3)})`
+        : `rgba(226, 178, 124, ${alpha.toFixed(3)})`;
+      cCtx.lineWidth = 0.8 + rng() * 1.6;
+      cCtx.beginPath();
+
+      bCtx.strokeStyle = isDarkFiber
+        ? `rgba(72, 72, 72, ${(alpha * 1.4).toFixed(3)})`
+        : `rgba(218, 218, 218, ${(alpha * 1.2).toFixed(3)})`;
+      bCtx.lineWidth = cCtx.lineWidth;
+      bCtx.beginPath();
+
+      rCtx.strokeStyle = isDarkFiber
+        ? `rgba(235, 235, 235, ${(alpha * 0.8).toFixed(3)})`
+        : `rgba(175, 175, 175, ${(alpha * 0.7).toFixed(3)})`;
+      rCtx.lineWidth = cCtx.lineWidth;
+      rCtx.beginPath();
+
+      for (let x = 0; x <= w; x += 16) {
+        const dx = (x - knotX) / (knotRx * 2.2);
+        const dy = (sy - knotY) / (knotRy * 2.8);
+        const distSq = dx * dx + dy * dy;
+        const knotDeflect = Math.exp(-distSq * 1.6) * Math.sign(sy - knotY || 1) * knotRy * 0.75;
+        const yOff =
+          Math.sin(x * waveFreq + wavePhase + s * 0.13) * 2.4 +
+          Math.cos(x * 0.031 - s * 0.07) * 0.9 +
+          knotDeflect;
+        const py = Math.max(y0 + 2, Math.min(y0 + rowH - 2, sy + yOff));
+        if (x === 0) {
+          cCtx.moveTo(x, py);
+          bCtx.moveTo(x, py);
+          rCtx.moveTo(x, py);
+        } else {
+          cCtx.lineTo(x, py);
+          bCtx.lineTo(x, py);
+          rCtx.lineTo(x, py);
+        }
+      }
+      cCtx.stroke();
+      bCtx.stroke();
+      rCtx.stroke();
+    }
+
+    // Organic dark wood knot with concentric rings
+    for (let ring = 4; ring >= 1; ring--) {
+      const f = ring / 4;
+      cCtx.fillStyle =
+        ring === 1 ? 'rgba(34, 17, 7, 0.72)' : `rgba(54, 28, 12, ${(0.22 + (1 - f) * 0.35).toFixed(2)})`;
+      cCtx.beginPath();
+      cCtx.ellipse(knotX, knotY, knotRx * f, knotRy * f, 0.08, 0, Math.PI * 2);
+      cCtx.fill();
+
+      bCtx.strokeStyle = 'rgba(42, 42, 42, 0.45)';
+      bCtx.lineWidth = 1.4;
+      bCtx.beginPath();
+      bCtx.ellipse(knotX, knotY, knotRx * f, knotRy * f, 0.08, 0, Math.PI * 2);
+      bCtx.stroke();
+    }
+
+    // Subtle fine horizontal drying checks/splits
+    for (let c = 0; c < 6; c++) {
+      const cx = rng() * (w - 60);
+      const cy = y0 + 10 + rng() * (rowH - 20);
+      const clen = 28 + rng() * 58;
+      cCtx.strokeStyle = 'rgba(28, 14, 6, 0.36)';
+      cCtx.lineWidth = 1.1;
+      cCtx.beginPath();
+      cCtx.moveTo(cx, cy);
+      cCtx.lineTo(cx + clen, cy + (rng() - 0.5) * 2.2);
+      cCtx.stroke();
+
+      bCtx.strokeStyle = 'rgba(26, 26, 26, 0.65)';
+      bCtx.lineWidth = 1.4;
+      bCtx.beginPath();
+      bCtx.moveTo(cx, cy);
+      bCtx.lineTo(cx + clen, cy);
+      bCtx.stroke();
+    }
+
+    // Faint damp mossy weathering near board ends
+    const endMoss = cCtx.createLinearGradient(0, 0, 54, 0);
+    endMoss.addColorStop(0, 'rgba(66, 84, 48, 0.22)');
+    endMoss.addColorStop(1, 'rgba(66, 84, 48, 0.0)');
+    cCtx.fillStyle = endMoss;
+    cCtx.fillRect(0, y0, 54, rowH);
+
+    // Crisp recessed dark plank bevel seam + subtle top highlight lip
+    cCtx.fillStyle = 'rgba(26, 13, 6, 0.85)';
+    cCtx.fillRect(0, y0, w, 3);
+    cCtx.fillRect(0, y0 + rowH - 3, w, 3);
+    cCtx.fillStyle = 'rgba(235, 195, 145, 0.20)';
+    cCtx.fillRect(0, y0 + 3, w, 2);
+
+    bCtx.fillStyle = '#141414';
+    bCtx.fillRect(0, y0, w, 4);
+    bCtx.fillRect(0, y0 + rowH - 4, w, 4);
+    bCtx.fillStyle = '#ececec';
+    bCtx.fillRect(0, y0 + 4, w, 2);
+
+    rCtx.fillStyle = '#f5f5f5';
+    rCtx.fillRect(0, y0, w, 4);
+    rCtx.fillRect(0, y0 + rowH - 4, w, 4);
+
+    // Hand-forged iron nail/peg heads near plank ends
+    for (const nx of [20, w - 20]) {
+      for (const ny of [y0 + rowH * 0.28, y0 + rowH * 0.72]) {
+        cCtx.fillStyle = '#251e19';
+        cCtx.beginPath();
+        cCtx.arc(nx, ny, 3.2, 0, Math.PI * 2);
+        cCtx.fill();
+        cCtx.fillStyle = 'rgba(180, 165, 150, 0.35)';
+        cCtx.beginPath();
+        cCtx.arc(nx - 0.8, ny - 0.8, 1.3, 0, Math.PI * 2);
+        cCtx.fill();
+
+        bCtx.fillStyle = '#202020';
+        bCtx.beginPath();
+        bCtx.arc(nx, ny, 3.6, 0, Math.PI * 2);
+        bCtx.fill();
+      }
+    }
+  }
+
+  const configureTex = (canvas: HTMLCanvasElement, isColor: boolean): THREE.CanvasTexture => {
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.RepeatWrapping;
+    tex.anisotropy = 8;
+    if (isColor) tex.colorSpace = THREE.SRGBColorSpace;
+    tex.needsUpdate = true;
+    return tex;
+  };
+
+  return {
+    map: configureTex(colorCanvas, true),
+    bumpMap: configureTex(bumpCanvas, false),
+    roughnessMap: configureTex(roughCanvas, false),
+  };
+}
+
+/**
+ * Vertical rough-hewn cedar piling & post PBR texture set with optional wet mossy waterline
+ * darkening near the base (`wetBase = true` for lake pilings).
+ */
+function createHewnTimberPostTextureSet(wetBase: boolean): ProceduralWoodTextureSet | null {
+  if (typeof document === 'undefined') return null;
+  const w = 256;
+  const h = 512;
+  const rng = mulberry32(wetBase ? 61042 : 51923);
+
+  const colorCanvas = document.createElement('canvas');
+  colorCanvas.width = w;
+  colorCanvas.height = h;
+  const cCtx = colorCanvas.getContext('2d');
+
+  const bumpCanvas = document.createElement('canvas');
+  bumpCanvas.width = w;
+  bumpCanvas.height = h;
+  const bCtx = bumpCanvas.getContext('2d');
+
+  const roughCanvas = document.createElement('canvas');
+  roughCanvas.width = w;
+  roughCanvas.height = h;
+  const rCtx = roughCanvas.getContext('2d');
+  if (!cCtx || !bCtx || !rCtx) return null;
+
+  const baseGrad = cCtx.createLinearGradient(0, 0, w, 0);
+  baseGrad.addColorStop(0.0, '#5a381f');
+  baseGrad.addColorStop(0.35, '#6d4528');
+  baseGrad.addColorStop(0.7, '#54331b');
+  baseGrad.addColorStop(1.0, '#623d22');
+  cCtx.fillStyle = baseGrad;
+  cCtx.fillRect(0, 0, w, h);
+
+  bCtx.fillStyle = '#a4a4a4';
+  bCtx.fillRect(0, 0, w, h);
+  rCtx.fillStyle = '#dadada';
+  rCtx.fillRect(0, 0, w, h);
+
+  // Vertical fibrous bark-stripped wood grain
+  for (let i = 0; i < 165; i++) {
+    const sx = (i / 165) * w;
+    const isDark = i % 3 !== 0;
+    const alpha = isDark ? 0.12 + rng() * 0.22 : 0.08 + rng() * 0.12;
+    cCtx.strokeStyle = isDark
+      ? `rgba(28, 14, 6, ${alpha.toFixed(3)})`
+      : `rgba(176, 126, 82, ${alpha.toFixed(3)})`;
+    cCtx.lineWidth = 1.0 + rng() * 2.1;
+    cCtx.beginPath();
+
+    bCtx.strokeStyle = isDark
+      ? `rgba(48, 48, 48, ${(alpha * 1.6).toFixed(3)})`
+      : `rgba(222, 222, 222, ${(alpha * 1.2).toFixed(3)})`;
+    bCtx.lineWidth = cCtx.lineWidth;
+    bCtx.beginPath();
+
+    const freq = 0.011 + rng() * 0.012;
+    const ph = rng() * Math.PI * 2;
+    for (let y = 0; y <= h; y += 20) {
+      const px = sx + Math.sin(y * freq + ph) * 2.8;
+      if (y === 0) {
+        cCtx.moveTo(px, y);
+        bCtx.moveTo(px, y);
+      } else {
+        cCtx.lineTo(px, y);
+        bCtx.lineTo(px, y);
+      }
+    }
+    cCtx.stroke();
+    bCtx.stroke();
+  }
+
+  // Vertical timber checks (fine split lines)
+  for (let c = 0; c < 10; c++) {
+    const cx = 8 + rng() * (w - 16);
+    const cy = rng() * (h - 90);
+    const clen = 45 + rng() * 110;
+    cCtx.strokeStyle = 'rgba(20, 9, 4, 0.52)';
+    cCtx.lineWidth = 1.4;
+    cCtx.beginPath();
+    cCtx.moveTo(cx, cy);
+    cCtx.lineTo(cx + (rng() - 0.5) * 3.0, cy + clen);
+    cCtx.stroke();
+
+    bCtx.strokeStyle = 'rgba(18, 18, 18, 0.75)';
+    bCtx.lineWidth = 1.8;
+    bCtx.beginPath();
+    bCtx.moveTo(cx, cy);
+    bCtx.lineTo(cx, cy + clen);
+    bCtx.stroke();
+  }
+
+  if (wetBase) {
+    // Realistic water-soaked dark mossy lower section on lakeside pilings (bottom ~48% of cylinder)
+    const wetGrad = cCtx.createLinearGradient(0, h * 0.45, 0, h);
+    wetGrad.addColorStop(0.0, 'rgba(24, 34, 22, 0.0)');
+    wetGrad.addColorStop(0.32, 'rgba(42, 62, 34, 0.34)');
+    wetGrad.addColorStop(0.62, 'rgba(22, 20, 14, 0.58)');
+    wetGrad.addColorStop(1.0, 'rgba(16, 14, 10, 0.72)');
+    cCtx.fillStyle = wetGrad;
+    cCtx.fillRect(0, h * 0.45, w, h * 0.55);
+
+    const wetRough = rCtx.createLinearGradient(0, h * 0.48, 0, h);
+    wetRough.addColorStop(0.0, 'rgba(120, 120, 120, 0.0)');
+    wetRough.addColorStop(0.5, 'rgba(110, 110, 110, 0.55)');
+    wetRough.addColorStop(1.0, 'rgba(90, 90, 90, 0.75)');
+    rCtx.fillStyle = wetRough;
+    rCtx.fillRect(0, h * 0.48, w, h * 0.52);
+  }
+
+  const configureTex = (canvas: HTMLCanvasElement, isColor: boolean): THREE.CanvasTexture => {
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = wetBase ? THREE.ClampToEdgeWrapping : THREE.RepeatWrapping;
+    tex.anisotropy = 8;
+    if (isColor) tex.colorSpace = THREE.SRGBColorSpace;
+    tex.needsUpdate = true;
+    return tex;
+  };
+
+  return {
+    map: configureTex(colorCanvas, true),
+    bumpMap: configureTex(bumpCanvas, false),
+    roughnessMap: configureTex(roughCanvas, false),
+  };
+}
+
+/**
+ * Concentric tree growth rings & radial drying cracks for cut piling/bollard end-grain tops.
+ */
+function createWoodEndGrainTexture(): THREE.CanvasTexture | null {
+  if (typeof document === 'undefined') return null;
+  const s = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = s;
+  canvas.height = s;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+
+  const cx = s * 0.5;
+  const cy = s * 0.5;
+  const rad = s * 0.5;
+  const grad = ctx.createRadialGradient(cx, cy, 4, cx, cy, rad);
+  grad.addColorStop(0.0, '#7d4e2a');
+  grad.addColorStop(0.32, '#9e6b3f');
+  grad.addColorStop(0.76, '#875732');
+  grad.addColorStop(0.91, '#58341b');
+  grad.addColorStop(1.0, '#3e2311');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, s, s);
+
+  for (let r = 8; r < rad - 6; r += 7.5) {
+    ctx.strokeStyle = r % 15 < 8 ? 'rgba(56, 30, 13, 0.42)' : 'rgba(210, 162, 112, 0.24)';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    for (let a = 0; a <= Math.PI * 2 + 0.1; a += 0.2) {
+      const wobble = 1.0 + Math.sin(a * 3.0 + r * 0.12) * 0.045 + Math.cos(a * 5.0 - r * 0.08) * 0.025;
+      const px = cx + Math.cos(a) * r * wobble;
+      const py = cy + Math.sin(a) * r * wobble;
+      if (a === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    }
+    ctx.closePath();
+    ctx.stroke();
+  }
+
+  // Subtle radial timber checks from pith
+  const cracks = [0.35, 1.95, 3.6, 5.15];
+  for (const ang of cracks) {
+    ctx.strokeStyle = 'rgba(34, 16, 7, 0.58)';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(cx + Math.cos(ang) * 4, cy + Math.sin(ang) * 4);
+    ctx.lineTo(cx + Math.cos(ang) * (rad * 0.72), cy + Math.sin(ang) * (rad * 0.72));
+    ctx.stroke();
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 8;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+/**
+ * Multi-lobe soft feathered painterly mist cloud texture for waterfall plunge spray sprites.
+ */
+function createWaterfallMistWispTexture(): THREE.CanvasTexture | null {
+  if (typeof document === 'undefined') return null;
+  const s = 128;
+  const canvas = document.createElement('canvas');
+  canvas.width = s;
+  canvas.height = s;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+
+  const lobes: readonly [number, number, number, number][] = [
+    [64, 64, 52, 0.55],
+    [46, 58, 36, 0.42],
+    [82, 60, 38, 0.40],
+    [62, 48, 34, 0.34],
+    [68, 76, 36, 0.36],
+  ];
+  for (const [lx, ly, r, alpha] of lobes) {
+    const g = ctx.createRadialGradient(lx, ly, 2, lx, ly, r);
+    g.addColorStop(0.0, `rgba(238, 250, 252, ${alpha})`);
+    g.addColorStop(0.45, `rgba(220, 244, 248, ${(alpha * 0.48).toFixed(3)})`);
+    g.addColorStop(1.0, 'rgba(210, 240, 246, 0.0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, s, s);
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+/**
+ * Curved 3D parabolic waterfall cascade geometry:
+ * bends smoothly forward over a rounded upper spillway lip, arcs outward following gravity,
+ * bows gently convex across width for volumetric depth, and widens naturally toward the plunge.
+ */
+function createParabolicWaterfallGeometry(params: {
+  topWidth: number;
+  bottomWidth: number;
+  height: number;
+  forwardDropZ: number;
+  convexBowZ: number;
+  segsX?: number;
+  segsY?: number;
+}): THREE.BufferGeometry {
+  const segsX = params.segsX ?? 24;
+  const segsY = params.segsY ?? 36;
+  const geo = new THREE.PlaneGeometry(1, 1, segsX, segsY);
+  const pos = geo.attributes.position as THREE.BufferAttribute;
+  const uv = geo.attributes.uv as THREE.BufferAttribute;
+
+  for (let i = 0; i < pos.count; i++) {
+    const u = uv.getX(i); // 0..1 left to right
+    const v = uv.getY(i); // 0 = bottom plunge, 1 = top crest
+    const fallT = 1.0 - v; // 0 at top crest -> 1 at plunge pool
+
+    // Organic width flare following the canyon chute from upper notch down to plunge basin
+    const width =
+      THREE.MathUtils.lerp(params.topWidth, params.bottomWidth, Math.pow(fallT, 0.82)) +
+      Math.sin(fallT * Math.PI) * 0.24;
+    const x = (u - 0.5) * width;
+
+    // Smooth crest lip rollover (first ~12% bends from horizontal spillway into vertical cascade)
+    const crestCurveY =
+      fallT < 0.12
+        ? Math.pow(fallT / 0.12, 1.5) * 0.10
+        : 0.10 + ((fallT - 0.12) / 0.88) * 0.90;
+    const y = (1.0 - crestCurveY) * params.height;
+
+    // Gravity-curved forward trajectory + subtle mid-cascade rock-shelf step (fallT ~ 0.46)
+    const midStepZ = Math.exp(-Math.pow((fallT - 0.46) / 0.16, 2)) * 0.28;
+    const zTraj = Math.pow(fallT, 0.70) * params.forwardDropZ + midStepZ;
+    const crestBackLip = fallT < 0.11 ? -Math.pow(1.0 - fallT / 0.11, 2.0) * 0.62 : 0.0;
+    const edgeProfile = Math.sin(u * Math.PI);
+    const bulgeZ = edgeProfile * params.convexBowZ * (0.42 + 0.58 * Math.sin(fallT * Math.PI));
+    // Multi-stream longitudinal fluting so the 3D water sheet has natural liquid ribs
+    const streamFlutesZ =
+      (Math.sin(u * Math.PI * 3.0) * 0.08 + Math.sin(u * Math.PI * 7.0 + fallT * 3.2) * 0.045) *
+      edgeProfile;
+
+    pos.setXYZ(i, x, y, zTraj + crestBackLip + bulgeZ + streamFlutesZ);
+  }
+  geo.computeVertexNormals();
+  return geo;
 }
 
 export function buildHiddenForestHollowScene(options?: {
@@ -397,9 +934,21 @@ export function buildHiddenForestHollowScene(options?: {
     if (t) disposableTextures.push(t);
     return t;
   };
+  const trackWoodSet = (set: ProceduralWoodTextureSet | null): ProceduralWoodTextureSet | null => {
+    if (!set) return null;
+    disposableTextures.push(set.map, set.bumpMap, set.roughnessMap);
+    return set;
+  };
 
   // Shared procedural textures
   const graniteBoulderTex = trackTex(createSpeckledGraniteBoulderTexture());
+  const pierCedarTexSet = trackWoodSet(createWoodBoardTextureSet('pier_cedar'));
+  const bridgeTimberTexSet = trackWoodSet(createWoodBoardTextureSet('bridge_timber'));
+  const trimWalnutTexSet = trackWoodSet(createWoodBoardTextureSet('trim_walnut'));
+  const hewnPostTexSet = trackWoodSet(createHewnTimberPostTextureSet(false));
+  const wetPilingTexSet = trackWoodSet(createHewnTimberPostTextureSet(true));
+  const woodEndGrainTex = trackTex(createWoodEndGrainTexture());
+  const waterfallMistTex = trackTex(createWaterfallMistWispTexture());
   const warmGlowTex = trackTex(
     createSoftGlowCanvasTexture(
       'rgba(255, 240, 185, 1.0)',
@@ -438,10 +987,10 @@ export function buildHiddenForestHollowScene(options?: {
   const colors = new Float32Array(posAttr.count * 3);
   const terrainWaterSdfAttr = new Float32Array(posAttr.count);
   const cTmp = new THREE.Color();
-  const colDeepMoss = new THREE.Color(0x2d643d);
-  const colMeadow = new THREE.Color(0x529248);
-  const colWarmShoreSand = new THREE.Color(0xd9cdb3);
-  const colShallowSandBed = new THREE.Color(0xc5b89a);
+  const colDeepMoss = new THREE.Color(0x2b8234);
+  const colMeadow = new THREE.Color(0x54ba32);
+  const colWarmShoreSand = new THREE.Color(0xe8cf9c);
+  const colShallowSandBed = new THREE.Color(0xd6be8e);
   const colDeepOasisSilt = new THREE.Color(0x164c56);
   const colCliffRock = new THREE.Color(0x636c6e);
 
@@ -471,7 +1020,7 @@ export function buildHiddenForestHollowScene(options?: {
       // Soft sandy-pebble beach bank blending cleanly into lakeside grass
       const bankMix = THREE.MathUtils.smoothstep(waterSdf, 0.15, 2.1);
       cTmp.copy(colWarmShoreSand).lerp(colMeadow, bankMix);
-      cTmp.multiplyScalar(0.94 + pebbleNoise * 0.1);
+      cTmp.multiplyScalar(0.96 + pebbleNoise * 0.08);
     } else {
       const noise = 0.5 + 0.5 * Math.sin(vx * 0.18) * Math.cos(vz * 0.16);
       cTmp.copy(colDeepMoss).lerp(colMeadow, noise);
@@ -484,7 +1033,8 @@ export function buildHiddenForestHollowScene(options?: {
   terrainGeo.setAttribute('aWaterSdf', new THREE.BufferAttribute(terrainWaterSdfAttr, 1));
   terrainGeo.computeVertexNormals();
 
-  // Terrain PBR material with injected sunlit underwater Voronoi caustics on the sandy lakebed/riverbed
+  // Terrain PBR material with vibrant stylized woodland meadow & clover floor detail,
+  // warm golden-sand riverbank pebbles, and sunlit underwater Voronoi caustics
   const terrainCausticUniforms = {
     uCausticTime: { value: 0 },
     uCausticNight: { value: 0 },
@@ -492,11 +1042,11 @@ export function buildHiddenForestHollowScene(options?: {
   const terrainMat = trackMat(
     new THREE.MeshStandardMaterial({
       vertexColors: true,
-      roughness: 0.92,
+      roughness: 0.86,
       metalness: 0.0,
     }),
   );
-  terrainMat.customProgramCacheKey = () => 'cerria-hollow-terrain-oasis-caustics';
+  terrainMat.customProgramCacheKey = () => 'cerria-hollow-terrain-woodland-v3';
   terrainMat.onBeforeCompile = (shader) => {
     shader.uniforms.uCausticTime = terrainCausticUniforms.uCausticTime;
     shader.uniforms.uCausticNight = terrainCausticUniforms.uCausticNight;
@@ -520,17 +1070,115 @@ export function buildHiddenForestHollowScene(options?: {
       uniform float uCausticNight;
       varying float vHollowWaterSdf;
       varying vec3 vHollowLocalPos;
-      ${HOLLOW_OASIS_WATER_GLSL_HELPERS}`,
+      ${HOLLOW_OASIS_WATER_GLSL_HELPERS}
+
+      float hollowGroundHash(vec2 p) {
+        vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+        p3 += dot(p3, p3.yzx + 33.33);
+        return fract((p3.x + p3.y) * p3.z);
+      }
+
+      float hollowGroundNoise(vec2 p) {
+        vec2 i = floor(p);
+        vec2 f = fract(p);
+        vec2 u = f * f * (3.0 - 2.0 * f);
+        return mix(
+          mix(hollowGroundHash(i), hollowGroundHash(i + vec2(1.0, 0.0)), u.x),
+          mix(hollowGroundHash(i + vec2(0.0, 1.0)), hollowGroundHash(i + vec2(1.0, 1.0)), u.x),
+          u.y
+        );
+      }
+
+      float hollowGroundFbm(vec2 p) {
+        float v = 0.0;
+        float a = 0.5;
+        mat2 rot = mat2(0.80, -0.60, 0.60, 0.80);
+        for (int i = 0; i < 4; i++) {
+          v += a * hollowGroundNoise(p);
+          p = rot * p * 2.04 + vec2(11.3, 7.1);
+          a *= 0.5;
+        }
+        return v;
+      }`,
+    );
+    shader.fragmentShader = shader.fragmentShader.replace(
+      '#include <color_fragment>',
+      `#include <color_fragment>
+      {
+        vec2 gp = vHollowLocalPos.xz;
+        float macroPatch = hollowGroundFbm(gp * 0.18);
+        float midMottle = hollowGroundFbm(gp * 0.62 + vec2(4.2, -3.1));
+        float fineTuft = hollowGroundNoise(gp * 3.2) * 0.56 + hollowGroundNoise(gp * 8.4) * 0.44;
+        // Directional painterly grass-blade strokes + clover cluster rings
+        float bladeStroke = hollowGroundNoise(vec2(gp.x * 5.8 + gp.y * 1.6, gp.y * 2.1 - gp.x * 0.8));
+        float cloverRing = smoothstep(0.46, 0.74, hollowGroundNoise(gp * 2.15 + vec2(-6.3, 4.7)));
+        float pebbleCell = hollowGroundNoise(gp * 4.4 + vec2(13.7, -9.2));
+
+        // 1. Vibrant Stylized Woodland Meadow & Lush Clover Glades (matches Cerria's #4ea832 -> #75d424 lawn!)
+        float grassArea = smoothstep(0.45, 2.05, vHollowWaterSdf) * (1.0 - smoothstep(2.9, 4.6, vHollowLocalPos.y));
+        vec3 deepEmeraldMoss = vec3(0.032, 0.245, 0.042);
+        vec3 lushMeadowGreen = vec3(0.105, 0.465, 0.038);
+        vec3 sunlitLimeClover = vec3(0.225, 0.685, 0.048);
+        vec3 warmGoldenEarth = vec3(0.420, 0.285, 0.115);
+
+        float meadowMix = smoothstep(0.20, 0.80, macroPatch * 0.62 + midMottle * 0.38);
+        vec3 grassDetail = mix(deepEmeraldMoss, lushMeadowGreen, smoothstep(0.0, 0.58, meadowMix));
+        grassDetail = mix(grassDetail, sunlitLimeClover, smoothstep(0.42, 0.94, meadowMix) * (0.65 + 0.35 * cloverRing));
+
+        // Subtle warm golden-earth footpath accent near campfire & bridge (never muddy!)
+        float campfireGlowRing = exp(-pow(length(gp - vec2(-13.5, 24.5)) * 0.24, 2.0));
+        float bridgePathMask = exp(-pow(abs(gp.x + 8.5) * 0.22, 2.0)) * exp(-pow((gp.y - 6.0) * 0.08, 2.0));
+        float warmEarthBlend = clamp((campfireGlowRing * 0.22 + bridgePathMask * 0.14) * midMottle, 0.0, 0.20);
+        grassDetail = mix(grassDetail, warmGoldenEarth, warmEarthBlend);
+
+        // Crisp painterly grass-blade strokes & clover leaf contrast
+        float bladeContrast = mix(0.84, 1.18, fineTuft * 0.58 + bladeStroke * 0.42);
+        grassDetail *= bladeContrast;
+
+        // Delicate sunlit clover & tiny wildflower blossom flecks embedded in the meadow
+        float blossomSpeck = smoothstep(0.86, 0.95, hollowGroundNoise(gp * 6.8 + vec2(2.3, 9.1)));
+        vec3 speckCol = mix(vec3(0.95, 0.82, 0.22), vec3(0.96, 0.56, 0.78), step(0.5, hollowGroundNoise(gp * 3.7)));
+        grassDetail = mix(grassDetail, speckCol, blossomSpeck * 0.26 * meadowMix);
+
+        diffuseColor.rgb = mix(diffuseColor.rgb, mix(diffuseColor.rgb, grassDetail, 0.84), grassArea);
+
+        // 2. Warm golden sandy-pebble riverbank & realistic damp waterline collar
+        float bankArea = (1.0 - smoothstep(1.35, 2.45, vHollowWaterSdf)) * smoothstep(-0.65, 0.08, vHollowWaterSdf);
+        float sandGrain = mix(0.88, 1.14, fineTuft);
+        float pebbleDot = smoothstep(0.72, 0.88, pebbleCell);
+        vec3 pebbleTone = mix(vec3(0.38, 0.35, 0.29), vec3(0.64, 0.58, 0.46), hollowGroundNoise(gp * 1.9));
+        vec3 bankCol = diffuseColor.rgb * sandGrain;
+        bankCol = mix(bankCol, pebbleTone, pebbleDot * 0.38);
+        float wetShore = smoothstep(0.85, -0.05, vHollowWaterSdf);
+        bankCol *= mix(1.0, 0.72, wetShore * 0.75);
+        diffuseColor.rgb = mix(diffuseColor.rgb, bankCol, bankArea);
+
+        // 3. Textured river-pebble & sand-ripple underwater bed
+        float bedArea = 1.0 - smoothstep(-0.35, 0.12, vHollowWaterSdf);
+        vec3 bedDetail = diffuseColor.rgb * mix(0.86, 1.15, midMottle * 0.55 + fineTuft * 0.45);
+        bedDetail = mix(bedDetail, pebbleTone * 0.68, pebbleDot * 0.35);
+        diffuseColor.rgb = mix(diffuseColor.rgb, bedDetail, bedArea);
+
+        // 4. Stratified cliff granite & mossy upper ledges
+        float cliffArea = smoothstep(2.8, 4.4, vHollowLocalPos.y);
+        float strata = 0.84 + 0.26 * sin(vHollowLocalPos.y * 4.2 + midMottle * 3.5);
+        vec3 cliffCol = diffuseColor.rgb * strata * mix(0.82, 1.16, fineTuft);
+        diffuseColor.rgb = mix(diffuseColor.rgb, cliffCol, cliffArea);
+      }`,
     );
     shader.fragmentShader = shader.fragmentShader.replace(
       '#include <dithering_fragment>',
       `if (vHollowWaterSdf < 0.25) {
         float waterDepthB = max(0.0, ${HIDDEN_FOREST_WATER_SURFACE_Y.toFixed(2)} - vHollowLocalPos.y);
         float bedMask = (1.0 - smoothstep(-0.1, 0.25, vHollowWaterSdf)) * smoothstep(0.0, 0.14, waterDepthB);
-        float shallowAtten = mix(1.0, 0.28, smoothstep(0.32, 1.55, waterDepthB));
-        float caust = evalHollowVoronoiCaustics(vHollowLocalPos.xz * 1.12, uCausticTime * 0.92);
-        vec3 caustCol = mix(vec3(0.76, 0.97, 1.0), vec3(0.38, 0.65, 0.85), uCausticNight);
-        gl_FragColor.rgb += caustCol * caust * 0.28 * bedMask * shallowAtten * mix(1.0, 0.32, uCausticNight);
+        float shallowAtten = mix(1.0, 0.26, smoothstep(0.32, 1.55, waterDepthB));
+        float caust = evalHollowVoronoiCaustics(vHollowLocalPos.xz * 1.12, uCausticTime * 0.85);
+        vec3 caustCol = mix(vec3(0.76, 0.97, 1.0), vec3(0.28, 0.48, 0.66), uCausticNight);
+        gl_FragColor.rgb += caustCol * caust * 0.22 * bedMask * shallowAtten * mix(1.0, 0.18, uCausticNight);
+      } else {
+        // Moonlit emerald-meadow vibrancy preserve so the forest lawn stays lush and colorful at night
+        float nightLawnMask = smoothstep(0.25, 1.85, vHollowWaterSdf) * (1.0 - smoothstep(2.9, 4.6, vHollowLocalPos.y));
+        gl_FragColor.rgb += diffuseColor.rgb * (0.28 * uCausticNight) * nightLawnMask;
       }
       #include <dithering_fragment>`,
     );
@@ -701,109 +1349,121 @@ export function buildHiddenForestHollowScene(options?: {
           // Downstream flow drift in the Eastern outflow river channel
           vec2 flowPos = vLocalXZ - vec2(uTime * 1.15 * vOutflowMask, 0.0);
 
-          // Per-pixel Oasis Lake short-cascade & capillary ripples (NO polka-dot grid!)
-          float k2 = 6.2831853 / 3.33;
-          float k3 = 6.2831853 / 0.71;
-          float p2 = -flowPos.x * k2 * 0.54 + flowPos.y * k2 * 0.84 + uTime * 3.10;
-          float p3 = flowPos.x * k3 * 0.62 + flowPos.y * k3 * 0.78 - uTime * 4.20;
-          float midScale = clamp(max(vEffAmp, 0.32 + vOutflowMask * 0.35), 0.0, 1.45) * shortWaveAtten;
+          // Organic domain-warped multi-directional pond ripples (ZERO straight corrugated zebra stripes!)
+          float wWarpA =
+            sin(flowPos.x * 0.27 + flowPos.y * 0.31 + uTime * 0.45) * 1.55 +
+            cos(flowPos.x * 0.19 - flowPos.y * 0.37 - uTime * 0.34) * 1.15;
+          float wWarpB =
+            cos(flowPos.x * 0.33 - flowPos.y * 0.24 - uTime * 0.41) * 1.35 +
+            sin(flowPos.x * 0.21 + flowPos.y * 0.43 + uTime * 0.38) * 0.95;
+
+          float pA = flowPos.x * 1.15 + flowPos.y * 0.88 + wWarpA + uTime * 1.35;
+          float pB = -flowPos.x * 0.92 + flowPos.y * 1.28 + wWarpB - uTime * 1.55;
+          float pC = flowPos.x * 1.95 - flowPos.y * 1.65 + wWarpA * 0.65 - uTime * 1.95;
+          float pD = -flowPos.x * 1.62 - flowPos.y * 2.15 - wWarpB * 0.6 + uTime * 2.25;
+
+          float midScale = clamp(max(vEffAmp * 0.85, 0.26 + vOutflowMask * 0.30), 0.0, 1.15) * shortWaveAtten;
           vec2 shortGrad = (
-            vec2(sin(p2) * k2 * 0.54, -sin(p2) * k2 * 0.84) * 0.015 +
-            vec2(cos(p3) * k3 * 0.62, cos(p3) * k3 * 0.78) * 0.0045
+            vec2(cos(pA) * 1.15, cos(pA) * 0.88) * 0.0052 +
+            vec2(-cos(pB) * 0.92, cos(pB) * 1.28) * 0.0046 +
+            vec2(cos(pC) * 1.95, -cos(pC) * 1.65) * 0.0028 +
+            vec2(-cos(pD) * 1.62, -cos(pD) * 2.15) * 0.0022
           ) * midScale;
 
-          float capWarp = sin(flowPos.x * 0.33 - flowPos.y * 0.29 + uTime * 0.72) * 1.45;
-          float rPhaseA = flowPos.x * 2.85 + flowPos.y * 1.95 + capWarp - uTime * 2.1;
-          float rPhaseB = -flowPos.x * 2.15 + flowPos.y * 3.45 - capWarp * 0.8 + uTime * 2.6;
-          float rPhaseC = flowPos.x * 4.10 - flowPos.y * 3.60 + capWarp * 0.5 - uTime * 3.1;
+          float capWarp = sin(flowPos.x * 0.41 - flowPos.y * 0.36 + uTime * 0.62) * 1.65;
+          float rPhaseA = flowPos.x * 2.65 + flowPos.y * 2.15 + capWarp - uTime * 1.85;
+          float rPhaseB = -flowPos.x * 2.35 + flowPos.y * 3.15 - capWarp * 0.85 + uTime * 2.15;
           vec2 capGrad = (
-            vec2(cos(rPhaseA) * 2.85, cos(rPhaseA) * 1.95) * 0.0044 +
-            vec2(-cos(rPhaseB) * 2.15, cos(rPhaseB) * 3.45) * 0.0038 +
-            vec2(cos(rPhaseC) * 4.10, -cos(rPhaseC) * 3.60) * 0.0024
-          ) * 0.72 * shortWaveAtten;
+            vec2(cos(rPhaseA) * 2.65, cos(rPhaseA) * 2.15) * 0.0026 +
+            vec2(-cos(rPhaseB) * 2.35, cos(rPhaseB) * 3.15) * 0.0022
+          ) * 0.62 * shortWaveAtten;
 
           vec3 rainRip = evalHollowRainRipples(vLocalXZ, uTime, uRainFactor);
           vec3 N = normalize(macroN + vec3(shortGrad.x + capGrad.x + rainRip.x, 0.0, shortGrad.y + capGrad.y + rainRip.y));
           if (N.y < 0.0) N = -N;
 
-          // Beer-Lambert optical water color matching OasisLakeWaterSurface exactly
+          // Beer-Lambert optical water color matching OasisLakeWaterSurface
           float shallowT = smoothstep(0.0, 0.45, d);
           float midT = smoothstep(0.45, 1.35, d);
           float deepT = smoothstep(1.35, 2.20, d);
 
-          vec3 shallowColDay = vec3(0.08, 0.62, 0.66);
-          vec3 midColDay = vec3(0.03, 0.45, 0.54);
-          vec3 deepColDay = vec3(0.016, 0.22, 0.34);
+          vec3 shallowColDay = vec3(0.08, 0.58, 0.62);
+          vec3 midColDay = vec3(0.03, 0.42, 0.52);
+          vec3 deepColDay = vec3(0.015, 0.20, 0.32);
 
           vec3 dayWaterCol = mix(shallowColDay, midColDay, shallowT * 0.48 + midT * 0.52);
           dayWaterCol = mix(dayWaterCol, deepColDay, deepT * 0.82);
 
-          // Crisp sunlit Voronoi caustics shimmering across crystal-clear lake & river water
-          float causticWeb = evalHollowVoronoiCaustics(flowPos * 0.96, uTime * 0.95);
-          dayWaterCol += vec3(0.10, 0.30, 0.32) * causticWeb * mix(0.75, 0.26, deepT);
+          // Crisp sunlit Voronoi caustics shimmering across crystal-clear lake & river water (calm at night)
+          float causticWeb = evalHollowVoronoiCaustics(flowPos * 0.96, uTime * 0.85);
+          dayWaterCol += vec3(0.09, 0.26, 0.29) * causticWeb * mix(0.68, 0.22, deepT) * mix(1.0, 0.28, uNightFactor);
 
-          vec3 weatherWaterScale = mix(vec3(1.0), vec3(0.28, 0.38, 0.58), uNightFactor);
+          vec3 weatherWaterScale = mix(vec3(1.0), vec3(0.22, 0.34, 0.52), uNightFactor);
           weatherWaterScale = mix(
             weatherWaterScale,
-            uSkyColor * 0.72 + vec3(0.05, 0.12, 0.18),
-            clamp(uDuskDawnFactor * 0.45 + uRainFactor * 0.38, 0.0, 0.75)
+            uSkyColor * 0.68 + vec3(0.04, 0.10, 0.16),
+            clamp(uDuskDawnFactor * 0.45 + uRainFactor * 0.38, 0.0, 0.72)
           );
           vec3 bodyCol = dayWaterCol * weatherWaterScale;
 
-          // Crystal-clear Oasis Lake shallow optical alpha so sandy bed, pebbles & fish show through!
+          // Crystal-clear shallow optical alpha so sandy bed, pebbles & fish show through!
           float beerAlpha = 1.0 - exp(-d * 0.95);
           float opticalAlpha = mix(0.08, 0.22, shallowT);
           opticalAlpha = mix(opticalAlpha, 0.58, midT);
           opticalAlpha = mix(opticalAlpha, 0.84, deepT);
           opticalAlpha = mix(opticalAlpha, clamp(beerAlpha, 0.08, 0.86), 0.32);
 
-          // Fresnel sky reflection + sharp sun/moon specular glint
+          // Restrained serene Fresnel sky reflection + delicate pin-point specular (zero harsh metallic glare!)
           float ndotv = clamp(dot(N, V), 0.0, 1.0);
-          float fresnel = 0.03 + 0.92 * pow(max(1.0 - ndotv, 0.0), 4.0);
+          float fresnel = 0.02 + 0.64 * pow(max(1.0 - ndotv, 0.0), 4.6);
           vec3 R = reflect(-V, N);
-          vec3 reflectSky = mix(uFogColor, uSkyColor * mix(1.0, 0.72, uNightFactor), smoothstep(-0.05, 0.42, R.y));
+          vec3 reflectSky = mix(
+            uFogColor * mix(1.0, 0.62, uNightFactor),
+            uSkyColor * mix(0.92, 0.48, uNightFactor),
+            smoothstep(-0.05, 0.48, R.y)
+          );
           reflectSky = mix(
             reflectSky,
-            uSunColor * 0.85,
-            uDuskDawnFactor * 0.30 * (1.0 - smoothstep(0.05, 0.45, R.y))
+            uSunColor * 0.78,
+            uDuskDawnFactor * 0.26 * (1.0 - smoothstep(0.05, 0.45, R.y))
           );
 
           vec3 L = normalize(uSunDirection);
           vec3 H = normalize(L + V);
           float ndoth = clamp(dot(N, H), 0.0, 1.0);
-          float specSharp = pow(max(ndoth, 1e-4), 96.0);
-          float specHalo = pow(max(ndoth, 1e-4), 42.0) * 0.08;
-          float sunVis = (1.0 - uRainFactor * 0.78) * mix(1.25, 0.52, uNightFactor);
-          vec3 specGlint = uSunColor * (specSharp * 1.32 + specHalo) * sunVis;
+          float specSharp = pow(max(ndoth, 1e-4), 180.0);
+          float specHalo = pow(max(ndoth, 1e-4), 64.0) * 0.024;
+          float sunVis = (1.0 - uRainFactor * 0.78) * mix(0.86, 0.14, uNightFactor);
+          vec3 specGlint = uSunColor * (specSharp * 0.76 + specHalo) * sunVis;
 
-          float reflectMix = clamp(fresnel * mix(0.68, 0.56, uNightFactor) * 0.82, 0.0, 0.82);
+          float reflectMix = clamp(fresnel * mix(0.46, 0.24, uNightFactor), 0.0, 0.56);
           vec3 waterCol = mix(bodyCol, reflectSky, reflectMix) + specGlint;
-          waterCol += uSkyColor * rainRip.z * 0.55;
+          waterCol += uSkyColor * rainRip.z * 0.38;
 
-          // Warm golden lantern & campfire shimmer on water surface at dusk/night
+          // Cozy, soft localized golden lantern & campfire shimmer on water surface at dusk/night
           if (uNightFactor > 0.01) {
             float dPier = length(vLocalXZ - uPierLanternXZ);
             float dBridge = length(vLocalXZ - uBridgeLanternXZ);
             float dCamp = length(vLocalXZ - uCampfireXZ);
-            float warmRipple = 0.65 + 0.35 * sin(vLocalXZ.x * 2.4 + N.x * 8.0 + uTime * 3.1);
+            float warmRipple = 0.74 + 0.26 * sin(N.x * 10.0 - N.z * 9.0 + wWarpA * 1.2 + uTime * 2.2);
             float warmRefl =
-              exp(-dPier * 0.14) * 0.85 +
-              exp(-dBridge * 0.15) * 0.70 +
-              exp(-dCamp * 0.10) * 0.45;
-            waterCol += vec3(1.0, 0.70, 0.30) * warmRefl * warmRipple * 0.52 * uNightFactor;
+              exp(-dPier * 0.22) * 0.72 +
+              exp(-dBridge * 0.24) * 0.55 +
+              exp(-dCamp * 0.14) * 0.35;
+            waterCol += vec3(1.0, 0.68, 0.28) * warmRefl * warmRipple * 0.28 * uNightFactor;
           }
 
           // Perforated Voronoi cellular shoreline foam lace + sparkling outflow rapids foam!
           vec2 foamDrift = mix(vec2(0.16, -0.14), vec2(-0.85, 0.08), vOutflowMask);
-          float lace = evalHollowVoronoiFoamLace(vLocalXZ * 1.15, uTime * 0.78, foamDrift);
-          float lapWave = sin(uTime * 1.45 + vLocalXZ.x * 0.55 - vLocalXZ.y * 0.48) * 0.12;
+          float lace = evalHollowVoronoiFoamLace(vLocalXZ * 1.15, uTime * 0.72, foamDrift);
+          float lapWave = sin(uTime * 1.35 + vLocalXZ.x * 0.55 - vLocalXZ.y * 0.48) * 0.10;
           float lakeRim =
-            smoothstep(-0.92, -0.10, vWaterSdf + lapWave) *
-            (1.0 - smoothstep(-0.08, 0.30, vWaterSdf));
+            smoothstep(-0.88, -0.10, vWaterSdf + lapWave) *
+            (1.0 - smoothstep(-0.08, 0.28, vWaterSdf));
           float lakeFoam =
-            smoothstep(0.32, 0.68, lace + lakeRim * 0.48 - 0.22) *
+            smoothstep(0.34, 0.70, lace + lakeRim * 0.46 - 0.24) *
             smoothstep(0.05, 0.35, lakeRim);
-          float foamAmt = lakeFoam * 0.68;
+          float foamAmt = lakeFoam * 0.62;
 
           // Extra whitewater current ribbons rushing through the Eastern outflow rapids barrier (x ~ 27..35)
           if (vOutflowMask > 0.01) {
@@ -812,16 +1472,16 @@ export function buildHiddenForestHollowScene(options?: {
             foamAmt = max(foamAmt, streamStreak);
           }
 
-          vec3 foamDayCol = vec3(0.93, 0.98, 1.0);
+          vec3 foamDayCol = vec3(0.92, 0.97, 1.0);
           vec3 foamCol =
             foamDayCol *
-            mix(vec3(1.0), uSunColor * 0.92 + vec3(0.10), 0.38) *
-            mix(1.0, 0.48, uNightFactor);
-          foamCol = mix(foamCol, uSkyColor * 0.82 + vec3(0.15), uRainFactor * 0.35);
-          waterCol = mix(waterCol, foamCol, clamp(foamAmt, 0.0, 0.92));
+            mix(vec3(1.0), uSunColor * 0.90 + vec3(0.08), 0.35) *
+            mix(1.0, 0.36, uNightFactor);
+          foamCol = mix(foamCol, uSkyColor * 0.78 + vec3(0.14), uRainFactor * 0.35);
+          waterCol = mix(waterCol, foamCol, clamp(foamAmt, 0.0, 0.88));
 
           float nearAlpha = clamp(
-            max(opticalAlpha, fresnel * 0.38) + specSharp * 0.26 * sunVis + foamAmt * 0.44 + rainRip.z * 0.18,
+            max(opticalAlpha, fresnel * 0.28) + specSharp * 0.16 * sunVis + foamAmt * 0.42 + rainRip.z * 0.14,
             0.0,
             0.94
           );
@@ -842,84 +1502,95 @@ export function buildHiddenForestHollowScene(options?: {
   group.add(waterMesh);
 
   // =========================================================================
-  // 3. NORTH WATERFALL CASCADE SHEET + FOAM PLUNGE + RISING MIST PLUMES
+  // 3. SHARED PBR MATERIALS (PROCEDURAL WOOD, GRANITE & LANTERN HELPERS)
   // =========================================================================
-  const wf = HIDDEN_FOREST_WATERFALL_SPEC;
-  const waterfallUniforms = {
-    uTime: { value: 0 },
-    uNightFactor: { value: 0.0 },
-  };
-  const waterfallMat = trackMat(
-    new THREE.ShaderMaterial({
-      uniforms: waterfallUniforms,
-      transparent: true,
-      side: THREE.DoubleSide,
-      depthWrite: false,
-      vertexShader: /* glsl */ `
-        varying vec2 vUv;
-        void main() {
-          vUv = uv;
-          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-        }
-      `,
-      fragmentShader: /* glsl */ `
-        uniform float uTime;
-        uniform float uNightFactor;
-        varying vec2 vUv;
-        void main() {
-          float flow = vUv.y * 5.0 + uTime * 3.4;
-          float streak1 = sin(vUv.x * 26.0 + sin(flow * 0.7) * 1.4) * 0.5 + 0.5;
-          float streak2 = cos(vUv.x * 42.0 - flow * 1.2) * 0.5 + 0.5;
-          float foam = smoothstep(0.38, 0.92, streak1 * 0.65 + streak2 * 0.55);
-          float topBottomSplash = smoothstep(0.0, 0.16, 1.0 - vUv.y) * smoothstep(0.0, 0.22, vUv.y);
-          vec3 waterCol = mix(vec3(0.22, 0.78, 0.84), vec3(0.94, 0.99, 1.0), foam * 0.85 + (1.0 - topBottomSplash) * 0.65);
-          vec3 moonlitWf = mix(vec3(0.28, 0.62, 0.78), vec3(0.76, 0.95, 1.0), foam * 0.85 + (1.0 - topBottomSplash) * 0.55);
-          waterCol = mix(waterCol, moonlitWf, uNightFactor);
-          float edgeFade = smoothstep(0.0, 0.12, vUv.x) * smoothstep(1.0, 0.88, vUv.x);
-          gl_FragColor = vec4(waterCol, edgeFade * 0.9);
-        }
-      `,
+  const matPierPlank = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      roughness: 0.92,
+      metalness: 0.0,
+      ...(pierCedarTexSet
+        ? {
+            map: pierCedarTexSet.map,
+            bumpMap: pierCedarTexSet.bumpMap,
+            bumpScale: 0.055,
+            roughnessMap: pierCedarTexSet.roughnessMap,
+          }
+        : { color: 0x94613b }),
     }),
   );
-  const wfHeight = wf.cliffTopY - HIDDEN_FOREST_WATER_SURFACE_Y;
-  const waterfallMesh = new THREE.Mesh(
-    trackGeo(new THREE.PlaneGeometry(wf.sheetWidth, wfHeight, 12, 16)),
-    waterfallMat,
-  );
-  waterfallMesh.position.set(wf.x, HIDDEN_FOREST_WATER_SURFACE_Y + wfHeight * 0.5, wf.z + 1.6);
-  waterfallMesh.rotation.x = -0.14;
-  group.add(waterfallMesh);
-
-  const mistMat = trackMat(
-    new THREE.MeshBasicMaterial({
-      color: 0xdcfef9,
-      transparent: true,
-      opacity: 0.34,
-      depthWrite: false,
-    }),
-  );
-  const mistGeo = trackGeo(new THREE.DodecahedronGeometry(1.45, 1));
-  const mistPuffs: Array<{ mesh: THREE.Mesh; baseX: number; baseZ: number; phase: number }> = [];
-  for (let i = 0; i < 10; i++) {
-    const m = new THREE.Mesh(mistGeo, mistMat);
-    const bx = wf.x + (i - 4.5) * 0.92;
-    const bz = wf.plungePoolZ - 1.2 + (i % 3) * 0.85;
-    m.position.set(bx, HIDDEN_FOREST_WATER_SURFACE_Y + 0.6, bz);
-    group.add(m);
-    mistPuffs.push({ mesh: m, baseX: bx, baseZ: bz, phase: i * 0.72 });
-  }
-
-  // =========================================================================
-  // 4. SHARED PBR MATERIALS + LANTERN HALO / GROUND GLOW HELPERS
-  // =========================================================================
   const matBridgeWood = trackMat(
-    new THREE.MeshStandardMaterial({ color: 0x875835, roughness: 0.82, metalness: 0.0 }),
+    new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      roughness: 0.92,
+      metalness: 0.0,
+      ...(bridgeTimberTexSet
+        ? {
+            map: bridgeTimberTexSet.map,
+            bumpMap: bridgeTimberTexSet.bumpMap,
+            bumpScale: 0.05,
+            roughnessMap: bridgeTimberTexSet.roughnessMap,
+          }
+        : { color: 0x875835 }),
+    }),
+  );
+  const matTimberTrim = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      roughness: 0.94,
+      metalness: 0.0,
+      ...(trimWalnutTexSet
+        ? {
+            map: trimWalnutTexSet.map,
+            bumpMap: trimWalnutTexSet.bumpMap,
+            bumpScale: 0.055,
+            roughnessMap: trimWalnutTexSet.roughnessMap,
+          }
+        : { color: 0x5c3920 }),
+    }),
   );
   const matBridgePost = trackMat(
-    new THREE.MeshStandardMaterial({ color: 0x52341e, roughness: 0.88, metalness: 0.0 }),
+    new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      roughness: 0.94,
+      metalness: 0.0,
+      ...(hewnPostTexSet
+        ? {
+            map: hewnPostTexSet.map,
+            bumpMap: hewnPostTexSet.bumpMap,
+            bumpScale: 0.065,
+            roughnessMap: hewnPostTexSet.roughnessMap,
+          }
+        : { color: 0x52341e }),
+    }),
+  );
+  const matPierPilingSide = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      roughness: 0.92,
+      metalness: 0.0,
+      ...(wetPilingTexSet
+        ? {
+            map: wetPilingTexSet.map,
+            bumpMap: wetPilingTexSet.bumpMap,
+            bumpScale: 0.07,
+            roughnessMap: wetPilingTexSet.roughnessMap,
+          }
+        : { color: 0x4f311b }),
+    }),
+  );
+  const matWoodEndGrain = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      roughness: 0.88,
+      metalness: 0.0,
+      ...(woodEndGrainTex
+        ? { map: woodEndGrainTex, bumpMap: woodEndGrainTex, bumpScale: 0.03 }
+        : { color: 0x8c5b34 }),
+    }),
   );
   const matIronFixture = trackMat(
-    new THREE.MeshStandardMaterial({ color: 0x26292e, roughness: 0.52, metalness: 0.55 }),
+    new THREE.MeshStandardMaterial({ color: 0x26292e, roughness: 0.48, metalness: 0.62 }),
   );
   const matLanternGlow = trackMat(
     new THREE.MeshStandardMaterial({
@@ -947,6 +1618,15 @@ export function buildHiddenForestHollowScene(options?: {
       ...(graniteBoulderTex ? { map: graniteBoulderTex } : {}),
     }),
   );
+  // Wet dark slate-granite for the waterfall gorge cliffs & spray-soaked ledges
+  const matWetCliffGranite = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0x6c7775,
+      roughness: 0.48,
+      metalness: 0.04,
+      ...(graniteBoulderTex ? { map: graniteBoulderTex } : {}),
+    }),
+  );
   // Moss-capped Oasis Lake boulder material (vertex-colored moss top + speckled stone grain)
   const mossCappedBoulderMat = trackMat(
     new THREE.MeshStandardMaterial({
@@ -957,6 +1637,388 @@ export function buildHiddenForestHollowScene(options?: {
       ...(graniteBoulderTex ? { map: graniteBoulderTex } : {}),
     }),
   );
+
+  // =========================================================================
+  // 4. PROPORTIONAL SCULPTED NORTH WATERFALL GORGE + 2-TIER CASCADE + PLUNGE FOAM
+  // =========================================================================
+  const wf = HIDDEN_FOREST_WATERFALL_SPEC;
+  const waterfallGroup = new THREE.Group();
+  waterfallGroup.name = 'HiddenForestWaterfallGorge';
+  group.add(waterfallGroup);
+
+  const waterfallUniforms = {
+    uTime: { value: 0 },
+    uNightFactor: { value: 0.0 },
+    uDuskDawnFactor: { value: 0.0 },
+    uSunColor: { value: new THREE.Color(0xfff9e6) },
+    uSkyColor: { value: new THREE.Color(0x6cb8f5) },
+  };
+
+  const waterfallShaderNoise = /* glsl */ `
+    float wfHash(vec2 p) {
+      return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
+    }
+    float wfNoise(vec2 p) {
+      vec2 i = floor(p);
+      vec2 f = fract(p);
+      vec2 u = f * f * (3.0 - 2.0 * f);
+      return mix(
+        mix(wfHash(i + vec2(0.0, 0.0)), wfHash(i + vec2(1.0, 0.0)), u.x),
+        mix(wfHash(i + vec2(0.0, 1.0)), wfHash(i + vec2(1.0, 1.0)), u.x),
+        u.y
+      );
+    }
+    float wfFbm(vec2 p) {
+      float v = 0.0;
+      float a = 0.52;
+      for (int i = 0; i < 4; i++) {
+        v += a * wfNoise(p);
+        p = p * vec2(2.04, 1.92) + vec2(13.7, 7.1);
+        a *= 0.48;
+      }
+      return v;
+    }
+  `;
+
+  const createWaterfallSheetMaterial = (
+    flowSpeed: number,
+    foamBias: number,
+    baseOpacity: number,
+  ): THREE.ShaderMaterial =>
+    trackMat(
+      new THREE.ShaderMaterial({
+        uniforms: {
+          uTime: waterfallUniforms.uTime,
+          uNightFactor: waterfallUniforms.uNightFactor,
+          uDuskDawnFactor: waterfallUniforms.uDuskDawnFactor,
+          uSunColor: waterfallUniforms.uSunColor,
+          uSkyColor: waterfallUniforms.uSkyColor,
+          uFlowSpeed: { value: flowSpeed },
+          uFoamBias: { value: foamBias },
+          uBaseOpacity: { value: baseOpacity },
+        },
+        transparent: true,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+        vertexShader: /* glsl */ `
+          uniform float uTime;
+          varying vec2 vUv;
+          varying vec3 vNormalW;
+          void main() {
+            vUv = uv;
+            vec3 pos = position;
+            float fallT = 1.0 - uv.y;
+            float edge = sin(uv.x * 3.14159265);
+            pos.z += sin(fallT * 10.0 - uTime * 5.2 + uv.x * 7.5) * 0.045 * edge * smoothstep(0.05, 0.35, fallT);
+            vNormalW = normalize(mat3(modelMatrix) * normal);
+            gl_Position = projectionMatrix * modelViewMatrix * vec4(pos, 1.0);
+          }
+        `,
+          fragmentShader: /* glsl */ `
+          uniform float uTime;
+          uniform float uNightFactor;
+          uniform float uDuskDawnFactor;
+          uniform vec3 uSunColor;
+          uniform vec3 uSkyColor;
+          uniform float uFlowSpeed;
+          uniform float uFoamBias;
+          uniform float uBaseOpacity;
+          varying vec2 vUv;
+          varying vec3 vNormalW;
+          ${waterfallShaderNoise}
+          void main() {
+            float fallT = 1.0 - vUv.y; // 0 = crest lip, 1 = plunge pool
+            float accelStretch = mix(1.0, 0.56, fallT);
+            float scroll = uTime * uFlowSpeed;
+
+            // Domain-warped organic tumbling water filaments + silky vertical water chutes
+            float lateralWarp = (wfNoise(vec2(vUv.x * 4.8, fallT * 2.6 - scroll * 0.42)) - 0.5) * 0.34;
+            vec2 flowUvA = vec2(vUv.x * 7.2 + lateralWarp, fallT * 3.1 * accelStretch - scroll);
+            vec2 flowUvB = vec2(vUv.x * 15.0 - lateralWarp * 1.2, fallT * 5.2 * accelStretch - scroll * 1.35);
+            vec2 streakUv = vec2(vUv.x * 19.5 + lateralWarp * 0.6, fallT * 1.85 - scroll * 1.65);
+
+            float bodyFbm = wfFbm(flowUvA);
+            float fineSpray = wfFbm(flowUvB + vec2(2.4, -1.7));
+            float verticalStreaks = wfFbm(streakUv);
+
+            // Multi-stream vertical water ribs across width so the cascade reads as rushing water threads
+            float streamRibs =
+              0.55 +
+              0.28 * sin(vUv.x * 3.14159265 * 5.0 + lateralWarp * 3.0) +
+              0.17 * cos(vUv.x * 3.14159265 * 11.0 - lateralWarp * 2.0);
+            float streakMask = smoothstep(0.38, 0.76, verticalStreaks * 0.72 + streamRibs * 0.38);
+
+            // Aerated whitewater ribbons + crest rollover foam + mid-ledge splash surge + churning plunge base
+            float ribbonMask = smoothstep(
+              0.42 - uFoamBias,
+              0.76 - uFoamBias * 0.5,
+              bodyFbm * 0.54 + fineSpray * 0.36 + streakMask * 0.32
+            );
+            float crestFoam = smoothstep(0.24, 0.01, fallT) * (0.55 + 0.45 * fineSpray);
+            float midLedgeFoam =
+              exp(-pow((fallT - 0.46) / 0.12, 2.0)) *
+              (0.45 + 0.55 * fineSpray) *
+              smoothstep(0.12, 0.35, sin(vUv.x * 3.14159265));
+            float plungeFoam = smoothstep(0.68, 0.98, fallT) * (0.68 + 0.32 * bodyFbm);
+            float aeration = clamp(
+              ribbonMask * 0.76 + crestFoam * 0.68 + midLedgeFoam * 0.54 + plungeFoam * 0.92,
+              0.0,
+              1.0
+            );
+
+            // Lake-matched turquoise-emerald body water -> luminous aerated whitewater (day & night!)
+            vec3 deepDay = vec3(0.05, 0.38, 0.47);
+            vec3 midDay = vec3(0.18, 0.63, 0.70);
+            vec3 foamDay = mix(vec3(0.92, 0.98, 1.0), uSunColor * 0.96 + vec3(0.04), 0.25);
+
+            vec3 deepNight = vec3(0.05, 0.22, 0.34);
+            vec3 midNight = vec3(0.15, 0.44, 0.58);
+            vec3 foamNight = vec3(0.64, 0.84, 0.94);
+
+            vec3 deepCol = mix(deepDay, deepNight, uNightFactor);
+            vec3 midCol = mix(midDay, midNight, uNightFactor);
+            vec3 foamCol = mix(foamDay, foamNight, uNightFactor);
+            foamCol = mix(foamCol, mix(foamCol, uSunColor, 0.35), uDuskDawnFactor * 0.45);
+
+            vec3 waterCol = mix(deepCol, midCol, clamp(bodyFbm * 0.75 + streakMask * 0.35, 0.0, 1.0));
+            // Directional shading across the convex 3D waterfall curve
+            float sunLit = 0.84 + 0.20 * clamp(dot(normalize(vNormalW), normalize(vec3(0.35, 0.68, 0.64))), 0.0, 1.0);
+            waterCol = mix(waterCol * sunLit, foamCol, aeration);
+            waterCol = mix(waterCol, uSkyColor * 0.55 + waterCol * 0.55, 0.10);
+
+            // Soft organic feathered side edges + top/bottom tuck fades
+            float sideNoise = (wfNoise(vec2(vUv.x * 6.5, fallT * 5.0 - scroll * 0.85)) - 0.5) * 0.11;
+            float leftEdge = smoothstep(0.01, 0.14, vUv.x + sideNoise);
+            float rightEdge = smoothstep(0.01, 0.14, (1.0 - vUv.x) - sideNoise);
+            float crestFade = smoothstep(0.0, 0.06, fallT);
+            float plungeFade = 1.0 - smoothstep(0.95, 1.0, fallT);
+            float alpha =
+              leftEdge *
+              rightEdge *
+              crestFade *
+              plungeFade *
+              mix(uBaseOpacity * 0.78, min(0.98, uBaseOpacity * 1.06), aeration);
+            if (alpha < 0.01) discard;
+
+            gl_FragColor = vec4(waterCol, alpha);
+            #include <tonemapping_fragment>
+            #include <colorspace_fragment>
+          }
+        `,
+      }),
+    );
+
+  const mainWfMat = createWaterfallSheetMaterial(1.62, 0.06, 0.93);
+  const innerWfMat = createWaterfallSheetMaterial(1.24, -0.06, 0.82);
+  const sideWfMat = createWaterfallSheetMaterial(1.85, 0.12, 0.88);
+
+  // Full-height continuous cascade: crest emerges at y ≈ 8.10m from the upper cliff notch
+  // and arcs forward (z = -39.65 -> -36.10) all the way into the plunge pool at y = -0.35m!
+  const mainWfCenterX = wf.x - 0.15;
+  const mainWfHeight = 8.65;
+  const mainWfBaseY = HIDDEN_FOREST_WATER_SURFACE_Y - 0.22;
+  const mainWfGeo = trackGeo(
+    createParabolicWaterfallGeometry({
+      topWidth: 3.15,
+      bottomWidth: 4.95,
+      height: mainWfHeight,
+      forwardDropZ: 3.55,
+      convexBowZ: 0.62,
+    }),
+  );
+  const waterfallMainMesh = new THREE.Mesh(mainWfGeo, mainWfMat);
+  waterfallMainMesh.name = 'HiddenForestWaterfallMain';
+  waterfallMainMesh.position.set(mainWfCenterX, mainWfBaseY, wf.z - 2.15);
+  waterfallMainMesh.renderOrder = 3;
+  waterfallGroup.add(waterfallMainMesh);
+
+  // Inner deeper turquoise volume ribbon for authentic 3D thickness
+  const innerWfGeo = trackGeo(
+    createParabolicWaterfallGeometry({
+      topWidth: 2.85,
+      bottomWidth: 4.45,
+      height: mainWfHeight - 0.08,
+      forwardDropZ: 3.30,
+      convexBowZ: 0.38,
+      segsX: 16,
+      segsY: 28,
+    }),
+  );
+  const waterfallCoreMesh = new THREE.Mesh(innerWfGeo, innerWfMat);
+  waterfallCoreMesh.name = 'HiddenForestWaterfallCore';
+  waterfallCoreMesh.position.set(mainWfCenterX, mainWfBaseY, wf.z - 2.38);
+  waterfallCoreMesh.renderOrder = 2;
+  waterfallGroup.add(waterfallCoreMesh);
+
+  // Lower stepped whitewater surge veil spilling over the mid-cascade rock ledge into the plunge pool
+  const sideWfGeo = trackGeo(
+    createParabolicWaterfallGeometry({
+      topWidth: 3.55,
+      bottomWidth: 5.20,
+      height: 5.05,
+      forwardDropZ: 2.25,
+      convexBowZ: 0.44,
+      segsX: 18,
+      segsY: 26,
+    }),
+  );
+  const waterfallSideMesh = new THREE.Mesh(sideWfGeo, sideWfMat);
+  waterfallSideMesh.name = 'HiddenForestWaterfallSide';
+  waterfallSideMesh.position.set(mainWfCenterX, mainWfBaseY, wf.z - 0.78);
+  waterfallSideMesh.renderOrder = 4;
+  waterfallGroup.add(waterfallSideMesh);
+
+  // Upper rocky spillway stream feeding smoothly into the top crest notch
+  const spillwayGeo = trackGeo(new THREE.PlaneGeometry(3.4, 2.6, 8, 8));
+  spillwayGeo.rotateX(-Math.PI / 2);
+  const spillwayMesh = new THREE.Mesh(spillwayGeo, innerWfMat);
+  spillwayMesh.position.set(mainWfCenterX, mainWfBaseY + mainWfHeight - 0.16, wf.z - 3.35);
+  spillwayMesh.rotation.x = 0.18;
+  spillwayMesh.renderOrder = 3;
+  waterfallGroup.add(spillwayMesh);
+
+  // Interlocking craggy dark-slate & moss-crowned gorge walls framing the left and right edges of the cascade
+  // (Replaces the stacked horizontal white/green pancake discs!)
+  const gorgeWetRockGeo = trackGeo(createSculptedGraniteBoulderGeometry(0));
+  const gorgeCragGeoA = trackGeo(createWaterfallCliffCragGeometry(0));
+  const gorgeCragGeoB = trackGeo(createWaterfallCliffCragGeometry(1));
+
+  type GorgeRockSpec = readonly [
+    number, // x offset from wf.x
+    number, // y
+    number, // z offset from wf.z
+    number, // sx
+    number, // sy
+    number, // sz
+    number, // ry
+    'wet' | 'cragA' | 'cragB',
+  ];
+  const gorgeRocks: readonly GorgeRockSpec[] = [
+    // Recessed dark wet bedrock cliff directly behind the falling water chute
+    [-0.15, 4.5, -3.25, 3.6, 5.6, 2.2, 0.08, 'wet'],
+    [-1.95, 2.4, -2.55, 2.4, 3.8, 2.0, -0.25, 'wet'],
+    [1.65, 2.4, -2.55, 2.4, 3.8, 2.0, 0.28, 'wet'],
+    // Subtle submerged/partially-veiled mid-cascade wet rock step inside the chute at y ~ 4.2m
+    [-0.15, 3.85, -1.65, 2.15, 1.35, 1.45, 0.05, 'wet'],
+
+    // Left gorge wall: interlocking tall craggy mossy cliff buttresses framing the left edge of the cascade
+    [-3.35, 7.35, -2.45, 2.45, 3.35, 2.35, 0.32, 'cragA'],
+    [-5.35, 8.35, -3.05, 3.10, 3.80, 2.70, -0.38, 'cragB'],
+    [-3.55, 4.15, -1.25, 2.55, 3.95, 2.35, 0.58, 'cragB'],
+    [-5.45, 4.55, -1.65, 2.85, 4.25, 2.55, -0.24, 'cragA'],
+    [-3.75, 1.25, 0.25, 2.45, 2.65, 2.20, 0.82, 'cragA'],
+    [-5.40, 0.85, 1.35, 2.35, 2.15, 2.10, -0.46, 'cragB'],
+
+    // Right gorge wall: interlocking tall craggy mossy cliff buttresses framing the right edge of the cascade
+    [3.05, 7.25, -2.45, 2.45, 3.30, 2.35, -0.26, 'cragB'],
+    [5.05, 8.25, -3.05, 3.05, 3.75, 2.65, 0.48, 'cragA'],
+    [3.25, 4.10, -1.25, 2.50, 3.90, 2.35, -0.52, 'cragA'],
+    [5.15, 4.50, -1.65, 2.80, 4.20, 2.50, 0.22, 'cragB'],
+    [3.45, 1.20, 0.25, 2.40, 2.60, 2.15, -0.74, 'cragB'],
+    [5.10, 0.80, 1.35, 2.30, 2.10, 2.05, 0.42, 'cragA'],
+
+    // Low wet splash boulders seated along the outer edges of the plunge pool
+    [-3.25, -0.22, 1.85, 1.55, 1.05, 1.40, 1.05, 'wet'],
+    [2.95, -0.22, 1.85, 1.55, 1.05, 1.40, -0.65, 'wet'],
+  ];
+
+  for (const [dx, y, dz, sx, sy, sz, ry, kind] of gorgeRocks) {
+    const rockGeo =
+      kind === 'cragA' ? gorgeCragGeoA : kind === 'cragB' ? gorgeCragGeoB : gorgeWetRockGeo;
+    const rockMat = kind === 'wet' ? matWetCliffGranite : mossCappedBoulderMat;
+    const rock = new THREE.Mesh(rockGeo, rockMat);
+    rock.position.set(wf.x + dx, y, wf.z + dz);
+    rock.scale.set(sx, sy, sz);
+    rock.rotation.y = ry;
+    rock.castShadow = enableShadows;
+    rock.receiveShadow = enableShadows;
+    waterfallGroup.add(rock);
+  }
+
+  // Animated churning whitewater plunge-pool foam ring flush on water surface right at the cascade impact zone
+  const plungeFoamMat = trackMat(
+    new THREE.ShaderMaterial({
+      uniforms: {
+        uTime: waterfallUniforms.uTime,
+        uNightFactor: waterfallUniforms.uNightFactor,
+        uSunColor: waterfallUniforms.uSunColor,
+      },
+      transparent: true,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      vertexShader: /* glsl */ `
+        varying vec2 vUv;
+        void main() {
+          vUv = uv;
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        }
+      `,
+      fragmentShader: /* glsl */ `
+        uniform float uTime;
+        uniform float uNightFactor;
+        uniform vec3 uSunColor;
+        varying vec2 vUv;
+        ${waterfallShaderNoise}
+        void main() {
+          vec2 p = (vUv - 0.5) * 2.0;
+          // Wide elliptical impact boil matching the 4.95m bottom width of the cascade
+          float d = length((p - vec2(0.0, -0.08)) * vec2(0.88, 1.25));
+
+          float ang = atan(p.y, p.x);
+          float n = wfFbm(vec2(ang * 2.4, d * 5.0 - uTime * 1.55));
+          float boil = smoothstep(0.62, 0.04, d + (n - 0.5) * 0.26);
+          float ringWave = sin(d * 17.0 - uTime * 3.9 + n * 4.2) * 0.5 + 0.5;
+          float outerRings = smoothstep(0.96, 0.24, d) * smoothstep(0.44, 0.84, ringWave * (0.65 + 0.35 * n)) * 0.62;
+          float foam = clamp(boil * 0.95 + outerRings, 0.0, 1.0) * (1.0 - smoothstep(0.78, 1.0, length(p)));
+          if (foam < 0.02) discard;
+
+          vec3 dayCol = mix(vec3(0.88, 0.97, 1.0), uSunColor * 0.96 + vec3(0.04), 0.22);
+          vec3 nightCol = vec3(0.58, 0.78, 0.90);
+          vec3 col = mix(dayCol, nightCol, uNightFactor);
+          gl_FragColor = vec4(col, foam * mix(0.90, 0.68, uNightFactor));
+          #include <tonemapping_fragment>
+          #include <colorspace_fragment>
+        }
+      `,
+    }),
+  );
+  const plungeFoamGeo = trackGeo(new THREE.CircleGeometry(5.6, 40));
+  plungeFoamGeo.rotateX(-Math.PI / 2);
+  const plungeFoamMesh = new THREE.Mesh(plungeFoamGeo, plungeFoamMat);
+  plungeFoamMesh.name = 'HiddenForestWaterfallPlungeFoam';
+  plungeFoamMesh.position.set(mainWfCenterX, HIDDEN_FOREST_WATER_SURFACE_Y + 0.045, wf.z + 1.85);
+  plungeFoamMesh.renderOrder = 3;
+  waterfallGroup.add(plungeFoamMesh);
+
+  // Soft painterly rising spray mist sprites along the full width of the plunge impact line
+  const mistMat = trackMat(
+    new THREE.SpriteMaterial({
+      color: 0xe6f8fc,
+      transparent: true,
+      opacity: 0.28,
+      depthWrite: false,
+      ...(waterfallMistTex ? { map: waterfallMistTex } : {}),
+    }),
+  );
+  const mistPuffs: Array<{
+    sprite: THREE.Sprite;
+    baseX: number;
+    baseZ: number;
+    phase: number;
+    baseScale: number;
+  }> = [];
+  for (let i = 0; i < 12; i++) {
+    const sp = new THREE.Sprite(mistMat);
+    const bx = mainWfCenterX + ((i / 11) - 0.5) * 4.8;
+    const bz = wf.z + 1.35 + (i % 3) * 0.48;
+    const baseScale = 2.25 + (i % 3) * 0.42;
+    sp.position.set(bx, HIDDEN_FOREST_WATER_SURFACE_Y + 0.55, bz);
+    sp.scale.set(baseScale, baseScale * 0.78, 1);
+    sp.renderOrder = 4;
+    waterfallGroup.add(sp);
+    mistPuffs.push({ sprite: sp, baseX: bx, baseZ: bz, phase: i * 0.37, baseScale });
+  }
 
   const warmHaloMat = trackMat(
     new THREE.SpriteMaterial({
@@ -1033,12 +2095,38 @@ export function buildHiddenForestHollowScene(options?: {
     return pool;
   };
 
+  // Helper to offset UVs on a cloned wood board BoxGeometry so adjacent planks never look stamped identically
+  const createVariantBoardGeo = (
+    lenX: number,
+    thickY: number,
+    widthZ: number,
+    uOffset: number,
+    vOffset: number,
+    rotateY90 = false,
+  ): THREE.BufferGeometry => {
+    const geo = new THREE.BoxGeometry(lenX, thickY, widthZ);
+    const uv = geo.attributes.uv as THREE.BufferAttribute;
+    const uScale = Math.max(0.5, lenX / 3.4);
+    for (let i = 0; i < uv.count; i++) {
+      uv.setXY(i, uv.getX(i) * uScale + uOffset, uv.getY(i) * 0.48 + vOffset);
+    }
+    uv.needsUpdate = true;
+    if (rotateY90) geo.rotateY(Math.PI / 2);
+    return trackGeo(geo);
+  };
+
   // =========================================================================
-  // 5. ARCHED TIMBER FOOTBRIDGE ACROSS THE FOREST RIVER
+  // 5. ARCHED TIMBER FOOTBRIDGE ACROSS THE FOREST RIVER (TEXTURED WOODWORK)
   // =========================================================================
   const bridge = HIDDEN_FOREST_BRIDGE_SPEC;
-  const plankCount = 24;
-  const plankGeo = trackGeo(new THREE.BoxGeometry(0.72, 0.16, bridge.halfWidthZ * 2.0));
+  const plankCount = 26;
+  const bridgePlankWidthZ = bridge.halfWidthZ * 2.0;
+  // Grain oriented cleanly along each plank's 4.3m span across the bridge (rotated Y 90°)
+  const bridgePlankVariants = [
+    createVariantBoardGeo(bridgePlankWidthZ, 0.14, 0.62, 0.0, 0.01, true),
+    createVariantBoardGeo(bridgePlankWidthZ, 0.14, 0.62, 0.34, 0.51, true),
+    createVariantBoardGeo(bridgePlankWidthZ, 0.14, 0.62, 0.67, 0.01, true),
+  ];
   const bridgeSpan = bridge.maxX - bridge.minX;
   for (let i = 0; i < plankCount; i++) {
     const u = (i + 0.5) / plankCount;
@@ -1046,135 +2134,270 @@ export function buildHiddenForestHollowScene(options?: {
     const py = getHiddenForestBridgeDeckY(px);
     const nextPy = getHiddenForestBridgeDeckY(Math.min(bridge.maxX, px + 0.25));
     const slope = Math.atan2(nextPy - py, 0.25);
-    const plank = new THREE.Mesh(plankGeo, matBridgeWood);
-    plank.position.set(px, py - 0.08, bridge.centerZ);
+    const plank = new THREE.Mesh(bridgePlankVariants[i % bridgePlankVariants.length], matBridgeWood);
+    plank.position.set(px, py - 0.075, bridge.centerZ);
     plank.rotation.z = slope;
     plank.castShadow = enableShadows;
     plank.receiveShadow = enableShadows;
     group.add(plank);
   }
-  const postGeo = trackGeo(new THREE.BoxGeometry(0.22, 1.25, 0.22));
-  const railGeo = trackGeo(new THREE.BoxGeometry(bridgeSpan / 6 + 0.12, 0.12, 0.12));
+
+  // Arched structural under-deck timber stringer beams & double handrails
+  const archBeamSegs = 12;
+  const archBeamLen = bridgeSpan / archBeamSegs + 0.16;
+  const archBeamGeo = createVariantBoardGeo(archBeamLen, 0.24, 0.18, 0.12, 0.02, false);
+  const postGeo = trackGeo(new THREE.BoxGeometry(0.22, 1.28, 0.22));
+  const postCapGeo = createVariantBoardGeo(0.28, 0.07, 0.28, 0.2, 0.05, false);
+  const railGeo = createVariantBoardGeo(bridgeSpan / 6 + 0.14, 0.11, 0.13, 0.05, 0.02, false);
+  const midRailGeo = createVariantBoardGeo(bridgeSpan / 6 + 0.10, 0.07, 0.08, 0.42, 0.52, false);
   const lanternBulbGeo = trackGeo(new THREE.OctahedronGeometry(0.21, 0));
   const lanternCapGeo = trackGeo(new THREE.ConeGeometry(0.30, 0.22, 6));
+  const lanternCollarGeo = trackGeo(new THREE.CylinderGeometry(0.11, 0.14, 0.08, 8));
+
   for (const side of [-1, 1]) {
+    const beamZ = bridge.centerZ + side * (bridge.halfWidthZ - 0.24);
+    for (let s = 0; s < archBeamSegs; s++) {
+      const x0 = bridge.minX + (s / archBeamSegs) * bridgeSpan;
+      const x1 = bridge.minX + ((s + 1) / archBeamSegs) * bridgeSpan;
+      const y0 = getHiddenForestBridgeDeckY(x0);
+      const y1 = getHiddenForestBridgeDeckY(x1);
+      const beam = new THREE.Mesh(archBeamGeo, matTimberTrim);
+      beam.position.set((x0 + x1) * 0.5, (y0 + y1) * 0.5 - 0.22, beamZ);
+      beam.rotation.z = Math.atan2(y1 - y0, x1 - x0);
+      beam.castShadow = enableShadows;
+      beam.receiveShadow = enableShadows;
+      group.add(beam);
+    }
+
     const rz = bridge.centerZ + side * (bridge.halfWidthZ - 0.14);
     for (let i = 0; i <= 6; i++) {
       const px = bridge.minX + (i / 6) * bridgeSpan;
       const py = getHiddenForestBridgeDeckY(px);
       const post = new THREE.Mesh(postGeo, matBridgePost);
-      post.position.set(px, py + 0.55, rz);
+      post.position.set(px, py + 0.54, rz);
       post.castShadow = enableShadows;
       post.receiveShadow = enableShadows;
       group.add(post);
 
+      const postCap = new THREE.Mesh(postCapGeo, matTimberTrim);
+      postCap.position.set(px, py + 1.20, rz);
+      postCap.castShadow = enableShadows;
+      group.add(postCap);
+
       if (i === 0 || i === 3 || i === 6) {
+        const collar = new THREE.Mesh(lanternCollarGeo, matIronFixture);
+        collar.position.set(px, py + 1.25, rz);
+        group.add(collar);
         const cap = new THREE.Mesh(lanternCapGeo, matIronFixture);
-        cap.position.set(px, py + 1.54, rz);
+        cap.position.set(px, py + 1.56, rz);
         group.add(cap);
         const lantern = new THREE.Mesh(lanternBulbGeo, matLanternGlow);
-        lantern.position.set(px, py + 1.32, rz);
+        lantern.position.set(px, py + 1.35, rz);
         group.add(lantern);
-        addLanternHalo(group, px, py + 1.32, rz, 2.2, false);
+        addLanternHalo(group, px, py + 1.35, rz, 2.2, false);
       }
 
       if (i < 6) {
         const nx = bridge.minX + ((i + 1) / 6) * bridgeSpan;
         const ny = getHiddenForestBridgeDeckY(nx);
+        const slope = Math.atan2(ny - py, nx - px);
         const rail = new THREE.Mesh(railGeo, matBridgeWood);
-        rail.position.set((px + nx) * 0.5, (py + ny) * 0.5 + 0.98, rz);
-        rail.rotation.z = Math.atan2(ny - py, nx - px);
+        rail.position.set((px + nx) * 0.5, (py + ny) * 0.5 + 1.00, rz);
+        rail.rotation.z = slope;
+        rail.castShadow = enableShadows;
         group.add(rail);
+
+        const midRail = new THREE.Mesh(midRailGeo, matTimberTrim);
+        midRail.position.set((px + nx) * 0.5, (py + ny) * 0.5 + 0.54, rz);
+        midRail.rotation.z = slope;
+        group.add(midRail);
       }
     }
   }
 
   // =========================================================================
-  // 6. LAKESIDE TIMBER FISHING PIER (EXTENDING INTO EMERALD FOREST LAKE)
+  // 6. LAKESIDE TIMBER FISHING PIER (INDIVIDUAL CEDAR PLANKS & GROWTH-RING PILINGS)
   // =========================================================================
   const pier = HIDDEN_FOREST_PIER_SPEC;
   const pierWidth = pier.maxX - pier.minX;
   const pierLen = pier.shoreZ - pier.tipZ;
-  const pierDeck = new THREE.Mesh(
-    trackGeo(new THREE.BoxGeometry(pierWidth, 0.22, pierLen)),
-    matBridgeWood,
-  );
-  pierDeck.position.set(pier.centerX, pier.deckY - 0.11, (pier.shoreZ + pier.tipZ) * 0.5);
-  pierDeck.castShadow = enableShadows;
-  pierDeck.receiveShadow = enableShadows;
-  group.add(pierDeck);
+  const pierCenterZ = (pier.shoreZ + pier.tipZ) * 0.5;
 
-  const pilingGeo = trackGeo(new THREE.CylinderGeometry(0.18, 0.22, 3.2, 8));
+  // Individual weathered cedar deck planks with crisp dark seams & varied wood grain
+  const pierPlankCount = 26;
+  const pierPlankPitch = pierLen / pierPlankCount;
+  const pierPlankDepthZ = pierPlankPitch - 0.042;
+  const pierPlankVariants = [
+    createVariantBoardGeo(pierWidth - 0.06, 0.11, pierPlankDepthZ, 0.0, 0.01, false),
+    createVariantBoardGeo(pierWidth - 0.06, 0.11, pierPlankDepthZ, 0.31, 0.51, false),
+    createVariantBoardGeo(pierWidth - 0.06, 0.11, pierPlankDepthZ, 0.64, 0.01, false),
+    createVariantBoardGeo(pierWidth - 0.06, 0.11, pierPlankDepthZ, 0.18, 0.51, false),
+  ];
+  for (let i = 0; i < pierPlankCount; i++) {
+    const pz = pier.tipZ + (i + 0.5) * pierPlankPitch;
+    const subtleLift = ((i * 7) % 3 - 1) * 0.004;
+    const plank = new THREE.Mesh(pierPlankVariants[i % pierPlankVariants.length], matPierPlank);
+    plank.position.set(pier.centerX, pier.deckY - 0.055 + subtleLift, pz);
+    plank.castShadow = enableShadows;
+    plank.receiveShadow = enableShadows;
+    group.add(plank);
+  }
+
+  // Longitudinal heavy walnut-cedar fascia side trims & under-deck support stringers
+  const pierFasciaGeo = createVariantBoardGeo(pierLen + 0.08, 0.22, 0.12, 0.08, 0.02, true);
+  const pierStringerGeo = createVariantBoardGeo(pierLen - 0.15, 0.20, 0.18, 0.45, 0.52, true);
+  for (const side of [-1, 1]) {
+    const fascia = new THREE.Mesh(pierFasciaGeo, matTimberTrim);
+    fascia.position.set(pier.centerX + side * (pierWidth * 0.5 - 0.02), pier.deckY - 0.13, pierCenterZ);
+    fascia.castShadow = enableShadows;
+    fascia.receiveShadow = enableShadows;
+    group.add(fascia);
+
+    const stringer = new THREE.Mesh(pierStringerGeo, matTimberTrim);
+    stringer.position.set(pier.centerX + side * (pierWidth * 0.26), pier.deckY - 0.21, pierCenterZ);
+    stringer.castShadow = enableShadows;
+    group.add(stringer);
+  }
+  const pierFrontCap = new THREE.Mesh(
+    createVariantBoardGeo(pierWidth + 0.12, 0.22, 0.14, 0.22, 0.02, false),
+    matTimberTrim,
+  );
+  pierFrontCap.position.set(pier.centerX, pier.deckY - 0.13, pier.tipZ - 0.02);
+  pierFrontCap.castShadow = enableShadows;
+  pierFrontCap.receiveShadow = enableShadows;
+  group.add(pierFrontCap);
+
+  // Hewn timber pilings/bollards with wet waterline grain, cut-ring end-grain tops & forged iron collars
+  const pilingGeo = trackGeo(new THREE.CylinderGeometry(0.18, 0.22, 3.2, 12));
+  const pilingMaterials = [matPierPilingSide, matWoodEndGrain, matPierPilingSide];
+  const bollardBandGeo = trackGeo(new THREE.CylinderGeometry(0.194, 0.198, 0.075, 12));
   for (let z = pier.tipZ + 0.55; z <= pier.shoreZ - 0.55; z += 2.6) {
     for (const px of [pier.minX + 0.24, pier.maxX - 0.24]) {
-      const piling = new THREE.Mesh(pilingGeo, matBridgePost);
+      const piling = new THREE.Mesh(pilingGeo, pilingMaterials);
       piling.position.set(px, pier.deckY - 1.1, z);
+      piling.rotation.y = (px * 1.7 + z * 0.9) % (Math.PI * 2);
       piling.castShadow = enableShadows;
+      piling.receiveShadow = enableShadows;
       group.add(piling);
+
+      const band = new THREE.Mesh(bollardBandGeo, matIronFixture);
+      band.position.set(px, pier.deckY + 0.34, z);
+      group.add(band);
     }
   }
   const pierLampSpecs: readonly [number, number][] = [
     [pier.maxX - 0.28, pier.tipZ + 0.38],
     [pier.minX + 0.28, pier.shoreZ - 0.55],
   ];
-  const pierPostGeo = trackGeo(new THREE.BoxGeometry(0.18, 2.45, 0.18));
+  const pierPostGeo = trackGeo(new THREE.BoxGeometry(0.19, 2.45, 0.19));
   for (const [lx, lz] of pierLampSpecs) {
     const post = new THREE.Mesh(pierPostGeo, matBridgePost);
     post.position.set(lx, pier.deckY + 1.2, lz);
     post.castShadow = enableShadows;
+    post.receiveShadow = enableShadows;
     group.add(post);
+
+    const baseCollar = new THREE.Mesh(
+      trackGeo(new THREE.BoxGeometry(0.28, 0.10, 0.28)),
+      matIronFixture,
+    );
+    baseCollar.position.set(lx, pier.deckY + 0.05, lz);
+    group.add(baseCollar);
+
+    const postTop = new THREE.Mesh(postCapGeo, matTimberTrim);
+    postTop.position.set(lx, pier.deckY + 2.44, lz);
+    group.add(postTop);
+
     const cap = new THREE.Mesh(lanternCapGeo, matIronFixture);
-    cap.position.set(lx, pier.deckY + 2.74, lz);
+    cap.position.set(lx, pier.deckY + 2.76, lz);
     group.add(cap);
     const bulb = new THREE.Mesh(lanternBulbGeo, matLanternGlow);
-    bulb.position.set(lx, pier.deckY + 2.5, lz);
+    bulb.position.set(lx, pier.deckY + 2.54, lz);
     group.add(bulb);
-    addLanternHalo(group, lx, pier.deckY + 2.5, lz, 2.8, false);
+    addLanternHalo(group, lx, pier.deckY + 2.54, lz, 2.8, false);
   }
   addGroundLightPool(pier.centerX, pier.shoreZ + 0.8, 5.2, false);
 
   // =========================================================================
-  // 7. TRAILHEAD RETURN LANTERN ARCHWAY (EXIT GATE BACK TO FISHING CLUB)
+  // 7. TRAILHEAD RETURN GROUND CIRCLE MARKER (EXIT TRIGGER BACK TO FISHING CLUB)
   // =========================================================================
   const exitY = getHiddenForestTerrainY(HIDDEN_FOREST_EXIT_GATE.x, HIDDEN_FOREST_EXIT_GATE.z);
-  const gateGroup = new THREE.Group();
-  gateGroup.position.set(HIDDEN_FOREST_EXIT_GATE.x, exitY, HIDDEN_FOREST_EXIT_GATE.z);
-  const gatePostGeo = trackGeo(new THREE.CylinderGeometry(0.24, 0.3, 3.8, 7));
-  for (const gx of [-2.2, 2.2]) {
-    const p = new THREE.Mesh(gatePostGeo, matBridgePost);
-    p.position.set(gx, 1.9, 0);
-    p.castShadow = enableShadows;
-    p.receiveShadow = enableShadows;
-    gateGroup.add(p);
-    const cap = new THREE.Mesh(lanternCapGeo, matIronFixture);
-    cap.position.set(gx, 4.18, 0);
-    gateGroup.add(cap);
-    const l = new THREE.Mesh(lanternBulbGeo, matEmeraldBeacon);
-    l.position.set(gx, 3.95, 0);
-    gateGroup.add(l);
-    addLanternHalo(gateGroup, gx, 3.95, 0, 2.7, true);
+  const exitCircleSpan = 3.2;
+  const exitCircleGeo = trackGeo(new THREE.PlaneGeometry(exitCircleSpan, exitCircleSpan, 18, 18));
+  exitCircleGeo.rotateX(-Math.PI / 2);
+  const exitPosAttr = exitCircleGeo.attributes.position as THREE.BufferAttribute;
+  for (let i = 0; i < exitPosAttr.count; i++) {
+    const lx = exitPosAttr.getX(i);
+    const lz = exitPosAttr.getZ(i);
+    const wy = getHiddenForestTerrainY(
+      HIDDEN_FOREST_EXIT_GATE.x + lx,
+      HIDDEN_FOREST_EXIT_GATE.z + lz,
+    );
+    exitPosAttr.setY(i, wy - exitY + 0.045);
   }
-  const gateBeam = new THREE.Mesh(
-    trackGeo(new THREE.BoxGeometry(5.6, 0.34, 0.42)),
-    matBridgeWood,
-  );
-  gateBeam.position.set(0, 3.62, 0);
-  gateBeam.castShadow = enableShadows;
-  gateGroup.add(gateBeam);
+  exitCircleGeo.computeVertexNormals();
 
-  const exitSignTex = trackTex(createExitSignTexture());
-  const exitSignMat = trackMat(
-    new THREE.MeshBasicMaterial({
-      color: 0xffffff,
-      side: THREE.DoubleSide,
-      ...(exitSignTex ? { map: exitSignTex } : {}),
+  const exitCircleMat = trackMat(
+    new THREE.ShaderMaterial({
+      uniforms: {
+        uTime: waterfallUniforms.uTime,
+        uNightFactor: waterfallUniforms.uNightFactor,
+      },
+      transparent: true,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      vertexShader: /* glsl */ `
+        varying vec2 vUv;
+        void main() {
+          vUv = uv;
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        }
+      `,
+      fragmentShader: /* glsl */ `
+        uniform float uTime;
+        uniform float uNightFactor;
+        varying vec2 vUv;
+        void main() {
+          vec2 p = (vUv - 0.5) * 2.0;
+          float r = length(p);
+          if (r > 1.0) discard;
+
+          float pulse = 0.90 + 0.10 * sin(uTime * 2.6);
+          // Crisp dual concentric rings + soft inner ground aura matching Cerria interaction rings
+          float outerRing =
+            smoothstep(0.82, 0.87, r) * (1.0 - smoothstep(0.93, 0.98, r));
+          float innerRing =
+            smoothstep(0.56, 0.60, r) * (1.0 - smoothstep(0.64, 0.68, r));
+          float rippleR = fract(r * 1.35 - uTime * 0.45);
+          float pulseWave =
+            smoothstep(0.0, 0.25, rippleR) *
+            (1.0 - smoothstep(0.35, 0.70, rippleR)) *
+            (1.0 - smoothstep(0.60, 0.92, r)) *
+            0.28;
+          float coreFill = (1.0 - smoothstep(0.0, 0.88, r)) * 0.24;
+
+          float ringMask = clamp(outerRing + innerRing * 0.88 + pulseWave, 0.0, 1.0);
+          float alpha = clamp((ringMask * 0.92 + coreFill) * pulse, 0.0, 0.96);
+          if (alpha < 0.01) discard;
+
+          vec3 baseEmerald = mix(vec3(0.32, 0.92, 0.72), vec3(0.42, 0.96, 0.78), uNightFactor);
+          vec3 ringBright = vec3(0.88, 1.0, 0.96);
+          vec3 col = mix(baseEmerald, ringBright, ringMask * 0.72);
+          gl_FragColor = vec4(col, alpha);
+          #include <tonemapping_fragment>
+          #include <colorspace_fragment>
+        }
+      `,
     }),
   );
-  const exitSign = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(3.7, 0.92)), exitSignMat);
-  exitSign.position.set(0, 3.0, -0.05);
-  gateGroup.add(exitSign);
-  group.add(gateGroup);
-  addGroundLightPool(HIDDEN_FOREST_EXIT_GATE.x, HIDDEN_FOREST_EXIT_GATE.z, 6.5, true);
+
+  const exitCircleMesh = new THREE.Mesh(exitCircleGeo, exitCircleMat);
+  exitCircleMesh.name = 'HiddenForestExitGroundCircle';
+  exitCircleMesh.position.set(HIDDEN_FOREST_EXIT_GATE.x, exitY, HIDDEN_FOREST_EXIT_GATE.z);
+  exitCircleMesh.renderOrder = 3;
+  group.add(exitCircleMesh);
+  addGroundLightPool(HIDDEN_FOREST_EXIT_GATE.x, HIDDEN_FOREST_EXIT_GATE.z, 4.6, true);
 
   // =========================================================================
   // 8. ANGLER CAMPFIRE GLADE (SEATING LOGS + CRACKLING FLAME + SPECKLED STONES)
@@ -1195,42 +2418,38 @@ export function buildHiddenForestHollowScene(options?: {
     st.receiveShadow = enableShadows;
     campGroup.add(st);
   }
-  const emberBed = new THREE.Mesh(
-    trackGeo(new THREE.CylinderGeometry(0.68, 0.74, 0.14, 10)),
-    trackMat(
-      new THREE.MeshStandardMaterial({
-        color: 0x3b180e,
-        emissive: new THREE.Color(0xff5514),
-        emissiveIntensity: 1.8,
-        roughness: 0.95,
-      }),
-    ),
-  );
-  emberBed.position.set(0, 0.08, 0);
-  campGroup.add(emberBed);
+  const firewoodGeo = trackGeo(new THREE.CylinderGeometry(0.085, 0.105, 1.25, 7));
+  for (let l = 0; l < 4; l++) {
+    const la = (l / 4) * Math.PI + 0.28;
+    const fw = new THREE.Mesh(firewoodGeo, matBridgePost);
+    fw.position.set(Math.cos(la) * 0.09, 0.16 + (l % 2) * 0.05, Math.sin(la) * 0.09);
+    fw.rotation.set(Math.PI / 2 - 0.24, la, 0);
+    fw.castShadow = enableShadows;
+    fw.receiveShadow = enableShadows;
+    campGroup.add(fw);
+  }
 
-  const fireOuter = new THREE.Mesh(
-    trackGeo(new THREE.ConeGeometry(0.48, 1.15, 7)),
-    trackMat(new THREE.MeshBasicMaterial({ color: 0xff6b2b })),
-  );
-  fireOuter.position.set(0, 0.62, 0);
-  campGroup.add(fireOuter);
-  const fireInner = new THREE.Mesh(
-    trackGeo(new THREE.ConeGeometry(0.26, 0.74, 7)),
-    trackMat(new THREE.MeshBasicMaterial({ color: 0xfef08a })),
-  );
-  fireInner.position.set(0, 0.45, 0);
-  campGroup.add(fireInner);
-  const fireHalo = addLanternHalo(campGroup, 0, 0.9, 0, 4.4, false);
+  const hollowCampfireFx = createStylizedShaderCampfire({
+    radius: 0.56,
+    height: 1.48,
+    sparkCount: 36,
+    withEmberBed: true,
+    emberBedRadius: 0.72,
+    windStrength: 1.05,
+    seed: 804219,
+  });
+  hollowCampfireFx.group.position.set(0, 0.04, 0);
+  campGroup.add(hollowCampfireFx.group);
 
-  const logGeo = trackGeo(new THREE.CylinderGeometry(0.28, 0.3, 2.5, 8));
+  const logGeo = trackGeo(new THREE.CylinderGeometry(0.28, 0.3, 2.5, 10));
   logGeo.rotateZ(Math.PI / 2);
-  const log1 = new THREE.Mesh(logGeo, matBridgeWood);
+  const logMats = [matBridgePost, matWoodEndGrain, matWoodEndGrain];
+  const log1 = new THREE.Mesh(logGeo, logMats);
   log1.position.set(0, 0.24, 2.35);
   log1.castShadow = enableShadows;
   log1.receiveShadow = enableShadows;
   campGroup.add(log1);
-  const log2 = new THREE.Mesh(logGeo, matBridgeWood);
+  const log2 = new THREE.Mesh(logGeo, logMats);
   log2.position.set(-2.3, 0.24, -0.4);
   log2.rotation.y = Math.PI * 0.44;
   log2.castShadow = enableShadows;
@@ -1240,48 +2459,18 @@ export function buildHiddenForestHollowScene(options?: {
   addGroundLightPool(HIDDEN_FOREST_CAMPFIRE_SPEC.x, HIDDEN_FOREST_CAMPFIRE_SPEC.z, 8.2, false);
 
   // =========================================================================
-  // 9. RUSTIC WOODEN TRAIL LANTERN POSTS (ALL VERIFIED ON DRY SHORE!)
+  // 9. TRAIL CLEARANCE ANCHORS (Freestanding wooden trail lantern posts removed per user request)
   // =========================================================================
   const trailLanternCoords: readonly [number, number, number][] = [
-    [-2.8, 30.2, 0.3],   // Spawn trailhead west side
-    [3.8, 25.8, -0.4],   // Trail toward pier
-    [-8.5, 21.8, 0.8],   // Path toward campfire
-    [15.2, 22.4, -1.2],  // Lakeside southeast clearing
-    [-12.2, 1.5, 0.6],   // West bank path toward bridge
-    [16.2, -11.4, -0.9], // Northeast dry overlook (safely outside lake!)
-    [-10.8, -14.8, 0.5], // Bridge west approach
-    [12.2, -16.2, -0.7], // Bridge east approach
+    [-2.8, 30.2, 0.3],
+    [3.8, 25.8, -0.4],
+    [-8.5, 21.8, 0.8],
+    [15.2, 22.4, -1.2],
+    [-12.2, 1.5, 0.6],
+    [16.2, -11.4, -0.9],
+    [-10.8, -14.8, 0.5],
+    [12.2, -16.2, -0.7],
   ];
-  const trailPostGeo = trackGeo(new THREE.CylinderGeometry(0.09, 0.13, 2.65, 6));
-  const trailArmGeo = trackGeo(new THREE.BoxGeometry(0.68, 0.1, 0.1));
-  for (const [lx, lz, rotY] of trailLanternCoords) {
-    if (evaluateHiddenForestWaterSdf(lx, lz).waterSdf < 1.5) continue;
-    const ly = getHiddenForestTerrainY(lx, lz);
-    const postGrp = new THREE.Group();
-    postGrp.position.set(lx, ly, lz);
-    postGrp.rotation.y = rotY;
-
-    const pole = new THREE.Mesh(trailPostGeo, matBridgePost);
-    pole.position.set(0, 1.32, 0);
-    pole.castShadow = enableShadows;
-    postGrp.add(pole);
-
-    const arm = new THREE.Mesh(trailArmGeo, matBridgePost);
-    arm.position.set(0.28, 2.52, 0);
-    postGrp.add(arm);
-
-    const cap = new THREE.Mesh(lanternCapGeo, matIronFixture);
-    cap.position.set(0.54, 2.38, 0);
-    postGrp.add(cap);
-
-    const bulb = new THREE.Mesh(lanternBulbGeo, matLanternGlow);
-    bulb.position.set(0.54, 2.16, 0);
-    postGrp.add(bulb);
-
-    addLanternHalo(postGrp, 0.54, 2.16, 0, 2.4, false);
-    group.add(postGrp);
-    addGroundLightPool(lx, lz, 4.8, false);
-  }
 
   // =========================================================================
   // 10. NATURAL FALLEN CEDAR LOG & RAPIDS BARRIER ACROSS OUTFLOW RIVER MOUTH
@@ -1293,7 +2482,7 @@ export function buildHiddenForestHollowScene(options?: {
   const mouthHalfW = getHiddenForestOutflowRiverHalfWidth(mouthLogX);
   const fallenLogLen = mouthHalfW * 2.35;
   const fallenLogGeo = trackGeo(new THREE.CylinderGeometry(0.38, 0.52, fallenLogLen, 10));
-  const fallenLogMesh = new THREE.Mesh(fallenLogGeo, matBridgePost);
+  const fallenLogMesh = new THREE.Mesh(fallenLogGeo, logMats);
   fallenLogMesh.position.set(mouthLogX, HIDDEN_FOREST_WATER_SURFACE_Y + 0.52, mouthLogZ);
   fallenLogMesh.rotation.set(Math.PI / 2, 0.14, 0.18);
   fallenLogMesh.castShadow = enableShadows;
@@ -1340,9 +2529,9 @@ export function buildHiddenForestHollowScene(options?: {
   );
   group.add(bridgeLight);
 
-  const gateLight = new THREE.PointLight(0x6ee7c7, 0.0, 34, 1.28);
+  const gateLight = new THREE.PointLight(0x6ee7c7, 0.0, 28, 1.28);
   gateLight.name = 'HollowExitGatePointLight';
-  gateLight.position.set(HIDDEN_FOREST_EXIT_GATE.x, exitY + 4.0, HIDDEN_FOREST_EXIT_GATE.z - 2.2);
+  gateLight.position.set(HIDDEN_FOREST_EXIT_GATE.x, exitY + 2.2, HIDDEN_FOREST_EXIT_GATE.z);
   group.add(gateLight);
 
   const waterfallLight = new THREE.PointLight(0x7be8ff, 0.0, 38, 1.28);
@@ -1467,6 +2656,17 @@ export function buildHiddenForestHollowScene(options?: {
     }
   }
 
+  // Spacious lakeside camping ground glade stretching from the campfire (-13.5, 24.5)
+  // eastward toward the southwest lakeshore & fishing pier approach
+  const isInCampingGroundClearing = (x: number, z: number): boolean => {
+    if (Math.hypot(x - HIDDEN_FOREST_CAMPFIRE_SPEC.x, z - HIDDEN_FOREST_CAMPFIRE_SPEC.z) < 8.3) {
+      return true;
+    }
+    const ex = (x - -7.2) / 9.6;
+    const ez = (z - 23.6) / 6.2;
+    return ex * ex + ez * ez < 1.0;
+  };
+
   // Main valley trees, boulders, submerged pebbles, reeds, and lotus lily pads
   for (let i = 0; i < 540; i++) {
     const px = -46 + rand() * 92;
@@ -1505,6 +2705,9 @@ export function buildHiddenForestHollowScene(options?: {
         tint: 0.86 + rand() * 0.28,
       };
 
+      // Keep the lakeside camping ground glade open and spacious for tents, seating & clear lake views
+      if (isInCampingGroundClearing(px, pz)) continue;
+
       if (waterSdf < 6.5 && roll < 0.36 && speciesSpots.riverside_birch.length < 36) {
         speciesSpots.riverside_birch.push(spot);
       } else if (roll < 0.40 && speciesSpots.alpine_pine.length < 66) {
@@ -1524,6 +2727,9 @@ export function buildHiddenForestHollowScene(options?: {
         });
       }
     } else if (waterSdf >= -0.6 && waterSdf <= 2.3) {
+      // Never scatter isolated shoreline rocks halfway up the steep North waterfall cliff
+      const inWaterfallGorge = Math.hypot(px - wf.x, pz - wf.z) < 9.2;
+      if (py > 2.2 || inWaterfallGorge) continue;
       const rockRoll = rand();
       if (rockRoll < 0.24 && mossBoulderSpots.length < 54) {
         // Moss-capped lakeside boulders (matching Oasis Lake screenshot!)
@@ -1592,14 +2798,80 @@ export function buildHiddenForestHollowScene(options?: {
     if (waterSdf < 1.1 || waterSdf > 10.5) continue;
     const py = getHiddenForestTerrainY(px, pz);
     if (py > 5.5) continue;
+    const fScale = 0.76 + rand() * 0.44;
+    const fRy = rand() * Math.PI * 2;
+    const fTint = 0.88 + rand() * 0.24;
+    if (isInCampingGroundClearing(px, pz)) continue;
     fernShrubSpots.push({
       x: px,
       y: py - 0.04,
       z: pz,
-      s: 0.76 + rand() * 0.44,
-      ry: rand() * Math.PI * 2,
-      tint: 0.88 + rand() * 0.24,
+      s: fScale,
+      ry: fRy,
+      tint: fTint,
     });
+  }
+
+  // Dense multi-tiered forest screen across the former South exit gate alcove & cliff slope
+  // (x = -13.5..+5.5, z = 39.2..46.4) so the bare south cliff behind the deleted gate is completely hidden!
+  const southGateScreenTrees: readonly [
+    ProceduralTreeSpecies,
+    number, // x
+    number, // z
+    number, // scale
+    number, // ry
+    number, // tint
+  ][] = [
+    // Front canopy row standing right across the former gate footprint (z ~ 39.4..41.2)
+    ['forest_oak', -9.8, 39.6, 1.24, 0.42, 0.96],
+    ['tall_spruce', -7.2, 40.2, 1.32, 1.85, 0.92],
+    ['forest_oak', -4.6, 39.8, 1.28, 3.14, 0.98],
+    ['alpine_pine', -2.1, 40.4, 1.34, 4.52, 0.94],
+    ['forest_oak', 0.6, 39.7, 1.26, 2.18, 0.97],
+    ['tall_spruce', 3.2, 40.1, 1.30, 5.12, 0.93],
+    // Middle staggered canopy row filling every sightline gap (z ~ 41.8..43.6)
+    ['alpine_pine', -11.4, 42.1, 1.38, 1.12, 0.91],
+    ['forest_oak', -8.6, 42.4, 1.34, 2.74, 0.95],
+    ['tall_spruce', -5.9, 42.0, 1.42, 0.68, 0.90],
+    ['forest_oak', -3.3, 42.6, 1.36, 3.92, 0.96],
+    ['tall_spruce', -0.7, 42.2, 1.40, 5.44, 0.92],
+    ['alpine_pine', 2.0, 42.5, 1.36, 1.56, 0.94],
+    ['forest_oak', 4.6, 42.0, 1.30, 4.18, 0.97],
+    // Upper slope backdrop row screening the high south cliff ridge (z ~ 44.2..46.2)
+    ['tall_spruce', -12.6, 44.5, 1.46, 2.34, 0.89],
+    ['alpine_pine', -9.8, 44.8, 1.48, 4.82, 0.91],
+    ['tall_spruce', -7.0, 44.6, 1.52, 1.28, 0.88],
+    ['alpine_pine', -4.1, 45.0, 1.50, 3.46, 0.92],
+    ['tall_spruce', -1.4, 44.7, 1.48, 0.94, 0.90],
+    ['alpine_pine', 1.4, 44.9, 1.46, 2.88, 0.93],
+    ['tall_spruce', 4.1, 44.4, 1.44, 5.06, 0.91],
+  ];
+  for (let idx = 0; idx < southGateScreenTrees.length; idx++) {
+    const [sp, tx, tz, ts, tryaw, ttint] = southGateScreenTrees[idx];
+    const ty = getHiddenForestTerrainY(tx, tz);
+    speciesSpots[sp].push({
+      x: tx,
+      y: ty - 0.16,
+      z: tz,
+      s: ts,
+      ry: tryaw,
+      leanX: ((idx % 3) - 1) * 0.025,
+      leanZ: -0.03,
+      tint: ttint,
+    });
+    if (idx < 10) {
+      const fx = tx + ((idx % 2 === 0 ? 1 : -1) * 0.85);
+      const fz = tz - 1.05;
+      const fy = getHiddenForestTerrainY(fx, fz);
+      fernShrubSpots.push({
+        x: fx,
+        y: fy - 0.04,
+        z: fz,
+        s: 0.92 + (idx % 3) * 0.14,
+        ry: tryaw + 1.1,
+        tint: ttint,
+      });
+    }
   }
 
   // Mount 4 instanced organic tree species (8 draw calls total for ~190 realistic branching trees!)
@@ -1796,6 +3068,194 @@ export function buildHiddenForestHollowScene(options?: {
       fernStemInst.instanceMatrix.needsUpdate = true;
       fernStemInst.computeBoundingSphere();
       group.add(fernStemInst);
+    }
+  }
+
+  // Lightweight Instanced Woodland Grass Tufts & Wildflower Sprigs (2 draw calls total for lush forest floor!)
+  {
+    const grassTuftSpots: Array<{ x: number; y: number; z: number; s: number; ry: number; tint: number }> = [];
+    const wildflowerSpots: Array<{ x: number; y: number; z: number; s: number; ry: number; colIdx: number }> = [];
+    for (let i = 0; i < 1600 && grassTuftSpots.length < 720; i++) {
+      const px = -36 + rand() * 72;
+      const pz = -36 + rand() * 72;
+      if (Math.hypot(px - HIDDEN_FOREST_CAMPFIRE_SPEC.x, pz - HIDDEN_FOREST_CAMPFIRE_SPEC.z) < 2.9) continue;
+      if (isPointOnHiddenForestBridge(px, pz, 1.35)) continue;
+      if (isPointOnHiddenForestPier(px, pz, 1.25)) continue;
+      const { waterSdf } = evaluateHiddenForestWaterSdf(px, pz);
+      if (waterSdf < 1.15 || waterSdf > 18.0) continue;
+      const py = getHiddenForestTerrainY(px, pz);
+      if (py > 4.2) continue;
+      grassTuftSpots.push({
+        x: px,
+        y: py - 0.02,
+        z: pz,
+        s: 0.78 + rand() * 0.68,
+        ry: rand() * Math.PI * 2,
+        tint: 0.88 + rand() * 0.24,
+      });
+      if (rand() < 0.36 && wildflowerSpots.length < 240) {
+        wildflowerSpots.push({
+          x: px + (rand() - 0.5) * 0.48,
+          y: py + 0.015,
+          z: pz + (rand() - 0.5) * 0.48,
+          s: 0.84 + rand() * 0.52,
+          ry: rand() * Math.PI * 2,
+          colIdx: Math.floor(rand() * 5),
+        });
+      }
+    }
+
+    if (grassTuftSpots.length > 0) {
+      // 6 radiating tapered curved grass blades per tuft (both faces emitted with upward +Y normals & FrontSide
+      // so DoubleSide back-face normal inversion never darkens blades, and colors converted properly from sRGB!)
+      const gPos: number[] = [];
+      const gNorm: number[] = [];
+      const gCol: number[] = [];
+      const colRoot = new THREE.Color(0x21742a);
+      const colMid = new THREE.Color(0x46b02e);
+      const colTip = new THREE.Color(0x78d828);
+      const baseC = [colRoot.r, colRoot.g, colRoot.b];
+      const midC = [colMid.r, colMid.g, colMid.b];
+      const tipC = [colTip.r, colTip.g, colTip.b];
+
+      const bladeCount = 6;
+      for (let b = 0; b < bladeCount; b++) {
+        const ang = (b / bladeCount) * Math.PI * 2 + (b % 2) * 0.22;
+        const cosA = Math.cos(ang);
+        const sinA = Math.sin(ang);
+        const sideX = -sinA;
+        const sideZ = cosA;
+        const h = 0.28 + (b % 3) * 0.09;
+        const lean = 0.11 + (b % 2) * 0.07;
+        const w = 0.058;
+        const bx = cosA * 0.055;
+        const bz = sinA * 0.055;
+        const mx = bx + cosA * lean * 0.55;
+        const mz = bz + sinA * lean * 0.55;
+        const tx = bx + cosA * lean * 1.25;
+        const tz = bz + sinA * lean * 1.25;
+
+        const v0 = [bx - sideX * w, 0, bz - sideZ * w];
+        const v1 = [bx + sideX * w, 0, bz + sideZ * w];
+        const v2 = [mx - sideX * (w * 0.65), h * 0.55, mz - sideZ * (w * 0.65)];
+        const v3 = [mx + sideX * (w * 0.65), h * 0.55, mz + sideZ * (w * 0.65)];
+        const v4 = [tx, h, tz];
+
+        const pushBothSidesTri = (
+          a: number[],
+          cA: number[],
+          bP: number[],
+          cB: number[],
+          cP: number[],
+          cC: number[],
+        ) => {
+          // Front face + back face both carrying upward normal (0, 1, 0)
+          gPos.push(
+            a[0], a[1], a[2], bP[0], bP[1], bP[2], cP[0], cP[1], cP[2],
+            a[0], a[1], a[2], cP[0], cP[1], cP[2], bP[0], bP[1], bP[2],
+          );
+          gNorm.push(0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0);
+          gCol.push(
+            cA[0], cA[1], cA[2], cB[0], cB[1], cB[2], cC[0], cC[1], cC[2],
+            cA[0], cA[1], cA[2], cC[0], cC[1], cC[2], cB[0], cB[1], cB[2],
+          );
+        };
+        pushBothSidesTri(v0, baseC, v1, baseC, v3, midC);
+        pushBothSidesTri(v0, baseC, v3, midC, v2, midC);
+        pushBothSidesTri(v2, midC, v3, midC, v4, tipC);
+      }
+      const tuftGeo = trackGeo(new THREE.BufferGeometry());
+      tuftGeo.setAttribute('position', new THREE.Float32BufferAttribute(gPos, 3));
+      tuftGeo.setAttribute('normal', new THREE.Float32BufferAttribute(gNorm, 3));
+      tuftGeo.setAttribute('color', new THREE.Float32BufferAttribute(gCol, 3));
+      const tuftMat = trackMat(
+        new THREE.MeshStandardMaterial({
+          vertexColors: true,
+          roughness: 0.82,
+          metalness: 0.0,
+          emissive: new THREE.Color(0x1e5c24),
+          emissiveIntensity: 0.18,
+          side: THREE.FrontSide,
+        }),
+      );
+      const tuftInst = new THREE.InstancedMesh(tuftGeo, tuftMat, grassTuftSpots.length);
+      tuftInst.name = 'HollowForestGrassTufts';
+      tuftInst.castShadow = false;
+      tuftInst.receiveShadow = enableShadows;
+      grassTuftSpots.forEach((g, idx) => {
+        dummy.position.set(g.x, g.y, g.z);
+        dummy.rotation.set(0, g.ry, 0);
+        dummy.scale.set(g.s, g.s * (0.85 + (idx % 3) * 0.14), g.s);
+        dummy.updateMatrix();
+        tuftInst.setMatrixAt(idx, dummy.matrix);
+        instTintColor.setRGB(g.tint * 0.96, g.tint * 1.04, g.tint * 0.92);
+        tuftInst.setColorAt(idx, instTintColor);
+      });
+      tuftInst.instanceMatrix.needsUpdate = true;
+      if (tuftInst.instanceColor) tuftInst.instanceColor.needsUpdate = true;
+      tuftInst.computeBoundingSphere();
+      group.add(tuftInst);
+    }
+
+    if (wildflowerSpots.length > 0) {
+      // Delicate 3-blossom woodland wildflower cluster geometry (CCW winding from +Y so normals face up into sky light!)
+      const wfPos: number[] = [];
+      const wfNorm: number[] = [];
+      const offsets: readonly [number, number, number, number][] = [
+        [0.0, 0.16, 0.0, 0.082],
+        [0.12, 0.13, 0.09, 0.068],
+        [-0.10, 0.14, -0.08, 0.072],
+      ];
+      for (const [ox, oy, oz, r] of offsets) {
+        const segs = 5;
+        for (let s = 0; s < segs; s++) {
+          const a0 = (s / segs) * Math.PI * 2;
+          const a1 = ((s + 1) / segs) * Math.PI * 2;
+          // Counter-clockwise winding viewed from +Y: center -> a1 -> a0
+          wfPos.push(
+            ox, oy + 0.022, oz,
+            ox + Math.cos(a1) * r, oy, oz + Math.sin(a1) * r,
+            ox + Math.cos(a0) * r, oy, oz + Math.sin(a0) * r,
+          );
+          wfNorm.push(0, 1, 0, 0, 1, 0, 0, 1, 0);
+        }
+      }
+      const wfGeo = trackGeo(new THREE.BufferGeometry());
+      wfGeo.setAttribute('position', new THREE.Float32BufferAttribute(wfPos, 3));
+      wfGeo.setAttribute('normal', new THREE.Float32BufferAttribute(wfNorm, 3));
+      const wfMat = trackMat(
+        new THREE.MeshStandardMaterial({
+          color: 0xffffff,
+          roughness: 0.65,
+          metalness: 0.0,
+          emissive: new THREE.Color(0x666655),
+          emissiveIntensity: 0.28,
+          side: THREE.FrontSide,
+        }),
+      );
+      const wfPalette = [
+        new THREE.Color(0xfff9e6), // cream forest daisy
+        new THREE.Color(0xffe042), // vibrant meadow buttercup
+        new THREE.Color(0x6ec8ff), // sky-blue woodland forget-me-not
+        new THREE.Color(0xff8ec8), // blossom-pink wood-sorrel
+        new THREE.Color(0xc896ff), // soft lavender bellflower
+      ];
+      const wfInst = new THREE.InstancedMesh(wfGeo, wfMat, wildflowerSpots.length);
+      wfInst.name = 'HollowForestWildflowers';
+      wfInst.castShadow = false;
+      wfInst.receiveShadow = enableShadows;
+      wildflowerSpots.forEach((w, idx) => {
+        dummy.position.set(w.x, w.y, w.z);
+        dummy.rotation.set(0, w.ry, 0);
+        dummy.scale.setScalar(w.s);
+        dummy.updateMatrix();
+        wfInst.setMatrixAt(idx, dummy.matrix);
+        wfInst.setColorAt(idx, wfPalette[w.colIdx % wfPalette.length]);
+      });
+      wfInst.instanceMatrix.needsUpdate = true;
+      if (wfInst.instanceColor) wfInst.instanceColor.needsUpdate = true;
+      wfInst.computeBoundingSphere();
+      group.add(wfInst);
     }
   }
 
@@ -1997,6 +3457,9 @@ export function buildHiddenForestHollowScene(options?: {
 
     waterfallUniforms.uTime.value = timeSec;
     waterfallUniforms.uNightFactor.value = nightFactor;
+    waterfallUniforms.uDuskDawnFactor.value = duskDawnFactor;
+    waterfallUniforms.uSunColor.value.copy(waterUniforms.uSunColor.value);
+    waterfallUniforms.uSkyColor.value.copy(waterUniforms.uSkyColor.value);
 
     // Advance GPU wind sway, leaf flutter & moonlit painterly canopy lift across all trees & undergrowth
     const leafNightEmissive = 0.24 * nightFactor;
@@ -2013,15 +3476,8 @@ export function buildHiddenForestHollowScene(options?: {
       uProto.leafMaterial.emissiveIntensity = leafNightEmissive * 0.9;
     }
 
-    // Flickering campfire flame & multi-harmonic warm light pulse
-    const flamePulse =
-      0.90 +
-      0.14 * Math.sin(timeSec * 12.7) * Math.cos(timeSec * 8.1) +
-      0.05 * Math.sin(timeSec * 23.0);
-    fireOuter.scale.set(1.0, flamePulse, 1.0);
-    fireInner.scale.set(1.0, 0.92 + 0.16 * Math.cos(timeSec * 17.5), 1.0);
-    const haloScale = (2.2 + 2.8 * nightFactor) * (0.94 + 0.08 * flamePulse);
-    fireHalo.scale.set(haloScale, haloScale, 1);
+    // Animated painterly GLSL campfire shader & multi-harmonic warm light pulse
+    const flamePulse = hollowCampfireFx.update(timeSec, nightFactor);
 
     // Dedicated Nighttime Forest Lighting Rig
     moonHemiLight.intensity = 1.25 * nightFactor;
@@ -2041,19 +3497,20 @@ export function buildHiddenForestHollowScene(options?: {
     warmGroundPoolMat.opacity = 0.42 * nightFactor;
     emeraldGroundPoolMat.opacity = 0.36 * nightFactor;
 
-    // Rising waterfall mist animation
-    const mistBoost = weatherCondition === 'kabut' || weatherCondition === 'hujan' ? 0.54 : 0.36;
-    mistMat.opacity = Math.min(0.62, mistBoost + 0.1 * nightFactor);
+    // Rising painterly waterfall spray mist wisps
+    const mistBoost = weatherCondition === 'kabut' || weatherCondition === 'hujan' ? 0.36 : 0.24;
+    mistMat.opacity = Math.min(0.42, mistBoost * (1.0 - 0.35 * nightFactor));
     for (let i = 0; i < mistPuffs.length; i++) {
       const p = mistPuffs[i];
-      const cycle = (timeSec * 0.42 + p.phase) % 1.0;
-      p.mesh.position.set(
-        p.baseX + Math.sin(timeSec * 1.1 + p.phase) * 0.45,
-        HIDDEN_FOREST_WATER_SURFACE_Y + 0.35 + cycle * 2.4,
-        p.baseZ + cycle * 1.4,
+      const cycle = (timeSec * 0.36 + p.phase) % 1.0;
+      p.sprite.position.set(
+        p.baseX + Math.sin(timeSec * 0.9 + p.phase * 4.0) * 0.38,
+        HIDDEN_FOREST_WATER_SURFACE_Y + 0.25 + cycle * 2.1,
+        p.baseZ + cycle * 1.35,
       );
-      const sc = 0.65 + Math.sin(cycle * Math.PI) * 0.72;
-      p.mesh.scale.setScalar(sc);
+      const envelope = Math.sin(cycle * Math.PI);
+      const sc = p.baseScale * (0.55 + envelope * 0.68);
+      p.sprite.scale.set(sc, sc * 0.72, 1);
     }
 
     // Swimming fish silhouettes gliding beneath translucent lake & river surface
@@ -2087,6 +3544,7 @@ export function buildHiddenForestHollowScene(options?: {
     terrainMesh,
     updateVisuals,
     dispose: () => {
+      hollowCampfireFx.dispose();
       for (const proto of treePrototypes) proto.dispose();
       for (const uProto of undergrowthPrototypes) uProto.dispose();
       for (const g of disposableGeometries) g.dispose();

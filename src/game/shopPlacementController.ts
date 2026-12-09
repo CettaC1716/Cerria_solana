@@ -83,7 +83,7 @@ export function placeBuildingFromMyThingsOnLot(params: {
 
   const formSpec = SHOP_BUILDING_FORMS[params.buildingFormId];
   if (!formSpec || !params.ownedCatalogItemIds.includes(formSpec.catalogItemId)) {
-    return { ok: false, error: 'You do not own this building in My Things.' };
+    return { ok: false, error: 'You do not own this building in your Backpack.' };
   }
 
   return {

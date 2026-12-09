@@ -56,6 +56,19 @@ test('audited PointLight & SpotLight specs enforce downward cap clearance, zero 
   assert.ok(manifest.some((a) => a.id === 'tennis_club_floodlight_ne'));
   assert.ok(manifest.some((a) => a.id === 'tennis_club_floodlight_sw'));
   assert.ok(manifest.some((a) => a.id === 'tennis_club_floodlight_se'));
+  for (const sigId of [
+    'existing_traffic_signal_plaza_north_inner',
+    'existing_traffic_signal_plaza_north_outer',
+    'existing_traffic_signal_north_res_inner',
+    'existing_traffic_signal_north_res_outer',
+    'existing_traffic_signal_east_harbor_inner',
+    'existing_traffic_signal_east_harbor_outer',
+  ]) {
+    const sigAnchor = manifest.find((a) => a.id === sigId);
+    assert.ok(sigAnchor, `Missing traffic signal crosswalk light anchor ${sigId}`);
+    assert.equal(sigAnchor.hasBuiltinGroundPool, true);
+    assert.ok(sigAnchor.poolRadius >= 9.0);
+  }
 });
 
 function withMockDocumentCanvas<T>(fn: () => T): T {

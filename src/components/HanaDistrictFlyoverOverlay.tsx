@@ -93,10 +93,10 @@ export const HanaDistrictFlyoverOverlay: React.FC<HanaDistrictFlyoverOverlayProp
     <div
       data-district-flyover-overlay="true"
       data-hana-district-step={currentStep.id}
-      className="fixed z-[175] pointer-events-none flex items-end flex-row-reverse left-3 right-3 sm:left-1/2 sm:-translate-x-1/2 bottom-5 sm:bottom-8 sm:w-[min(700px,calc(100vw-4rem))]"
+      className="fixed z-[175] pointer-events-none flex items-end flex-row-reverse left-3 right-3 sm:left-1/2 sm:-translate-x-[45%] bottom-0 sm:w-[min(720px,calc(100vw-2.5rem))]"
     >
-      {/* Waist-up Hana portrait standing cleanly beside the speech bubble */}
-      <div className="relative shrink-0 pointer-events-none select-none z-20 hidden sm:block w-[176px] -ml-5 -mb-5">
+      {/* Waist-up Hana portrait anchored flush to the bottom edge of the viewport */}
+      <div className="relative shrink-0 pointer-events-none select-none z-20 hidden sm:block self-end w-[200px] md:w-[216px] -ml-4 mb-0">
         <img
           src={HANA_CORAL_GUIDE_PORTRAIT_URL}
           alt="Hana"
@@ -108,8 +108,8 @@ export const HanaDistrictFlyoverOverlay: React.FC<HanaDistrictFlyoverOverlayProp
         />
       </div>
 
-      {/* Warm Cream-Ivory Dialogue Box + Apricot Nameplate */}
-      <div className="relative flex-1 min-w-0 pointer-events-auto mb-1">
+      {/* Warm Cream-Ivory Dialogue Box + Apricot Nameplate elevated above Hana's lower body */}
+      <div className="relative flex-1 min-w-0 pointer-events-auto mb-5 sm:mb-[136px]">
         {/* Compact mobile avatar badge */}
         <div className="sm:hidden absolute -top-9 right-3 z-30 w-14 h-14 rounded-full overflow-hidden border-2 border-[#e2c698] bg-[#f8e9cf] shadow-md">
           <img

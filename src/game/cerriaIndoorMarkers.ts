@@ -26,21 +26,21 @@ export const CAFE_INTERIOR_COLLIDERS: ReadonlyArray<CafeInteriorObbCollider> = [
   { id: 'cafe_arcade_cabinet', x: 6.32, z: 4.33, hw: 0.38, hd: 0.42, ry: 0 },
   // Bistro Tables & Solid Chair Colliders (skipped automatically while player is sitting)
   { id: 'cafe_table_e1', x: 5.28, z: -0.85, hw: 0.53, hd: 0.53, ry: 0 },
-  { id: 'cafe_chair_e1', x: 4.46, z: -0.85, hw: 0.27, hd: 0.27, ry: 0 },
+  { id: 'cafe_chair_e1', x: 4.36, z: -0.85, hw: 0.27, hd: 0.27, ry: 0 },
   { id: 'cafe_table_e2', x: 5.28, z: 1.55, hw: 0.53, hd: 0.53, ry: 0 },
-  { id: 'cafe_chair_e2', x: 4.46, z: 1.55, hw: 0.27, hd: 0.27, ry: 0 },
+  { id: 'cafe_chair_e2', x: 4.36, z: 1.55, hw: 0.27, hd: 0.27, ry: 0 },
   { id: 'cafe_table_w1', x: -5.45, z: -0.65, hw: 0.53, hd: 0.53, ry: 0 },
-  { id: 'cafe_chair_w1', x: -4.62, z: -0.65, hw: 0.27, hd: 0.27, ry: 0 },
-  { id: 'cafe_chair_w1_window', x: -6.26, z: -0.65, hw: 0.27, hd: 0.27, ry: 0 },
+  { id: 'cafe_chair_w1', x: -4.52, z: -0.65, hw: 0.27, hd: 0.27, ry: 0 },
+  { id: 'cafe_chair_w1_window', x: -6.36, z: -0.65, hw: 0.27, hd: 0.27, ry: 0 },
   { id: 'cafe_table_w2', x: -5.45, z: 1.85, hw: 0.53, hd: 0.53, ry: 0 },
-  { id: 'cafe_chair_w2', x: -4.62, z: 1.85, hw: 0.27, hd: 0.27, ry: 0 },
-  { id: 'cafe_chair_w2_window', x: -6.26, z: 1.85, hw: 0.27, hd: 0.27, ry: 0 },
+  { id: 'cafe_chair_w2', x: -4.52, z: 1.85, hw: 0.27, hd: 0.27, ry: 0 },
+  { id: 'cafe_chair_w2_window', x: -6.36, z: 1.85, hw: 0.27, hd: 0.27, ry: 0 },
   // East Tufted Leather Banquette Alcove
   { id: 'cafe_banquette_e', x: 6.22, z: 0.35, hw: 0.34, hd: 1.18, ry: 0 },
   // Projecting Left (+X) L-Wing Lounge
   { id: 'cafe_wing_banquette', x: 6.22, z: 7.45, hw: 0.34, hd: 1.10, ry: 0 },
   { id: 'cafe_wing_table', x: 5.28, z: 7.45, hw: 0.53, hd: 0.53, ry: 0 },
-  { id: 'cafe_wing_chair', x: 4.46, z: 7.45, hw: 0.27, hd: 0.27, ry: 0 },
+  { id: 'cafe_wing_chair', x: 4.36, z: 7.45, hw: 0.27, hd: 0.27, ry: 0 },
   { id: 'cafe_planter_wing_se', x: 6.02, z: 9.02, hw: 0.38, hd: 0.38, ry: 0 },
   { id: 'cafe_planter_wing_sw', x: 2.35, z: 9.02, hw: 0.38, hd: 0.38, ry: 0 },
   // Main Hall Corner Decorative Monstera Stands

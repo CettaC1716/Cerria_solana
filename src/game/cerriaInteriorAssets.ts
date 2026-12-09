@@ -2335,12 +2335,12 @@ export const CERRIA_ZONE_COLLIDERS: ReadonlyArray<{
   hw: number;
   hd: number;
 }> = [
-  // Dining zone (SW bay, clear of Kit_Cab_West, Sofa Chaise, Pouf, and MainDoor)
-  { x: -3.15, z: 2.55, ry: 0, hw: 0.85, hd: 0.45 },
-  { x: -3.6, z: 1.84, ry: 0, hw: 0.23, hd: 0.24 },
-  { x: -2.7, z: 1.84, ry: 0, hw: 0.23, hd: 0.24 },
-  { x: -3.6, z: 3.28, ry: Math.PI, hw: 0.23, hd: 0.24 },
-  { x: -2.7, z: 3.28, ry: Math.PI, hw: 0.23, hd: 0.24 },
+  // Dining zone (SW bay, clear of Kit_Cab_West, Sofa Chaise, Pouf, Col_Wall_South_L, and MainDoor)
+  { x: -3.15, z: 2.465, ry: 0, hw: 0.85, hd: 0.45 },
+  { x: -3.6, z: 1.64, ry: 0, hw: 0.23, hd: 0.24 },
+  { x: -2.7, z: 1.64, ry: 0, hw: 0.23, hd: 0.24 },
+  { x: -3.6, z: 3.29, ry: Math.PI, hw: 0.23, hd: 0.24 },
+  { x: -2.7, z: 3.29, ry: Math.PI, hw: 0.23, hd: 0.24 },
   { x: -4.88, z: 3.25, ry: 0, hw: 0.2, hd: 0.2 },
   // Bedroom zone (NE room `x [0.96..5.14], z [-3.54..0.64]`; wardrobe is built into GLB)
   { x: 3.35, z: -2.38, ry: 0, hw: 1.06, hd: 1.13 },
@@ -2350,18 +2350,18 @@ export const CERRIA_ZONE_COLLIDERS: ReadonlyArray<{
   { x: 4.8, z: 0.3, ry: 0, hw: 0.22, hd: 0.22 },
   // Study nook against solid Part_Center_N wall (North of Bedroom Door)
   { x: 0.44, z: -1.78, ry: -Math.PI / 2, hw: 0.7, hd: 0.33 },
-  { x: -0.24, z: -1.78, ry: Math.PI / 2, hw: 0.3, hd: 0.3 },
+  { x: -0.34, z: -1.78, ry: Math.PI / 2, hw: 0.3, hd: 0.3 },
   { x: 0.64, z: -3.02, ry: -Math.PI / 2, hw: 0.5, hd: 0.17 },
   // SE foyer reading corner (against Part_Center_S wall, South of Bathroom Door)
   { x: 0.2, z: 2.92, ry: (-3 * Math.PI) / 4, hw: 0.4, hd: 0.42 },
   // Living zone (TV wall + sectional main/chaise + coffee + lamp + side + pouf)
   { x: -4.79, z: 0.22, ry: Math.PI / 2, hw: 1.25, hd: 0.34 },
-  { x: -2.22, z: 0.1, ry: -Math.PI / 2, hw: 1.35, hd: 0.48 },
-  { x: -3.04, z: 0.98, ry: -Math.PI / 2, hw: 0.47, hd: 0.33 },
-  { x: -3.32, z: -0.16, ry: 0, hw: 0.45, hd: 0.45 },
+  { x: -2.22, z: 0.04, ry: -Math.PI / 2, hw: 1.35, hd: 0.48 },
+  { x: -3.04, z: 0.92, ry: -Math.PI / 2, hw: 0.47, hd: 0.33 },
+  { x: -3.42, z: -0.16, ry: 0, hw: 0.45, hd: 0.45 },
   { x: -1.45, z: -1.05, ry: -Math.PI / 3, hw: 0.18, hd: 0.18 },
   { x: -1.98, z: -1.72, ry: 0, hw: 0.23, hd: 0.23 },
-  { x: -4.08, z: -0.88, ry: 0, hw: 0.28, hd: 0.28 },
+  { x: -4.08, z: -0.92, ry: 0, hw: 0.28, hd: 0.28 },
 ];
 
 /**
@@ -2442,10 +2442,10 @@ export const SPRING_VILLA_ZONE_COLLIDERS: ReadonlyArray<{
   { x: 11.75, z: 8.75, ry: 0, hw: 0.2, hd: 0.2, minY: 0.2, maxY: 1.3 },
   // 1F North-West L-Wing Garden Dining & Sunroom (Y = 0.20)
   { x: -8.4, z: -5.2, ry: 0, hw: 0.85, hd: 0.45, minY: 0.2, maxY: 1.1 },
-  { x: -8.85, z: -6.02, ry: 0, hw: 0.23, hd: 0.24, minY: 0.2, maxY: 1.1 },
-  { x: -7.95, z: -6.02, ry: 0, hw: 0.23, hd: 0.24, minY: 0.2, maxY: 1.1 },
-  { x: -8.85, z: -4.38, ry: Math.PI, hw: 0.23, hd: 0.24, minY: 0.2, maxY: 1.1 },
-  { x: -7.95, z: -4.38, ry: Math.PI, hw: 0.23, hd: 0.24, minY: 0.2, maxY: 1.1 },
+  { x: -8.85, z: -6.08, ry: 0, hw: 0.23, hd: 0.24, minY: 0.2, maxY: 1.1 },
+  { x: -7.95, z: -6.08, ry: 0, hw: 0.23, hd: 0.24, minY: 0.2, maxY: 1.1 },
+  { x: -8.85, z: -4.32, ry: Math.PI, hw: 0.23, hd: 0.24, minY: 0.2, maxY: 1.1 },
+  { x: -7.95, z: -4.32, ry: Math.PI, hw: 0.23, hd: 0.24, minY: 0.2, maxY: 1.1 },
   { x: -12.28, z: -5.2, ry: Math.PI / 2, hw: 0.5, hd: 0.17, minY: 0.2, maxY: 2.1 },
   { x: -11.0, z: -8.25, ry: Math.PI / 4, hw: 0.4, hd: 0.42, minY: 0.2, maxY: 1.15 },
   { x: -10.05, z: -8.75, ry: 0, hw: 0.23, hd: 0.23, minY: 0.2, maxY: 0.9 },
@@ -2466,7 +2466,7 @@ export const SPRING_VILLA_ZONE_COLLIDERS: ReadonlyArray<{
   { x: -11.8, z: 1.35, ry: 0, hw: 0.22, hd: 0.22, minY: 4.0, maxY: 5.3 },
   // 2F East Study & Lounge Suite (Y = 4.00)
   { x: 8.2, z: 6.8, ry: 0, hw: 0.7, hd: 0.33, minY: 4.0, maxY: 4.95 },
-  { x: 8.2, z: 7.52, ry: Math.PI, hw: 0.3, hd: 0.3, minY: 4.0, maxY: 5.0 },
+  { x: 8.2, z: 7.58, ry: Math.PI, hw: 0.3, hd: 0.3, minY: 4.0, maxY: 5.0 },
   { x: 12.25, z: 5.2, ry: -Math.PI / 2, hw: 0.5, hd: 0.17, minY: 4.0, maxY: 5.9 },
   { x: 5.35, z: 7.9, ry: Math.PI / 4, hw: 0.4, hd: 0.42, minY: 4.0, maxY: 5.0 },
   { x: 4.5, z: 8.55, ry: 0, hw: 0.23, hd: 0.23, minY: 4.0, maxY: 4.7 },

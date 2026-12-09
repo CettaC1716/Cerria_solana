@@ -18,6 +18,8 @@ interface WalletCurrencyCardStackProps {
   balances: readonly WalletStackBalanceRow[];
   isBalanceVisible: boolean;
   roleSubtitles: Record<WalletCurrencyId, string>;
+  frontId?: WalletCurrencyId;
+  onSelectFrontId?: (id: WalletCurrencyId) => void;
 }
 
 export const WALLET_CARD_THEMES: Record<
@@ -388,15 +390,25 @@ export const WalletCurrencyCardStack: React.FC<WalletCurrencyCardStackProps> = (
   balances,
   isBalanceVisible,
   roleSubtitles,
+  frontId: controlledFrontId,
+  onSelectFrontId,
 }) => {
-  const [frontId, setFrontId] = useState<WalletCurrencyId>('RESPITE');
+  const [internalFrontId, setInternalFrontId] = useState<WalletCurrencyId>('RESPITE');
+  const activeFrontId = controlledFrontId ?? internalFrontId;
+  const selectFrontCard = (id: WalletCurrencyId) => {
+    if (onSelectFrontId) {
+      onSelectFrontId(id);
+    } else {
+      setInternalFrontId(id);
+    }
+  };
 
   const stackedOrder = useMemo(() => {
-    const active = balances.find((row) => row.id === frontId) ?? balances[0];
+    const active = balances.find((row) => row.id === activeFrontId) ?? balances[0];
     if (!active) return [];
     const back = balances.filter((row) => row.id !== active.id);
     return [...back, active];
-  }, [balances, frontId]);
+  }, [balances, activeFrontId]);
 
   const stepOffsetPx = 48;
   const cardHeightPx = 148;
@@ -430,7 +442,7 @@ export const WalletCurrencyCardStack: React.FC<WalletCurrencyCardStackProps> = (
               onClick={() => {
                 if (!isFront) {
                   soundEngine.playUiClick();
-                  setFrontId(row.id);
+                  selectFrontCard(row.id);
                 }
               }}
               aria-pressed={isFront}
@@ -520,7 +532,7 @@ export const WalletCurrencyCardStack: React.FC<WalletCurrencyCardStackProps> = (
         })}
       </div>
 
-      <div className="text-center text-[10.5px] font-medium text-white/45">
+      <div className="text-center text-[10.5px] font-medium text-[#8796a6]">
         Tap any card to bring it forward
       </div>
     </div>

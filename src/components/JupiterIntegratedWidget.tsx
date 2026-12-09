@@ -365,17 +365,17 @@ export const JupiterIntegratedWidget: React.FC<JupiterIntegratedWidgetProps> = (
     <div
       onKeyDown={(e) => e.stopPropagation()}
       onKeyUp={(e) => e.stopPropagation()}
-      className="relative w-full shrink-0 rounded-xl bg-[#0d1017] border border-white/12 overflow-hidden"
+      className="relative w-full shrink-0 rounded-xl bg-[#14162c] border border-indigo-300/15 overflow-hidden"
     >
       {showWalletSyncHint && (
-        <div className="px-2.5 py-1.5 bg-white/[0.04] border-b border-white/10 flex items-center justify-between gap-2 text-[10px]">
-          <span className="text-white/70 truncate">
+        <div className="px-2.5 py-1.5 bg-indigo-400/[0.06] border-b border-indigo-300/12 flex items-center justify-between gap-2 text-[10px]">
+          <span className="text-[#c7cbef] truncate">
             View-Only (<span className="font-mono text-amber-300">{formatShortSolanaAddress(walletAddress, 4, 4)}</span>) · Connect signer below to swap
           </span>
           <button
             type="button"
             onClick={() => onRequestConnectRef.current()}
-            className="px-2 py-0.5 rounded bg-white/10 hover:bg-white/18 text-white/90 font-semibold whitespace-nowrap shrink-0 cursor-pointer"
+            className="px-2 py-0.5 rounded bg-[#23264a] hover:bg-[#6e5dff] text-white font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-colors"
           >
             Switch
           </button>
@@ -384,8 +384,8 @@ export const JupiterIntegratedWidget: React.FC<JupiterIntegratedWidgetProps> = (
 
       <div className="relative w-full min-h-[360px]">
         {status === 'loading' && (
-          <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 text-xs text-white/65 pointer-events-none z-10">
-            <div className="w-5 h-5 rounded-full border-2 border-emerald-400/40 border-t-emerald-400 animate-spin" />
+          <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 text-xs text-[#9fa5cb] pointer-events-none z-10">
+            <div className="w-5 h-5 rounded-full border-2 border-[#6e5dff]/35 border-t-[#8b7eff] animate-spin" />
             <span>Loading Jupiter Official Swap...</span>
           </div>
         )}
@@ -397,7 +397,7 @@ export const JupiterIntegratedWidget: React.FC<JupiterIntegratedWidgetProps> = (
             <button
               type="button"
               onClick={() => setRetryNonce((n) => n + 1)}
-              className="px-3 py-1.5 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/40 text-emerald-200 text-xs font-semibold cursor-pointer"
+              className="px-3 py-1.5 rounded-lg bg-[#6e5dff]/25 hover:bg-[#6e5dff]/40 border border-[#8b7eff]/45 text-indigo-100 text-xs font-semibold cursor-pointer transition-colors"
             >
               Retry Jupiter Widget
             </button>

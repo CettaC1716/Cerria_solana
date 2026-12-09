@@ -293,7 +293,7 @@ export const HarborFishMarketPanel: React.FC<HarborFishMarketPanelProps> = ({
                     Your Fish Bucket is Empty
                   </h3>
                   <p className="text-xs text-[#3B6D7B] max-w-sm leading-relaxed">
-                    Equip your Fishing Rod from <strong>My Things</strong>, walk to the East Beach
+                    Equip your Fishing Rod from your <strong>Backpack</strong>, walk to the East Beach
                     shoreline or NW Fishing Lake, and press <strong>[F]</strong> to cast!
                   </p>
                 </div>

@@ -22,7 +22,7 @@ function describeArc(cx: number, cy: number, r: number, startAngle: number, endA
 }
 
 // ============================================================================
-// 1. Park Botanist: Sunlit Wooden Garden Bench, Sculpted Terracotta Pot & Enamel Can
+// 1. Park Botanist: Universal Garden Flower Cluster, Watering Can & Liquid Hydration Meter
 // ============================================================================
 export const WateringSvgBoard: React.FC<{
   config: WateringMinigameConfig;
@@ -55,8 +55,8 @@ export const WateringSvgBoard: React.FC<{
     } else {
       const hint =
         res.direction === 'low'
-          ? `Too low (${val}%). Hold until the needle reaches the green zone (${config.targetMin}–${config.targetMax}%).`
-          : `Too much (${val}%). Release inside the green zone (${config.targetMin}–${config.targetMax}%).`;
+          ? `Too dry (${val}%). Hold the watering can until hydration reaches the green zone (${config.targetMin}–${config.targetMax}%).`
+          : `Over-watered (${val}%). Release inside the green optimal zone (${config.targetMin}–${config.targetMax}%).`;
       levelRef.current = 0;
       dirRef.current = 1;
       setLevel(0);
@@ -76,7 +76,7 @@ export const WateringSvgBoard: React.FC<{
       const dt = Math.min(0.05, (now - lastTs) / 1000);
       lastTs = now;
       if (holdingRef.current) {
-        levelRef.current += dirRef.current * 52 * dt;
+        levelRef.current += dirRef.current * 50 * dt;
         if (levelRef.current >= 100) {
           levelRef.current = 100;
           dirRef.current = -1;
@@ -117,14 +117,28 @@ export const WateringSvgBoard: React.FC<{
 
   const inZone = level >= config.targetMin && level <= config.targetMax;
   const overFlooded = level > config.targetMax;
-  const bloomScale = 0.72 + Math.min(1, level / Math.max(1, config.targetMax)) * 0.38;
-  const stemLean = overFlooded ? 12 : Math.max(0, 14 - (level / 60) * 14);
-  const valToAngle = (v: number) => -115 + (v / 100) * 230;
-  const needleAngle = valToAngle(level);
+  const hydrationNorm = Math.min(1, level / Math.max(1, config.targetMax));
+  const bloomScale = 0.78 + hydrationNorm * 0.34;
+  // Thirsty stem droops left (-12 deg), perks upright (0 deg) in optimal zone, bends slightly (+9 deg) if over-flooded
+  const stemLean = overFlooded ? 9 : -12 * (1 - Math.min(1, level / Math.max(1, config.targetMin)));
+
+  // Vertical Liquid Hydration Pillar geometry (y=246 is 0%, y=56 is 100%, total height = 190px)
+  const barTopY = 56;
+  const barBottomY = 246;
+  const barHeight = barBottomY - barTopY;
+  const valToY = (v: number) => barBottomY - (Math.max(0, Math.min(100, v)) / 100) * barHeight;
+  const fillTopY = valToY(level);
+  const fillHeight = Math.max(0, barBottomY - fillTopY);
+  const zoneTopY = valToY(config.targetMax);
+  const zoneBottomY = valToY(config.targetMin);
+  const zoneHeight = Math.max(8, zoneBottomY - zoneTopY);
+
+  // Water remaining inside the watering can sight-window drains down as hydration rises
+  const canWaterRatio = Math.max(0.15, 1 - (level / 100) * 0.75);
 
   return (
     <div className="select-none">
-      {/* Frameless Physical Botanical Object Floating Over World */}
+      {/* Universal Diegetic Garden Flower & Watering Can Stage */}
       <div
         role="button"
         tabIndex={0}
@@ -138,88 +152,154 @@ export const WateringSvgBoard: React.FC<{
       >
         <svg
           viewBox="0 0 520 300"
-          className="h-[300px] w-full drop-shadow-[0_28px_42px_rgba(2,6,23,0.65)]"
+          className="h-[300px] w-full drop-shadow-[0_24px_38px_rgba(2,6,23,0.65)]"
         >
           <defs>
-            <linearGradient id="woodBenchTop" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor="#d6a77a" />
-              <stop offset="55%" stopColor="#b07c4f" />
-              <stop offset="100%" stopColor="#7c5231" />
+            <linearGradient id="gardenTurfGrad" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor="#22c55e" />
+              <stop offset="60%" stopColor="#15803d" />
+              <stop offset="100%" stopColor="#14532d" />
             </linearGradient>
-            <linearGradient id="woodBenchFront" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor="#855834" />
-              <stop offset="100%" stopColor="#4f311b" />
+            <linearGradient id="gardenSoilGrad" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor={overFlooded ? '#0369a1' : level > 25 ? '#5c3a21' : '#855834'} />
+              <stop offset="100%" stopColor={overFlooded ? '#0c4a6e' : '#3b2313'} />
             </linearGradient>
-            <linearGradient id="terraPotBody" x1="0" y1="0" x2="1" y2="0">
-              <stop offset="0%" stopColor="#9a3412" />
-              <stop offset="28%" stopColor="#ea580c" />
-              <stop offset="52%" stopColor="#f97316" />
-              <stop offset="85%" stopColor="#c2410c" />
-              <stop offset="100%" stopColor="#7c2d12" />
-            </linearGradient>
-            <linearGradient id="enamelCan" x1="0" y1="0" x2="0" y2="1">
+            <linearGradient id="enamelCanBody" x1="0" y1="0" x2="0" y2="1">
               <stop offset="0%" stopColor="#7dd3fc" />
-              <stop offset="30%" stopColor="#0ea5e9" />
+              <stop offset="35%" stopColor="#0ea5e9" />
               <stop offset="100%" stopColor="#0369a1" />
             </linearGradient>
-            <linearGradient id="brassRim" x1="0" y1="0" x2="1" y2="1">
+            <linearGradient id="roseNozzleGold" x1="0" y1="0" x2="1" y2="1">
               <stop offset="0%" stopColor="#fef08a" />
-              <stop offset="45%" stopColor="#ca8a04" />
-              <stop offset="100%" stopColor="#713f12" />
+              <stop offset="50%" stopColor="#eab308" />
+              <stop offset="100%" stopColor="#a16207" />
             </linearGradient>
-            <radialGradient id="glassShine" cx="30%" cy="25%" r="65%">
-              <stop offset="0%" stopColor="#ffffff" stopOpacity="0.45" />
-              <stop offset="55%" stopColor="#ffffff" stopOpacity="0.06" />
-              <stop offset="100%" stopColor="#0f172a" stopOpacity="0.2" />
-            </radialGradient>
+            <linearGradient id="hydrationLiquidGrad" x1="0" y1="0" x2="0" y2="1">
+              <stop
+                offset="0%"
+                stopColor={inZone ? '#34d399' : overFlooded ? '#fb7185' : '#7dd3fc'}
+              />
+              <stop
+                offset="100%"
+                stopColor={inZone ? '#059669' : overFlooded ? '#e11d48' : '#0284c7'}
+              />
+            </linearGradient>
+            <clipPath id="hydrationTubeClip">
+              <rect x="412" y={barTopY} width="28" height={barHeight} rx="14" />
+            </clipPath>
           </defs>
 
-          {/* Physical Cedar Garden Table / Planter Bench */}
-          <ellipse cx="260" cy="276" rx="228" ry="18" fill="#020617" opacity="0.45" />
-          <path d="M 46 218 L 474 218 L 494 252 L 26 252 Z" fill="url(#woodBenchTop)" stroke="#f5d0a9" strokeOpacity="0.45" strokeWidth="1.2" />
-          <rect x="26" y="252" width="468" height="20" rx="5" fill="url(#woodBenchFront)" />
-          {/* Wood grain planks */}
-          <line x1="60" y1="234" x2="462" y2="234" stroke="#6b4423" strokeOpacity="0.35" strokeWidth="1.5" />
-          <ellipse cx="180" cy="236" rx="68" ry="11" fill="#3f2411" opacity="0.48" />
+          {/* Soft Ground Ambient Shadow & Hydration Ring Pulse around Garden Flower */}
+          <ellipse cx="195" cy="256" rx="115" ry="18" fill="#020617" opacity="0.42" />
+          <ellipse
+            cx="195"
+            cy="252"
+            rx="96"
+            ry="15"
+            fill="none"
+            stroke={inZone ? '#34d399' : overFlooded ? '#fb7185' : '#38bdf8'}
+            strokeWidth={inZone ? '3' : '1.8'}
+            strokeDasharray={inZone ? undefined : '6 5'}
+            opacity={level > 2 ? 0.75 : 0.25}
+          />
 
-          {/* Sculpted Terracotta Planter Pot */}
-          <g transform="translate(180, 236)">
-            <polygon points="-50,-74 50,-74 39,0 -39,0" fill="url(#terraPotBody)" />
-            <rect x="-56" y="-88" width="112" height="17" rx="6" fill="url(#terraPotBody)" stroke="#fed7aa" strokeOpacity="0.45" strokeWidth="1.2" />
-            {/* Dark soil bed */}
-            <ellipse
-              cx="0"
-              cy="-83"
-              rx="46"
-              ry="7"
-              fill={overFlooded ? '#0284c7' : level > 25 ? '#3b1c0a' : '#78350f'}
+          {/* Natural Outdoor Garden Turf, Soil Mound & Grass Blades (No Pot, No Wooden Table) */}
+          <g transform="translate(195, 250)">
+            {/* Lush grass turf base */}
+            <ellipse cx="0" cy="2" rx="84" ry="13" fill="url(#gardenTurfGrad)" stroke="#86efac" strokeOpacity="0.4" strokeWidth="1" />
+            {/* Moist garden earth mound */}
+            <path
+              d="M -54 0 Q -48 -17 0 -18 Q 48 -17 54 0 Z"
+              fill="url(#gardenSoilGrad)"
             />
-            {overFlooded && (
-              <ellipse cx="0" cy="-83" rx="34" ry="4" fill="#7dd3fc" opacity="0.55" />
+            {/* Moisture Absorption Ripple on Soil */}
+            {level > 8 && (
+              <ellipse
+                cx="0"
+                cy="-5"
+                rx={Math.min(50, 14 + level * 0.36)}
+                ry={Math.min(7, 2 + level * 0.05)}
+                fill={overFlooded ? '#38bdf8' : inZone ? '#34d399' : '#0ea5e9'}
+                opacity={overFlooded ? 0.65 : 0.32}
+              />
             )}
+            {/* Decorative Garden Grass Blades & Small Stones */}
+            <path d="M -64 2 Q -72 -14 -78 -22 Q -62 -12 -56 2 Z" fill="#22c55e" />
+            <path d="M -52 3 Q -58 -12 -63 -18 Q -50 -10 -46 3 Z" fill="#4ade80" />
+            <path d="M 54 2 Q 64 -14 72 -21 Q 56 -11 48 2 Z" fill="#22c55e" />
+            <path d="M 42 3 Q 48 -10 54 -16 Q 43 -8 37 3 Z" fill="#4ade80" />
+            <ellipse cx="-38" cy="2" rx="7" ry="3.5" fill="#94a3b8" opacity="0.65" />
+            <ellipse cx="36" cy="3" rx="6" ry="3" fill="#cbd5e1" opacity="0.55" />
 
-            {/* Hydrangea Plant */}
-            <g transform={`translate(0, -83) rotate(${stemLean})`}>
-              <path d="M 0 0 Q -8 -36 -5 -70" stroke="#15803d" strokeWidth="5.5" fill="none" strokeLinecap="round" />
-              <path d="M 0 0 Q 14 -28 18 -56" stroke="#166534" strokeWidth="4.5" fill="none" strokeLinecap="round" />
-              {/* Lush Leaves with veins */}
-              <g transform="translate(-26,-28) rotate(-26)">
-                <ellipse rx="21" ry="10.5" fill="#22c55e" stroke="#86efac" strokeWidth="1" />
-                <line x1="-18" y1="0" x2="18" y2="0" stroke="#15803d" strokeWidth="1.3" />
+            {/* Multi-Stem Garden Flower Cluster */}
+            <g transform={`translate(0, -10) rotate(${stemLean.toFixed(2)})`}>
+              {/* Stems */}
+              <path d="M -14 4 Q -32 -44 -38 -88" stroke="#15803d" strokeWidth="5.5" fill="none" strokeLinecap="round" />
+              <path d="M 14 4 Q 34 -40 40 -82" stroke="#15803d" strokeWidth="5.5" fill="none" strokeLinecap="round" />
+              <path d="M 0 6 Q -4 -58 0 -116" stroke="#16a34a" strokeWidth="7" fill="none" strokeLinecap="round" />
+
+              {/* Layered Botanical Leaves with Veins & Dewdrops */}
+              <g transform="translate(-32, -32) rotate(-28)">
+                <ellipse rx="26" ry="12" fill="#22c55e" stroke="#bbf7d0" strokeWidth="1.1" />
+                <line x1="-22" y1="0" x2="22" y2="0" stroke="#14532d" strokeWidth="1.4" />
               </g>
-              <g transform="translate(28,-22) rotate(24)">
-                <ellipse rx="20" ry="10" fill="#16a34a" stroke="#86efac" strokeWidth="1" />
-                <line x1="-16" y1="0" x2="16" y2="0" stroke="#14532d" strokeWidth="1.3" />
+              <g transform="translate(32, -28) rotate(26)">
+                <ellipse rx="26" ry="12" fill="#16a34a" stroke="#bbf7d0" strokeWidth="1.1" />
+                <line x1="-22" y1="0" x2="22" y2="0" stroke="#14532d" strokeWidth="1.4" />
               </g>
-              {/* Hydrangea Blossoms */}
-              <g transform={`translate(-3, -76) scale(${bloomScale.toFixed(3)})`}>
+              <g transform="translate(-18, -66) rotate(-18)">
+                <ellipse rx="20" ry="9.5" fill="#4ade80" stroke="#dcfce7" strokeWidth="1" />
+                <line x1="-16" y1="0" x2="16" y2="0" stroke="#15803d" strokeWidth="1.2" />
+              </g>
+              <g transform="translate(20, -62) rotate(18)">
+                <ellipse rx="20" ry="9.5" fill="#22c55e" stroke="#dcfce7" strokeWidth="1" />
+                <line x1="-16" y1="0" x2="16" y2="0" stroke="#15803d" strokeWidth="1.2" />
+              </g>
+
+              {/* Left Secondary Blossom */}
+              <g transform={`translate(-38, -92) scale(${(bloomScale * 0.78).toFixed(3)})`}>
+                {[-12, 12, 0].map((ox, i) => (
+                  <circle
+                    key={`l-${i}`}
+                    cx={ox}
+                    cy={i === 2 ? -10 : 2}
+                    r="13"
+                    fill={inZone ? '#93c5fd' : '#38bdf8'}
+                    stroke="#ffffff"
+                    strokeOpacity="0.45"
+                    strokeWidth="1"
+                  />
+                ))}
+                <circle cx="0" cy="-2" r="5" fill="#fef08a" />
+              </g>
+
+              {/* Right Secondary Blossom */}
+              <g transform={`translate(40, -86) scale(${(bloomScale * 0.76).toFixed(3)})`}>
+                {[-12, 12, 0].map((ox, i) => (
+                  <circle
+                    key={`r-${i}`}
+                    cx={ox}
+                    cy={i === 2 ? -10 : 2}
+                    r="13"
+                    fill={inZone ? '#a5b4fc' : '#60a5fa'}
+                    stroke="#ffffff"
+                    strokeOpacity="0.45"
+                    strokeWidth="1"
+                  />
+                ))}
+                <circle cx="0" cy="-2" r="5" fill="#fef08a" />
+              </g>
+
+              {/* Main Central Hydrangea Flower Crown */}
+              <g transform={`translate(0, -124) scale(${bloomScale.toFixed(3)})`}>
                 {[
-                  { cx: -22, cy: -4, r: 15, fill: inZone ? '#60a5fa' : '#38bdf8' },
-                  { cx: 18, cy: -6, r: 15, fill: inZone ? '#818cf8' : '#6366f1' },
-                  { cx: 0, cy: -20, r: 16, fill: inZone ? '#93c5fd' : '#38bdf8' },
-                  { cx: -10, cy: 10, r: 14, fill: '#38bdf8' },
-                  { cx: 12, cy: 9, r: 14, fill: '#60a5fa' },
-                  { cx: 0, cy: -2, r: 15, fill: inZone ? '#e0f2fe' : '#bae6fd' },
+                  { cx: -24, cy: -4, r: 17, fill: inZone ? '#60a5fa' : '#38bdf8' },
+                  { cx: 24, cy: -4, r: 17, fill: inZone ? '#818cf8' : '#6366f1' },
+                  { cx: -14, cy: -22, r: 17, fill: inZone ? '#93c5fd' : '#38bdf8' },
+                  { cx: 14, cy: -22, r: 17, fill: inZone ? '#a5b4fc' : '#60a5fa' },
+                  { cx: -14, cy: 12, r: 16, fill: '#38bdf8' },
+                  { cx: 14, cy: 12, r: 16, fill: '#60a5fa' },
+                  { cx: 0, cy: -6, r: 18, fill: inZone ? '#e0f2fe' : '#bae6fd' },
                 ].map((petal, idx) => (
                   <g key={idx}>
                     <circle
@@ -228,93 +308,260 @@ export const WateringSvgBoard: React.FC<{
                       r={petal.r}
                       fill={petal.fill}
                       stroke="#ffffff"
-                      strokeOpacity="0.35"
-                      strokeWidth="1"
-                      opacity={overFlooded ? 0.65 : 0.98}
+                      strokeOpacity="0.45"
+                      strokeWidth="1.2"
+                      opacity={overFlooded ? 0.72 : 0.98}
                     />
-                    <circle cx={petal.cx - 3} cy={petal.cy - 3} r="2.2" fill="#ffffff" opacity="0.7" />
+                    <circle cx={petal.cx - 3} cy={petal.cy - 3} r="4" fill="#fef08a" opacity="0.92" />
                   </g>
                 ))}
+
+                {/* Optimal Green-Zone Bloom Sparkles */}
                 {inZone && (
                   <g fill="#fef08a">
-                    <path d="M -36 -26 L -34 -32 L -32 -26 L -26 -24 L -32 -22 L -34 -16 L -36 -22 L -42 -24 Z" />
-                    <path d="M 32 -20 L 34 -25 L 36 -20 L 41 -18 L 36 -16 L 34 -11 L 32 -16 L 27 -18 Z" />
+                    <path d="M -44 -28 L -41 -36 L -38 -28 L -30 -25 L -38 -22 L -41 -14 L -44 -22 L -52 -25 Z" />
+                    <path d="M 38 -32 L 41 -39 L 44 -32 L 51 -29 L 44 -26 L 41 -19 L 38 -26 L 31 -29 Z" />
+                    <path d="M 0 -46 L 2 -52 L 4 -46 L 10 -44 L 4 -42 L 2 -36 L 0 -42 L -6 -44 Z" />
                   </g>
                 )}
               </g>
             </g>
           </g>
 
-          {/* Physical Enamel Watering Can (tilts smoothly when pressed) */}
-          <g
-            transform={`translate(292, 86) rotate(${isHolding ? -34 : -4})`}
-            style={{ transition: 'transform 180ms cubic-bezier(0.16, 1, 0.3, 1)' }}
-          >
-            {/* Spout & Brass Rose Head */}
-            <path d="M -24 8 L -74 -12 L -69 -22 L -20 -5 Z" fill="url(#enamelCan)" stroke="#bae6fd" strokeWidth="1.2" />
-            <ellipse cx="-74" cy="-17" rx="7" ry="12" transform="rotate(-24 -74 -17)" fill="url(#brassRim)" />
-            {/* Rounded Handle */}
-            <path d="M 28 -12 C 52 -12, 52 22, 28 22" fill="none" stroke="#0284c7" strokeWidth="7" strokeLinecap="round" />
-            <path d="M 28 -12 C 50 -12, 50 22, 28 22" fill="none" stroke="#bae6fd" strokeWidth="2" strokeLinecap="round" opacity="0.55" />
-            {/* Main Enamel Can Cylinder */}
-            <rect x="-26" y="-24" width="58" height="48" rx="10" fill="url(#enamelCan)" stroke="#e0f2fe" strokeOpacity="0.65" strokeWidth="1.4" />
-            {/* Top Rim & Specular Highlight */}
-            <ellipse cx="3" cy="-23" rx="26" ry="5.5" fill="#0369a1" stroke="#bae6fd" strokeWidth="1.2" />
-            <rect x="-18" y="-14" width="8" height="32" rx="4" fill="#ffffff" opacity="0.28" />
-          </g>
-
-          {/* Glistening Water Stream & Droplets */}
+          {/* Glistening Multi-Stream Shower Spray from Watering Can Rose to Flower */}
           {isHolding && (
             <g>
-              {[0, 1, 2, 3, 4, 5].map((i) => {
-                const t = (dropPhase + i * 0.17) % 1;
-                const dx = 222 - t * 44 + Math.sin(i * 2.3) * 9;
-                const dy = 96 + t * 62;
+              {/* Soft shower fan lines */}
+              {[-10, -5, 0, 5, 10].map((spread, idx) => (
+                <line
+                  key={`stream-${idx}`}
+                  x1={232}
+                  y1={84}
+                  x2={182 + spread * 2.2}
+                  y2={146 + Math.abs(spread) * 1.4}
+                  stroke="#bae6fd"
+                  strokeWidth="1.5"
+                  strokeDasharray="4 6"
+                  opacity="0.65"
+                />
+              ))}
+              {/* Animated falling water droplets */}
+              {[0, 1, 2, 3, 4, 5, 6, 7].map((i) => {
+                const t = (dropPhase + i * 0.125) % 1;
+                const lane = (i % 4) - 1.5;
+                const dx = 230 - t * 48 + lane * (6 + t * 8);
+                const dy = 84 + t * 88;
                 return (
                   <ellipse
-                    key={i}
+                    key={`drop-${i}`}
                     cx={dx}
                     cy={dy}
-                    rx="3"
-                    ry="6"
+                    rx="3.2"
+                    ry="6.5"
+                    transform={`rotate(22 ${dx} ${dy})`}
                     fill="#7dd3fc"
-                    opacity={0.95 - t * 0.45}
+                    opacity={0.95 - t * 0.4}
                   />
                 );
               })}
             </g>
           )}
 
-          {/* Brass-Bezel Analog Moisture Hygrometer Mounted on Bench */}
-          <g transform="translate(418, 166)">
-            <ellipse cx="0" cy="68" rx="44" ry="8" fill="#3f2411" opacity="0.5" />
-            <rect x="-14" y="42" width="28" height="26" rx="4" fill="url(#brassRim)" />
-            <circle r="60" fill="url(#brassRim)" />
-            <circle r="52" fill="#f8fafc" stroke="#cbd5e1" strokeWidth="2" />
+          {/* Interactive Garden Watering Can with Live Translucent Water Sight-Window */}
+          <g
+            transform={`translate(304, 78) rotate(${isHolding ? -32 : -6})`}
+            style={{ transition: 'transform 180ms cubic-bezier(0.16, 1, 0.3, 1)' }}
+          >
+            {/* Long Spout & Perforated Brass Shower Rose Head */}
             <path
-              d={describeArc(0, 0, 40, -115, 115)}
+              d="M -26 10 L -78 -12 L -72 -23 L -22 -5 Z"
+              fill="url(#enamelCanBody)"
+              stroke="#bae6fd"
+              strokeWidth="1.3"
+            />
+            <ellipse
+              cx="-78"
+              cy="-18"
+              rx="8"
+              ry="14"
+              transform="rotate(-22 -78 -18)"
+              fill="url(#roseNozzleGold)"
+              stroke="#fef9c3"
+              strokeWidth="1"
+            />
+            {/* Ergonomic Top-to-Back Arch Handle */}
+            <path
+              d="M -8 -24 C -8 -44, 48 -42, 46 12 C 45 24, 34 24, 28 20"
               fill="none"
-              stroke="#e2e8f0"
-              strokeWidth="9"
+              stroke="#0284c7"
+              strokeWidth="7.5"
               strokeLinecap="round"
             />
             <path
-              d={describeArc(0, 0, 40, valToAngle(config.targetMin), valToAngle(config.targetMax))}
+              d="M -8 -24 C -8 -42, 46 -40, 44 12"
               fill="none"
-              stroke="#10b981"
-              strokeWidth="10"
+              stroke="#bae6fd"
+              strokeWidth="2"
               strokeLinecap="round"
+              opacity="0.65"
             />
-            {/* Needle */}
-            <g transform={`rotate(${needleAngle})`}>
-              <line x1="0" y1="8" x2="0" y2="-38" stroke={inZone ? '#059669' : overFlooded ? '#e11d48' : '#0f172a'} strokeWidth="3.2" strokeLinecap="round" />
-              <circle r="6" fill="#0f172a" />
-              <circle r="2.2" fill="#facc15" />
+            {/* Main Watering Can Body */}
+            <rect
+              x="-28"
+              y="-24"
+              width="62"
+              height="52"
+              rx="12"
+              fill="url(#enamelCanBody)"
+              stroke="#e0f2fe"
+              strokeOpacity="0.8"
+              strokeWidth="1.5"
+            />
+            {/* Top Fill Opening Rim */}
+            <ellipse cx="3" cy="-24" rx="24" ry="5.5" fill="#0c4a6e" stroke="#bae6fd" strokeWidth="1.2" />
+            {/* Live Water-Level Sight Window on Can Side */}
+            <rect x="-8" y="-12" width="22" height="32" rx="6" fill="#082f49" stroke="#7dd3fc" strokeOpacity="0.65" strokeWidth="1.2" />
+            <rect
+              x="-6"
+              y={-10 + 28 * (1 - canWaterRatio)}
+              width="18"
+              height={28 * canWaterRatio}
+              rx="4"
+              fill="#38bdf8"
+            />
+            {/* Specular Gloss Highlight */}
+            <rect x="-21" y="-13" width="6" height="30" rx="3" fill="#ffffff" opacity="0.32" />
+          </g>
+
+          {/* Integrated Botanical Hydration Meter (Vertical Dew-Drop Pillar on Right) */}
+          <g>
+            {/* Outer frosted dark capsule housing */}
+            <rect
+              x="396"
+              y="36"
+              width="104"
+              height="234"
+              rx="22"
+              fill="#0f172a"
+              fillOpacity="0.82"
+              stroke="#ffffff"
+              strokeOpacity="0.18"
+              strokeWidth="1.5"
+            />
+
+            {/* Header Label */}
+            <text
+              x="448"
+              y="51"
+              textAnchor="middle"
+              className="fill-sky-200/90 font-sans text-[9.5px] font-bold uppercase tracking-wider"
+            >
+              HYDRATION
+            </text>
+
+            {/* Vertical Glass Tube Track */}
+            <rect
+              x="412"
+              y={barTopY}
+              width="28"
+              height={barHeight}
+              rx="14"
+              fill="#020617"
+              stroke="#334155"
+              strokeWidth="2"
+            />
+
+            {/* Optimal Green Sweet-Spot Band inside & beside tube */}
+            <rect
+              x="408"
+              y={zoneTopY}
+              width="36"
+              height={zoneHeight}
+              rx="6"
+              fill="#10b981"
+              fillOpacity={inZone ? '0.42' : '0.24'}
+              stroke="#34d399"
+              strokeWidth={inZone ? '2' : '1.4'}
+            />
+
+            {/* Rising Liquid Hydration Column */}
+            <g clipPath="url(#hydrationTubeClip)">
+              <rect
+                x="412"
+                y={fillTopY}
+                width="28"
+                height={fillHeight}
+                fill="url(#hydrationLiquidGrad)"
+              />
+              {level > 1 && (
+                <ellipse
+                  cx="426"
+                  cy={fillTopY}
+                  rx="14"
+                  ry="3.5"
+                  fill="#e0f2fe"
+                  opacity="0.75"
+                />
+              )}
             </g>
-            {/* Glass Lens Glare */}
-            <circle r="52" fill="url(#glassShine)" pointerEvents="none" />
-            <text x="0" y="29" textAnchor="middle" className="fill-slate-900 font-mono text-[14px] font-bold">
+
+            {/* Optimal Target Range Bracket & Label */}
+            <line x1="447" y1={zoneTopY} x2="454" y2={zoneTopY} stroke="#34d399" strokeWidth="1.8" strokeLinecap="round" />
+            <line x1="454" y1={zoneTopY} x2="454" y2={zoneBottomY} stroke="#34d399" strokeWidth="1.8" />
+            <line x1="447" y1={zoneBottomY} x2="454" y2={zoneBottomY} stroke="#34d399" strokeWidth="1.8" strokeLinecap="round" />
+            <text
+              x="460"
+              y={(zoneTopY + zoneBottomY) / 2 - 2}
+              className="fill-emerald-300 font-sans text-[9.5px] font-bold"
+            >
+              IDEAL
+            </text>
+            <text
+              x="460"
+              y={(zoneTopY + zoneBottomY) / 2 + 10}
+              className="fill-emerald-200/90 font-mono text-[9.5px] font-semibold"
+            >
+              {config.targetMin}–{config.targetMax}%
+            </text>
+
+            {/* Tube Glass Highlight */}
+            <rect
+              x="416"
+              y={barTopY + 6}
+              width="5"
+              height={barHeight - 12}
+              rx="2.5"
+              fill="#ffffff"
+              opacity="0.22"
+              pointerEvents="none"
+            />
+
+            {/* Live Marker Pointer on Tube */}
+            <polygon
+              points={`405,${fillTopY} 399,${fillTopY - 5} 399,${fillTopY + 5}`}
+              fill={inZone ? '#34d399' : overFlooded ? '#fb7185' : '#38bdf8'}
+            />
+
+            {/* Digital Readout Pill at Bottom of Capsule */}
+            <text
+              x="467"
+              y="236"
+              textAnchor="middle"
+              className={`font-mono text-[15px] font-bold ${
+                inZone ? 'fill-emerald-300' : overFlooded ? 'fill-rose-300' : 'fill-white'
+              }`}
+            >
               {Math.round(level)}%
+            </text>
+            <text
+              x="467"
+              y="249"
+              textAnchor="middle"
+              className={`font-sans text-[8.5px] font-bold uppercase tracking-wider ${
+                inZone ? 'fill-emerald-400' : overFlooded ? 'fill-rose-400' : 'fill-slate-400'
+              }`}
+            >
+              {inZone ? 'OPTIMAL' : overFlooded ? 'TOO MUCH' : level > 0 ? 'WATERING' : 'DRY'}
             </text>
           </g>
         </svg>
@@ -322,8 +569,8 @@ export const WateringSvgBoard: React.FC<{
         {/* Subtle Floating Diegetic Prompt */}
         <div className="mt-1 text-center text-xs font-medium text-white/90 drop-shadow">
           {isHolding
-            ? `Release when the needle enters the green zone (${config.targetMin}–${config.targetMax}%)!`
-            : `Click & hold can/pot or press Space · Target ${config.targetMin}–${config.targetMax}%`}
+            ? `Release when hydration enters the green IDEAL zone (${config.targetMin}–${config.targetMax}%)!`
+            : `Click & hold watering can or press Space · Ideal Hydration ${config.targetMin}–${config.targetMax}%`}
         </div>
       </div>
     </div>

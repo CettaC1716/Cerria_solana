@@ -83,7 +83,7 @@ test('BEACH_CLUB_MASTERPLAN seamlessly joins Kai Beach (+46.2) and East Outer Si
   assert.ok(Math.abs(evaluateBeachClubElevation(80.0, 29.5) - 0.02) < 1e-6);
   assert.equal(classifyBeachClubSurface(80.0, 29.5), 'stone_road');
 
-  assert.equal(BEACH_CLUB_MASTERPLAN.cabanas.length, 5);
+  assert.equal(BEACH_CLUB_MASTERPLAN.cabanas.length, 4);
   assert.equal(BEACH_CLUB_MASTERPLAN.sunkenPods.length, 6);
   assert.equal(BEACH_CLUB_MASTERPLAN.pools.southSeaPool.rotY, 0);
 
@@ -153,7 +153,7 @@ test('BEACH_CLUB_MASTERPLAN seamlessly joins Kai Beach (+46.2) and East Outer Si
     if (i > 0) {
       const prev = BEACH_CLUB_MASTERPLAN.cabanas[i - 1];
       const gapZ = cab.cz - cab.plinthHalfZ - (prev.cz + prev.plinthHalfZ);
-      assert.ok(gapZ >= 1.5, `Walkway between ${prev.id} and ${cab.id} (${gapZ.toFixed(2)}m) must be >= 1.5m`);
+      assert.ok(gapZ >= 2.5, `Walkway between ${prev.id} and ${cab.id} (${gapZ.toFixed(2)}m) must be >= 2.5m`);
     }
   }
 });
@@ -219,11 +219,11 @@ test('evaluateBeachClubPoolWaterSdf and evaluateBeachClubElevation enforce multi
   assert.ok(Math.abs(evaluateBeachClubElevation(brMidX, brMidZ) - 0.72) < 1e-6);
   assert.equal(classifyBeachClubSurface(brMidX, brMidZ), 'wood');
 
-  // 4. Translucent Glass Skylight Dance Floor (-0.48m in Box 1)
+  // 4. Flush Translucent Glass Skylight Dance Floor (-0.96m in Central Marble Dance Terrace)
   const sky = BEACH_CLUB_MASTERPLAN.skylightDanceFloor;
   const skyX = (sky.minX + sky.maxX) * 0.5;
   const skyZ = (sky.minZ + sky.maxZ) * 0.5;
-  assert.ok(Math.abs(evaluateBeachClubElevation(skyX, skyZ) - -0.48) < 1e-6);
+  assert.ok(Math.abs(evaluateBeachClubElevation(skyX, skyZ) - -0.96) < 1e-6);
 
   // 5. Angled DJ Stage Pavilion (-0.04m in Box 1, +0.52m above -0.56m base deck) remains dry walkable wood above pool water
   const dj = BEACH_CLUB_MASTERPLAN.djStage;
@@ -467,6 +467,15 @@ test('zero Beach Club colliders overlap staircase footprints or block main stair
         `Festoon ${span.id} pole (${px}, ${pz}) overlaps Cocktail Bar podium`,
       );
     }
+    for (let b = 1; b < span.bulbCount; b++) {
+      const t = b / span.bulbCount;
+      const sag = 4 * t * (1 - t) * span.sagM;
+      const bulbBottomY = span.ay + (span.by - span.ay) * t - sag - 0.12 - 0.09;
+      assert.ok(
+        bulbBottomY >= 4.3,
+        `Festoon ${span.id} bulb #${b} bottom (${bulbBottomY.toFixed(2)}m) must clear standing/seated avatar head height (>= 4.30m)`,
+      );
+    }
   }
 
   // Circular glass Cocktail Bar pavilion & outer limestone ring stay strictly east of pedestrian promenade
@@ -521,7 +530,7 @@ test('buildCoastalBeachClub3D builds batched scene with ZERO PointLights, ZERO w
       bakeStaticGroupMeshes: spyingBake,
     });
 
-    assert.equal(handle.stats.cabanaCount, 5);
+    assert.equal(handle.stats.cabanaCount, 4);
     assert.equal(handle.stats.sunkenPodCount, 6);
     assert.ok(handle.stats.palmCount >= 26);
     assert.ok(handle.stats.festoonBulbCount >= 100);
@@ -610,6 +619,54 @@ test('buildCoastalBeachClub3D builds batched scene with ZERO PointLights, ZERO w
       }
     }
 
+    // 5. Promenade & walkway coconut palms have instanced circular limestone curb rings + dark organic soil beds
+    const curbInst = handle.group.getObjectByName('BeachClubPalmCurbRingsInstanced') as THREE.InstancedMesh | undefined;
+    const soilInst = handle.group.getObjectByName('BeachClubPalmSoilBedsInstanced') as THREE.InstancedMesh | undefined;
+    assert.ok(curbInst && curbInst.isInstancedMesh, 'Expected BeachClubPalmCurbRingsInstanced batch');
+    assert.ok(soilInst && soilInst.isInstancedMesh, 'Expected BeachClubPalmSoilBedsInstanced batch');
+    assert.equal(curbInst.count, BEACH_CLUB_MASTERPLAN.palms.length);
+    assert.equal(soilInst.count, BEACH_CLUB_MASTERPLAN.palms.length);
+
     handle.dispose();
   });
+});
+
+test('Beach Club walkway palms sit symmetrically on paved decks with circular soil-ring clearances and bc_palm_bar_1 relocated onto promenade', () => {
+  const relocated = BEACH_CLUB_MASTERPLAN.palms.find((p) => p.id === 'bc_palm_bar_1')!;
+  assert.ok(relocated, 'Missing bc_palm_bar_1');
+  assert.equal(relocated.baseY, 0.02, 'bc_palm_bar_1 must sit down on the ground-level promenade (+0.02m)');
+  assert.equal(classifyBeachClubSurface(relocated.x, relocated.z), 'stone_road');
+  assert.ok(Math.abs(evaluateBeachClubElevation(relocated.x, relocated.z) - 0.02) < 1e-6);
+
+  const curbOuterRadius = 0.92;
+  for (const palm of BEACH_CLUB_MASTERPLAN.palms) {
+    assert.equal(isPointInBeachClubPoolWater(palm.x, palm.z), false, `${palm.id} must stay out of water`);
+    assert.ok(
+      Math.abs(evaluateBeachClubElevation(palm.x, palm.z) - palm.baseY) < 1e-4,
+      `${palm.id} baseY (${palm.baseY}) must match deck elevation`,
+    );
+
+    // Every palm's circular curb & soil bed clears all foliage planters cleanly
+    for (const pl of BEACH_CLUB_MASTERPLAN.planters) {
+      const dx = Math.max(pl.cx - pl.widthX * 0.5 - palm.x, 0, palm.x - (pl.cx + pl.widthX * 0.5));
+      const dz = Math.max(pl.cz - pl.lengthZ * 0.5 - palm.z, 0, palm.z - (pl.cz + pl.lengthZ * 0.5));
+      const dist = Math.hypot(dx, dz);
+      assert.ok(
+        dist >= curbOuterRadius + 0.15,
+        `${palm.id} soil ring overlaps planter ${pl.id} (dist=${dist.toFixed(2)}m)`,
+      );
+    }
+
+    // Promenade palms keep their circular soil rings inside promenade pavement and clear of road curbs & stairs
+    if (palm.baseY === 0.02) {
+      assert.ok(
+        palm.x - curbOuterRadius >= BEACH_CLUB_MASTERPLAN.promenade.minX + 0.25,
+        `${palm.id} curb crowds west sidewalk edge`,
+      );
+      assert.ok(
+        palm.x + curbOuterRadius <= BEACH_CLUB_MASTERPLAN.promenade.maxX - 0.25,
+        `${palm.id} curb crowds east promenade boundary`,
+      );
+    }
+  }
 });

@@ -118,6 +118,7 @@ import {
   stepNpcApproachVehicleForRide,
 } from './npcTogethernessSession';
 import {
+  isNpcPostLockedForRain,
   resolveRainAdjustedNpcSchedule,
   shouldNpcHoldUmbrellaNow,
 } from './npcRainBehavior';
@@ -514,6 +515,7 @@ import {
   getWaterCascadeSheetTexture,
   getWaterBasinRippleTexture,
   loadAndAttachExternalStyleAnimationClip,
+  ensureCustomPelvisClipOnRig,
   resetBuddyRigActionTime,
 } from './cerriaShadersAndAssets';
 import {
@@ -555,14 +557,17 @@ import {
   createInitialTariCafeServeState,
   getHouseVisitBounds,
   getHouseVisitFloorY,
+  resolveHouseVisitBedSleepSpots,
   resolveHouseVisitSeatSpots,
   resolveNearestCafePromptOrSeat,
   shouldIndoorTariExitCafe,
   shouldOutdoorTariEnterCafe,
+  shouldTariBeInsideCafeNow,
   startTariCafeServeOrder,
   stepTariCafeServeOrder,
   type CafeInteriorSeatSpot,
   type CafeMenuItemId,
+  type HouseBedSleepSpot,
   type HouseInteriorSeatSpot,
   type HouseSeatColliderBox,
   type TariCafeServeState,
@@ -599,9 +604,12 @@ import {
   type UrbanScooterKind,
 } from './cerriaUrbanScooterRules';
 import {
+  SCOOTER_SPEED_CONFIG,
+  advancePushKickCyclePhase,
   computePushKickScooterAccelRate,
+  computeScooterRideMaxSpeedMps,
   computeScooterRiderRigPose,
-  kickScooterStrideLengthM,
+  resolvePushKickScooterCruiseState,
   type ScooterRiderRigPose,
 } from './cerriaScooterRidePose';
 import {
@@ -641,6 +649,7 @@ import {
 import type { CasinoInteriorSceneHandle } from './cerriaGrandCasinoInteriorBuilder';
 import {
   buildGlassModernHouseScene,
+  captureSpringVillaExteriorSnapshot,
   resolveHouseFloorSurfaceY,
   resolveHouseStudioCameraTargetY,
   sanitizeHouseStudioFloorView,
@@ -660,6 +669,13 @@ import {
   createFlagshipEventNpcVisitScheduler,
   stepFlagshipEventNpcVisit,
 } from './cerriaFlagshipEventNpcVisits';
+import { WEST_PLAZA_SAKURA_EXPERIMENT_SPOT } from './cerriaWatercolorTreeV4';
+import {
+  buildGlobalInstancedLushForest,
+  resolveCityLushTreeSpec,
+  type GlobalInstancedLushForestHandle,
+  type LushForestTreeEntry,
+} from './cerriaLushCanopyTreeEngine';
 import {
   DISTRICT_CATALOG_SWOOP_TARGET_POSE,
   DISTRICT_CINEMATIC_NARRATION_STEPS,
@@ -1443,6 +1459,7 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
       scooterSteerEst: number;
       scooterSpeedEst: number;
       scooterPushDistanceM: number;
+      scooterPushPhase: number;
       scooterMountBlend: number;
       scooterPushActivity: number;
       scooterPushCruising: boolean;
@@ -2044,40 +2061,44 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
 
     const LOBBY_SEAT_SPOTS: readonly LobbySeatSpot[] = [
       // North-East Integrated Concrete Planter Benches + Aligned Vintage Park Benches along East-North Promenade
-      { id: 'lobby_bench_en_1', x: -81.23, z: -24.85, yaw: Math.PI, seatLiftY: -0.11, indicatorHeightY: 1.32 },
-      { id: 'lobby_bench_en_2', x: -81.23, z: -23.25, yaw: Math.PI, seatLiftY: -0.11, indicatorHeightY: 1.32 },
+      // Vintage Park Bench (BENCH_GOLDEN_SCALE = 1.58): slats top = 0.864m -> seatLiftY = 0.864 - 0.78 ≈ 0.08
+      { id: 'lobby_bench_en_1', x: -81.23, z: -24.85, yaw: Math.PI, seatLiftY: 0.08, indicatorHeightY: 1.32 },
+      { id: 'lobby_bench_en_2', x: -81.23, z: -23.25, yaw: Math.PI, seatLiftY: 0.08, indicatorHeightY: 1.32 },
       // Municipal Hall & Clock Tower Cast-Iron Promenade Bench (1.25x -> ~0.78m seat height)
       { id: 'lobby_civic_bench_side', x: -86.24, z: -30.41, yaw: 0, seatLiftY: 0.0, indicatorHeightY: 1.24 },
       // Vintage Park Bench & Planter Box next to East-North Vintage Lamppost
-      { id: 'lobby_vintage_bench_1', x: -81.23, z: -17.65, yaw: Math.PI, seatLiftY: -0.11, indicatorHeightY: 1.32 },
-      { id: 'lobby_vintage_bench_2', x: -81.23, z: -16.05, yaw: Math.PI, seatLiftY: -0.11, indicatorHeightY: 1.32 },
-      // West Plaza Commercial Hub Front Vintage Park Bench (facing East +X, on +0.045m cobblestone apron, 2 seats ±0.72m)
-      { id: 'lobby_kiosk_arcade_bench_l', x: -102.9, z: 2.73, yaw: 0.0, seatLiftY: -0.065, indicatorHeightY: 1.365 },
-      { id: 'lobby_kiosk_arcade_bench_r', x: -102.9, z: 4.17, yaw: 0.0, seatLiftY: -0.065, indicatorHeightY: 1.365 },
-      // North Grand Casino Staging Promenade Vintage Park Benches (bench-only, facing East +X toward Valet Loop)
-      { id: 'casino_vintage_bench_s', x: -78.59, z: -56.6, yaw: 0.0, seatLiftY: -0.02, indicatorHeightY: 1.42 },
-      { id: 'casino_vintage_bench_n', x: -78.59, z: -84.6, yaw: 0.0, seatLiftY: -0.02, indicatorHeightY: 1.42 },
-      // Solana Flagship Store West Courtyard Architectural Bench (relocated clear of North doors, facing West -X)
-      { id: 'solana_courtyard_bench_l', x: -27.46, z: -75.0, yaw: Math.PI, seatLiftY: -0.02, indicatorHeightY: 1.42 },
-      { id: 'solana_courtyard_bench_r', x: -27.46, z: -73.56, yaw: Math.PI, seatLiftY: -0.02, indicatorHeightY: 1.42 },
+      { id: 'lobby_vintage_bench_1', x: -81.23, z: -17.65, yaw: Math.PI, seatLiftY: 0.08, indicatorHeightY: 1.32 },
+      { id: 'lobby_vintage_bench_2', x: -81.23, z: -16.05, yaw: Math.PI, seatLiftY: 0.08, indicatorHeightY: 1.32 },
+      // West Plaza Commercial Hub Front Vintage Park Bench (facing East +X, on +0.045m cobblestone apron above 2.50m plaza, 2 seats ±0.72m)
+      { id: 'lobby_kiosk_arcade_bench_l', x: -102.9, z: 2.73, yaw: 0.0, seatLiftY: 0.125, indicatorHeightY: 1.365 },
+      { id: 'lobby_kiosk_arcade_bench_r', x: -102.9, z: 4.17, yaw: 0.0, seatLiftY: 0.125, indicatorHeightY: 1.365 },
+      // North Grand Casino Staging Promenade Vintage Park Benches (placed at y=0.09 matching terrain sidewalk y=0.09)
+      { id: 'casino_vintage_bench_s', x: -78.59, z: -56.6, yaw: 0.0, seatLiftY: 0.08, indicatorHeightY: 1.42 },
+      { id: 'casino_vintage_bench_n', x: -78.59, z: -84.6, yaw: 0.0, seatLiftY: 0.08, indicatorHeightY: 1.42 },
+      // Solana Flagship Store North Facade Architectural Bench (facing North -Z at yaw = Math.PI / 2 after building rotation to facingYaw = 0)
+      { id: 'solana_courtyard_bench_l', x: -16.77, z: -77.79, yaw: Math.PI / 2, seatLiftY: 0.08, indicatorHeightY: 1.42 },
+      { id: 'solana_courtyard_bench_r', x: -15.33, z: -77.79, yaw: Math.PI / 2, seatLiftY: 0.08, indicatorHeightY: 1.42 },
+      // Solana Flagship Store South Promenade Front Architectural Bench (2.90m wide at local cx=+3.95, cz=+7.36, facing South +Z at yaw = -Math.PI / 2, clear of double doors)
+      { id: 'solana_front_bench_l', x: -16.77, z: -62.87, yaw: -Math.PI / 2, seatLiftY: 0.08, indicatorHeightY: 1.42 },
+      { id: 'solana_front_bench_r', x: -15.33, z: -62.87, yaw: -Math.PI / 2, seatLiftY: 0.08, indicatorHeightY: 1.42 },
       // City Park Benches (Vintage Park Bench, BENCH_GOLDEN_SCALE=1.58, 3.22m wide).
       // Scenic park benches (#520, #521, #524, #525, #526, #527) support 2 avatars side-by-side (±0.72m).
-      { id: 'park_bench_520_l', x: -4.52, z: -34.5, yaw: Math.PI / 2, seatLiftY: -0.11, indicatorHeightY: 1.32 },
-      { id: 'park_bench_520_r', x: -3.08, z: -34.5, yaw: Math.PI / 2, seatLiftY: -0.11, indicatorHeightY: 1.32 },
-      { id: 'park_bench_521_l', x: 4.6, z: -30.52, yaw: 0.0, seatLiftY: -0.11, indicatorHeightY: 1.32 },
-      { id: 'park_bench_521_r', x: 4.6, z: -29.08, yaw: 0.0, seatLiftY: -0.11, indicatorHeightY: 1.32 },
-      { id: 'park_bench_522', x: -1.0, z: 29.8, yaw: 0.0, seatLiftY: -0.11, indicatorHeightY: 1.32 },
-      { id: 'park_bench_523', x: -1.0, z: 34.2, yaw: 0.0, seatLiftY: -0.11, indicatorHeightY: 1.32 },
-      { id: 'park_bench_524_l', x: -47.5, z: -10.92, yaw: 0.0, seatLiftY: -0.11, indicatorHeightY: 1.32 },
-      { id: 'park_bench_524_r', x: -47.5, z: -9.48, yaw: 0.0, seatLiftY: -0.11, indicatorHeightY: 1.32 },
-      { id: 'park_bench_525_l', x: -47.5, z: 9.48, yaw: 0.0, seatLiftY: -0.11, indicatorHeightY: 1.32 },
-      { id: 'park_bench_525_r', x: -47.5, z: 10.92, yaw: 0.0, seatLiftY: -0.11, indicatorHeightY: 1.32 },
-      { id: 'park_bench_526_l', x: -44.2, z: -2.72, yaw: 0.0, seatLiftY: -0.11, indicatorHeightY: 1.32 },
-      { id: 'park_bench_526_r', x: -44.2, z: -1.28, yaw: 0.0, seatLiftY: -0.11, indicatorHeightY: 1.32 },
-      { id: 'park_bench_527_l', x: -44.2, z: 1.28, yaw: 0.0, seatLiftY: -0.11, indicatorHeightY: 1.32 },
-      { id: 'park_bench_527_r', x: -44.2, z: 2.72, yaw: 0.0, seatLiftY: -0.11, indicatorHeightY: 1.32 },
-      { id: 'park_bench_528', x: -9.5, z: -41.8, yaw: Math.PI / 2, seatLiftY: -0.11, indicatorHeightY: 1.32 },
-      { id: 'park_bench_529', x: -9.5, z: 41.8, yaw: -Math.PI / 2, seatLiftY: -0.11, indicatorHeightY: 1.32 },
+      { id: 'park_bench_520_l', x: -4.52, z: -34.5, yaw: Math.PI / 2, seatLiftY: 0.08, indicatorHeightY: 1.32 },
+      { id: 'park_bench_520_r', x: -3.08, z: -34.5, yaw: Math.PI / 2, seatLiftY: 0.08, indicatorHeightY: 1.32 },
+      { id: 'park_bench_521_l', x: 4.6, z: -30.52, yaw: 0.0, seatLiftY: 0.08, indicatorHeightY: 1.32 },
+      { id: 'park_bench_521_r', x: 4.6, z: -29.08, yaw: 0.0, seatLiftY: 0.08, indicatorHeightY: 1.32 },
+      { id: 'park_bench_522', x: -1.0, z: 29.8, yaw: 0.0, seatLiftY: 0.08, indicatorHeightY: 1.32 },
+      { id: 'park_bench_523', x: -1.0, z: 34.2, yaw: 0.0, seatLiftY: 0.08, indicatorHeightY: 1.32 },
+      { id: 'park_bench_524_l', x: -47.5, z: -10.92, yaw: 0.0, seatLiftY: 0.08, indicatorHeightY: 1.32 },
+      { id: 'park_bench_524_r', x: -47.5, z: -9.48, yaw: 0.0, seatLiftY: 0.08, indicatorHeightY: 1.32 },
+      { id: 'park_bench_525_l', x: -47.5, z: 9.48, yaw: 0.0, seatLiftY: 0.08, indicatorHeightY: 1.32 },
+      { id: 'park_bench_525_r', x: -47.5, z: 10.92, yaw: 0.0, seatLiftY: 0.08, indicatorHeightY: 1.32 },
+      { id: 'park_bench_526_l', x: -46.6, z: -2.72, yaw: 0.0, seatLiftY: 0.08, indicatorHeightY: 1.32 },
+      { id: 'park_bench_526_r', x: -46.6, z: -1.28, yaw: 0.0, seatLiftY: 0.08, indicatorHeightY: 1.32 },
+      { id: 'park_bench_527_l', x: -46.6, z: 1.28, yaw: 0.0, seatLiftY: 0.08, indicatorHeightY: 1.32 },
+      { id: 'park_bench_527_r', x: -46.6, z: 2.72, yaw: 0.0, seatLiftY: 0.08, indicatorHeightY: 1.32 },
+      { id: 'park_bench_528', x: -9.5, z: -41.8, yaw: Math.PI / 2, seatLiftY: 0.08, indicatorHeightY: 1.32 },
+      { id: 'park_bench_529', x: -9.5, z: 41.8, yaw: -Math.PI / 2, seatLiftY: 0.08, indicatorHeightY: 1.32 },
       // Beachfront Harbor Pergola Timber Plank Bench (`Laying_—_Runway_Catwalk_Stylish_#20` lounge pose)
       {
         id: 'beach_pergola_bench_1',
@@ -2097,41 +2118,20 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
       { id: 'beach_lounger_1', x: 116.2, z: 54.0, yaw: -0.12, seatLiftY: 0.741, indicatorHeightY: 1.1, sitVariant: 'sun_lounger' },
       { id: 'beach_lounger_2', x: 116.2, z: 57.2, yaw: -0.08, seatLiftY: 0.741, indicatorHeightY: 1.1, sitVariant: 'sun_lounger' },
       { id: 'beach_lounger_3', x: 116.2, z: 60.4, yaw: -0.05, seatLiftY: 0.741, indicatorHeightY: 1.1, sitVariant: 'sun_lounger' },
-      { id: 'beach_lounger_4', x: 117.0, z: 77.5, yaw: 0.08, seatLiftY: 0.741, indicatorHeightY: 1.1, sitVariant: 'sun_lounger' },
-      { id: 'beach_lounger_5', x: 117.0, z: 80.8, yaw: 0.12, seatLiftY: 0.741, indicatorHeightY: 1.1, sitVariant: 'sun_lounger' },
-      { id: 'beach_lounger_6', x: 116.2, z: 91.5, yaw: -0.1, seatLiftY: 0.741, indicatorHeightY: 1.1, sitVariant: 'sun_lounger' },
-      { id: 'beach_lounger_7', x: 116.2, z: 94.8, yaw: -0.06, seatLiftY: 0.741, indicatorHeightY: 1.1, sitVariant: 'sun_lounger' },
-      { id: 'beach_chair_1', x: 112.2, z: 81.8, yaw: 0.15, seatLiftY: 0, indicatorHeightY: 1.2, sitVariant: 'chair_casual' },
-      { id: 'beach_chair_2', x: 112.2, z: 85.0, yaw: 0.05, seatLiftY: 0, indicatorHeightY: 1.2, sitVariant: 'chair_casual' },
-      { id: 'beach_chair_3', x: 112.2, z: 88.2, yaw: -0.1, seatLiftY: 0, indicatorHeightY: 1.2, sitVariant: 'chair_casual' },
-      { id: 'beach_chair_4', x: 113.5, z: 49.5, yaw: -0.2, seatLiftY: 0, indicatorHeightY: 1.2, sitVariant: 'chair_casual' },
+      { id: 'beach_lounger_4', x: 116.2, z: 63.8, yaw: 0.06, seatLiftY: 0.741, indicatorHeightY: 1.1, sitVariant: 'sun_lounger' },
+      { id: 'beach_lounger_5', x: 116.2, z: 67.0, yaw: 0.10, seatLiftY: 0.741, indicatorHeightY: 1.1, sitVariant: 'sun_lounger' },
+      { id: 'beach_lounger_6', x: 116.2, z: 70.2, yaw: -0.08, seatLiftY: 0.741, indicatorHeightY: 1.1, sitVariant: 'sun_lounger' },
+      { id: 'beach_lounger_7', x: 116.2, z: 73.4, yaw: -0.04, seatLiftY: 0.741, indicatorHeightY: 1.1, sitVariant: 'sun_lounger' },
+      { id: 'beach_chair_1', x: 110.8, z: 57.0, yaw: 0.15, seatLiftY: -0.01, indicatorHeightY: 1.2, sitVariant: 'chair_casual' },
+      { id: 'beach_chair_2', x: 110.8, z: 61.0, yaw: 0.05, seatLiftY: -0.01, indicatorHeightY: 1.2, sitVariant: 'chair_casual' },
+      { id: 'beach_chair_3', x: 110.8, z: 65.0, yaw: -0.1, seatLiftY: -0.01, indicatorHeightY: 1.2, sitVariant: 'chair_casual' },
+      { id: 'beach_chair_4', x: 113.5, z: 49.5, yaw: -0.2, seatLiftY: -0.01, indicatorHeightY: 1.2, sitVariant: 'chair_casual' },
       ...CENTRAL_PARK_SEAT_SPOTS,
       ...BEACH_CLUB_COCKTAIL_BAR_SEAT_SPOTS,
     ];
 
-    // Bed sleep spots for the private-house bedroom (static zone bed at interior
-    // (3.35, -2.46), headboard & pillows toward -Z): one floating point over each pillow side.
-    // Sleeping animation `sleeping.001` (`Laying_—_Ramah_Malu-Malu_#4`) lies along world -Z (head)
-    // to +Z (knees/feet) at `yaw = -Math.PI / 2` (`bodyGroup.rotation.y = 0`).
-    // Dynamic sleeping grounding in `stepCharCerriaGlbRigController` aligns the lowest body
-    // bone to local `0.11`, so `sleepLiftY = 1.02` (`0.56 / 0.55` house scale) rests avatars
-    // directly atop the duvet surface with head against the pillows for both Female and Male rigs.
-    type BedSleepSpot = {
-      id: string;
-      x: number;
-      z: number;
-      yaw: number;
-      sleepLiftY: number;
-      indicatorX: number;
-      indicatorZ: number;
-      indicatorHeightY: number;
-      wakeX: number;
-      wakeZ: number;
-    };
-    const HOUSE_BED_SLEEP_SPOTS: BedSleepSpot[] = [
-      { id: 'bed_left', x: 2.83, z: -2.22, yaw: -Math.PI / 2, sleepLiftY: 1.02, indicatorX: 2.83, indicatorZ: -2.24, indicatorHeightY: 1.06, wakeX: 2.83, wakeZ: -0.2 },
-      { id: 'bed_right', x: 3.87, z: -2.22, yaw: -Math.PI / 2, sleepLiftY: 1.02, indicatorX: 3.87, indicatorZ: -2.24, indicatorHeightY: 1.06, wakeX: 3.87, wakeZ: -0.2 },
-    ];
+    // Dynamic bed sleep spots for Glass Modern 1F, Spring Courtyard Villa 2F, and custom placed `bed` items.
+    type BedSleepSpot = HouseBedSleepSpot;
     let activeSleepSpot: BedSleepSpot | null = null;
     let currentNearestSleepSpot: BedSleepSpot | null = null;
 
@@ -2172,12 +2172,22 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
     const getSeatedAnchor = (spot: LobbySeatSpot) => {
       // Beach loungers shift slightly toward the backrest (+0.12) while Adirondack chairs
       // shift slightly forward (-0.12) so hands behind head and heels align cleanly.
-      // Outdoor park benches now use the Vintage Park Bench (BENCH_GOLDEN_SCALE=1.58), centered at 0.
+      // Vintage Park Benches (BENCH_GOLDEN_SCALE=1.58) have slat center +0.10m ahead of origin
+      // and sloped backrest at -0.26m, so shifting -0.10 forward keeps backs completely clear.
+      const isVintageBench =
+        spot.id.startsWith('park_bench_') ||
+        spot.id.startsWith('lobby_bench_en_') ||
+        spot.id.startsWith('lobby_vintage_bench_') ||
+        spot.id.startsWith('lobby_kiosk_arcade_bench_') ||
+        spot.id.startsWith('casino_vintage_bench_') ||
+        spot.id.startsWith('solana_courtyard_bench_');
       const backShift = spot.id.startsWith('beach_lounger')
         ? 0.12
         : spot.id.startsWith('beach_chair')
           ? -0.12
-          : 0;
+          : isVintageBench
+            ? -0.1
+            : 0;
       return {
         x: spot.x - Math.cos(spot.yaw) * backShift,
         z: spot.z + Math.sin(spot.yaw) * backShift,
@@ -2190,11 +2200,10 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
     > = {
       bench_lounge: { emoteClip: 'seat:bench_lounge', peerLiftY: 0.838 },
       sun_lounger: { emoteClip: 'seat:sun_lounger', peerLiftY: 0.741 },
-      chair_casual: { emoteClip: 'seat:chair_casual', peerLiftY: 0 },
+      chair_casual: { emoteClip: 'seat:chair_casual', peerLiftY: -0.01 },
     };
 
-    const resolveOutdoorSeatLiftY = (spot: LobbySeatSpot): number =>
-      spot.seatLiftY + (!spot.sitVariant || spot.sitVariant === 'chair' ? 0.178 : 0);
+    const resolveOutdoorSeatLiftY = (spot: LobbySeatSpot): number => spot.seatLiftY;
 
     const CAFE_MENU_ITEM_ID_SET = new Set<string>(CAFE_MENU_ITEMS.map((it) => it.id));
 
@@ -2208,7 +2217,7 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
 
     const resolvePeerSitVariantAndLift = (
       emoteClip: string,
-      isSitting: boolean,
+      _isSitting: boolean,
     ): { variant: SitAnimVariant; peerLiftY: number } => {
       const atIdx = emoteClip.startsWith('eat:') ? emoteClip.indexOf('@') : -1;
       const sitKey = atIdx >= 0 ? `seat:${emoteClip.slice(atIdx + 1)}` : emoteClip;
@@ -2219,7 +2228,7 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
           return { variant, peerLiftY: spec.peerLiftY };
         }
       }
-      return { variant: 'chair', peerLiftY: isSitting ? 0.178 : 0 };
+      return { variant: 'chair', peerLiftY: 0 };
     };
 
     const getLobbySeatStandUpPos = (spot: LobbySeatSpot) => {
@@ -2665,13 +2674,17 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
     };
     window.addEventListener('trigger-sit-or-stand-action', onTriggerSitOrStandWindowEvent);
 
-    const sleepIndicatorBtns: { btn: HTMLButtonElement; state: 'none' | 'far' | 'near' }[] =
-      HOUSE_BED_SLEEP_SPOTS.map((spot) => {
+    const sleepIndicatorBtns: { btn: HTMLButtonElement; state: 'none' | 'far' | 'near' }[] = [];
+    const ensureSleepIndicatorBtn = (idx: number, spotId: string) => {
+      while (sleepIndicatorBtns.length <= idx) {
         const btn = createPromptButton(getSleepDiscHtml(false), 'Sleep');
-        btn.setAttribute('data-sleep-indicator-id', spot.id);
         btn.style.pointerEvents = 'none';
-        return { btn, state: 'far' };
-      });
+        btn.style.display = 'none';
+        sleepIndicatorBtns.push({ btn, state: 'far' });
+      }
+      sleepIndicatorBtns[idx].btn.setAttribute('data-sleep-indicator-id', spotId);
+      return sleepIndicatorBtns[idx];
+    };
 
     const bottomSleepActionBtn = createPromptButton(getSleepBarHtml('Sleep'), 'Sleep');
     bottomSleepActionBtn.setAttribute('data-bottom-sleep-action-btn', 'true');
@@ -2820,6 +2833,7 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
                 flySessionId?: number;
                 isSampleHouse?: boolean;
                 isWorkingCafeShift?: boolean;
+                tariCafeShiftCompleted?: boolean;
                 activeCafeOrderLabel?: string;
                 activeCafeOrderAccent?: string;
                 activeCafeOrderCategory?: 'drink' | 'pastry' | null;
@@ -2997,6 +3011,30 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
           x: playerUnit?.x ?? 0,
           z: playerUnit?.z ?? 0,
         };
+        if (
+          !found.isSelf &&
+          playerUnit &&
+          !playerUnit.isSitting &&
+          !playerUnit.isSleeping &&
+          !scooterRideState &&
+          !mountedTank &&
+          ridingTramCarIdx === null
+        ) {
+          const isFlatInterior =
+            npcCameraMode === 'cafe_interior' ||
+            npcCameraMode === 'casino_interior' ||
+            npcCameraMode === 'house_visit' ||
+            npcCameraMode === 'house_interior';
+          const dx = isFlatInterior
+            ? found.root.position.x - playerUnit.x
+            : getPlanetShortestDelta(playerUnit.x, found.root.position.x);
+          const dz = isFlatInterior
+            ? found.root.position.z - playerUnit.z
+            : getPlanetShortestDelta(playerUnit.z, found.root.position.z);
+          if (Math.hypot(dx, dz) > 0.05) {
+            playerUnit.yaw = Math.atan2(-dz, dx);
+          }
+        }
         const groundElev =
           npcCameraMode === 'cafe_interior'
             ? CAFE_ORIGIN_Y
@@ -4642,6 +4680,8 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
     }
     const pendingParkFlowerSpots: ParkFlowerSpotSpec[] = [];
     let disposeActiveParkFlowerBatch: (() => void) | null = null;
+    const pendingLushCityTrees: LushForestTreeEntry[] = [];
+    let activeLushCityTreeForest: GlobalInstancedLushForestHandle | null = null;
 
     const clonePropGroupFromTemplate = (parts: readonly SharedPropTemplatePart[]): THREE.Group => {
       const grp = new THREE.Group();
@@ -4792,28 +4832,40 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
         shadow.name = 'ContactShadowDisc';
         shadow.position.y = 0.02;
         shadow.scale.setScalar(2.35 * prop.scale);
+        // Hide flat disc so the globally-instanced opaque canopy shadow proxy renders crisp real directional shadows
+        shadow.visible = false;
         grp.add(shadow);
         scene.add(grp);
 
-        populateRealBlitzTreeFromGlb(
-          grp,
-          loadedBlitzAssets
-            ? isPurple
-              ? loadedBlitzAssets.tree1bGltf?.scene ?? null
-              : loadedBlitzAssets.tree1aGltf?.scene ?? null
-            : null,
+        const spec = resolveCityLushTreeSpec({
+          propId: prop.id,
           isPurple,
-          loadedBlitzAssets ? loadedBlitzAssets.treeFoliageTex : getSharedFallbackFoliageMaskTexture(),
-          windUniforms,
-          isSoftwareGl,
-          prop.scale,
-        );
+          propScale: prop.scale,
+          x: prop.x,
+          z: prop.z,
+        });
+        pendingLushCityTrees.push({
+          treeGroup: grp,
+          propId: prop.id,
+          archetype: spec.archetype,
+          palette: spec.palette,
+          x: prop.x,
+          y: groundElevY,
+          z: prop.z,
+          rotY: prop.rotY,
+          scaleXZ: spec.scaleXZ,
+          scaleY: spec.scaleY,
+          seedOffset: prop.id,
+          fallingPetalCount: spec.fallingPetalCount,
+          fallingPetalScale: spec.fallingPetalScale,
+          visible: true,
+        });
 
         trees.push({
           id: nextEntityId++,
           propId: prop.id,
           isPurple,
-          scale: prop.scale,
+          scale: Math.max(spec.scaleXZ, spec.scaleY),
           mesh: grp,
           x: prop.x,
           z: prop.z,
@@ -5011,7 +5063,12 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
       centerDropZoneGroup.position.set(layout.centerDropZone.x, 0.06, layout.centerDropZone.z);
 
       // 2. Clear existing trees & props (and any unmounted map-prop dump trucks if in editor mode)
-      trees.forEach((t) => removeObjectFromParent(t.mesh));
+      trees.forEach((t) => {
+        if (typeof t.mesh.userData.disposeLushTree === 'function') {
+          (t.mesh.userData.disposeLushTree as () => void)();
+        }
+        removeObjectFromParent(t.mesh);
+      });
       trees.length = 0;
       parkBirchMeshes.length = 0;
       activeMapProps.length = 0;
@@ -5035,7 +5092,62 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
       pendingParkFlowerSpots.length = 0;
       disposeActiveParkFlowerBatch?.();
       disposeActiveParkFlowerBatch = null;
+      pendingLushCityTrees.length = 0;
+      activeLushCityTreeForest?.dispose();
+      activeLushCityTreeForest = null;
       layout.props.forEach((p) => spawnSingleMapProp(p));
+
+      // West Plaza North wildflower lawn showcase tree (replaces old watercolor experiment with
+      // crisp Cerria park-style foliage in sunny golden yellow, batched into Global Instancing = 0 extra draw calls)
+      {
+        const wpX = WEST_PLAZA_SAKURA_EXPERIMENT_SPOT.x;
+        const wpZ = WEST_PLAZA_SAKURA_EXPERIMENT_SPOT.z;
+        const wpRotY = WEST_PLAZA_SAKURA_EXPERIMENT_SPOT.rotY;
+        const wpGroundY = getTerrainElevation(wpX, wpZ);
+        const wpGrp = new THREE.Group();
+        wpGrp.name = 'WestPlazaNorthLawnGoldenTree';
+        wpGrp.position.set(wpX, wpGroundY, wpZ);
+        wpGrp.rotation.y = wpRotY;
+        wpGrp.userData.baseRotY = wpRotY;
+        wpGrp.userData.extraLiftY = 0;
+        scene.add(wpGrp);
+
+        pendingLushCityTrees.push({
+          treeGroup: wpGrp,
+          propId: 9501,
+          archetype: 'spreading_sakura',
+          palette: 'golden_ginkgo',
+          x: wpX,
+          y: wpGroundY,
+          z: wpZ,
+          rotY: wpRotY,
+          scaleXZ: 1.12,
+          scaleY: 1.12,
+          seedOffset: 9501,
+          fallingPetalCount: 54,
+          fallingPetalScale: 0.46,
+          visible: true,
+        });
+
+        trees.push({
+          id: nextEntityId++,
+          propId: 9501,
+          isPurple: false,
+          scale: 1.12,
+          mesh: wpGrp,
+          x: wpX,
+          z: wpZ,
+          hp: 45,
+          maxHp: 45,
+          alive: true,
+          hitFlashTimer: 0,
+          jiggleTimer: 0,
+          jiggleIntensity: 0,
+          jiggleDirX: 0,
+          jiggleDirZ: 1,
+        });
+      }
+
       if (pendingParkFlowerSpots.length > 0) {
         const parkFlowerBatch = curvedPlanetEnv.buildCentralPlazaParkFlowerBatch(
           pendingParkFlowerSpots,
@@ -5043,6 +5155,20 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
         );
         curvedPlanetEnv.natureGroup.add(parkFlowerBatch.group);
         disposeActiveParkFlowerBatch = parkFlowerBatch.dispose;
+      }
+      if (pendingLushCityTrees.length > 0) {
+        activeLushCityTreeForest = buildGlobalInstancedLushForest({
+          entries: pendingLushCityTrees,
+          leafMaskTexture: loadedBlitzAssets
+            ? loadedBlitzAssets.treeFoliageTex
+            : getSharedFallbackFoliageMaskTexture(),
+          windUniforms,
+          isSoftwareGl,
+          foliageShadowsEnabled: activeFoliageShadowsEnabled,
+          groupName: 'CerriaGlobalInstancedLushCityForest',
+        });
+        activeLushCityTreeForest.setVisible(worldPropBatchManager.batchRootGroup.visible);
+        scene.add(activeLushCityTreeForest.group);
       }
       worldPropBatchManager.promoteTreesToInstancedBatches(trees);
       worldPropBatchManager.setTreeFoliageShadowsEnabled(activeFoliageShadowsEnabled);
@@ -5695,17 +5821,17 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
         Math.hypot(x - -1.0, z - 34.2) < 1.5 ||
         Math.hypot(x - -47.5, z - -10.2) < 1.5 ||
         Math.hypot(x - -47.5, z - 10.2) < 1.5 ||
-        Math.hypot(x - -44.2, z - -2.0) < 1.5 ||
-        Math.hypot(x - -44.2, z - 2.0) < 1.5 ||
+        Math.hypot(x - -46.6, z - -2.0) < 1.5 ||
+        Math.hypot(x - -46.6, z - 2.0) < 1.5 ||
         Math.hypot(x - -9.5, z - -41.8) < 1.5 ||
         Math.hypot(x - -9.5, z - 41.8) < 1.5
       ) {
         return 0.12;
       }
       if (
-        Math.hypot(x - 112.2, z - 81.8) < 1.5 ||
-        Math.hypot(x - 112.2, z - 85.0) < 1.5 ||
-        Math.hypot(x - 112.2, z - 88.2) < 1.5 ||
+        Math.hypot(x - 110.8, z - 57.0) < 1.5 ||
+        Math.hypot(x - 110.8, z - 61.0) < 1.5 ||
+        Math.hypot(x - 110.8, z - 65.0) < 1.5 ||
         Math.hypot(x - 113.5, z - 49.5) < 1.5
       ) {
         return -0.12;
@@ -5802,10 +5928,12 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
     let cafeMiraAttentionRemainingSec = 0;
     // Unified single-Tari location state: strictly one Tari exists at a time (either inside Glasshouse Cafe or outdoors on West Plaza)
     let tariInsideCafe = false;
+    let tariCafeShiftCompleted = Boolean(initialMpAppSync?.tariCafeShiftCompleted);
     let latestCafeClockHour = 12;
     let tariCafeServeState: TariCafeServeState = createInitialTariCafeServeState();
     let onOutdoorTariEnterCafeDoorway: ((outdoorTariNpc: CityAmbientNpcController) => void) | null =
       null;
+    let placeTariAtInteriorBaristaPost: (() => void) | null = null;
 
     // Citizen Jobs 3D World Group (Eco Cleanup, Express Delivery & 6 District Citizen Jobs)
     let activeCitizenJobState: ActiveCitizenJobState = { kind: 'none' };
@@ -6142,6 +6270,24 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
         };
       },
     );
+
+    if (
+      shouldTariBeInsideCafeNow({
+        worldClockHour: getWeatherControlConfig().timeOfDayHours,
+        tariCafeShiftCompleted,
+        isServingOrder: false,
+      })
+    ) {
+      tariInsideCafe = true;
+      const startupOutdoorTari = cityAmbientNpcs.find((n) => n.preset.id === 'citizen_tari');
+      if (startupOutdoorTari) {
+        startupOutdoorTari.root.visible = false;
+        startupOutdoorTari.nameplate.sprite.visible = false;
+        startupOutdoorTari.isMoving = false;
+        startupOutdoorTari.isSitting = false;
+        startupOutdoorTari.pauseTimer = 0;
+      }
+    }
 
     requestNpcAttentionPauseImpl = (
       rawTargetId,
@@ -6766,7 +6912,7 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
           const renderYaw = npc.isSitting ? seatFacingYaw : npc.yaw;
           npc.shadowMesh.visible = !npc.isSitting;
           npc.bodyGroup.rotation.set(0, renderYaw + Math.PI / 2, 0);
-          npc.bodyGroup.position.y = npc.isSitting ? npc.activeSeatLiftY + 0.178 : 0;
+          npc.bodyGroup.position.y = npc.isSitting ? npc.activeSeatLiftY : 0;
           applyPlanetCurvatureToObject(
             npc.root,
             renderX,
@@ -7040,6 +7186,8 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
             isRidingWithPlayer ||
             isPairedWithPlayer ||
             isSittingInSession ||
+            (npc.preset.id === 'citizen_mira' &&
+              isNpcPostLockedForRain(npc.preset.id, qaWorldHourOverride ?? worldClockHour)) ||
             (weatherCondition === 'hujan' && rainIntensityTier === 'deras') ||
             worldModeRef.current === 'warzone',
         });
@@ -7123,7 +7271,7 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
                 isSitting: approach.reachedMount,
                 activeActivity: approach.reachedMount ? 'sit_relax' : 'walk_patrol',
                 activeStatusLabel: 'RIDING TOGETHER',
-                activeSeatLiftY: approach.reachedMount ? pillionTf.bodyLiftY - 0.178 : 0,
+                activeSeatLiftY: approach.reachedMount ? pillionTf.bodyLiftY : 0,
                 activeHoldingCafeItemId: null,
                 waypointIdx: npc.waypointIdx,
                 pauseTimer: 0,
@@ -7147,7 +7295,7 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
               isSitting: true,
               activeActivity: 'sit_relax',
               activeStatusLabel: 'RIDING TOGETHER',
-              activeSeatLiftY: pillionTf.bodyLiftY - 0.178,
+              activeSeatLiftY: pillionTf.bodyLiftY,
               activeHoldingCafeItemId: null,
               waypointIdx: npc.waypointIdx,
               pauseTimer: 0,
@@ -8271,7 +8419,7 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
           if (npc.rig.activeSocialClipName === 'scooter_bike_idle.001') {
             npc.rig.activeSocialClipName = undefined;
           }
-          const sitLiftY = npc.isSitting ? resolvedSeatLiftY + 0.178 : 0;
+          const sitLiftY = npc.isSitting ? resolvedSeatLiftY : 0;
           npc.bodyGroup.position.set(0, sitLiftY, 0);
 
           applyPlanetCurvatureToObject(
@@ -8348,6 +8496,24 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
               weatherCondition,
               worldClockHour: effectiveUmbrellaHour,
             });
+            const wantsMiraClubDance =
+              npc.preset.id === 'citizen_mira' &&
+              !effectiveIsMoving &&
+              !npc.isSitting &&
+              !isTalkingWithPlayer &&
+              !isPairedNpcNow &&
+              !isRidingPassengerNow &&
+              !npc.activeHoldingCafeItemId &&
+              npc.activeActivity === 'dance_perform';
+            if (wantsMiraClubDance) {
+              if (ensureCustomPelvisClipOnRig(npc.rig, 'mira_club_dance.001')) {
+                if (npc.rig.activeSocialClipName !== 'mira_club_dance.001') {
+                  npc.rig.activeSocialClipName = 'mira_club_dance.001';
+                }
+              }
+            } else if (npc.rig.activeSocialClipName === 'mira_club_dance.001') {
+              npc.rig.activeSocialClipName = undefined;
+            }
             updateCharacterWeaponStance(
               npc.rig,
               stanceWeaponId,
@@ -9892,15 +10058,16 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
     );
     scene.add(grandCasinoDoorChevron.group);
 
-    // Compact 3D interaction triangle in front of the secret West Hilltop Fishing Club Lodge doorway
-    const fishingClubDoorChevron = buildCompactInteractiveChevronMarker(0.18, 0.34, '#34d399');
-    fishingClubDoorChevron.group.name = 'FishingClubLodgeDoorInteractionChevron';
-    fishingClubDoorChevron.group.position.set(
+    // Glowing radial floor interaction pad in front of the secret West Hilltop Fishing Club Lodge stairs
+    const fishingClubDoorPad = buildGlowingDoorFloorArrowPad();
+    fishingClubDoorPad.group.name = 'FishingClubLodgeDoorRadialPad';
+    fishingClubDoorPad.group.scale.setScalar(0.82);
+    fishingClubDoorPad.group.position.set(
       FISHING_CLUB_LODGE_SPEC.doorX,
-      FISHING_CLUB_LODGE_SPEC.doorY + 2.35,
+      FISHING_CLUB_LODGE_SPEC.doorY + 0.05,
       FISHING_CLUB_LODGE_SPEC.doorZ,
     );
-    scene.add(fishingClubDoorChevron.group);
+    scene.add(fishingClubDoorPad.group);
 
 
     // 1:1 Central Botanical Park ("Taman Tengah"): Stone Fountain, Wisteria Gazebo, Duck Pond & Wind-Animated Flora
@@ -9981,6 +10148,39 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
       cafeMiraSeatLiftY = 0;
       cafeMiraHoldingItemId = null;
       cafeMiraStatusLabel = 'STEPPING INTO GLASSHOUSE CAFE';
+      cafeMiraSeatOverride = null;
+      if (cafeMiraNpcRoot) {
+        cafeMiraNpcRoot.visible = !cafeWorkShiftActive;
+        cafeMiraNpcRoot.position.set(cafeMiraX, 0, cafeMiraZ);
+      }
+    };
+
+    placeTariAtInteriorBaristaPost = () => {
+      tariInsideCafe = true;
+      tariCafeServeState = createInitialTariCafeServeState();
+      const outdoorTariNpc = cityAmbientNpcs.find((n) => n.preset.id === 'citizen_tari');
+      if (outdoorTariNpc) {
+        outdoorTariNpc.root.visible = false;
+        outdoorTariNpc.nameplate.sprite.visible = false;
+        outdoorTariNpc.isMoving = false;
+        outdoorTariNpc.isSitting = false;
+        outdoorTariNpc.pauseTimer = 0;
+        outdoorTariNpc.navPath = [];
+        outdoorTariNpc.navWaypointIndex = 0;
+        outdoorTariNpc.navPathGoalKey = '';
+        outdoorTariNpc.seatOverride = null;
+      }
+      npcWasTalkingMap.set('citizen_tari', false);
+
+      cafeMiraX = CAFE_MIRA_INTERIOR_X;
+      cafeMiraZ = CAFE_MIRA_INTERIOR_Z;
+      cafeMiraCurrentYaw = CAFE_MIRA_INTERIOR_DEFAULT_YAW;
+      cafeMiraWaypointIdx = 3;
+      cafeMiraPauseTimer = 8.0;
+      cafeMiraIsSitting = false;
+      cafeMiraSeatLiftY = 0;
+      cafeMiraHoldingItemId = 'latte';
+      cafeMiraStatusLabel = 'AT BARISTA COUNTER';
       cafeMiraSeatOverride = null;
       if (cafeMiraNpcRoot) {
         cafeMiraNpcRoot.visible = !cafeWorkShiftActive;
@@ -11516,6 +11716,7 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
           themeId?: string;
           isSampleHouse?: boolean;
           isWorkingCafeShift?: boolean;
+          tariCafeShiftCompleted?: boolean;
           activeCafeOrderLabel?: string;
           activeCafeOrderAccent?: string;
           activeCafeOrderCategory?: 'drink' | 'pastry' | null;
@@ -11561,6 +11762,27 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
       if (!detail) return;
       if (typeof detail.onboardingCompleted === 'boolean') {
         mpOnboardingCompleted = detail.onboardingCompleted;
+      }
+      if (typeof detail.tariCafeShiftCompleted === 'boolean') {
+        tariCafeShiftCompleted = detail.tariCafeShiftCompleted;
+        const isInteractingTariOutdoors =
+          activeCitizenDialogueId === 'citizen_tari' ||
+          activePairedSession?.targetId === 'citizen_tari' ||
+          activeWalkTogether?.citizenId === 'citizen_tari' ||
+          activeRideTogether?.citizenId === 'citizen_tari' ||
+          activeSitSession?.citizenId === 'citizen_tari';
+        if (
+          !tariInsideCafe &&
+          !cafeWorkShiftActive &&
+          !isInteractingTariOutdoors &&
+          shouldTariBeInsideCafeNow({
+            worldClockHour: qaWorldHourOverride ?? getWeatherControlConfig().timeOfDayHours,
+            tariCafeShiftCompleted,
+            isServingOrder: tariCafeServeState.phase !== 'idle',
+          })
+        ) {
+          placeTariAtInteriorBaristaPost?.();
+        }
       }
       if (typeof detail.isSoloTutorial === 'boolean') {
         mpIsSoloTutorial = detail.isSoloTutorial;
@@ -11737,6 +11959,16 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
           cafeVisitCamYaw = INDOOR_ORBIT_CAMERA_CONFIG.cafe_interior.defaultYaw;
           cafeVisitCamPitch = INDOOR_ORBIT_CAMERA_CONFIG.cafe_interior.defaultPitch;
           cafeVisitCamDist = INDOOR_ORBIT_CAMERA_CONFIG.cafe_interior.defaultDist;
+          if (
+            !tariInsideCafe &&
+            shouldTariBeInsideCafeNow({
+              worldClockHour: qaWorldHourOverride ?? getWeatherControlConfig().timeOfDayHours,
+              tariCafeShiftCompleted,
+              isServingOrder: tariCafeServeState.phase !== 'idle',
+            })
+          ) {
+            placeTariAtInteriorBaristaPost?.();
+          }
 
           // Hide outdoor world immediately and defer heavy first-time cafe build + shader
           // compilation past paint so the UI loading state paints cleanly first.
@@ -13174,6 +13406,7 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
       yaw: number;
       steer: number;
       pushDistanceM: number;
+      pushCyclePhase: number;
       mountBlend: number;
       pushActivity: number;
       isCruisingCoast: boolean;
@@ -14472,6 +14705,7 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
         scooterSteerEst: 0,
         scooterSpeedEst: 0,
         scooterPushDistanceM: 0,
+        scooterPushPhase: 0,
         scooterMountBlend: 0,
         scooterPushActivity: 0,
         scooterPushCruising: false,
@@ -16438,7 +16672,7 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
           const renderYaw = npc.isSitting ? seatFacingYaw : npc.yaw;
           npc.shadowMesh.visible = !npc.isSitting;
           npc.bodyGroup.rotation.set(0, renderYaw + Math.PI / 2, 0);
-          npc.bodyGroup.position.y = npc.isSitting ? npc.activeSeatLiftY + 0.178 : 0;
+          npc.bodyGroup.position.y = npc.isSitting ? npc.activeSeatLiftY : 0;
           npc.root.position.set(renderX, groundY, renderZ);
           const isFishingInit = npc.activeActivity === 'fishing';
           updateCharacterWeaponStance(
@@ -17438,6 +17672,10 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
     let editorZoom = 1.0;
     let editorOrbitYaw = 0.0;
     let editorOrbitPitch = 0.68;
+    let targetEditorOrbitYaw = 0.0;
+    let targetEditorOrbitPitch = 0.68;
+    let targetEditorPanX = 0.0;
+    let targetEditorPanZ = 2.0;
     let previousNonEditorPlayMode: PlayMode = 'sandbox';
 
     applyPlayModeRef.current = (nextMode: PlayMode) => {
@@ -17455,9 +17693,13 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
           editorPan.x = playerUnit ? playerUnit.x : 0;
           editorPan.z = playerUnit ? playerUnit.z : 1.5;
         }
+        targetEditorPanX = editorPan.x;
+        targetEditorPanZ = editorPan.z;
         editorZoom = 0.85;
         editorOrbitYaw = 0.0;
+        targetEditorOrbitYaw = 0.0;
         editorOrbitPitch = 0.62;
+        targetEditorOrbitPitch = 0.62;
         return;
       }
       restoreNormalCameraEnvelope();
@@ -19457,6 +19699,7 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
         yaw: playerUnit.yaw,
         steer: 0,
         pushDistanceM: 0,
+        pushCyclePhase: 0,
         mountBlend: 0,
         pushActivity: 0,
         isCruisingCoast: false,
@@ -21307,13 +21550,13 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
           const sinY = Math.sin(editorOrbitYaw);
           const worldDx = -dx * cosY - dy * sinY;
           const worldDz = dx * sinY - dy * cosY;
-          editorPan.x = wrapPlanetCoord(panDragStart.panX + worldDx * panFactor);
-          editorPan.z = wrapPlanetCoord(panDragStart.panZ + worldDz * panFactor);
+          targetEditorPanX = wrapPlanetCoord(panDragStart.panX + worldDx * panFactor);
+          targetEditorPanZ = wrapPlanetCoord(panDragStart.panZ + worldDz * panFactor);
         } else if (isEditorOrbiting) {
           const dx = e.clientX - orbitDragStart.x;
           const dy = e.clientY - orbitDragStart.y;
-          editorOrbitYaw = orbitDragStart.yaw - dx * 0.0075;
-          editorOrbitPitch = clamp(orbitDragStart.pitch + dy * 0.0065, 0.08, 1.48);
+          targetEditorOrbitYaw = orbitDragStart.yaw - dx * 0.0075;
+          targetEditorOrbitPitch = clamp(orbitDragStart.pitch + dy * 0.0065, 0.01, 1.56);
         }
         return;
       }
@@ -21526,21 +21769,33 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
       }
 
       if (playModeRef.current === 'editor') {
-        if (e.button === 0) {
-          isEditorPanning = true;
-          panDragStart = {
-            x: e.clientX,
-            y: e.clientY,
-            panX: editorPan.x,
-            panZ: editorPan.z,
-          };
-        } else if (e.button === 1 || e.button === 2) {
+        if (e.button === 1) {
+          e.preventDefault();
+        }
+        const isPanAction =
+          (e.button === 0 && !e.altKey) ||
+          (e.button === 1 && e.shiftKey);
+        const isOrbitAction =
+          (e.button === 1 && !e.shiftKey) ||
+          e.button === 2 ||
+          (e.button === 0 && e.altKey);
+        if (isOrbitAction) {
           isEditorOrbiting = true;
+          isEditorPanning = false;
           orbitDragStart = {
             x: e.clientX,
             y: e.clientY,
-            yaw: editorOrbitYaw,
-            pitch: editorOrbitPitch,
+            yaw: targetEditorOrbitYaw,
+            pitch: targetEditorOrbitPitch,
+          };
+        } else if (isPanAction) {
+          isEditorPanning = true;
+          isEditorOrbiting = false;
+          panDragStart = {
+            x: e.clientX,
+            y: e.clientY,
+            panX: targetEditorPanX,
+            panZ: targetEditorPanZ,
           };
         }
         return;
@@ -22116,6 +22371,15 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
           npc.lastProgressZ = wp0.z;
           npc.root.position.set(wp0.x, getTerrainElevation(wp0.x, wp0.z), wp0.z);
           npc.bodyGroup.rotation.set(0, wpYaw + Math.PI / 2, 0);
+        }
+        if (
+          shouldTariBeInsideCafeNow({
+            worldClockHour: liveHour,
+            tariCafeShiftCompleted,
+            isServingOrder: false,
+          })
+        ) {
+          placeTariAtInteriorBaristaPost?.();
         }
         lastBroadcastInWorld = false;
       }
@@ -26495,6 +26759,7 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
       });
       realPropsGroup.visible = showOutdoor;
       worldPropBatchManager.batchRootGroup.visible = showOutdoor;
+      activeLushCityTreeForest?.setVisible(showOutdoor);
       warzoneWorldGroup.visible = realmVis.showWarzoneGroup;
       mainCityWorldGroup.visible = realmVis.showMainCityGroup;
       blueBase.baseGroup.visible = realmVis.showWarzoneBases;
@@ -26506,8 +26771,14 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
       animeSparklePoints.visible = showOutdoor || isHiddenForestOutdoorEnv;
       cityTram.rootGroup.visible = showOutdoor;
       centralPark.group.visible = showOutdoor;
-      const groundCutoutUniformIndoor = (curvedPlanetEnv.groundMesh.material as THREE.ShaderMaterial).uniforms?.uCentralPlazaCutout;
-      if (groundCutoutUniformIndoor) groundCutoutUniformIndoor.value = showOutdoor ? 1.0 : 0.0;
+      const groundUniformsIndoor = (curvedPlanetEnv.groundMesh.material as THREE.ShaderMaterial).uniforms;
+      if (groundUniformsIndoor?.uCentralPlazaCutout) {
+        groundUniformsIndoor.uCentralPlazaCutout.value = showOutdoor ? 1.0 : 0.0;
+      }
+      if (groundUniformsIndoor?.uCommercialLotsCutout) {
+        groundUniformsIndoor.uCommercialLotsCutout.value =
+          showOutdoor && realmVis.showResidenceRentalLots ? 1.0 : 0.0;
+      }
       if (cachedHalteReturnPadsObj) cachedHalteReturnPadsObj.visible = showOutdoor;
       if (cachedCentralHalteShelterStructure) cachedCentralHalteShelterStructure.visible = showOutdoor;
       if (cachedNorthResidenceHalte) cachedNorthResidenceHalte.visible = showOutdoor;
@@ -26542,7 +26813,7 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
         realEstateCatalogChevron.group.visible = false;
         modelHouseDoorChevron.group.visible = false;
         grandCasinoDoorChevron.group.visible = false;
-        fishingClubDoorChevron.group.visible = false;
+        fishingClubDoorPad.group.visible = false;
         if (!isHiddenForestOutdoorEnv) {
           shorelineFishing3DGroup.visible = false;
         }
@@ -26609,6 +26880,10 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
       renderer.setPixelRatio(currentAdaptiveDpr);
       renderer.setSize(rw, rh, false);
       setBlitzStylizedCharViewportSize(rw, rh);
+      terrainAccelBake.updateExclusions([]);
+      if (isTouchMobileDevice) {
+        curvedPlanetEnv.bakeGroundAlbedo?.(renderer, true);
+      }
       renderer.shadowMap.needsUpdate = true;
       if (!isWorldPausedForWardrobe) {
         prevTime = performance.now();
@@ -26670,6 +26945,7 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
       if (activeFoliageShadowsEnabled !== profile.foliageShadowsEnabled) {
         activeFoliageShadowsEnabled = profile.foliageShadowsEnabled;
         worldPropBatchManager.setTreeFoliageShadowsEnabled(activeFoliageShadowsEnabled);
+        activeLushCityTreeForest?.setFoliageShadowsEnabled(activeFoliageShadowsEnabled);
         centralPark.setCanopyShadowsEnabled(activeFoliageShadowsEnabled);
         setParkBirchShadowsEnabled(activeFoliageShadowsEnabled);
       }
@@ -27921,15 +28197,36 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
         }
 
         if (currentPlayMode === 'editor') {
-          // MAP PREVIEW LIVE FREE CAMERA: Pan with WASD/Arrows while keeping live simulation running!
-          const panSpeed = 28 * editorZoom;
-          if (moveX !== 0 || moveZ !== 0) {
-            const cosY = Math.cos(editorOrbitYaw);
-            const sinY = Math.sin(editorOrbitYaw);
-            const worldDx = moveX * cosY + moveZ * sinY;
-            const worldDz = -moveX * sinY + moveZ * cosY;
-            editorPan.x = wrapPlanetCoord(editorPan.x + worldDx * panSpeed * dt);
-            editorPan.z = wrapPlanetCoord(editorPan.z + worldDz * panSpeed * dt);
+          // MAP PREVIEW LIVE FREE CAMERA:
+          // - WASD: Smooth Blender-style 360° camera orbit (A/D yaw, W/S pitch)
+          // - Arrow Keys: Pan camera focal point across the map
+          // - Hold Shift to boost orbit / pan speed
+          if (!isTextInputFocused && !ghostGuard.shouldClearKeys) {
+            const speedBoost = keys['ShiftLeft'] || keys['ShiftRight'] ? 1.85 : 1.0;
+            const orbitYawInput = (keys['KeyD'] ? 1 : 0) - (keys['KeyA'] ? 1 : 0);
+            const orbitPitchInput = (keys['KeyW'] ? 1 : 0) - (keys['KeyS'] ? 1 : 0);
+            if (orbitYawInput !== 0) {
+              targetEditorOrbitYaw += orbitYawInput * 1.65 * speedBoost * dt;
+            }
+            if (orbitPitchInput !== 0) {
+              targetEditorOrbitPitch = clamp(
+                targetEditorOrbitPitch + orbitPitchInput * 1.15 * speedBoost * dt,
+                0.01,
+                1.56,
+              );
+            }
+
+            const arrowPanX = (keys['ArrowRight'] ? 1 : 0) - (keys['ArrowLeft'] ? 1 : 0);
+            const arrowPanZ = (keys['ArrowDown'] ? 1 : 0) - (keys['ArrowUp'] ? 1 : 0);
+            if (arrowPanX !== 0 || arrowPanZ !== 0) {
+              const panSpeed = 28 * editorZoom * speedBoost;
+              const cosY = Math.cos(editorOrbitYaw);
+              const sinY = Math.sin(editorOrbitYaw);
+              const worldDx = arrowPanX * cosY + arrowPanZ * sinY;
+              const worldDz = -arrowPanX * sinY + arrowPanZ * cosY;
+              targetEditorPanX = wrapPlanetCoord(targetEditorPanX + worldDx * panSpeed * dt);
+              targetEditorPanZ = wrapPlanetCoord(targetEditorPanZ + worldDz * panSpeed * dt);
+            }
           }
           moveX = 0;
           moveZ = 0;
@@ -28827,7 +29124,12 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
                   }
                 }
               } else if (pending?.kind === 'sleep' && npcCameraMode === 'house_visit') {
-                const bed = HOUSE_BED_SLEEP_SPOTS.find((b) => b.id === pending.bedId);
+                const bedSpots = resolveHouseVisitBedSleepSpots({
+                  modelId: glassModernHouseScene.getActiveModelId(),
+                  isSampleHouse: isCurrentHouseSampleEntry,
+                  placedItems: housePlacedItems,
+                });
+                const bed = bedSpots.find((b) => b.id === pending.bedId);
                 if (bed) {
                   sleepOnBed(bed);
                 }
@@ -29380,13 +29682,12 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
             const isBikeRide = st.kind === 'electric_scooter_bike';
             soundEngine.updateVehicleMovementLoop(0, false, false);
             const rideInputLen = Math.hypot(moveX, moveZ);
-            const rideMaxSpeed = isBikeRide
-              ? isBoosting
-                ? 12.5
-                : 9.5
-              : isBoosting
-                ? 8.5
-                : 6.5;
+            const scooterRoadBoost = evaluateRoadSurfaceSpeedBoost(playerUnit.x, playerUnit.z);
+            const rideMaxSpeed = computeScooterRideMaxSpeedMps({
+              kind: st.kind,
+              isBoosting,
+              onRoadOrZebra: scooterRoadBoost.onRoadOrZebra,
+            });
             let rideTarget = 0;
             if (rideInputLen > 0.01) {
               const desiredYaw = Math.atan2(-(moveZ / rideInputLen), moveX / rideInputLen);
@@ -29420,18 +29721,39 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
               isBikeRide,
             });
             rideTarget = brakeResolved.rideTargetMps;
+            st.isThrottleActive = brakeResolved.isThrottleActive;
+            st.isBraking = brakeResolved.isBraking;
+            let targetPushAct = 0;
+            if (st.kind === 'push_kick_scooter') {
+              const cruiseState = resolvePushKickScooterCruiseState({
+                speedMps: st.speed,
+                rideTargetMps: rideTarget,
+                pushDistanceM: st.pushDistanceM,
+                pushPhase: st.pushCyclePhase,
+                pushActivity: st.pushActivity,
+                wasCruisingCoast: st.isCruisingCoast,
+                isThrottleActive: st.isThrottleActive,
+                isBraking: st.isBraking,
+              });
+              st.isCruisingCoast = cruiseState.isCruisingCoast;
+              targetPushAct = cruiseState.targetPushActivity;
+              if (cruiseState.shouldAlignFreshKickPhase) {
+                st.pushCyclePhase = Math.floor(st.pushCyclePhase) + 1.02;
+              }
+            }
             const rideRate =
               brakeResolved.decelRateOverrideMps2 !== null
                 ? brakeResolved.decelRateOverrideMps2
                 : isBikeRide
                   ? rideTarget > st.speed
-                    ? 9
-                    : 17
+                    ? SCOOTER_SPEED_CONFIG.electric_scooter_bike.accelMps2
+                    : SCOOTER_SPEED_CONFIG.electric_scooter_bike.decelMps2
                   : computePushKickScooterAccelRate({
                       speedMps: st.speed,
                       rideTargetMps: rideTarget,
                       rideMaxSpeedMps: rideMaxSpeed,
                       pushDistanceM: st.pushDistanceM,
+                      pushPhase: st.pushCyclePhase,
                       isCruisingCoast: st.isCruisingCoast,
                       isBoosting,
                       hasDirectionalInput: rideInputLen > 0.01,
@@ -29443,29 +29765,15 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
             if (rideTarget === 0 && Math.abs(st.speed) < 0.04) st.speed = 0;
             const rideDist = st.speed * dt;
             st.pushDistanceM += Math.max(0, rideDist);
-            st.mountBlend = Math.min(1, st.mountBlend + dt / 0.25);
-            st.isThrottleActive = brakeResolved.isThrottleActive;
-            st.isBraking = brakeResolved.isBraking;
-            let targetPushAct = 0;
             if (st.kind === 'push_kick_scooter') {
-              if (st.isBraking || !st.isThrottleActive) {
-                st.isCruisingCoast = st.speed > 2.6;
-                targetPushAct = 0;
-              } else {
-                const stride = kickScooterStrideLengthM(Math.max(1.0, Math.abs(st.speed)));
-                const pushPhase = (((st.pushDistanceM % stride) + stride) % stride) / stride;
-                if (
-                  !st.isCruisingCoast &&
-                  st.speed >= 5.3 &&
-                  (st.pushActivity < 0.1 || pushPhase >= 0.42)
-                ) {
-                  st.isCruisingCoast = true;
-                } else if (st.isCruisingCoast && st.speed < 3.3) {
-                  st.isCruisingCoast = false;
-                }
-                targetPushAct = !st.isCruisingCoast && st.speed > 0.08 ? 1 : 0;
-              }
+              st.pushCyclePhase = advancePushKickCyclePhase({
+                currentPhase: st.pushCyclePhase,
+                speedMps: st.speed,
+                dtSec: dt,
+                isActivelyPushing: !st.isCruisingCoast && st.isThrottleActive && !st.isBraking,
+              });
             }
+            st.mountBlend = Math.min(1, st.mountBlend + dt / 0.25);
             const actRate = targetPushAct > st.pushActivity ? dt / 0.14 : dt / 0.26;
             if (targetPushAct > st.pushActivity) {
               st.pushActivity = Math.min(1, st.pushActivity + actRate);
@@ -29484,10 +29792,8 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
             } else {
               soundEngine.updateElectricScooterLoop(0, false, false, false);
               soundEngine.updatePushScooterLoop(st.speed, true);
-              const audioStride = kickScooterStrideLengthM(Math.max(1.0, Math.abs(st.speed)));
-              const cycleIdx = Math.floor(st.pushDistanceM / audioStride);
-              const cyclePhase =
-                (((st.pushDistanceM % audioStride) + audioStride) % audioStride) / audioStride;
+              const cycleIdx = Math.floor(st.pushCyclePhase);
+              const cyclePhase = ((st.pushCyclePhase % 1) + 1) % 1;
               if (
                 !st.isCruisingCoast &&
                 st.pushActivity > 0.35 &&
@@ -29497,7 +29803,13 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
                 cyclePhase <= 0.38
               ) {
                 prevScooterPushStrokeCycle = cycleIdx;
-                soundEngine.playPushScooterKickStroke(clamp(Math.abs(st.speed) / 6.5, 0, 1));
+                soundEngine.playPushScooterKickStroke(
+                  clamp(
+                    Math.abs(st.speed) / SCOOTER_SPEED_CONFIG.push_kick_scooter.cruiseMaxMps,
+                    0,
+                    1,
+                  ),
+                );
               }
               if (st.isCruisingCoast && !prevScooterCruisingCoast && st.speed > 2.2) {
                 soundEngine.playPushScooterDeckStep();
@@ -29506,7 +29818,13 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
               const seamIdx = Math.floor(st.pushDistanceM / 3.2);
               if (seamIdx !== prevScooterSeamIdx && Math.abs(st.speed) > 1.4) {
                 prevScooterSeamIdx = seamIdx;
-                soundEngine.playPushScooterSeamTick(clamp(Math.abs(st.speed) / 8.5, 0, 1));
+                soundEngine.playPushScooterSeamTick(
+                  clamp(
+                    Math.abs(st.speed) / SCOOTER_SPEED_CONFIG.push_kick_scooter.boostMaxMps,
+                    0,
+                    1,
+                  ),
+                );
               }
             }
             playerUnit.x = wrapPlanetCoord(playerUnit.x + Math.cos(st.yaw) * rideDist);
@@ -29531,6 +29849,7 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
             st.pose = computeScooterRiderRigPose({
               kind: st.kind,
               distanceM: st.pushDistanceM,
+              pushPhase: st.pushCyclePhase,
               speedMps: st.speed,
               mountBlend: st.mountBlend,
               steerAngleRad: st.steer * 0.55,
@@ -31329,6 +31648,7 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
                   computeScooterRiderRigPose({
                     kind: scooterRideState.kind,
                     distanceM: scooterRideState.pushDistanceM,
+                    pushPhase: scooterRideState.pushCyclePhase,
                     speedMps: scooterRideState.speed,
                     mountBlend: scooterRideState.mountBlend,
                     steerAngleRad: scooterRideState.steer * 0.55,
@@ -33466,6 +33786,12 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
           activeNukePose.lookAtPos.z,
         );
       } else if (currentPlayMode === 'editor') {
+        // Smooth camera damping / inertia (Blender style)
+        editorOrbitYaw += (targetEditorOrbitYaw - editorOrbitYaw) * Math.min(1, dt * 16);
+        editorOrbitPitch += (targetEditorOrbitPitch - editorOrbitPitch) * Math.min(1, dt * 16);
+        editorPan.x += (targetEditorPanX - editorPan.x) * Math.min(1, dt * 16);
+        editorPan.z += (targetEditorPanZ - editorPan.z) * Math.min(1, dt * 16);
+
         const orbitDist = 38.0 * editorZoom;
         const horizDist = Math.cos(editorOrbitPitch) * orbitDist;
         const vertDist = Math.sin(editorOrbitPitch) * orbitDist;
@@ -34297,6 +34623,20 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
             }
           } else {
             const cafeWpLen = cafeMiraPreset.waypoints.length;
+            const holdTariInside = shouldTariBeInsideCafeNow({
+              worldClockHour: latestCafeClockHour,
+              tariCafeShiftCompleted,
+              isServingOrder: false,
+            });
+            if (
+              holdTariInside &&
+              !cafeMiraIsSitting &&
+              cafeWpLen > 1 &&
+              ((cafeMiraWaypointIdx % cafeWpLen) + cafeWpLen) % cafeWpLen === cafeWpLen - 1
+            ) {
+              cafeMiraWaypointIdx = 0;
+              cafeMiraPauseTimer = 0;
+            }
             const activeMiraWpIdx =
               cafeWpLen > 0
                 ? ((cafeMiraWaypointIdx % cafeWpLen) + cafeWpLen) % cafeWpLen
@@ -34402,6 +34742,7 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
                   isCafeMiraFocusedOnPlayer || isPairedWithCafeTari,
                 isServingOrder: false,
                 cafeWorkShiftActive,
+                holdInsideForWorkOrOnboarding: holdTariInside,
               })
             ) {
               teleportTariOutToWestPlazaFromDoor();
@@ -34684,12 +35025,19 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
           playerUnit &&
           playerUnit.alive
         ) {
+          const isTargetIndoorTariPost =
+            isTariActiveDeliveryTargetInsideCafe ||
+            (!isExitCafeForOutdoorDeliveryTarget && tariInsideCafe);
           const targetX = isExitCafeForOutdoorDeliveryTarget
             ? CAFE_TARI_INTERIOR_DOOR_ENTRY.x
-            : cafeMiraX;
+            : isTargetIndoorTariPost
+              ? cafeMiraX
+              : CAFE_INTERIOR_BOUNDS.rotaBoardX;
           const targetZ = isExitCafeForOutdoorDeliveryTarget
             ? CAFE_TARI_INTERIOR_DOOR_ENTRY.z
-            : cafeMiraZ;
+            : isTargetIndoorTariPost
+              ? cafeMiraZ
+              : CAFE_INTERIOR_BOUNDS.rotaBoardZ;
           const dx = targetX - playerUnit.x;
           const dz = targetZ - playerUnit.z;
           const dist = Math.hypot(dx, dz);
@@ -36255,6 +36603,7 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
               av.scooterSteerEst = 0;
               av.scooterSpeedEst = 0;
               av.scooterPushDistanceM = 0;
+              av.scooterPushPhase = 0;
               av.scooterMountBlend = 0;
               av.scooterPushActivity = 0;
               av.scooterPushCruising = false;
@@ -36510,12 +36859,24 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
             av.scooterMountBlend = Math.min(1, av.scooterMountBlend + dt / 0.25);
             let peerPushTarget = 0;
             if (peer.scooterKind === 'push_kick_scooter') {
-              if (!av.scooterPushCruising && av.scooterSpeedEst >= 5.3) {
+              const peerCruiseLock =
+                SCOOTER_SPEED_CONFIG.push_kick_scooter.cruiseMaxMps *
+                SCOOTER_SPEED_CONFIG.push_kick_scooter.cruiseLockRatio;
+              const peerRepushDrop =
+                SCOOTER_SPEED_CONFIG.push_kick_scooter.cruiseMaxMps *
+                SCOOTER_SPEED_CONFIG.push_kick_scooter.repushDropRatio;
+              if (!av.scooterPushCruising && av.scooterSpeedEst >= peerCruiseLock) {
                 av.scooterPushCruising = true;
-              } else if (av.scooterPushCruising && av.scooterSpeedEst < 3.3) {
+              } else if (av.scooterPushCruising && av.scooterSpeedEst < peerRepushDrop) {
                 av.scooterPushCruising = false;
               }
               peerPushTarget = !av.scooterPushCruising && av.scooterSpeedEst > 0.28 ? 1 : 0;
+              av.scooterPushPhase = advancePushKickCyclePhase({
+                currentPhase: av.scooterPushPhase,
+                speedMps: av.scooterSpeedEst,
+                dtSec: dt,
+                isActivelyPushing: peerPushTarget > 0.5,
+              });
             } else {
               av.scooterPushCruising = false;
             }
@@ -36528,6 +36889,7 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
             const pose = computeScooterRiderRigPose({
               kind: peer.scooterKind,
               distanceM: av.scooterPushDistanceM,
+              pushPhase: av.scooterPushPhase,
               speedMps: av.scooterSpeedEst,
               mountBlend: av.scooterMountBlend,
               steerAngleRad: av.scooterSteerEst,
@@ -36959,9 +37321,11 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
           ? 'cafe_interior'
           : npcCameraMode === 'casino_interior'
             ? 'casino_interior'
-            : isFlatIndoorRoomMode && !isHiddenForestEnv
-              ? 'house_interior'
-              : 'outdoor';
+            : isHiddenForestEnv
+              ? 'hidden_forest'
+              : isFlatIndoorRoomMode
+                ? 'house_interior'
+                : 'outdoor';
       const useCamListener =
         npcCameraMode === 'city_view' || currentPlayMode === 'editor' || !playerUnit;
       soundEngine.updateAmbientSoundscape(
@@ -38191,12 +38555,15 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
               : b.isSitting && activeHouseSeatedSpot
                 ? activeHouseSeatedSpot.seatLiftY
                 : 0;
-          const floorY = houseVisitSystem.stepFloorY(
-            b.x,
-            b.z,
-            rawDt,
-            npcCameraMode === 'house_visit',
-          );
+          const floorY =
+            b.isSleeping && activeSleepSpot
+              ? activeSleepSpot.floorY
+              : houseVisitSystem.stepFloorY(
+                  b.x,
+                  b.z,
+                  rawDt,
+                  npcCameraMode === 'house_visit',
+                );
           b.bodyGroup.position.y =
             (floatY + b.jumpOffset + bHitPose.hopY) * 0.55 + sleepOrSeatLiftY;
           b.root.position.set(b.x, HOUSE_ORIGIN_Y + floorY, b.z);
@@ -38351,13 +38718,13 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
           av.root.rotation.set(0, 0, 0);
           av.root.scale.setScalar(1.0);
         } else if (isLocalInCasinoAlign) {
-          const casinoLift = !isAvPairedWithLocal && av.peer.isSitting ? (av.peer.seatLiftY ?? 0.23) : 0;
+          const casinoLift = !isAvPairedWithLocal && av.peer.isSitting ? (av.peer.seatLiftY ?? 0.205) : 0;
           av.bodyGroup.position.y = av.renderJumpOffset * 0.55 + casinoLift;
           av.root.position.set(av.renderX, CASINO_ORIGIN_Y, av.renderZ);
           av.root.rotation.set(0, 0, 0);
           av.root.scale.setScalar(0.55);
         } else if (isLocalInCafeAlign) {
-          const cafeLift = !isAvPairedWithLocal && av.peer.isSitting ? (av.peer.seatLiftY ?? 0.19) : 0;
+          const cafeLift = !isAvPairedWithLocal && av.peer.isSitting ? (av.peer.seatLiftY ?? 0.085) : 0;
           av.bodyGroup.position.y = av.renderJumpOffset * 0.55 + cafeLift;
           av.root.position.set(av.renderX, CAFE_ORIGIN_Y, av.renderZ);
           av.root.rotation.set(0, 0, 0);
@@ -38365,9 +38732,9 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
         } else if (isLocalInHouseAlign) {
           const peerHouseLiftY =
             activePeerEmote === 'bed:sleep'
-              ? (av.peer.seatLiftY ?? 1.02)
+              ? (av.peer.seatLiftY ?? 1.0)
               : !isAvPairedWithLocal && av.peer.isSitting
-                ? (av.peer.seatLiftY ?? 0.16)
+                ? (av.peer.seatLiftY ?? 0.08)
                 : 0;
           const peerFloorY = getHouseVisitFloorY(
             av.renderX,
@@ -38606,6 +38973,20 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
         dt > 0
       ) {
         const bgCafeWpLen = cafeMiraPreset.waypoints.length;
+        const holdTariInsideBg = shouldTariBeInsideCafeNow({
+          worldClockHour: latestCafeClockHour,
+          tariCafeShiftCompleted,
+          isServingOrder: tariCafeServeState.phase !== 'idle',
+        });
+        if (
+          holdTariInsideBg &&
+          !cafeMiraIsSitting &&
+          bgCafeWpLen > 1 &&
+          ((cafeMiraWaypointIdx % bgCafeWpLen) + bgCafeWpLen) % bgCafeWpLen === bgCafeWpLen - 1
+        ) {
+          cafeMiraWaypointIdx = 0;
+          cafeMiraPauseTimer = 0;
+        }
         const bgActiveIdx =
           bgCafeWpLen > 0 ? ((cafeMiraWaypointIdx % bgCafeWpLen) + bgCafeWpLen) % bgCafeWpLen : 0;
         const bgNextWp = bgCafeWpLen > 0 ? cafeMiraPreset.waypoints[bgActiveIdx] : undefined;
@@ -38640,6 +39021,7 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
             isInteractingWithPlayer: false,
             isServingOrder: tariCafeServeState.phase !== 'idle',
             cafeWorkShiftActive,
+            holdInsideForWorkOrOnboarding: holdTariInsideBg,
           })
         ) {
           teleportTariOutToWestPlazaFromDoor();
@@ -39748,6 +40130,7 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
           if (nextFoliageShadows !== activeFoliageShadowsEnabled) {
             activeFoliageShadowsEnabled = nextFoliageShadows;
             worldPropBatchManager.setTreeFoliageShadowsEnabled(nextFoliageShadows);
+            activeLushCityTreeForest?.setFoliageShadowsEnabled(nextFoliageShadows);
             centralPark.setCanopyShadowsEnabled(nextFoliageShadows);
             setParkBirchShadowsEnabled(nextFoliageShadows);
             renderer.shadowMap.needsUpdate = true;
@@ -40814,27 +41197,37 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
         grandCasinoDoorChevron.chevronArrow.rotation.y = gcPulseNow * 1.65 + 1.1;
       }
 
-      // Animate Secret West Hilltop Fishing Club Lodge Entrance Marker
+      // Animate Secret West Hilltop Fishing Club Lodge Glowing Radial Floor Pad
       const distToFishingClubDoor = getPlanetShortestDistance(
         actorX,
         actorZ,
         FISHING_CLUB_LODGE_SPEC.doorX,
         FISHING_CLUB_LODGE_SPEC.doorZ,
       );
-      const showFishingClubDoorChevron =
+      const distCamToFishingClubDoor = getPlanetShortestDistance(
+        camFollowPos.x,
+        camFollowPos.z,
+        FISHING_CLUB_LODGE_SPEC.doorX,
+        FISHING_CLUB_LODGE_SPEC.doorZ,
+      );
+      const showFishingClubDoorPad =
         worldModeRef.current !== 'warzone' &&
         npcCameraMode === 'none' &&
-        distToFishingClubDoor <= 52;
+        (distToFishingClubDoor <= 52 || distCamToFishingClubDoor <= 95);
       const isNearFishingClubDoor =
-        showFishingClubDoorChevron &&
+        showFishingClubDoorPad &&
         !isKioskModalOpenCanvas &&
         distToFishingClubDoor <= FISHING_CLUB_LODGE_SPEC.interactRadiusM;
-      fishingClubDoorChevron.group.visible = showFishingClubDoorChevron;
-      if (showFishingClubDoorChevron) {
-        applyPlanetCurvatureToObject(
-          fishingClubDoorChevron.group,
+      fishingClubDoorPad.group.visible = showFishingClubDoorPad;
+      if (showFishingClubDoorPad) {
+        const fcDoorTerrainY = getTerrainElevation(
           FISHING_CLUB_LODGE_SPEC.doorX,
-          FISHING_CLUB_LODGE_SPEC.doorY + 2.55,
+          FISHING_CLUB_LODGE_SPEC.doorZ,
+        );
+        applyPlanetCurvatureToObject(
+          fishingClubDoorPad.group,
+          FISHING_CLUB_LODGE_SPEC.doorX,
+          fcDoorTerrainY + 0.05,
           FISHING_CLUB_LODGE_SPEC.doorZ,
           camFollowPos.x,
           camFollowPos.z,
@@ -40842,12 +41235,10 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
           PLANET_CURVATURE_STRENGTH,
         );
         const fcPulseNow = performance.now() * 0.001;
-        fishingClubDoorChevron.chevronArrow.scale.setScalar(
-          isNearFishingClubDoor ? 1.18 : 1.0,
-        );
-        fishingClubDoorChevron.chevronArrow.position.y =
-          Math.sin(fcPulseNow * 3.4 + 0.7) * 0.07;
-        fishingClubDoorChevron.chevronArrow.rotation.y = fcPulseNow * 1.6;
+        fishingClubDoorPad.pulseMat.opacity = 0.58 + Math.sin(fcPulseNow * 3.8) * 0.25;
+        fishingClubDoorPad.chevronArrow.position.y = 0.65 + Math.sin(fcPulseNow * 3.5) * 0.12;
+        fishingClubDoorPad.chevronArrow.rotation.y = fcPulseNow * 1.6;
+        syncDoorPadProximityVisuals(fishingClubDoorPad, isNearFishingClubDoor);
       }
 
       const distToHiddenForestExit =
@@ -41204,12 +41595,16 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
           }
         }
       }
-      // The sleep spots belong to the static bedroom-suite bed in Glass Modern,
-      // or a placed bed furniture item.
-      const houseBedPresent =
-        ((sampleHouseZonesGrp?.visible ?? false) ||
-          housePlacedItems.some((it) => it.catalogId === 'bed')) &&
-        houseModelIdNow === 'glass_modern';
+      // Resolve all bed sleep spots dynamically across Glass Modern 1F, Spring Courtyard Villa 2F,
+      // and any user-placed `bed` furniture items.
+      const houseAllBedSleepSpots: BedSleepSpot[] = isHouseModeForSleep
+        ? resolveHouseVisitBedSleepSpots({
+            modelId: houseModelIdNow,
+            isSampleHouse: isCurrentHouseSampleEntry,
+            placedItems: housePlacedItems,
+          })
+        : [];
+      const houseBedPresent = houseAllBedSleepSpots.length > 0;
       if (playerUnit.isSleeping && !isHouseModeForSleep) {
         playerUnit.isSleeping = false;
         activeSleepSpot = null;
@@ -41222,8 +41617,9 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
         let bestSleepIdx = -1;
         let bestSleepDist = 2.3;
         if (!playerUnit.isSleeping && !playerUnit.isSitting) {
-          for (let si = 0; si < HOUSE_BED_SLEEP_SPOTS.length; si++) {
-            const spot = HOUSE_BED_SLEEP_SPOTS[si];
+          for (let si = 0; si < houseAllBedSleepSpots.length; si++) {
+            const spot = houseAllBedSleepSpots[si];
+            if (Math.abs(spot.floorY - houseCurFloorY) > 1.2) continue;
             if (isHouseBedOccupied(spot)) continue;
             const d = Math.hypot(playerUnit.x - spot.x, playerUnit.z - spot.z);
             if (d <= bestSleepDist) {
@@ -41233,11 +41629,16 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
           }
         }
         currentNearestSleepSpot =
-          bestSleepIdx !== -1 ? HOUSE_BED_SLEEP_SPOTS[bestSleepIdx] : null;
-        for (let si = 0; si < HOUSE_BED_SLEEP_SPOTS.length; si++) {
-          const spot = HOUSE_BED_SLEEP_SPOTS[si];
-          const entry = sleepIndicatorBtns[si];
-          if (playerUnit.isSleeping || playerUnit.isSitting || isHouseBedOccupied(spot)) {
+          bestSleepIdx !== -1 ? houseAllBedSleepSpots[bestSleepIdx] : null;
+        for (let si = 0; si < houseAllBedSleepSpots.length; si++) {
+          const spot = houseAllBedSleepSpots[si];
+          const entry = ensureSleepIndicatorBtn(si, spot.id);
+          if (
+            playerUnit.isSleeping ||
+            playerUnit.isSitting ||
+            Math.abs(spot.floorY - houseCurFloorY) > 1.2 ||
+            isHouseBedOccupied(spot)
+          ) {
             entry.btn.style.display = 'none';
             continue;
           }
@@ -41250,7 +41651,7 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
           const bobY = Math.sin(performance.now() * 0.0036 + si * 0.85) * 0.07;
           const proj = projectFlatRoomToScreenPixels(
             spot.indicatorX,
-            HOUSE_ORIGIN_Y + spot.indicatorHeightY + bobY,
+            HOUSE_ORIGIN_Y + spot.floorY + spot.indicatorHeightY + bobY,
             spot.indicatorZ,
           );
           if (proj.visible && proj.x >= 24 && proj.x <= w - 24 && proj.y >= 24 && proj.y <= h - 24) {
@@ -41259,6 +41660,9 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
           } else {
             entry.btn.style.display = 'none';
           }
+        }
+        for (let si = houseAllBedSleepSpots.length; si < sleepIndicatorBtns.length; si++) {
+          sleepIndicatorBtns[si].btn.style.display = 'none';
         }
         if (playerUnit.isSitting && activeHouseSeatedSpot) {
           exitHouseRoomPromptBtn.style.display = 'none';
@@ -41949,7 +42353,7 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
       realEstateCatalogChevron.group.visible = false;
       modelHouseDoorChevron.group.visible = false;
       grandCasinoDoorChevron.group.visible = false;
-      fishingClubDoorChevron.group.visible = false;
+      fishingClubDoorPad.chevronArrow.visible = false;
       if (lobbyCafeNpc?.merchantChevron?.group) lobbyCafeNpc.merchantChevron.group.visible = false;
       if (beachHouseNpc?.merchantChevron?.group) beachHouseNpc.merchantChevron.group.visible = false;
       for (const { baseObj } of basePairs) {
@@ -42309,7 +42713,7 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
             });
           }
 
-          if (!playerUnit.isSitting && showFishingClubDoorChevron && distToFishingClubDoor <= 32) {
+          if (!playerUnit.isSitting && showFishingClubDoorPad && distToFishingClubDoor <= 32) {
             pushWorldPin(
               FISHING_CLUB_LODGE_SPEC.doorX,
               FISHING_CLUB_LODGE_SPEC.doorY + 2.4,
@@ -43639,7 +44043,7 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
             const gateY =
               HIDDEN_FOREST_ORIGIN_Y +
               getHiddenForestWalkableY(HIDDEN_FOREST_EXIT_GATE.x, HIDDEN_FOREST_EXIT_GATE.z) +
-              2.6;
+              0.75;
             pushWorldPin(
               HIDDEN_FOREST_EXIT_GATE.x,
               gateY,
@@ -43689,13 +44093,14 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
           );
 
           if (houseBedPresent && !playerUnit.isSleeping && !playerUnit.isSitting) {
-            for (let si = 0; si < HOUSE_BED_SLEEP_SPOTS.length; si++) {
-              const spot = HOUSE_BED_SLEEP_SPOTS[si];
+            for (let si = 0; si < houseAllBedSleepSpots.length; si++) {
+              const spot = houseAllBedSleepSpots[si];
+              if (Math.abs(spot.floorY - houseCurFloorY) > 1.2) continue;
               if (isHouseBedOccupied(spot)) continue;
               const dBed = Math.hypot(playerUnit.x - spot.x, playerUnit.z - spot.z);
               pushWorldPin(
                 spot.indicatorX,
-                HOUSE_ORIGIN_Y + spot.indicatorHeightY + 0.48,
+                HOUSE_ORIGIN_Y + spot.floorY + spot.indicatorHeightY + 0.48,
                 spot.indicatorZ,
                 {
                   id: `house_bed_${spot.id}`,
@@ -43868,13 +44273,13 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
           }
 
           // Smart doorway-anchored pin for Solana Flagship Store (N-02):
-          // snaps directly to whichever real entrance door is closer (Central Ave mat, South doorway, or North double entrance)
+          // snaps directly to whichever real entrance door is closer (Central Ave East double door, South Promenade welcome mat, or West Courtyard doorway)
           const solEastX = FLAGSHIP_PAVILIONS_LAYOUT.solanaLot.entrancePinWorldX;
           const solEastZ = FLAGSHIP_PAVILIONS_LAYOUT.solanaLot.entrancePinWorldZ;
           const solSouthX = FLAGSHIP_PAVILIONS_LAYOUT.solanaLot.southEntrancePinWorldX;
           const solSouthZ = FLAGSHIP_PAVILIONS_LAYOUT.solanaLot.southEntrancePinWorldZ;
-          const solNorthX = FLAGSHIP_PAVILIONS_LAYOUT.solanaLot.northEntrancePinWorldX;
-          const solNorthZ = FLAGSHIP_PAVILIONS_LAYOUT.solanaLot.northEntrancePinWorldZ;
+          const solWestX = FLAGSHIP_PAVILIONS_LAYOUT.solanaLot.westEntrancePinWorldX;
+          const solWestZ = FLAGSHIP_PAVILIONS_LAYOUT.solanaLot.westEntrancePinWorldZ;
           let solPinX: number = solEastX;
           let solPinZ: number = solEastZ;
           let dSolPav = Math.hypot(actorX - solEastX, actorZ - solEastZ);
@@ -43884,11 +44289,11 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
             solPinX = solSouthX;
             solPinZ = solSouthZ;
           }
-          const dSolNorth = Math.hypot(actorX - solNorthX, actorZ - solNorthZ);
-          if (dSolNorth < dSolPav) {
-            dSolPav = dSolNorth;
-            solPinX = solNorthX;
-            solPinZ = solNorthZ;
+          const dSolWest = Math.hypot(actorX - solWestX, actorZ - solWestZ);
+          if (dSolWest < dSolPav) {
+            dSolPav = dSolWest;
+            solPinX = solWestX;
+            solPinZ = solWestZ;
           }
           if (dSolPav <= FLAGSHIP_PAVILIONS_LAYOUT.entranceBeaconMaxDistM) {
             pushWorldPin(
@@ -44061,7 +44466,7 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
           ? `WASD Move · [Space] Jump · Left-Click: Punch · [F] Kick / Craft · [E] Grab Crate`
           : `WASD Move · [Space] Jump · [4] Punch · [F] Kick / Craft · [E] Grab Crate`;
       if (playModeRef.current === 'editor') {
-        contextHint = `Left-Click: Place · Right-Click: Delete · [R] Rotate (${Math.round((editorRotY * 180) / Math.PI)}°) · [ / ] Scale (${editorScale.toFixed(2)}x) · WASD Pan Camera`;
+        contextHint = `WASD / Middle / Right Drag: Orbit · Left Drag / Arrows: Pan · Scroll: Zoom · [R] Rotate (${Math.round((editorRotY * 180) / Math.PI)}°)`;
       } else if (ridingTramCarIdx !== null) {
         contextHint = `Aboard City Tram (Car ${ridingTramCarIdx + 1}) [SAFE & HP REGEN] · [G / F / Space] Exit Anywhere`;
       } else if (mountedTank) {
@@ -44538,8 +44943,13 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
                 status: 'Official Merchant',
               });
             }
-            const distKai = getPlanetShortestDistance(actorX, actorZ, 85.8, 60.0);
-            if (distKai <= 35.0 && worldModeRef.current !== 'lobby') {
+            const distKai = getPlanetShortestDistance(
+              actorX,
+              actorZ,
+              beachHouseNpc?.npcGrp ? beachHouseNpc.npcGrp.position.x : 85.8,
+              beachHouseNpc?.npcGrp ? beachHouseNpc.npcGrp.position.z : 60.0,
+            );
+            if (distKai <= 35.0 && worldModeRef.current !== 'warzone') {
               list.push({
                 id: 'npc_kai',
                 name: 'KAI',
@@ -44623,6 +45033,35 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
     emitHudImmediately = () => {
       updateDirectDomPrompts();
       onHudUpdate(buildHudSnapshot(null));
+    };
+
+    let cachedSpringVillaExteriorSnap: string | null = null;
+    let springVillaExteriorSnapPromise: Promise<void> | null = null;
+
+    const ensureSpringVillaExteriorThumbnail = () => {
+      if (isDisposed || cachedSpringVillaExteriorSnap || springVillaExteriorSnapPromise) return;
+      springVillaExteriorSnapPromise = captureSpringVillaExteriorSnapshot(renderer, isSoftwareGl)
+        .then((dataUrl) => {
+          if (isDisposed || !dataUrl) return;
+          cachedSpringVillaExteriorSnap = dataUrl;
+          const winStore = window as unknown as {
+            __CERRIA_KIOSK_THUMBNAILS__?: Record<string, string>;
+          };
+          const updated: Record<string, string> = {
+            ...(winStore.__CERRIA_KIOSK_THUMBNAILS__ ?? {}),
+            spring_villa_exterior: dataUrl,
+          };
+          winStore.__CERRIA_KIOSK_THUMBNAILS__ = updated;
+          window.dispatchEvent(
+            new CustomEvent('kiosk-thumbnails-ready', { detail: updated }),
+          );
+        })
+        .catch(() => {
+          // Keep fallback thumbnail if Spring Villa GLB is unavailable
+        })
+        .finally(() => {
+          springVillaExteriorSnapPromise = null;
+        });
     };
 
     const captureKioskCardThumbnails = () => {
@@ -44711,7 +45150,7 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
       const prevRealEstateCatalogChevVis = realEstateCatalogChevron.group.visible;
       const prevModelHouseDoorChevVis = modelHouseDoorChevron.group.visible;
       const prevGrandCasinoDoorChevVis = grandCasinoDoorChevron.group.visible;
-      const prevFishingClubDoorChevVis = fishingClubDoorChevron.group.visible;
+      const prevFishingClubDoorPadVis = fishingClubDoorPad.group.visible;
       const prevHouseExitPadVis = houseInteriorExitDoorPad.group.visible;
       const prevHanaGrpVis = Boolean(lobbyCafeNpc?.npcGrp?.visible);
       const prevHanaExclVis = Boolean(lobbyCafeNpc?.exclamationGroup?.visible);
@@ -44794,7 +45233,7 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
       realEstateCatalogChevron.group.visible = false;
       modelHouseDoorChevron.group.visible = false;
       grandCasinoDoorChevron.group.visible = false;
-      fishingClubDoorChevron.group.visible = false;
+      fishingClubDoorPad.group.visible = false;
       houseInteriorExitDoorPad.group.visible = false;
       lobbySeatCoinMeshes.forEach((m) => {
         m.coinRoot.visible = false;
@@ -45149,7 +45588,7 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
         realEstateCatalogChevron.group.visible = prevRealEstateCatalogChevVis;
         modelHouseDoorChevron.group.visible = prevModelHouseDoorChevVis;
         grandCasinoDoorChevron.group.visible = prevGrandCasinoDoorChevVis;
-        fishingClubDoorChevron.group.visible = prevFishingClubDoorChevVis;
+        fishingClubDoorPad.group.visible = prevFishingClubDoorPadVis;
         houseInteriorExitDoorPad.group.visible = prevHouseExitPadVis;
         if (lobbyCafeNpc?.npcGrp) {
           lobbyCafeNpc.npcGrp.visible = prevHanaGrpVis;
@@ -45185,6 +45624,12 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
         for (const item of prevRemoteVis) {
           item.av.root.visible = item.vis;
         }
+      }
+
+      if (cachedSpringVillaExteriorSnap) {
+        thumbnails.spring_villa_exterior = cachedSpringVillaExteriorSnap;
+      } else {
+        ensureSpringVillaExteriorThumbnail();
       }
 
       winStore.__CERRIA_KIOSK_THUMBNAILS__ = thumbnails;
@@ -46192,6 +46637,8 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
       terrainAccelBake.dispose();
       disposeActiveParkFlowerBatch?.();
       disposeActiveParkFlowerBatch = null;
+      activeLushCityTreeForest?.dispose();
+      activeLushCityTreeForest = null;
       curvedPlanetEnv.dispose();
       underwaterEcology.dispose();
       centralPark.dispose();

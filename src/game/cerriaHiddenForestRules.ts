@@ -32,20 +32,21 @@ export const HIDDEN_FOREST_HOLLOW_BOUNDS = {
 export const FISHING_CLUB_LODGE_SPEC = {
   id: 'hidden_forest_fishing_club_lodge',
   label: 'Hidden Forest Fishing Club',
-  centerX: -141.2,
+  centerX: -142.4,
   centerZ: -22.0,
   baseY: 8.5,
-  halfWidthX: 4.4,
-  halfDepthZ: 5.4,
-  wallHeightY: 4.2,
-  porchMinX: -136.8,
-  porchMaxX: -134.2,
-  doorX: -135.4,
+  avatarScale: 1.55,
+  halfWidthX: 6.45,
+  halfDepthZ: 8.05,
+  wallHeightY: 6.2,
+  porchMinX: -137.5,
+  porchMaxX: -133.0,
+  doorX: -130.62,
   doorZ: -22.0,
   doorY: 8.5,
-  interactRadiusM: 4.6,
+  interactRadiusM: 5.6,
   returnSpawn: {
-    x: -133.2,
+    x: -130.6,
     z: -22.0,
     y: 8.5,
     yaw: 0.0, // Facing East (+X) toward West Scenic Ridge Highway & parked scooter
@@ -54,65 +55,78 @@ export const FISHING_CLUB_LODGE_SPEC = {
 
 /**
  * Static world colliders for the Fishing Club Lodge on the `west_villa` hilltop.
- * Keeps the East porch doorway (`x = -135.4, z = -22.0`) and highway driveway completely clear.
+ * Scaled 1.55× for Cerria's 3.31m outdoor avatar while keeping the East front stairs,
+ * porch entry (`x = -133.2, z = -22.0`), and return spawn (`x = -130.6`) completely clear.
  */
 export function getFishingClubLodgeObstacles(): StaticWorldStructureObb[] {
   const cx = FISHING_CLUB_LODGE_SPEC.centerX;
   const cz = FISHING_CLUB_LODGE_SPEC.centerZ;
+  const s = FISHING_CLUB_LODGE_SPEC.avatarScale;
   return [
-    // Main rustic timber cabin core
+    // Main vertical-cedar Woodland Lodge core
     {
       id: 'fishing_club_lodge_core',
-      x: cx - 0.35,
+      x: cx - 0.5 * s,
       z: cz,
-      halfX: 4.15,
-      halfZ: 5.2,
+      halfX: 3.72 * s,
+      halfZ: 5.22 * s,
       rotY: 0,
-      heightY: 6.4,
+      heightY: 7.8 * s,
       mat: 'wood',
     },
-    // Rear stone hearth & chimney on the West side
+    // Massive tapered river-stone hearth & chimney on the North flank (-Z)
     {
       id: 'fishing_club_lodge_chimney',
-      x: cx - 4.75,
-      z: cz - 1.4,
-      halfX: 0.95,
-      halfZ: 1.15,
+      x: cx - 0.5 * s,
+      z: cz - 5.72 * s,
+      halfX: 1.32 * s,
+      halfZ: 0.85 * s,
       rotY: 0,
-      heightY: 7.4,
+      heightY: 9.2 * s,
       mat: 'concrete',
     },
-    // North & South front porch corner posts (wide open central entry at z = -22.0)
+    // Covered firewood storage rack beside the chimney on the North flank
+    {
+      id: 'fishing_club_lodge_firewood_storage',
+      x: cx - 2.8 * s,
+      z: cz - 5.68 * s,
+      halfX: 0.95 * s,
+      halfZ: 0.55 * s,
+      rotY: 0,
+      heightY: 1.7 * s,
+      mat: 'wood',
+    },
+    // North & South front porch corner posts (wide open central steps & entry at z = -22.0)
     {
       id: 'fishing_club_lodge_post_n',
-      x: cx + 6.55,
-      z: cz - 4.35,
-      halfX: 0.42,
-      halfZ: 0.42,
+      x: cx + 5.82 * s,
+      z: cz - 5.12 * s,
+      halfX: 0.38 * s,
+      halfZ: 0.38 * s,
       rotY: 0,
-      heightY: 3.6,
+      heightY: 3.6 * s,
       mat: 'wood',
     },
     {
       id: 'fishing_club_lodge_post_s',
-      x: cx + 6.55,
-      z: cz + 4.35,
-      halfX: 0.42,
-      halfZ: 0.42,
+      x: cx + 5.82 * s,
+      z: cz + 5.12 * s,
+      halfX: 0.38 * s,
+      halfZ: 0.38 * s,
       rotY: 0,
-      heightY: 3.6,
+      heightY: 3.6 * s,
       mat: 'wood',
     },
-    // Side tackle rack & rowboat display on the North flank
+    // Forest clearing stone fire pit ring on the South-East flank
     {
-      id: 'fishing_club_lodge_tackle_rack',
-      x: cx + 1.2,
-      z: cz - 6.35,
-      halfX: 2.2,
-      halfZ: 0.72,
+      id: 'fishing_club_lodge_fire_pit',
+      x: cx + 4.8,
+      z: cz + 16.2,
+      halfX: 1.48,
+      halfZ: 1.48,
       rotY: 0,
-      heightY: 2.2,
-      mat: 'wood',
+      heightY: 0.95,
+      mat: 'concrete',
     },
   ];
 }
@@ -129,8 +143,8 @@ export const HIDDEN_FOREST_SPAWN = {
 } as const;
 
 export const HIDDEN_FOREST_EXIT_GATE = {
-  x: -4.0,
-  z: 41.2,
+  x: -0.2,
+  z: 33.8,
   interactRadiusM: 4.5,
 } as const;
 
@@ -357,12 +371,14 @@ export function getHiddenForestTerrainY(x: number, z: number): number {
     Math.sin(x * 0.095 + 0.4) * Math.cos(z * 0.088 - 0.3) * 0.42 +
     Math.sin((x + z) * 0.055) * 0.24;
 
-  // Keep spawn trailhead and campfire glade gently leveled
+  // Keep spawn trailhead and expanded lakeside camping ground glade gently leveled
   const distToTrailhead = Math.hypot(x - HIDDEN_FOREST_SPAWN.x, z - HIDDEN_FOREST_SPAWN.z);
   const trailheadFlat = 1.0 - smoothstep(4.5, 11.5, distToTrailhead);
   const distToCamp = Math.hypot(x - HIDDEN_FOREST_CAMPFIRE_SPEC.x, z - HIDDEN_FOREST_CAMPFIRE_SPEC.z);
-  const campFlat = 1.0 - smoothstep(3.5, 8.5, distToCamp);
-  const flatMask = Math.max(trailheadFlat, campFlat);
+  const campFlat = 1.0 - smoothstep(5.5, 11.5, distToCamp);
+  const campMeadowDist = Math.hypot((x - -7.2) / 9.8, (z - 23.6) / 6.5);
+  const campMeadowFlat = 1.0 - smoothstep(0.65, 1.25, campMeadowDist);
+  const flatMask = Math.max(trailheadFlat, campFlat, campMeadowFlat);
 
   let groundY = 0.42 + microRoll * (1.0 - flatMask * 0.85);
 
@@ -388,10 +404,17 @@ export function getHiddenForestTerrainY(x: number, z: number): number {
     rimHeight *= 1.0 - gorgeCutMask * 0.96;
   }
 
-  // Dramatic North Waterfall Cliff Wall behind the plunge pool (rises as z moves North past -32.5)
-  const northCliffT = smoothstep(32.5, 42.5, -z);
-  const waterfallShoulder =
-    1.0 - 0.22 * Math.exp(-Math.pow((x - HIDDEN_FOREST_WATERFALL_SPEC.x) / 5.5, 2));
+  // Dramatic North Waterfall Cliff Wall behind the plunge pool:
+  // Recess the cliff toe northward inside the waterfall plunge cove (x ≈ -11.5) so the falling
+  // water cascade drops all the way into the deep plunge pool without clipping the terrain slope.
+  const wfDx = x - HIDDEN_FOREST_WATERFALL_SPEC.x;
+  const wfCoveMask = Math.exp(-Math.pow(wfDx / 4.4, 2));
+  if (z < -30.0) {
+    rimHeight *= 1.0 - wfCoveMask * (1.0 - smoothstep(37.5, 42.0, -z)) * 0.96;
+  }
+  const cliffStartNegZ = 32.5 + wfCoveMask * 4.8;
+  const northCliffT = smoothstep(cliffStartNegZ, 42.5, -z);
+  const waterfallShoulder = 1.0 - 0.32 * Math.exp(-Math.pow(wfDx / 5.2, 2));
   const northCliffHeight = northCliffT * 13.8 * waterfallShoulder;
 
   // Ensure underwater outflow river channel stays strictly below water surface even past the East rim
@@ -437,15 +460,12 @@ export function clampHiddenForestPlayerPosition(
     Math.min(HIDDEN_FOREST_HOLLOW_BOUNDS.maxZ - 5.5, z),
   );
 
-  // Keep player inside the walkable valley bowl (except trailhead exit alcove at south)
-  const inExitAlcove = Math.abs(nx - HIDDEN_FOREST_EXIT_GATE.x) <= 5.2 && nz >= 34.0 && nz <= 44.2;
-  if (!inExitAlcove) {
-    const r = Math.hypot(nx, nz);
-    if (r > HIDDEN_FOREST_HOLLOW_BOUNDS.playableRadiusM) {
-      const scale = HIDDEN_FOREST_HOLLOW_BOUNDS.playableRadiusM / r;
-      nx *= scale;
-      nz *= scale;
-    }
+  // Keep player inside the walkable valley bowl in front of the south tree line
+  const r = Math.hypot(nx, nz);
+  if (r > HIDDEN_FOREST_HOLLOW_BOUNDS.playableRadiusM) {
+    const scale = HIDDEN_FOREST_HOLLOW_BOUNDS.playableRadiusM / r;
+    nx *= scale;
+    nz *= scale;
   }
 
   // Strictly block player from entering the scenic Eastern outflow river & distant wooded canyon

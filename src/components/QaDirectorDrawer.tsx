@@ -84,8 +84,8 @@ const NPC_DISPLAY_LABELS: Record<NpcId, { name: string; role: string }> = {
   mira: { name: 'Mira', role: 'Beach Dancer' },
   nadia: { name: 'Nadia', role: 'Central Merchant' },
   tari: { name: 'Tari', role: 'Cafe Staff' },
-  bima: { name: 'Bima', role: 'City Citizen' },
-  kenji: { name: 'Kenji', role: 'City Citizen' },
+  bima: { name: 'Bima', role: 'Scooter Mechanic' },
+  kenji: { name: 'Kenji', role: 'Park Steward' },
   raka: { name: 'Raka', role: 'Beach Security' },
 };
 
@@ -460,7 +460,7 @@ export const QaDirectorDrawer: React.FC<QaDirectorDrawerProps> = ({
                   <span>Free Camera Preview (Editor)</span>
                 </div>
                 <div className="text-[10px] text-slate-300">
-                  Left Drag / WASD: Pan · Right Drag: Orbit · Scroll: Zoom
+                  WASD / Middle / Right / Alt+Left Drag: Orbit · Left Drag / Arrows: Pan · Scroll: Zoom
                 </div>
               </div>
               <button

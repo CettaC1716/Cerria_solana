@@ -500,28 +500,40 @@ export function buildAuditedOutdoorLightManifest(): readonly AuditedProximityLig
 
     const isBeach = anchor.id.includes('beach_lamp');
     const isCasino = anchor.id.includes('casino');
-    // Beach lamps extend East to x = 76.48 with head bottom at y = 4.925m
+    const isTrafficSignalCrosswalk = anchor.id.startsWith('existing_traffic_signal_');
+    // Beach lamps extend East to x = 76.48 with head bottom at y = 4.925m; traffic signal crosswalk lamps pinpoint directly over the zebra crosswalk
     const wx = isBeach ? 76.48 : anchor.x;
     const capBottomY = isBeach
       ? 4.925
+      : isTrafficSignalCrosswalk
+        ? anchor.y + anchor.lanternYOffset
+        : isCasino
+          ? anchor.y + 4.61
+          : anchor.y + 3.91;
+    const district = isBeach
+      ? 'se_beach'
       : isCasino
-        ? anchor.y + 4.61
-        : anchor.y + 3.91;
+        ? 'grand_casino'
+        : anchor.id.includes('north_res')
+          ? 'residential'
+          : anchor.id.includes('east_harbor')
+            ? 'beach_club'
+            : 'central_plaza';
     anchors.push({
       id: anchor.id,
       category: 'existing_vintage_lamp',
-      district: isBeach ? 'se_beach' : isCasino ? 'grand_casino' : 'central_plaza',
+      district,
       x: Number(wx.toFixed(3)),
-      y: computeOffsetBelowCapY(capBottomY, isBeach ? 0.30 : 0.44),
+      y: computeOffsetBelowCapY(capBottomY, isBeach ? 0.30 : isTrafficSignalCrosswalk ? 0.40 : 0.44),
       z: Number(anchor.z.toFixed(3)),
       groundY: anchor.y,
       capOffsetY: existingSpec.capOffsetY,
-      colorHex: isBeach ? '#ffe4a4' : existingSpec.colorHex,
-      baseIntensity: isBeach ? 2.25 : existingSpec.baseIntensity,
-      distance: isBeach ? 13.5 : existingSpec.distance,
+      colorHex: isTrafficSignalCrosswalk ? '#ffe8a8' : isBeach ? '#ffe4a4' : existingSpec.colorHex,
+      baseIntensity: isTrafficSignalCrosswalk ? 2.85 : isBeach ? 2.25 : existingSpec.baseIntensity,
+      distance: isTrafficSignalCrosswalk ? 16.5 : isBeach ? 13.5 : existingSpec.distance,
       decay: existingSpec.decay,
       poolRadius: anchor.poolRadius,
-      priorityWeight: existingSpec.priorityWeight,
+      priorityWeight: isTrafficSignalCrosswalk ? 1.14 : existingSpec.priorityWeight,
       hasBuiltinGroundPool: true,
     });
   }

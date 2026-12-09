@@ -28,7 +28,7 @@ import {
   startNpcWalkTogether,
   stepNpcWalkTogether,
 } from './npcTogetherness';
-import type { NpcScheduleSlot } from './npcPersonaRegistry';
+import { getNpcPersona, type NpcScheduleSlot } from './npcPersonaRegistry';
 
 function buildStoreWithScore(
   npcId: 'hana' | 'kai' | 'mira' | 'nadia' | 'tari' | 'bima' | 'kenji' | 'raka',
@@ -195,9 +195,21 @@ describe('npcTogetherness — deterministic anchors & persona schedules', () => 
       assert.equal(workStatus.isSurpriseDetour, false, `Expected ${npcId} not to detour during work shift`);
 
       const workPatrol = resolveNpcScheduledPatrolWaypoints(npcId, workHour, daySeed);
-      assert.ok(workPatrol && workPatrol.length === 2, `Expected 2-stop anchored post pair for ${npcId}`);
-      assert.equal(workPatrol[0].x, workPatrol[1].x);
-      assert.equal(workPatrol[0].z, workPatrol[1].z);
+      if (npcId === 'raka') {
+        assert.ok(
+          workPatrol && workPatrol.length >= 12,
+          `Expected full multi-stop Beach Club + Kai Pier security circuit for ${npcId} (got ${workPatrol?.length ?? 0})`,
+        );
+      } else if (npcId === 'bima' || npcId === 'kenji') {
+        assert.ok(
+          workPatrol && workPatrol.length >= 3,
+          `Expected multi-stop district duty patrol for ${npcId} (got ${workPatrol?.length ?? 0})`,
+        );
+      } else {
+        assert.ok(workPatrol && workPatrol.length === 2, `Expected 2-stop anchored post pair for ${npcId}`);
+        assert.equal(workPatrol[0].x, workPatrol[1].x);
+        assert.equal(workPatrol[0].z, workPatrol[1].z);
+      }
 
       let activeDetour = null;
       let activeHour = 14;
@@ -223,6 +235,108 @@ describe('npcTogetherness — deterministic anchors & persona schedules', () => 
       assert.equal(offDutyPatrol[0].x, activeDetour.anchor.x);
       assert.equal(offDutyPatrol[0].z, activeDetour.anchor.z);
     }
+
+    // Raka actively patrols every zone of the Beach Club (North Courtyard, Marble Plaza, Oceanfront, DJ Floor, Cocktail Bar)
+    // AND continues south into Kai's Fish Market Boardwalk, East Fishing Pier Deck, and South Pergola across all 4 work shifts
+    for (const shiftHour of [11.0, 16.0, 19.0, 23.0]) {
+      const shiftStatus = resolveNpcLiveRoutineStatus('raka', shiftHour, daySeed);
+      assert.ok(shiftStatus);
+      assert.equal(shiftStatus.shiftKind, 'work');
+
+      const circuit = resolveNpcScheduledPatrolWaypoints('raka', shiftHour, daySeed);
+      assert.ok(circuit && circuit.length === 14, `Expected 14-stop patrol circuit at ${shiftHour}h`);
+      assert.ok(
+        circuit.some((wp) => wp.z <= -90),
+        `Expected Raka patrol at ${shiftHour}h to inspect North Courtyard (z <= -90)`,
+      );
+      assert.ok(
+        circuit.some((wp) => wp.x >= 110 && wp.z >= -16 && wp.z <= 0),
+        `Expected Raka patrol at ${shiftHour}h to sweep DJ Stage & Ocean Beachfront`,
+      );
+      assert.ok(
+        circuit.some((wp) => wp.z >= 35 && wp.z <= 42),
+        `Expected Raka patrol at ${shiftHour}h to inspect Cocktail Bar terrace`,
+      );
+      assert.ok(
+        circuit.some((wp) => wp.z >= 58 && wp.z <= 70),
+        `Expected Raka patrol at ${shiftHour}h to enter Kai Fish Market boardwalk`,
+      );
+      assert.ok(
+        circuit.some((wp) => wp.x >= 105 && wp.z >= 60),
+        `Expected Raka patrol at ${shiftHour}h to check Kai East Pier deck`,
+      );
+      assert.ok(
+        circuit.some((wp) => wp.z >= 84),
+        `Expected Raka patrol at ${shiftHour}h to check South Pergola & Kai harbor lookout`,
+      );
+    }
+
+    // Mira tends the Beach Club Cocktail Bar during morning (incl. 08:40), afternoon, and early-night bar shifts
+    for (const barHour of [8.67, 16.0, 22.0]) {
+      const barStatus = resolveNpcLiveRoutineStatus('mira', barHour, daySeed);
+      assert.ok(barStatus);
+      assert.equal(barStatus.shiftKind, 'work');
+      assert.equal(barStatus.anchorId, 'beach_club_cocktail_bar');
+
+      const barPatrol = resolveNpcScheduledPatrolWaypoints('mira', barHour, daySeed);
+      assert.ok(barPatrol && barPatrol.length === 2);
+      assert.equal(barPatrol[0].x, 99.3);
+      assert.equal(barPatrol[0].z, 38.2);
+      assert.equal(barPatrol[0].yaw, 0.0);
+    }
+
+    // Mira performs her long sultry dance set on the Beach Club Skylight Dance Floor during sunset (19:00) and late-night (23:23)
+    for (const danceHour of [19.0, 23.38]) {
+      const danceStatus = resolveNpcLiveRoutineStatus('mira', danceHour, daySeed);
+      assert.ok(danceStatus);
+      assert.equal(danceStatus.shiftKind, 'work');
+      assert.equal(danceStatus.anchorId, 'beach_club_skylight_dance_floor');
+
+      const dancePatrol = resolveNpcScheduledPatrolWaypoints('mira', danceHour, daySeed);
+      assert.ok(dancePatrol && dancePatrol.length === 2);
+      assert.equal(dancePatrol[0].x, 115.6);
+      assert.equal(dancePatrol[0].z, -3.2);
+      assert.equal(dancePatrol[0].yaw, 0.0);
+      assert.equal(dancePatrol[0].activity, 'dance_perform');
+    }
+
+    const miraPersona = getNpcPersona('mira');
+    assert.ok(miraPersona);
+    assert.equal(
+      miraPersona.emotionAnimations?.proud,
+      '/assets/animations/dance/7C6DE2DA__dance_workthatbooty02.glb',
+    );
+
+    // Bima tends the West Plaza Scooter Hub & Dock (09:00-12:00) and patrols citywide mobility routes (12:00-18:00)
+    const bimaMorningShift = resolveNpcScheduledPatrolWaypoints('bima', 10.0, daySeed);
+    assert.ok(bimaMorningShift && bimaMorningShift.length === 3);
+    assert.ok(
+      bimaMorningShift.some((wp) => Math.hypot(wp.x - (-100.4), wp.z - (-12.8)) < 0.2),
+      'Expected Bima morning shift to include West Plaza Scooter Hub Dock',
+    );
+    const bimaNorthShift = resolveNpcScheduledPatrolWaypoints('bima', 13.0, daySeed);
+    assert.ok(bimaNorthShift && bimaNorthShift.length === 3);
+    const bimaSouthShift = resolveNpcScheduledPatrolWaypoints('bima', 16.5, daySeed);
+    assert.ok(bimaSouthShift && bimaSouthShift.length === 3);
+
+    // Kenji tends Oasis Lake, Halte Sakura, and Central Park hydrangeas/lanterns during daytime shifts (06:00-10:00, 15:30-18:00)
+    // and rests off-duty at night (21:00-06:00)
+    const kenjiMorningShift = resolveNpcScheduledPatrolWaypoints('kenji', 8.0, daySeed);
+    assert.ok(kenjiMorningShift && kenjiMorningShift.length === 5);
+    assert.ok(
+      kenjiMorningShift.some((wp) => Math.hypot(wp.x - 3.2, wp.z - (-23.4)) < 0.2),
+      'Expected Kenji morning shift to tend Halte Sakura Garden',
+    );
+    assert.ok(
+      kenjiMorningShift.some((wp) => Math.hypot(wp.x - 16.4, wp.z - (-8.2)) < 0.2),
+      'Expected Kenji morning shift to water Central Park hydrangeas',
+    );
+    const kenjiAfternoonShift = resolveNpcScheduledPatrolWaypoints('kenji', 16.0, daySeed);
+    assert.ok(kenjiAfternoonShift && kenjiAfternoonShift.length === 3);
+    const kenjiAfternoonStatus = resolveNpcLiveRoutineStatus('kenji', 16.0, daySeed);
+    assert.equal(kenjiAfternoonStatus?.shiftKind, 'work');
+    const kenjiNightStatus = resolveNpcLiveRoutineStatus('kenji', 23.0, daySeed);
+    assert.equal(kenjiNightStatus?.shiftKind, 'off_duty');
   });
 });
 

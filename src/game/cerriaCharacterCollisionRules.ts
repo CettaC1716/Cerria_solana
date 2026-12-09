@@ -96,7 +96,9 @@ export const WORLD_STAIRCASE_CORRIDORS: readonly StaircaseChannelRect[] = [
   // SE Beachfront West Travertine Boardwalk Access Steps
   { id: 'se_beach_west_steps', minX: 76.6, maxX: 79.4, minZ: 46.6, maxZ: 101.8, axis: 'x', openSides: true },
   // Stilt Cabin Wooden Entry Steps (North-facing entry on South Kai's Beach shoreline)
-  { id: 'se_stilt_cabin_stairs', minX: 131.24, maxX: 133.56, minZ: 90.3, maxZ: 91.62, axis: 'z' },
+  { id: 'se_stilt_cabin_stairs', minX: 131.24, maxX: 133.56, minZ: 86.3, maxZ: 87.62, axis: 'z' },
+  // Grand Casino Red-Carpeted Granite Lobby Entrance Stairs (Porte-Cochere Foyer)
+  { id: 'grand_casino_entrance_stairs', minX: -78.42, maxX: -76.2, minZ: -73.0, maxZ: -68.2, axis: 'x' },
   // East Coastal Beach Club multi-tiered terrace staircases (synced 1:1 with getBeachClubStairCorridors)
   ...getBeachClubStairCorridors().map(
     (sf): StaircaseChannelRect => ({
@@ -575,10 +577,10 @@ export function getAuditedStaticWorldStructures(
     obbs.push(municipalExtras[i]);
   }
 
-  // Central Park standalone botanical beds outside Pond basin
+  // Central Park standalone botanical beds outside Pond basin & ground floral ring
   for (let i = 0; i < CENTRAL_PARK_BOTANICAL_BEDS.length; i++) {
     const bed = CENTRAL_PARK_BOTANICAL_BEDS[i];
-    const inPondBasin = Math.hypot(bed.x - pond.centerX, bed.z - pond.centerZ) <= 3.7;
+    const inPondBasin = Math.hypot(bed.x - pond.centerX, bed.z - pond.centerZ) <= 6.5;
     if (inPondBasin) continue;
     if (hasCloseCollider(obbs, circles, bed.x, bed.z, 0.72)) continue;
     circles.push({
@@ -967,11 +969,27 @@ export function resolveStaircaseAndElevationGuard2D(params: {
   }
 
   // 2. Sheer retaining cliff / plaza drop-off step check with axis-isolated tangential slide
+  const nextCorridor = isInsideStaircaseCorridor(nextX, nextZ);
+  const prevY = sampleY(params.prevX, params.prevZ);
+  let nextY = sampleY(nextX, nextZ);
+  if (!prevCorridor && nextCorridor && !nextCorridor.openSides && Math.abs(nextY - prevY) > 0.18) {
+    if ((nextCorridor.axis ?? 'x') === 'x') {
+      if (params.prevZ < nextCorridor.minZ || params.prevZ > nextCorridor.maxZ) {
+        nextZ = params.prevZ;
+        vz = 0;
+        nextY = sampleY(nextX, nextZ);
+        clamped = true;
+      }
+    } else if (params.prevX < nextCorridor.minX || params.prevX > nextCorridor.maxX) {
+      nextX = params.prevX;
+      vx = 0;
+      nextY = sampleY(nextX, nextZ);
+      clamped = true;
+    }
+  }
   const inStairCorridor =
     Boolean(prevCorridor) || Boolean(isInsideStaircaseCorridor(nextX, nextZ));
   const effectiveMaxStepDelta = inStairCorridor ? Math.max(maxStepDelta, 1.45) : maxStepDelta;
-  const prevY = sampleY(params.prevX, params.prevZ);
-  const nextY = sampleY(nextX, nextZ);
   if (Math.abs(nextY - prevY) > effectiveMaxStepDelta) {
     const slideXy = Math.abs(sampleY(nextX, params.prevZ) - prevY);
     const slideZy = Math.abs(sampleY(params.prevX, nextZ) - prevY);

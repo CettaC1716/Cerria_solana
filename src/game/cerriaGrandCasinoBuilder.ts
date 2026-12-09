@@ -2283,8 +2283,8 @@ export function buildGrandCasino3D(options: BuildGrandCasinoOptions): GrandCasin
   addUrnTopiary(doorWallX + 0.72, 0.09, cz + 3.65, 'ball', 0.92);
   addUrnTopiary(mb.maxX + 0.85, 0.09, cz - 8.15, 'conical', 0.94);
   addUrnTopiary(mb.maxX + 0.85, 0.09, cz + 8.15, 'conical', 0.94);
-  addUrnTopiary(mb.maxX + 0.85, 0.09, cz - 15.6, 'conical', 0.94);
-  addUrnTopiary(mb.maxX + 0.85, 0.09, cz + 15.6, 'conical', 0.94);
+  addUrnTopiary(mb.maxX + 1.05, 0.09, cz - 17.25, 'conical', 0.94);
+  addUrnTopiary(mb.maxX + 1.05, 0.09, cz + 17.25, 'conical', 0.94);
 
   // 5C. Showcase 12-Part Luxury Hotel Brass Birdcage Bellhop Luggage Carts (`sempurnakan ini`)
   // Uses true hollow tubular brass `TorusGeometry` & `TubeGeometry` arches (zero solid yellow plates!),

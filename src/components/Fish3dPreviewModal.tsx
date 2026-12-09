@@ -94,6 +94,7 @@ interface Fish3dThumbnailProps {
 
 const realGlbFishThumbCache = new Map<string, string>();
 const realGlbFishThumbInflight = new Map<string, Promise<string | null>>();
+let fishThumbRenderQueue: Promise<void> = Promise.resolve();
 
 async function renderRealGlbFishThumbnail(speciesId: string): Promise<string | null> {
   const key = speciesId.trim().toLowerCase();
@@ -104,6 +105,13 @@ async function renderRealGlbFishThumbnail(speciesId: string): Promise<string | n
   if (inflight) return inflight;
 
   const job = (async (): Promise<string | null> => {
+    const prev = fishThumbRenderQueue;
+    let releaseQueue!: () => void;
+    fishThumbRenderQueue = new Promise<void>((res) => {
+      releaseQueue = res;
+    });
+    await prev;
+
     let renderer: THREE.WebGLRenderer | null = null;
     try {
       const actor = await createCerriaAquaticActorAsync(speciesId);
@@ -151,8 +159,10 @@ async function renderRealGlbFishThumbnail(speciesId: string): Promise<string | n
     } finally {
       if (renderer) {
         renderer.dispose();
+        renderer.forceContextLoss();
       }
       realGlbFishThumbInflight.delete(key);
+      releaseQueue();
     }
   })();
 

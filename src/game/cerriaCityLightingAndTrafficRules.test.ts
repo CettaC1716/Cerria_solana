@@ -110,9 +110,11 @@ test('4-tier lamp manifest spans all districts without overlapping roads, water,
     );
 
     // Strict Tier 3 Sidewalk & Grass Verge Rule:
-    // ZERO Tier 3 poles on paved urban sidewalks; placed off-sidewalk in grass/soil verges
-    // (or Harbor concrete apron where no grass verge exists), with 'corner' strictly at corners.
+    // Commercial/Residence block corner lamps (`lamp_t3_blk_*`) sit on the +0.09m inner sidewalk corner
+    // with 2-branch ('corner') arms illuminating both perpendicular sidewalks; all other Tier 3 poles
+    // sit off paved urban sidewalks in grass/soil verges (or Harbor concrete apron).
     const onPlazaSidewalk = lamp.x >= -76.65 && lamp.x <= -73.85 && Math.abs(lamp.z) <= 38.2;
+    const isResidenceBlockCorner = lamp.id.startsWith('lamp_t3_blk_');
     if (lamp.tier === 3) {
       assert.ok(
         lamp.lampVariant === 'single' || lamp.lampVariant === 'corner',
@@ -120,65 +122,103 @@ test('4-tier lamp manifest spans all districts without overlapping roads, water,
       );
       assert.equal(onPlazaSidewalk, false, `Tier 3 lamp ${lamp.id} must NOT sit on West Plaza sidewalk`);
       assert.equal(
-        isPointOnOuterTramSidewalk(lamp.x, lamp.z),
-        false,
-        `Tier 3 lamp ${lamp.id} must NOT sit on Outer Tram sidewalk`,
-      );
-      assert.equal(
         isPointOnInnerTramSidewalk(lamp.x, lamp.z),
         false,
         `Tier 3 lamp ${lamp.id} must NOT sit on Inner Tram sidewalk`,
       );
-      if (lamp.district !== 'grand_casino') {
-        assert.ok(
-          evaluateHaltePlatformSdf(lamp.x, lamp.z) >= 0.45,
-          `Tier 3 lamp ${lamp.id} (${lamp.x}, ${lamp.z}) too close to sidewalk/platform`,
-        );
-      }
-      const expectedGroundY = Math.abs(getTerrainElevation(lamp.x, lamp.z) - 0.09) < 0.001 ? 0.09 : 0;
-      assert.equal(lamp.y, expectedGroundY, `Tier 3 lamp ${lamp.id} must stand at ground level y=${expectedGroundY}`);
-
-      const onBeachClubApron =
-        lamp.district === 'beach_club' ||
-        lamp.district === 'grand_casino' ||
-        (lamp.x >= 76.0 && Math.abs(lamp.z) <= 46.0);
-      if (!onBeachClubApron) {
-        const gMask = evaluateBlitzGrassMask(lamp.x, lamp.z);
-        assert.ok(
-          gMask > 0.4,
-          `Tier 3 lamp ${lamp.id} (${lamp.x}, ${lamp.z}) must sit on grass/soil verge (grass=${gMask.toFixed(2)})`,
-        );
-      }
-
-      const expectedCornerIds = new Set([
-        'lamp_t3_casino_connector',
-        'lamp_t3_casino_forecourt_s',
-        'lamp_t3_outer_sw_corner',
-        'lamp_t3_outer_n_5',
-        'lamp_t3_outer_s_5',
-        'lamp_t3_inner_nw_c',
-        'lamp_t3_inner_ne_c',
-        'lamp_t3_inner_se_c',
-        'lamp_t3_inner_sw_c',
-        'lamp_t3_scurve_wn',
-        'lamp_t3_scurve_wn_bend',
-        'lamp_t3_scurve_en',
-        'lamp_t3_scurve_es',
-        'lamp_t3_scurve_cn_w',
-        'lamp_t3_scurve_cs_w',
-        'lamp_t3_scurve_cn_s',
-        'lamp_t3_scurve_cs_n',
-        'lamp_t3_scurve_ne',
-        'lamp_t3_scurve_ne_e',
-        'lamp_t3_scurve_se',
-        'lamp_t3_scurve_se_e',
-      ]);
-      if (expectedCornerIds.has(lamp.id)) {
-        assert.equal(lamp.lampVariant, 'corner', `Corner lamp ${lamp.id} must use 'corner' variant`);
+      if (isResidenceBlockCorner) {
+        assert.equal(lamp.lampVariant, 'corner', `Residence block corner lamp ${lamp.id} must use 'corner' variant`);
+        assert.equal(lamp.y, 0.09, `Residence block corner lamp ${lamp.id} must stand on +0.09m sidewalk`);
         assert.equal(lamp.poolRadius, 10.8);
       } else {
-        assert.equal(lamp.lampVariant, 'single', `Straight lamp ${lamp.id} must use 'single' variant`);
-        assert.equal(lamp.poolRadius, 9.2);
+        assert.equal(
+          isPointOnOuterTramSidewalk(lamp.x, lamp.z),
+          false,
+          `Tier 3 lamp ${lamp.id} must NOT sit on Outer Tram sidewalk`,
+        );
+        if (lamp.district !== 'grand_casino') {
+          assert.ok(
+            evaluateHaltePlatformSdf(lamp.x, lamp.z) >= 0.45,
+            `Tier 3 lamp ${lamp.id} (${lamp.x}, ${lamp.z}) too close to sidewalk/platform`,
+          );
+        }
+        const expectedGroundY = Math.abs(getTerrainElevation(lamp.x, lamp.z) - 0.09) < 0.001 ? 0.09 : 0;
+        assert.equal(lamp.y, expectedGroundY, `Tier 3 lamp ${lamp.id} must stand at ground level y=${expectedGroundY}`);
+
+        const onBeachClubApron =
+          lamp.district === 'beach_club' ||
+          lamp.district === 'grand_casino' ||
+          (lamp.x >= 76.0 && Math.abs(lamp.z) <= 46.0);
+        if (!onBeachClubApron) {
+          const gMask = evaluateBlitzGrassMask(lamp.x, lamp.z);
+          assert.ok(
+            gMask > 0.4,
+            `Tier 3 lamp ${lamp.id} (${lamp.x}, ${lamp.z}) must sit on grass/soil verge (grass=${gMask.toFixed(2)})`,
+          );
+        }
+
+        const expectedCornerIds = new Set([
+          'lamp_t3_casino_connector',
+          'lamp_t3_casino_forecourt_s',
+          'lamp_t3_outer_sw_corner',
+          'lamp_t3_outer_n_5',
+          'lamp_t3_outer_s_5',
+          'lamp_t3_inner_nw_c',
+          'lamp_t3_inner_ne_c',
+          'lamp_t3_inner_se_c',
+          'lamp_t3_inner_sw_c',
+          'lamp_t3_scurve_wn',
+          'lamp_t3_scurve_wn_bend',
+          'lamp_t3_scurve_en',
+          'lamp_t3_scurve_es',
+          'lamp_t3_scurve_cn_w',
+          'lamp_t3_scurve_cs_w',
+          'lamp_t3_scurve_cn_s',
+          'lamp_t3_scurve_cs_n',
+          'lamp_t3_scurve_ne',
+          'lamp_t3_scurve_ne_e',
+          'lamp_t3_scurve_se',
+          'lamp_t3_scurve_se_e',
+          'lamp_t3_res_n_e_corner',
+          'lamp_t3_res_s_e_corner',
+        ]);
+        if (expectedCornerIds.has(lamp.id)) {
+          assert.equal(lamp.lampVariant, 'corner', `Corner lamp ${lamp.id} must use 'corner' variant`);
+          assert.equal(lamp.poolRadius, 10.8);
+        } else {
+          assert.equal(lamp.lampVariant, 'single', `Straight lamp ${lamp.id} must use 'single' variant`);
+          assert.equal(lamp.poolRadius, 9.2);
+        }
+      }
+
+      if (lamp.lampVariant === 'corner') {
+        const c = Math.cos(lamp.rotY);
+        const s = Math.sin(lamp.rotY);
+        const arms: Array<[number, number]> = [
+          [c, -s],
+          [s, c],
+        ];
+        for (let armIdx = 0; armIdx < arms.length; armIdx++) {
+          const [vx, vz] = arms[armIdx];
+          let reachesRoadOrSidewalk = false;
+          for (const dist of [2.5, 3.5, 4.5, 5.5, 6.5]) {
+            const px = lamp.x + vx * dist;
+            const pz = lamp.z + vz * dist;
+            if (
+              evaluateRoadNetworkSdf(px, pz) <= 0.15 ||
+              isPointOnInnerTramSidewalk(px, pz) ||
+              isPointOnOuterTramSidewalk(px, pz)
+            ) {
+              reachesRoadOrSidewalk = true;
+              break;
+            }
+          }
+          assert.equal(
+            reachesRoadOrSidewalk,
+            true,
+            `Corner lamp ${lamp.id} arm ${armIdx + 1} (${vx.toFixed(2)}, ${vz.toFixed(2)}) must point over road or sidewalk`,
+          );
+        }
       }
     } else if (
       (onPlazaSidewalk || isPointOnOuterTramSidewalk(lamp.x, lamp.z) || isPointOnInnerTramSidewalk(lamp.x, lamp.z)) &&
@@ -210,21 +250,46 @@ test('4-tier lamp manifest spans all districts without overlapping roads, water,
       const other = CITY_LAMP_MANIFEST[j];
       const d = Math.hypot(lamp.x - other.x, lamp.z - other.z);
       assert.ok(d >= 4.5, `Lamps ${lamp.id} and ${other.id} too close (${d.toFixed(2)}m < 4.5m)`);
+      if (lamp.id.startsWith('lamp_t1_sw_') && other.id.startsWith('lamp_t1_sw_')) {
+        assert.ok(d >= 10.0, `Sidewalk bollards ${lamp.id} and ${other.id} too close (${d.toFixed(2)}m < 10.0m)`);
+      }
     }
   }
 
-  // Residential collector streetlamps and Outer N/S Boulevard lamps must be North-South mirrored
-  for (const id of ['w30', '0w', '0e', 'e30', 'e60'] as const) {
+  // Residential collector streetlamps and North/South Residence block corner lamps must be North-South mirrored
+  for (const id of ['w30', 'e30', 'e_corner'] as const) {
     const sLamp = lampById.get(`lamp_t3_res_s_${id}`);
     const nLamp = lampById.get(`lamp_t3_res_n_${id}`);
     assert.ok(sLamp && nLamp, `Missing N/S mirrored residential lamp pair ${id}`);
     assert.equal(sLamp.x, nLamp.x);
     assert.equal(sLamp.z, -nLamp.z);
   }
-  for (const idx of [1, 2, 3, 4, 5] as const) {
-    const nLamp = lampById.get(`lamp_t3_outer_n_${idx}`);
-    const sLamp = lampById.get(`lamp_t3_outer_s_${idx}`);
-    assert.ok(nLamp && sLamp, `Missing N/S mirrored outer boulevard pair ${idx}`);
+  for (const id of ['0w', '0e', 'e60'] as const) {
+    assert.equal(lampById.has(`lamp_t3_res_s_${id}`), false);
+    assert.equal(lampById.has(`lamp_t3_res_n_${id}`), false);
+  }
+  assert.equal(lampById.has('lamp_t3_beach_club_nw'), false);
+  assert.equal(lampById.has('lamp_t3_beach_club_sw'), false);
+  const outerN5 = lampById.get('lamp_t3_outer_n_5');
+  const outerS5 = lampById.get('lamp_t3_outer_s_5');
+  assert.ok(outerN5 && outerS5, 'Missing N/S mirrored outer boulevard pair 5');
+  assert.equal(outerN5.x, outerS5.x);
+  assert.equal(outerN5.z, -outerS5.z);
+  for (const [nId, sId] of [
+    ['lamp_t3_blk_nw_nw', 'lamp_t3_blk_sw_sw'],
+    ['lamp_t3_blk_nw_ne', 'lamp_t3_blk_sw_se'],
+    ['lamp_t3_blk_nw_se', 'lamp_t3_blk_sw_ne'],
+    ['lamp_t3_blk_nw_sw', 'lamp_t3_blk_sw_nw'],
+    ['lamp_t3_blk_ne_nw', 'lamp_t3_blk_se_sw'],
+    ['lamp_t3_blk_ne_ne', 'lamp_t3_blk_se_se'],
+    ['lamp_t3_blk_ne_se', 'lamp_t3_blk_se_ne'],
+    ['lamp_t3_blk_ne_sw', 'lamp_t3_blk_se_nw'],
+  ] as const) {
+    const nLamp = lampById.get(nId);
+    const sLamp = lampById.get(sId);
+    assert.ok(nLamp && sLamp, `Missing N/S mirrored block corner pair ${nId} / ${sId}`);
+    assert.equal(nLamp.lampVariant, 'corner');
+    assert.equal(sLamp.lampVariant, 'corner');
     assert.equal(nLamp.x, sLamp.x);
     assert.equal(nLamp.z, -sLamp.z);
   }
@@ -813,7 +878,16 @@ test('radial lantern glow curves, camera-distance scaling, and daytime cutoff ra
     assert.ok(a && a.x <= 75.05 && a.y === 0.24, `Fish Market lamp ${id} must sit on outer sidewalk edge`);
   }
   const seEntryLamp = CITY_LAMP_MANIFEST.find((l) => l.id === 'lamp_t2_se_beach_entry');
-  assert.ok(seEntryLamp && seEntryLamp.x === 78.85 && seEntryLamp.z === 43.4);
+  assert.ok(seEntryLamp && seEntryLamp.x === 79.1 && seEntryLamp.z === 43.4);
+  const beachClubBollards = CITY_LAMP_MANIFEST.filter((l) => l.district === 'beach_club' && l.tier === 1);
+  assert.equal(beachClubBollards.length, 0, 'All small Tier 1 bollards along Beach Club promenade must be replaced with Tier 2 brick pedestals');
+  const beachClubTallLamps = CITY_LAMP_MANIFEST.filter((l) => l.district === 'beach_club' && (l.tier === 3 || l.tier === 4));
+  assert.equal(beachClubTallLamps.length, 0, 'All tall Tier 3/4 lamps along Beach Club promenade must be replaced with Tier 2 brick pedestals');
+  const beachClubBrickLamps = CITY_LAMP_MANIFEST.filter((l) => l.district === 'beach_club' && l.tier === 2);
+  assert.equal(beachClubBrickLamps.length, 12);
+  for (const lamp of beachClubBrickLamps) {
+    assert.equal(lamp.x, 79.1, `${lamp.id} should sit cleanly on the promenade at x=79.1 clear of the west curbstone`);
+  }
   const seSouthLamp = CITY_LAMP_MANIFEST.find((l) => l.id === 'lamp_t2_se_beach_south');
   assert.ok(seSouthLamp && seSouthLamp.x <= 75.05 && seSouthLamp.y === 0.24);
 });

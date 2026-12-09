@@ -2817,7 +2817,7 @@ export function verifyRouteClearOfStructures(
 export const CLICK_TO_WALK_RUN_START_DISTANCE_M = 9.0;
 export const CLICK_TO_WALK_WALK_DECEL_DISTANCE_M = 2.8;
 /** Natural outdoor walking speed ratio relative to base foot speed (~3.25 m/s off-road). */
-export const PLAYER_WALK_SPEED_SCALE = 0.56;
+export const PLAYER_WALK_SPEED_SCALE = 0.66;
 
 export type PlayerLocomotionGait = 'walk' | 'run';
 

@@ -4,6 +4,7 @@ import { CERRIA_CITY_NAME, CERRIA_OFFICIAL_TICKER } from './lib/cerriaBrand';
 import { SOLANA_MARK_PATHS } from './assets/solanaBrandAssets';
 import { isWalletPinSessionUnlocked } from './lib/walletPinLock';
 import {
+  Check,
   ChevronLeft,
   ChevronRight,
   Wallet,
@@ -233,6 +234,7 @@ import {
   saveCitizenFriendshipStore,
 } from './game/cerriaCitizenRoles';
 import {
+  BUBBLE_COLOR_SWATCHES,
   SocialChatModal,
   NearbyEntityUser,
   ChatMessage,
@@ -250,14 +252,33 @@ import {
 import {
   CharacterProfileModal,
   PROFILE_IDENTITY_UPDATED_EVENT,
+  readStoredAvatarPhotoUrl,
 } from './components/CharacterProfileModal';
 import {
   encodeProfileIdentityToSkinsTags,
+  getAnyRoleBadgeSpec,
   parseProfileIdentityFromSkinsTags,
   readStoredProfileIdentity,
   writeStoredProfileIdentity,
   type PlayerProfileIdentity,
 } from './game/cerriaProfileIdentity';
+import { resolveDefaultPlayerPhotoUrl } from './game/npcPortraitRegistry';
+import {
+  CITIZEN_PASSPORT_MINT_PRICE_RESPITE,
+  CITIZEN_PASSPORT_UPDATED_EVENT,
+  buildPassportRecordFromMarketListing,
+  canBuyCollectionPassListing,
+  canMintNewCollectionPass,
+  clearCitizenPassportRecord,
+  computeCitizenPortfolioNetWorthUsd,
+  normalizePassportAccountKey,
+  readCitizenPassportRecord,
+  readCollectionPassMarketListings,
+  saveCitizenPassportRecord,
+  walletHasOwnedOrListedCollectionPass,
+  type CitizenPassportRecord,
+  type CollectionPassMarketListing,
+} from './lib/citizenPassport';
 import {
   GRAPHICS_QUALITY_CHANGED_EVENT,
   readStoredGraphicsQuality,
@@ -329,6 +350,8 @@ const NpcMerchantAndHouseModal = lazyNamedModal(
   () => import('./components/NpcMerchantAndHouseModal'),
   'NpcMerchantAndHouseModal',
 );
+import type { DexTopTab } from './components/DexMarketplaceModal';
+import type { CerriaMarketplaceSectionId } from './components/CerriaMarketplaceView';
 const DexMarketplaceModal = lazyDeferredModal(
   () => import('./components/DexMarketplaceModal'),
   'DexMarketplaceModal',
@@ -347,6 +370,7 @@ const MyThingsPanel = lazyNamedModal(
 );
 import {
   CERRIA_TESTER_WELCOME_PASS_ITEM_ID,
+  SOLANA_CITIZEN_PASSPORT_ITEM_ID,
   sanitizeOwnedItemLabel,
   type MyThingsSectionId,
   type PersonalWalletTabId,
@@ -666,6 +690,7 @@ import type {
 } from './lib/solanaTypes';
 import {
   fetchBasePlotsFromSupabase,
+  fetchCollectionPassMarketplaceListingsFromSupabase,
   fetchFishMarketplaceListingsFromSupabase,
   fetchFishNftMarketSalesStats,
   fetchGamepassNftLedgerFromSupabase,
@@ -690,6 +715,7 @@ import {
   unsubscribeSocialMessagesRealtime,
   subscribeToSupabaseAuthUser,
   syncBasePlotToSupabase,
+  syncCollectionPassMarketplaceListingsToSupabase,
   syncFishMarketplaceListingsToSupabase,
   syncHouseInteriorToSupabase,
   syncNpcMerchantToSupabase,
@@ -779,6 +805,7 @@ import {
   EMPTY_WARDROBE_DRAFT,
   WARDROBE_STUDIO_ITEMS,
   convertWardrobeCerbuckPriceToCercoin,
+  enforcePublicModestyOnDraft,
   getWardrobeCatalogItemById,
   getWardrobeDraftStorageKey,
   getOwnedPairedAnimationItems,
@@ -1208,7 +1235,7 @@ export default function App() {
     sessionId: number;
     nextStep: 'guest_character_select' | 'completed';
   } | null>(null);
-  const [playerDisplayName, setPlayerDisplayName] = useState<string>('CITIZEN');
+  const [playerDisplayName, setPlayerDisplayName] = useState<string>('');
   const [playerUid, setPlayerUid] = useState<string>(() => {
     if (typeof window !== 'undefined') {
       const activeRec = getActiveSolanaWalletRecord();
@@ -1250,8 +1277,8 @@ export default function App() {
     reason?: string;
   }>({
     checking: false,
-    validFormat: true,
-    available: true,
+    validFormat: false,
+    available: false,
   });
   const [subWalletProvisionStageLabel, setSubWalletProvisionStageLabel] = useState<string>(
     'Creating your player account...',
@@ -1494,6 +1521,13 @@ export default function App() {
     mint: string;
     pool?: string | null;
   } | null>(null);
+  const [dexInitialTabState, setDexInitialTabState] = useState<{
+    topTab?: DexTopTab | null;
+    section?: CerriaMarketplaceSectionId | null;
+  } | null>(null);
+  const [collectionPassListings, setCollectionPassListings] = useState<
+    CollectionPassMarketListing[]
+  >(() => readCollectionPassMarketListings());
   const [isVerifyingSolanaWallet, setIsVerifyingSolanaWallet] = useState<boolean>(false);
   const [isOpeningExternalSolanaWallet, setIsOpeningExternalSolanaWallet] = useState<boolean>(false);
   const [walletConnectError, setWalletConnectError] = useState<string | null>(null);
@@ -2503,50 +2537,53 @@ export default function App() {
         if (!parsed || typeof parsed !== 'object') {
           return { ...EMPTY_WARDROBE_DRAFT, topId: genderSafeTorsoId };
         }
-        return {
-          topId: typeof parsed.topId === 'string' ? parsed.topId : null,
-          bottomsId: typeof parsed.bottomsId === 'string' ? parsed.bottomsId : null,
-          shoesId: typeof parsed.shoesId === 'string' ? parsed.shoesId : null,
-          hairId: typeof parsed.hairId === 'string' ? parsed.hairId : null,
-          hatId: typeof parsed.hatId === 'string' ? parsed.hatId : null,
-          setId: typeof parsed.setId === 'string' ? parsed.setId : null,
-          underwearId: typeof parsed.underwearId === 'string' ? parsed.underwearId : null,
-          corewearId: typeof parsed.corewearId === 'string' ? parsed.corewearId : null,
-          hideOuterForUnderwear: Boolean(parsed.hideOuterForUnderwear),
-          hideBaseUnderwear: Boolean(parsed.hideBaseUnderwear),
-          hideBaseBra:
-            parsed.hideBaseBra === undefined
-              ? Boolean(parsed.hideBaseUnderwear)
-              : Boolean(parsed.hideBaseBra),
-          bodyShapeId: typeof parsed.bodyShapeId === 'string' ? parsed.bodyShapeId : null,
-          eyeStyleId: typeof parsed.eyeStyleId === 'string' ? parsed.eyeStyleId : null,
-          browStyleId: typeof parsed.browStyleId === 'string' ? parsed.browStyleId : null,
-          lipStyleId: typeof parsed.lipStyleId === 'string' ? parsed.lipStyleId : null,
-          eyeshadowId: typeof parsed.eyeshadowId === 'string' ? parsed.eyeshadowId : null,
-          blushId: typeof parsed.blushId === 'string' ? parsed.blushId : null,
-          facepaintId: typeof parsed.facepaintId === 'string' ? parsed.facepaintId : null,
-          beardId: typeof parsed.beardId === 'string' ? parsed.beardId : null,
-          animSetId:
-            typeof parsed.animSetId === 'string' && parsed.animSetId.trim().length > 0
-              ? parsed.animSetId
-              : DEFAULT_WARDROBE_ANIM_SET_ID,
-          dancePoseId: typeof parsed.dancePoseId === 'string' ? parsed.dancePoseId : null,
-          stylePoseId: typeof parsed.stylePoseId === 'string' ? parsed.stylePoseId : null,
-          styleActionId: typeof parsed.styleActionId === 'string' ? parsed.styleActionId : null,
-          stylePairedId: typeof parsed.stylePairedId === 'string' ? parsed.stylePairedId : null,
-          clothingTintHex:
-            typeof parsed.clothingTintHex === 'string' ? parsed.clothingTintHex : null,
-          noseStyleId:
-            typeof parsed.noseStyleId === 'string' ? parsed.noseStyleId : 'face_nose_default',
-          lipScale: typeof parsed.lipScale === 'number' && Number.isFinite(parsed.lipScale) ? parsed.lipScale : 1.0,
-          lipOffsetY: typeof parsed.lipOffsetY === 'number' && Number.isFinite(parsed.lipOffsetY) ? parsed.lipOffsetY : 0,
-          eyeSpacing: typeof parsed.eyeSpacing === 'number' && Number.isFinite(parsed.eyeSpacing) ? parsed.eyeSpacing : 0,
-          eyeTiltDeg: typeof parsed.eyeTiltDeg === 'number' && Number.isFinite(parsed.eyeTiltDeg) ? parsed.eyeTiltDeg : 0,
-          eyeScale: typeof parsed.eyeScale === 'number' && Number.isFinite(parsed.eyeScale) ? parsed.eyeScale : 1.0,
-          browOffsetY: typeof parsed.browOffsetY === 'number' && Number.isFinite(parsed.browOffsetY) ? parsed.browOffsetY : 0,
-          browTiltDeg: typeof parsed.browTiltDeg === 'number' && Number.isFinite(parsed.browTiltDeg) ? parsed.browTiltDeg : 0,
-          headScale: typeof parsed.headScale === 'number' && Number.isFinite(parsed.headScale) ? parsed.headScale : 1.0,
-        };
+        return enforcePublicModestyOnDraft(
+          {
+            topId: typeof parsed.topId === 'string' ? parsed.topId : null,
+            bottomsId: typeof parsed.bottomsId === 'string' ? parsed.bottomsId : null,
+            shoesId: typeof parsed.shoesId === 'string' ? parsed.shoesId : null,
+            hairId: typeof parsed.hairId === 'string' ? parsed.hairId : null,
+            hatId: typeof parsed.hatId === 'string' ? parsed.hatId : null,
+            setId: typeof parsed.setId === 'string' ? parsed.setId : null,
+            underwearId: typeof parsed.underwearId === 'string' ? parsed.underwearId : null,
+            corewearId: typeof parsed.corewearId === 'string' ? parsed.corewearId : null,
+            hideOuterForUnderwear: Boolean(parsed.hideOuterForUnderwear),
+            hideBaseUnderwear: Boolean(parsed.hideBaseUnderwear),
+            hideBaseBra:
+              parsed.hideBaseBra === undefined
+                ? Boolean(parsed.hideBaseUnderwear)
+                : Boolean(parsed.hideBaseBra),
+            bodyShapeId: typeof parsed.bodyShapeId === 'string' ? parsed.bodyShapeId : null,
+            eyeStyleId: typeof parsed.eyeStyleId === 'string' ? parsed.eyeStyleId : null,
+            browStyleId: typeof parsed.browStyleId === 'string' ? parsed.browStyleId : null,
+            lipStyleId: typeof parsed.lipStyleId === 'string' ? parsed.lipStyleId : null,
+            eyeshadowId: typeof parsed.eyeshadowId === 'string' ? parsed.eyeshadowId : null,
+            blushId: typeof parsed.blushId === 'string' ? parsed.blushId : null,
+            facepaintId: typeof parsed.facepaintId === 'string' ? parsed.facepaintId : null,
+            beardId: typeof parsed.beardId === 'string' ? parsed.beardId : null,
+            animSetId:
+              typeof parsed.animSetId === 'string' && parsed.animSetId.trim().length > 0
+                ? parsed.animSetId
+                : DEFAULT_WARDROBE_ANIM_SET_ID,
+            dancePoseId: typeof parsed.dancePoseId === 'string' ? parsed.dancePoseId : null,
+            stylePoseId: typeof parsed.stylePoseId === 'string' ? parsed.stylePoseId : null,
+            styleActionId: typeof parsed.styleActionId === 'string' ? parsed.styleActionId : null,
+            stylePairedId: typeof parsed.stylePairedId === 'string' ? parsed.stylePairedId : null,
+            clothingTintHex:
+              typeof parsed.clothingTintHex === 'string' ? parsed.clothingTintHex : null,
+            noseStyleId:
+              typeof parsed.noseStyleId === 'string' ? parsed.noseStyleId : 'face_nose_default',
+            lipScale: typeof parsed.lipScale === 'number' && Number.isFinite(parsed.lipScale) ? parsed.lipScale : 1.0,
+            lipOffsetY: typeof parsed.lipOffsetY === 'number' && Number.isFinite(parsed.lipOffsetY) ? parsed.lipOffsetY : 0,
+            eyeSpacing: typeof parsed.eyeSpacing === 'number' && Number.isFinite(parsed.eyeSpacing) ? parsed.eyeSpacing : 0,
+            eyeTiltDeg: typeof parsed.eyeTiltDeg === 'number' && Number.isFinite(parsed.eyeTiltDeg) ? parsed.eyeTiltDeg : 0,
+            eyeScale: typeof parsed.eyeScale === 'number' && Number.isFinite(parsed.eyeScale) ? parsed.eyeScale : 1.0,
+            browOffsetY: typeof parsed.browOffsetY === 'number' && Number.isFinite(parsed.browOffsetY) ? parsed.browOffsetY : 0,
+            browTiltDeg: typeof parsed.browTiltDeg === 'number' && Number.isFinite(parsed.browTiltDeg) ? parsed.browTiltDeg : 0,
+            headScale: typeof parsed.headScale === 'number' && Number.isFinite(parsed.headScale) ? parsed.headScale : 1.0,
+          },
+          gender,
+        );
       } catch {
         return { ...EMPTY_WARDROBE_DRAFT, topId: genderSafeTorsoId };
       }
@@ -3164,6 +3201,44 @@ export default function App() {
       }
     }
   }, [ownedMerchantItemIds, hud.nearWalletId, playerUid, hanaWelcomeNearClaimed]);
+
+  const passportAccountKey = (hud.nearWalletId || playerUid || 'guest_citizen').trim();
+  const [citizenPassportRecord, setCitizenPassportRecord] =
+    useState<CitizenPassportRecord | null>(() =>
+      readCitizenPassportRecord(passportAccountKey),
+    );
+
+  useEffect(() => {
+    const syncPassport = () => {
+      const rec = readCitizenPassportRecord(passportAccountKey);
+      setCitizenPassportRecord(rec);
+      if (rec) {
+        setOwnedMerchantItemIds((prev) =>
+          prev.includes(SOLANA_CITIZEN_PASSPORT_ITEM_ID)
+            ? prev
+            : [...prev, SOLANA_CITIZEN_PASSPORT_ITEM_ID],
+        );
+      }
+    };
+    syncPassport();
+    window.addEventListener(CITIZEN_PASSPORT_UPDATED_EVENT, syncPassport);
+    return () => {
+      window.removeEventListener(CITIZEN_PASSPORT_UPDATED_EVENT, syncPassport);
+    };
+  }, [passportAccountKey]);
+
+  const collectionPassOwnership = useMemo(
+    () =>
+      walletHasOwnedOrListedCollectionPass({
+        accountKey: passportAccountKey,
+        passportRecord: citizenPassportRecord,
+        ownedItemIds: ownedMerchantItemIds,
+        activeListings: collectionPassListings,
+      }),
+    [passportAccountKey, citizenPassportRecord, ownedMerchantItemIds, collectionPassListings],
+  );
+  const hasVerifiedCitizenPassport = collectionPassOwnership.holdsPass;
+  const hasActiveCollectionPassListing = collectionPassOwnership.hasActiveListing;
 
   // Heal: storefront purchases record every bought item in
   // ownedMerchantItemIds, and the tablet's owned check reads that list — but
@@ -4103,6 +4178,18 @@ export default function App() {
     }
     return '#0f172a';
   });
+  const [isBubbleColorPickerOpen, setIsBubbleColorPickerOpen] = useState<boolean>(false);
+  const bubbleColorPickerRef = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    if (!isBubbleColorPickerOpen) return;
+    const onPointerDown = (e: PointerEvent) => {
+      if (bubbleColorPickerRef.current && !bubbleColorPickerRef.current.contains(e.target as Node)) {
+        setIsBubbleColorPickerOpen(false);
+      }
+    };
+    window.addEventListener('pointerdown', onPointerDown);
+    return () => window.removeEventListener('pointerdown', onPointerDown);
+  }, [isBubbleColorPickerOpen]);
   const [isSocialChatModalOpen, setIsSocialChatModalOpen] = useState<boolean>(false);
   const [isSmartphoneOsOpen, setIsSmartphoneOsOpen] = useState<boolean>(false);
   const [smartphoneNavStack, setSmartphoneNavStack] = useState<SmartphoneAppId[]>(['home']);
@@ -4504,12 +4591,14 @@ export default function App() {
   }, [caughtFishBucket, activeFishBucketStorageKey]);
 
   const refreshFishMarketplaceFromChainAndDb = useCallback(async () => {
-    const [dbListings, latestSalesStats] = await Promise.all([
+    const [dbListings, latestSalesStats, passListings] = await Promise.all([
       fetchFishMarketplaceListingsFromSupabase(),
       fetchFishNftMarketSalesStats(),
+      fetchCollectionPassMarketplaceListingsFromSupabase(),
     ]);
     setFishSalesStats(latestSalesStats);
     setFishMarketListings(dbListings);
+    setCollectionPassListings(passListings);
   }, []);
 
   useEffect(() => {
@@ -7239,10 +7328,12 @@ export default function App() {
     if (missionGuideRef.current) return;
     window.dispatchEvent(
       new CustomEvent('set-tutorial-waypoint', {
-        detail: { target: tutorialStage === 'go_to_hana' ? 'hana' : 'none' },
+        detail: {
+          target: tutorialStage === 'go_to_hana' && hanaTourPhase === 'none' ? 'hana' : 'none',
+        },
       }),
     );
-  }, [tutorialStage]);
+  }, [tutorialStage, hanaTourPhase]);
 
   // Mission guide: the 3D chevron waypoint (tutorial waypoint `coord` mode)
   // reports distance and arrival from the world renderer.
@@ -7579,6 +7670,50 @@ export default function App() {
     connectedExternalWalletId,
     playerUid,
   ]);
+
+  useEffect(() => {
+    if (onboardingStep !== 'guest_character_select') return;
+    const focusInput = () => {
+      const el = guestNameInputRef.current;
+      if (el && document.activeElement !== el) {
+        el.focus({ preventScroll: true });
+      }
+    };
+    focusInput();
+    const rafId = window.requestAnimationFrame(focusInput);
+    const t1 = window.setTimeout(focusInput, 60);
+    const t2 = window.setTimeout(focusInput, 180);
+
+    const onGlobalKeyDown = (e: KeyboardEvent) => {
+      const el = guestNameInputRef.current;
+      if (!el) return;
+      if (document.activeElement === el) return;
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      if (e.key === 'Backspace') {
+        e.preventDefault();
+        el.focus({ preventScroll: true });
+        setIsCustomGuestNameEdited(true);
+        setWalletConnectError(null);
+        setPlayerDisplayName((prev) => prev.slice(0, -1));
+        return;
+      }
+      if (e.key.length === 1 && /^[a-zA-Z0-9_-]$/.test(e.key)) {
+        e.preventDefault();
+        el.focus({ preventScroll: true });
+        setIsCustomGuestNameEdited(true);
+        setWalletConnectError(null);
+        setPlayerDisplayName((prev) => sanitizeUsernameDraft(prev + e.key));
+      }
+    };
+    window.addEventListener('keydown', onGlobalKeyDown);
+
+    return () => {
+      window.cancelAnimationFrame(rafId);
+      window.clearTimeout(t1);
+      window.clearTimeout(t2);
+      window.removeEventListener('keydown', onGlobalKeyDown);
+    };
+  }, [onboardingStep]);
 
   useEffect(() => {
     if (onboardingStep !== 'guest_character_select') return;
@@ -9556,6 +9691,8 @@ export default function App() {
                   : activeSpecialModal === 'none' && isInsidePrivateHouse
                     ? 'house_visit'
                     : activeSpecialModal;
+    const effectiveTariCafeShiftCompleted =
+      tariCafeOnboarding.shiftCompleted || cafeShiftState.totalOrdersServedEver >= 1;
     const syncDetail = {
       mode: effectiveMode,
       flyTargetMode: plazaFlyTargetMode,
@@ -9564,6 +9701,7 @@ export default function App() {
       themeId: activeHouseThemeId,
       isSampleHouse: isSampleHouseView,
       isWorkingCafeShift: cafeShiftState.isWorking,
+      tariCafeShiftCompleted: effectiveTariCafeShiftCompleted,
       activeCafeOrderLabel: cafeShiftState.activeOrder?.item.name ?? '',
       activeCafeOrderAccent: cafeShiftState.activeOrder?.item.accentHex ?? '#b8ff3c',
       activeCafeOrderCategory: cafeShiftState.activeOrder?.item.category ?? null,
@@ -9603,6 +9741,8 @@ export default function App() {
     isSampleHouseView,
     cafeShiftState.isWorking,
     cafeShiftState.activeOrder,
+    cafeShiftState.totalOrdersServedEver,
+    tariCafeOnboarding.shiftCompleted,
     houseArchitectureStyle,
     ownedHouseStyle,
     merchantLocation,
@@ -9816,10 +9956,6 @@ export default function App() {
         return;
       }
 
-      if (app === 'token_check') {
-        completeDailyMission('check_market_pulse' as DailyMissionId);
-      }
-
       setIsQuickPoseModalOpen(false);
       setPairedInteractTarget(null);
       setIsTargetMenuExpanded(false);
@@ -9838,6 +9974,14 @@ export default function App() {
       setActiveTeleportKioskModal('none');
       window.dispatchEvent(new CustomEvent('close-teleport-kiosk-ui'));
       window.dispatchEvent(new CustomEvent('close-kiosk-ui'));
+
+      if (app === 'token_check') {
+        closeSmartphone();
+        setDexInitialToken(null);
+        setIsDexModalOpen(true);
+        completeDailyMission('check_market_pulse' as DailyMissionId);
+        return;
+      }
 
       if (app === 'profile') {
         setProfileTargetUser(
@@ -10137,12 +10281,14 @@ export default function App() {
       const finalGender = entryDecision.restoredGender;
       const finalName = entryDecision.restoredDisplayName || savedName;
 
+      const initialDisplayName = entryDecision.isReturningUser ? finalName : '';
       setPlayerUid(normalizedWallet);
       setConnectedExternalWalletId(normalizedWallet);
       setWalletConnectInput(normalizedWallet);
       setCharacterGender(finalGender);
-      setPlayerDisplayName(finalName);
-      setWalletUsernameDraft(finalName);
+      setIsCustomGuestNameEdited(entryDecision.isReturningUser);
+      setPlayerDisplayName(initialDisplayName);
+      setWalletUsernameDraft(initialDisplayName);
       setOnboardingAuthMode('wallet');
       setHasHouseOwnership(ownsHouseVerified);
 
@@ -10162,7 +10308,9 @@ export default function App() {
         `nearSyncWalletSession:${normalizedWallet}:${ownsHouseVerified ? '1' : '0'}:${verifiedTokenId || ''}:${ownsHouseVerified ? restoredHouseStyle : ''}`,
       );
       dispatchBuddyAction(`setCharacterGender:${finalGender}`);
-      dispatchBuddyAction(`setPlayerDisplayName:${finalName}`);
+      dispatchBuddyAction(
+        `setPlayerDisplayName:${entryDecision.isReturningUser ? finalName : 'Cerria Citizen'}`,
+      );
       setHud((prev) => ({
         ...prev,
         nearWalletConnected: true,
@@ -10463,9 +10611,9 @@ export default function App() {
         }
 
         const suggestedCitizenName = deriveDefaultShortUsername(cleanEmail.split('@')[0]);
-        if (suggestedCitizenName && !isCustomGuestNameEdited) {
-          setPlayerDisplayName(suggestedCitizenName);
-          setWalletUsernameDraft(suggestedCitizenName);
+        if (!isCustomGuestNameEdited) {
+          setPlayerDisplayName('');
+          setWalletUsernameDraft('');
         }
         if (suggestedCitizenName) {
           setSubWalletHandleDraft(
@@ -10475,6 +10623,9 @@ export default function App() {
               .slice(0, MAX_USERNAME_LENGTH),
           );
         }
+      } else if (!isCustomGuestNameEdited) {
+        setPlayerDisplayName('');
+        setWalletUsernameDraft('');
       }
 
       // New Google user: fly camera to Central Plaza and choose avatar!
@@ -13733,6 +13884,282 @@ export default function App() {
     return true;
   };
 
+  const handleListCollectionPassOnMarket = async (
+    priceRespiteInput: number,
+  ): Promise<boolean> => {
+    const actorAccount = (hudRef.current.nearWalletId || playerUid || '').trim();
+    if (!actorAccount || !isValidSolanaAddress(actorAccount)) {
+      showLocalSystemToast('Connect a Solana wallet first to list your Collection Pass.');
+      return false;
+    }
+    const existingRecord =
+      citizenPassportRecord ?? readCitizenPassportRecord(actorAccount);
+    const ownsPass =
+      Boolean(existingRecord) ||
+      ownedMerchantItemIdsRef.current.includes(SOLANA_CITIZEN_PASSPORT_ITEM_ID);
+    const alreadyListed = collectionPassListings.some(
+      (l) =>
+        normalizePassportAccountKey(l.sellerWallet) ===
+        normalizePassportAccountKey(actorAccount),
+    );
+    if (!ownsPass || !existingRecord || alreadyListed) {
+      showLocalSystemToast(
+        alreadyListed
+          ? 'Your wallet already has an active Collection Pass listing.'
+          : 'You need an immutable Collection Pass in this wallet to list.',
+      );
+      return false;
+    }
+
+    const cleanPrice = Math.max(1, Math.round(priceRespiteInput));
+    const listingId = `pass-listing-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`;
+    const res = await executeSolanaMarketAction({
+      signerAccountId: actorAccount,
+      methodName: 'list_collection_pass',
+      args: {
+        listing_id: listingId,
+        token_id: SOLANA_CITIZEN_PASSPORT_ITEM_ID,
+        serial_id: existingRecord.serialId,
+        price: String(cleanPrice),
+      },
+      tokenAmountUi: cleanPrice,
+      tokenSymbol: 'RESPITE',
+      amountUsd: respiteToUsd(cleanPrice),
+    });
+    if (!res.ok || !res.txHash) return false;
+
+    const resolvedActor = res.signerAccountId || actorAccount;
+    const newListing: CollectionPassMarketListing = {
+      listingId,
+      serialId: existingRecord.serialId,
+      mintedAtIso: existingRecord.mintedAtIso,
+      sellerWallet: resolvedActor,
+      sellerDisplayName: existingRecord.displayName || playerDisplayName || 'Collector',
+      avatarUrl:
+        readStoredAvatarPhotoUrl() ||
+        resolveDefaultPlayerPhotoUrl(characterGender, 'avatar'),
+      roleLabel: getAnyRoleBadgeSpec(playerProfileIdentity.roleBadge).label,
+      theme: existingRecord.theme,
+      displayCurrency: existingRecord.displayCurrency,
+      showAchievementBadge: existingRecord.showAchievementBadge,
+      achievementTitle: existingRecord.achievementTitle,
+      priceRespite: cleanPrice,
+      listedAtIso: new Date().toISOString(),
+      txSignature: res.txHash,
+      mintTxHash: existingRecord.mintTxHash,
+      mintExplorerUrl: existingRecord.mintExplorerUrl,
+    };
+
+    clearCitizenPassportRecord(resolvedActor);
+    clearCitizenPassportRecord(passportAccountKey);
+    setCitizenPassportRecord(null);
+    const nextOwned = ownedMerchantItemIdsRef.current.filter(
+      (id) => id !== SOLANA_CITIZEN_PASSPORT_ITEM_ID,
+    );
+    ownedMerchantItemIdsRef.current = nextOwned;
+    setOwnedMerchantItemIds(nextOwned);
+
+    void syncPlayerBalancesToSupabase({
+      nearAccountId: resolvedActor,
+      cerbuckBalance: Math.max(0, Math.floor(hudRef.current.gold)),
+      cercoinBalance,
+      respiteBalance: respiteBalanceRef.current,
+      ownedTokenIds: nextOwned,
+    });
+
+    setCollectionPassListings((prev) => {
+      const next = [newListing, ...prev];
+      void syncCollectionPassMarketplaceListingsToSupabase({
+        listings: next,
+        actorWalletAddress: resolvedActor,
+        txSignature: res.txHash,
+        transaction: {
+          actor_wallet_address: resolvedActor,
+          action_type: 'list_collection_pass',
+          item_id: existingRecord.serialId,
+          collectible_token_id: SOLANA_CITIZEN_PASSPORT_ITEM_ID,
+          currency: 'RESPITE',
+          amount: cleanPrice,
+          unit_price: cleanPrice,
+          reasoning_summary: `Listed immutable Collection Pass (${existingRecord.serialId}) on Cerria Marketplace for ${cleanPrice} RESPITE.`,
+          tx_signature: res.txHash,
+        },
+      });
+      return next;
+    });
+    return true;
+  };
+
+  const handleBuyCollectionPassFromMarket = async (
+    listing: CollectionPassMarketListing,
+  ): Promise<boolean> => {
+    const actorAccount = (hudRef.current.nearWalletId || playerUid || '').trim();
+    const ownership = walletHasOwnedOrListedCollectionPass({
+      accountKey: actorAccount,
+      passportRecord: citizenPassportRecord,
+      ownedItemIds: ownedMerchantItemIdsRef.current,
+      activeListings: collectionPassListings,
+    });
+    const check = canBuyCollectionPassListing({
+      listing,
+      buyerWallet: actorAccount,
+      buyerHoldsOrListsPass: ownership.hasAnyPass,
+      buyerRespiteBalance: respiteBalanceRef.current,
+    });
+    if (!check.allowed || check.isOwnListing) {
+      if (check.reason) showLocalSystemToast(check.reason);
+      return false;
+    }
+
+    const res = await executeSolanaMarketAction({
+      signerAccountId: actorAccount,
+      methodName: 'buy_collection_pass',
+      args: {
+        listing_id: listing.listingId,
+        token_id: SOLANA_CITIZEN_PASSPORT_ITEM_ID,
+        serial_id: listing.serialId,
+        seller: listing.sellerWallet,
+        price: String(listing.priceRespite),
+      },
+      lamports: respiteToLamports(listing.priceRespite, liveSolUsdPrice),
+      tokenAmountUi: listing.priceRespite,
+      tokenSymbol: 'RESPITE',
+      amountUsd: respiteToUsd(listing.priceRespite),
+    });
+    if (!res.ok || !res.txHash) return false;
+
+    const resolvedActor = res.signerAccountId || actorAccount;
+    const nextRespite = Math.max(
+      0,
+      Math.round((respiteBalanceRef.current - listing.priceRespite) * 100) / 100,
+    );
+    respiteBalanceRef.current = nextRespite;
+    setRespiteBalance(nextRespite);
+
+    const transferredRecord = buildPassportRecordFromMarketListing({
+      listing,
+      newOwnerWallet: resolvedActor,
+      newOwnerDisplayName: playerDisplayName || 'Collector',
+      txHash: res.txHash,
+      explorerUrl: res.explorerUrl,
+    });
+    saveCitizenPassportRecord(transferredRecord);
+    setCitizenPassportRecord(transferredRecord);
+
+    const nextOwned = ownedMerchantItemIdsRef.current.includes(
+      SOLANA_CITIZEN_PASSPORT_ITEM_ID,
+    )
+      ? ownedMerchantItemIdsRef.current
+      : [...ownedMerchantItemIdsRef.current, SOLANA_CITIZEN_PASSPORT_ITEM_ID];
+    ownedMerchantItemIdsRef.current = nextOwned;
+    setOwnedMerchantItemIds(nextOwned);
+
+    void syncPlayerBalancesToSupabase({
+      nearAccountId: resolvedActor,
+      cerbuckBalance: Math.max(0, Math.floor(hudRef.current.gold)),
+      cercoinBalance,
+      respiteBalance: nextRespite,
+      ownedTokenIds: nextOwned,
+    });
+
+    setCollectionPassListings((prev) => {
+      const next = prev.filter((item) => item.listingId !== listing.listingId);
+      void syncCollectionPassMarketplaceListingsToSupabase({
+        listings: next,
+        actorWalletAddress: resolvedActor,
+        txSignature: res.txHash,
+        transaction: {
+          actor_wallet_address: resolvedActor,
+          action_type: 'buy_collection_pass',
+          item_id: listing.serialId,
+          collectible_token_id: SOLANA_CITIZEN_PASSPORT_ITEM_ID,
+          currency: 'RESPITE',
+          amount: listing.priceRespite,
+          unit_price: listing.priceRespite,
+          reasoning_summary: `Bought Collection Pass (${listing.serialId}) from ${listing.sellerDisplayName} for ${listing.priceRespite} RESPITE.`,
+          tx_signature: res.txHash,
+        },
+      });
+      return next;
+    });
+    grantPlayerXp(25, `Collection Pass Acquired (${listing.serialId})`);
+    return true;
+  };
+
+  const handleUnlistCollectionPassFromMarket = async (
+    listing: CollectionPassMarketListing,
+  ): Promise<boolean> => {
+    const actorAccount = (hudRef.current.nearWalletId || playerUid || '').trim();
+    if (
+      !actorAccount ||
+      normalizePassportAccountKey(listing.sellerWallet) !==
+        normalizePassportAccountKey(actorAccount)
+    ) {
+      return false;
+    }
+
+    const res = await executeSolanaMarketAction({
+      signerAccountId: actorAccount,
+      methodName: 'unlist_collection_pass',
+      args: {
+        listing_id: listing.listingId,
+        token_id: SOLANA_CITIZEN_PASSPORT_ITEM_ID,
+        serial_id: listing.serialId,
+      },
+      tokenSymbol: 'RESPITE',
+    });
+    if (!res.ok || !res.txHash) return false;
+
+    const resolvedActor = res.signerAccountId || actorAccount;
+    const restoredRecord = buildPassportRecordFromMarketListing({
+      listing,
+      newOwnerWallet: resolvedActor,
+      newOwnerDisplayName: listing.sellerDisplayName || playerDisplayName || 'Collector',
+      txHash: listing.mintTxHash || res.txHash,
+      explorerUrl: listing.mintExplorerUrl || res.explorerUrl,
+    });
+    saveCitizenPassportRecord(restoredRecord);
+    setCitizenPassportRecord(restoredRecord);
+
+    const nextOwned = ownedMerchantItemIdsRef.current.includes(
+      SOLANA_CITIZEN_PASSPORT_ITEM_ID,
+    )
+      ? ownedMerchantItemIdsRef.current
+      : [...ownedMerchantItemIdsRef.current, SOLANA_CITIZEN_PASSPORT_ITEM_ID];
+    ownedMerchantItemIdsRef.current = nextOwned;
+    setOwnedMerchantItemIds(nextOwned);
+
+    void syncPlayerBalancesToSupabase({
+      nearAccountId: resolvedActor,
+      cerbuckBalance: Math.max(0, Math.floor(hudRef.current.gold)),
+      cercoinBalance,
+      respiteBalance: respiteBalanceRef.current,
+      ownedTokenIds: nextOwned,
+    });
+
+    setCollectionPassListings((prev) => {
+      const next = prev.filter((item) => item.listingId !== listing.listingId);
+      void syncCollectionPassMarketplaceListingsToSupabase({
+        listings: next,
+        actorWalletAddress: resolvedActor,
+        txSignature: res.txHash,
+        transaction: {
+          actor_wallet_address: resolvedActor,
+          action_type: 'unlist_collection_pass',
+          item_id: listing.serialId,
+          collectible_token_id: SOLANA_CITIZEN_PASSPORT_ITEM_ID,
+          currency: 'RESPITE',
+          amount: 0,
+          unit_price: listing.priceRespite,
+          reasoning_summary: `Cancelled Collection Pass (${listing.serialId}) listing and returned pass to wallet.`,
+          tx_signature: res.txHash,
+        },
+      });
+      return next;
+    });
+    return true;
+  };
+
   const handleLogOutAccount = (shouldCloseSmartphone: boolean) => {
     void disconnectExternalSolanaWallet();
     void signOutSupabaseAuth();
@@ -14340,6 +14767,24 @@ export default function App() {
         onPinHotbarItem={handlePinHotbarItem}
         onUnpinHotbarSlot={handleUnpinHotbarSlot}
         onMoveHotbarSlot={handleMoveHotbarSlot}
+        citizenPassportRecord={citizenPassportRecord}
+        citizenAvatarUrl={
+          readStoredAvatarPhotoUrl() || resolveDefaultPlayerPhotoUrl(characterGender, 'avatar')
+        }
+        citizenNetWorthUsd={computeCitizenPortfolioNetWorthUsd({
+          solBalance: nearTestnetBalance,
+          solUsdPrice: liveSolUsdPrice,
+          usdcBalance,
+          respiteBalance,
+          cercoinBalance,
+          cerbuckBalance: effectiveGold,
+        })}
+        onOpenCitizenPassportStudio={() => {
+          setIsPersonalBagModalOpen(false);
+          setIsGearModalOpen(false);
+          if (embeddedInPhone) closeSmartphone();
+          setActiveFlagshipPavilionModal('solana_store');
+        }}
       />
     );
   };
@@ -14682,6 +15127,7 @@ export default function App() {
       setProfileTargetUser(null);
       openCitizenDialogueForId(String(user.id), 'sesi_chat');
     },
+    isSelfVerifiedCitizen: hasVerifiedCitizenPassport,
   };
 
   const ownHouseAvailable = Boolean(hasHouseOwnership || hud.nearHasGamepassNft);
@@ -15317,630 +15763,645 @@ export default function App() {
                 : 'bg-black/45 pointer-events-auto'
             }`}
           >
-            {/* Outer Phone Positioning Wrapper:
-                - On >= sm: always centered in the middle of the screen (Male preview left, Female preview right)
+            {/* Outer Centered Modal Wrapper:
+                - On >= sm: centered standalone modal card
                 - On < sm during guest_character_select: bottom sheet so character stays visible above */}
             <div
               className={`fixed pointer-events-auto ${
                 onboardingStep === 'guest_character_select'
-                  ? 'inset-x-0 bottom-0 sm:inset-auto sm:left-1/2 sm:top-1/2 sm:-translate-x-1/2 sm:-translate-y-1/2 w-full sm:w-[356px] max-h-[50dvh] sm:h-[min(660px,calc(100dvh-2.5rem))] sm:max-h-[min(660px,calc(100dvh-2.5rem))]'
-                  : 'left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-[min(356px,calc(100vw-1.5rem))] max-h-[calc(100dvh-2rem)]'
+                  ? 'inset-x-0 bottom-0 sm:inset-auto sm:left-1/2 sm:top-1/2 sm:-translate-x-1/2 sm:-translate-y-1/2 w-full sm:w-[372px] max-h-[56dvh] sm:h-auto sm:max-h-[min(560px,calc(100dvh-2.5rem))]'
+                  : 'left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-[min(372px,calc(100vw-1.5rem))] max-h-[calc(100dvh-2rem)]'
               }`}
             >
-              {/* Unified Smartphone-Style Registration Panel */}
+              {/* Clean Standalone Dark Obsidian Login & Onboarding Card */}
               <div
                 data-start-game-card="true"
-                className={`w-full overflow-hidden flex flex-col border border-white/22 bg-gradient-to-b from-[#171d2c]/86 via-[#111622]/84 to-[#0c101a]/88 shadow-[inset_0_1px_0_rgba(255,255,255,0.16),0_24px_70px_rgba(0,0,0,0.58)] text-white ${
+                className={`relative w-full overflow-hidden flex flex-col bg-[#0c1015] border border-white/[0.12] shadow-[0_28px_80px_rgba(0,0,0,0.78)] text-[#dfe5ec] cerria-modal-enter ${
                   onboardingStep === 'guest_character_select'
-                    ? 'h-full rounded-t-[28px] sm:rounded-[32px] border-b-0 sm:border-b'
-                    : 'max-h-[calc(100dvh-2rem)] rounded-[32px]'
+                    ? 'max-h-[56dvh] sm:max-h-[min(560px,calc(100dvh-2.5rem))] rounded-t-3xl sm:rounded-2xl border-b-0 sm:border-b'
+                    : 'max-h-[calc(100dvh-2rem)] rounded-2xl'
                 }`}
               >
-                {/* Slim Phone Status Bar */}
-                <div
-                  className="shrink-0 flex items-center justify-between px-5 pt-2.5 pb-1.5 text-[11px] font-semibold text-white/90"
-                  aria-hidden="true"
-                >
-                  <span className="font-mono tabular-nums tracking-tight">9:41</span>
-                  <div className="flex items-center gap-1.5 text-white/85">
-                    {/* Cellular signal bars */}
-                    <svg viewBox="0 0 16 12" className="w-3.5 h-3" fill="currentColor">
-                      <rect x="0.5" y="8" width="2.4" height="3.5" rx="0.6" />
-                      <rect x="4.5" y="5.8" width="2.4" height="5.7" rx="0.6" />
-                      <rect x="8.5" y="3.4" width="2.4" height="8.1" rx="0.6" />
-                      <rect x="12.5" y="1" width="2.4" height="10.5" rx="0.6" />
-                    </svg>
-                    {/* Wi-Fi icon */}
-                    <svg
-                      viewBox="0 0 16 12"
-                      className="w-3.5 h-3"
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth="1.6"
-                      strokeLinecap="round"
+                {/* Header */}
+                {onboardingStep === 'auth_choice' ? (
+                  <div className="relative px-6 pt-6 pb-4 flex flex-col items-center text-center shrink-0">
+                    <button
+                      type="button"
+                      aria-label="Close login modal"
+                      onClick={() => {
+                        soundEngine.playUiClick();
+                        document.body.dataset.state = 'title';
+                        setGameState('title');
+                      }}
+                      className="absolute top-4 right-4 w-8 h-8 rounded-full flex items-center justify-center bg-white/[0.06] hover:bg-white/[0.14] border border-white/[0.10] text-white/75 hover:text-white cursor-pointer active:scale-90 transition-all"
                     >
-                      <path d="M1.5 4.2C5.2 0.8 10.8 0.8 14.5 4.2" />
-                      <path d="M4.1 6.9C6.3 4.9 9.7 4.9 11.9 6.9" />
-                      <circle cx="8" cy="10" r="1.1" fill="currentColor" stroke="none" />
-                    </svg>
-                    {/* Battery icon */}
-                    <svg viewBox="0 0 24 12" className="w-5 h-3" fill="none">
-                      <rect
-                        x="1"
-                        y="1.5"
-                        width="19"
-                        height="9"
-                        rx="2.2"
-                        stroke="currentColor"
-                        strokeWidth="1.4"
-                        strokeOpacity="0.85"
+                      <X className="w-4 h-4 stroke-[2.2]" aria-hidden="true" />
+                    </button>
+
+                    <div className="w-12 h-12 rounded-2xl p-[1px] bg-gradient-to-br from-white/25 via-white/10 to-transparent shadow-[0_10px_28px_rgba(0,0,0,0.5)]">
+                      <img
+                        src="/assets/aistudio/cerria_logo.webp"
+                        alt="Cerria"
+                        className="w-full h-full rounded-[15px] object-cover"
                       />
-                      <rect x="3" y="3.5" width="14.5" height="5" rx="1" fill="currentColor" />
-                      <path
-                        d="M21.5 4.2V7.8"
-                        stroke="currentColor"
-                        strokeWidth="1.6"
-                        strokeLinecap="round"
-                        strokeOpacity="0.7"
-                      />
-                    </svg>
-                  </div>
-                </div>
-
-                {/* Middle Flexible Phone Screen Content */}
-                <div className="flex-1 min-h-0 flex flex-col overflow-y-auto px-5 pt-1.5 sm:pt-3 pb-2">
-                  {/* Compact Phone Header */}
-                  <div className="relative text-center pb-2.5 sm:pb-3.5 border-b border-white/12 shrink-0">
-                    {onboardingStep === 'guest_character_select' && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          soundEngine.playUiClick();
-                          setOnboardingStep('auth_choice');
-                        }}
-                        title="Back"
-                        aria-label="Back"
-                        className="absolute top-0 left-0 w-7 h-7 rounded-full flex items-center justify-center bg-white/10 hover:bg-white/20 border border-white/15 text-white/85 hover:text-white cursor-pointer active:scale-90 transition-all"
-                      >
-                        <ArrowLeft className="w-3.5 h-3.5 stroke-[2.4]" />
-                      </button>
-                    )}
-
-                    {onboardingStep === 'auth_choice' && (
-                      <button
-                        type="button"
-                        aria-label="Close login modal"
-                        onClick={() => {
-                          soundEngine.playUiClick();
-                          document.body.dataset.state = 'title';
-                          setGameState('title');
-                        }}
-                        className="absolute top-0 right-0 w-7 h-7 rounded-full flex items-center justify-center bg-white/10 hover:bg-white/20 border border-white/15 text-white/85 hover:text-white cursor-pointer active:scale-90 transition-all"
-                      >
-                        <X className="w-3.5 h-3.5 stroke-[2.2]" />
-                      </button>
-                    )}
-
-                    <div className="inline-flex items-center justify-center px-3 py-0.5 rounded-full bg-[#b8ff3c] text-[#0b0f17] font-black text-[10.5px] uppercase tracking-[0.18em] shadow-[0_2px_10px_rgba(184,255,60,0.28)]">
-                      CERRIA
                     </div>
-                    <h1 className="text-xl sm:text-2xl font-black uppercase tracking-wide text-white mt-1.5 sm:mt-2 leading-tight">
-                      START GAME
+
+                    <h1 className="mt-3 text-[19px] font-bold tracking-tight text-white leading-tight">
+                      Start Game
                     </h1>
-                    {onboardingStep === 'guest_character_select' && (
-                      <p className="text-[11.5px] font-medium text-white/55 mt-0.5">
-                        Step 1 of 1 · Your citizen card
-                      </p>
-                    )}
-                    {connectedGoogleEmail && (
-                      <div className="text-[10.5px] font-mono font-bold text-[#38bdf8] truncate mt-1">
-                        {connectedGoogleEmail}
-                      </div>
-                    )}
+                    <p className="mt-1 text-[12px] text-white/55">
+                      {connectedGoogleEmail || 'Sign in or explore Cerria City'}
+                    </p>
                   </div>
-
-                  {onboardingStep === 'auth_choice' && (
-                    <div className="flex-1 flex flex-col justify-center space-y-4 py-4">
-                      {/* 1. Primary CTAs: Google OAuth & Play as Guest */}
-                      <div className="space-y-3">
-                        {savedWalletSummary && isValidSolanaAddress(savedWalletSummary.walletId) && (
-                            <div className="p-2.5 rounded-2xl bg-white/[0.08] border border-[#38bdf8]/40 text-[11px] font-bold text-slate-200 flex items-center justify-between gap-2">
-                              <div className="min-w-0">
-                                <div className="truncate font-black text-[#facc15]">
-                                  {savedWalletSummary.displayName}
-                                </div>
-                                <div className="truncate font-mono text-[10px] text-[#38bdf8]">
-                                  {formatShortSolanaAddress(savedWalletSummary.walletId, 6, 6)}
-                                </div>
-                              </div>
-                              <button
-                                type="button"
-                                data-reconnect-saved-wallet-btn="true"
-                                onClick={() =>
-                                  void handleConnectWalletAndEnterLobby(
-                                    savedWalletSummary.walletId,
-                                    {
-                                      silentRestore: true,
-                                    },
-                                  )
-                                }
-                                className="px-2.5 py-1 rounded-lg bg-[#38bdf8] text-black font-black text-[10px] uppercase cursor-pointer shrink-0"
-                              >
-                                CONTINUE
-                              </button>
-                            </div>
-                          )}
-
-                        <div className="space-y-2.5">
-                          <button
-                            type="button"
-                            data-connect-wallet-enter-btn="true"
-                            disabled={isVerifyingSolanaWallet || privyOAuthLoading}
-                            onClick={() => void handleStartGoogleLoginAndOpenWalletNaming()}
-                            className="w-full py-3 px-4 rounded-2xl bg-white hover:bg-slate-100 disabled:opacity-60 text-black font-extrabold text-xs sm:text-sm uppercase tracking-wider shadow-[0_8px_20px_rgba(0,0,0,0.28)] cursor-pointer active:scale-[0.985] transition-all"
-                          >
-                            <span className="flex items-center justify-center gap-2.5">
-                              <svg viewBox="0 0 24 24" className="w-4 h-4 shrink-0" aria-hidden="true">
-                                <path
-                                  fill="#4285F4"
-                                  d="M23.49 12.27c0-.79-.07-1.54-.19-2.27H12v4.51h6.47c-.29 1.48-1.14 2.73-2.4 3.58v3h3.86c2.26-2.09 3.56-5.17 3.56-8.82z"
-                                />
-                                <path
-                                  fill="#34A853"
-                                  d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.86-3c-1.08.72-2.45 1.16-4.07 1.16-3.13 0-5.78-2.11-6.73-4.96H1.29v3.09C3.26 21.3 7.31 24 12 24z"
-                                />
-                                <path
-                                  fill="#FBBC05"
-                                  d="M5.27 14.29c-.25-.72-.38-1.49-.38-2.29s.13-1.57.38-2.29V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.98-3.09z"
-                                />
-                                <path
-                                  fill="#EA4335"
-                                  d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.98 3.09c.95-2.85 3.6-4.96 6.73-4.96z"
-                                />
-                              </svg>
-                              <span>
-                                {isVerifyingSolanaWallet || privyOAuthLoading
-                                  ? 'SIGNING IN...'
-                                  : 'CONTINUE WITH GOOGLE'}
-                              </span>
-                            </span>
-                          </button>
-
-                          <button
-                            type="button"
-                            data-login-guest-btn="true"
-                            onClick={() => {
-                              soundEngine.playUiClick();
-                              setWalletConnectError(null);
-                              setConnectedExternalWalletId('');
-                              setOnboardingAuthMode('guest');
-                              setConnectedGoogleEmail('');
-                              setCharacterGender('male');
-                              setIsCustomGuestNameEdited(false);
-                              setPlayerDisplayName('Cerria Citizen');
-                              dispatchBuddyAction('setCharacterGender:male');
-                              beginPlazaFlyToOnboarding('character_select', 'guest_character_select');
-                            }}
-                            className="w-full py-3 px-4 rounded-2xl bg-[#b8ff3c] hover:bg-[#c9ff66] text-[#0b0f17] font-black text-xs sm:text-sm uppercase tracking-wider shadow-[0_8px_24px_rgba(184,255,60,0.28)] cursor-pointer active:scale-[0.985] transition-all"
-                          >
-                            PLAY AS GUEST
-                          </button>
-                        </div>
-
-                        {walletConnectError && (
-                          <div
-                            data-wallet-connect-error="true"
-                            className="p-2.5 rounded-xl bg-rose-500/15 border border-rose-400/40 text-rose-200 text-[11px] font-medium space-y-2"
-                          >
-                            <div>{walletConnectError}</div>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                soundEngine.playUiClick();
-                                setWalletConnectError(null);
-                                setConnectedExternalWalletId('');
-                                setOnboardingAuthMode('wallet');
-                                beginPlazaFlyToOnboarding(
-                                  'character_select',
-                                  'guest_character_select',
-                                );
-                              }}
-                              className="w-full py-1.5 px-2 rounded-lg bg-[#b8ff3c] text-[#0b0f17] font-black uppercase text-[10px] cursor-pointer"
-                            >
-                              CHOOSE CHARACTER &amp; PLAY
-                            </button>
-                          </div>
-                        )}
-                      </div>
-
-                      {/* Divider */}
-                      <div className="flex items-center gap-3">
-                        <div className="flex-1 h-px bg-white/12" />
-                        <span className="text-[10px] font-bold uppercase tracking-widest text-white/45">
-                          OR
-                        </span>
-                        <div className="flex-1 h-px bg-white/12" />
-                      </div>
-
-                      {/* 2. External Solana Wallet Link */}
-                      <div className="pt-0.5 pb-1 text-center">
-                        <button
-                          type="button"
-                          data-open-solana-wallet-selector-start-btn="true"
-                          disabled={
-                            isVerifyingSolanaWallet ||
-                            privyOAuthLoading ||
-                            isOpeningExternalSolanaWallet
-                          }
-                          onClick={() => void handleDirectConnectExternalSolanaWallet()}
-                          className="inline-flex items-center justify-center gap-2 text-xs font-semibold text-white/80 hover:text-white disabled:opacity-60 cursor-pointer transition-colors"
-                        >
-                          <Wallet className="w-4 h-4 text-[#14F195] shrink-0" aria-hidden="true" />
-                          <span className="underline underline-offset-4">
-                            {isOpeningExternalSolanaWallet
-                              ? 'Opening Solana wallet...'
-                              : 'Have a Solana wallet? Connect it here'}
-                          </span>
-                        </button>
-                      </div>
-                    </div>
-                  )}
-
-                  {onboardingStep === 'guest_character_select' && (
-                    <div className="flex-1 flex flex-col pt-3 sm:pt-5 gap-3 sm:gap-5">
-                      {/* 4–6. CHARACTER section: pager + Male/Female segmented control */}
-                      <div className="space-y-2 sm:space-y-2.5">
-                        <div className="text-[10px] font-bold uppercase tracking-[0.16em] text-white/50">
-                          CHARACTER
-                        </div>
-
-                        {/* 5. Character pager row */}
-                        <div className="flex items-center justify-between gap-2 rounded-2xl bg-white/[0.06] border border-white/12 px-2 py-1.5">
-                          <button
-                            type="button"
-                            data-char-select-prev="true"
-                            onClick={() => {
-                              soundEngine.playUiClick();
-                              const nextGender: 'male' | 'female' =
-                                characterGender === 'male' ? 'female' : 'male';
-                              setCharacterGender(nextGender);
-                              dispatchBuddyAction(`setCharacterGender:${nextGender}`);
-                              if (!isCustomGuestNameEdited) {
-                                setPlayerDisplayName(
-                                  nextGender === 'male' ? 'Cerria Citizen' : 'Cerria Citizen',
-                                );
-                              }
-                            }}
-                            aria-label="Previous Character"
-                            className="w-9 h-9 rounded-xl bg-white/[0.08] hover:bg-white/[0.16] border border-white/12 flex items-center justify-center text-white hover:text-[#b8ff3c] cursor-pointer active:scale-90 transition-all"
-                          >
-                            <ChevronLeft className="w-5 h-5 stroke-[2.5]" />
-                          </button>
-
-                          <div className="text-sm font-bold font-mono tabular-nums tracking-wider text-white select-none">
-                            {characterGender === 'male' ? '1 / 2' : '2 / 2'}
-                          </div>
-
-                          <button
-                            type="button"
-                            data-char-select-next="true"
-                            onClick={() => {
-                              soundEngine.playUiClick();
-                              const nextGender: 'male' | 'female' =
-                                characterGender === 'male' ? 'female' : 'male';
-                              setCharacterGender(nextGender);
-                              dispatchBuddyAction(`setCharacterGender:${nextGender}`);
-                              if (!isCustomGuestNameEdited) {
-                                setPlayerDisplayName(
-                                  nextGender === 'male' ? 'Cerria Citizen' : 'Cerria Citizen',
-                                );
-                              }
-                            }}
-                            aria-label="Next Character"
-                            className="w-9 h-9 rounded-xl bg-white/[0.08] hover:bg-white/[0.16] border border-white/12 flex items-center justify-center text-white hover:text-[#b8ff3c] cursor-pointer active:scale-90 transition-all"
-                          >
-                            <ChevronRight className="w-5 h-5 stroke-[2.5]" />
-                          </button>
-                        </div>
-
-                        {/* 6. Gender segmented control: Male | Female */}
-                        <div
-                          role="group"
-                          aria-label="Character gender"
-                          className="grid grid-cols-2 gap-1 p-1 rounded-full bg-white/[0.07] border border-white/12"
-                        >
-                          <button
-                            type="button"
-                            aria-pressed={characterGender === 'male'}
-                            onClick={() => {
-                              if (characterGender === 'male') return;
-                              soundEngine.playUiClick();
-                              setCharacterGender('male');
-                              dispatchBuddyAction('setCharacterGender:male');
-                              if (!isCustomGuestNameEdited) {
-                                setPlayerDisplayName('Cerria Citizen');
-                              }
-                            }}
-                            className={`py-1.5 sm:py-2 rounded-full text-xs tracking-wide transition-all cursor-pointer ${
-                              characterGender === 'male'
-                                ? 'bg-[#b8ff3c] text-[#0b0f17] font-extrabold shadow-[0_2px_12px_rgba(184,255,60,0.3)]'
-                                : 'text-white/70 hover:text-white font-semibold'
-                            }`}
-                          >
-                            Male
-                          </button>
-                          <button
-                            type="button"
-                            aria-pressed={characterGender === 'female'}
-                            onClick={() => {
-                              if (characterGender === 'female') return;
-                              soundEngine.playUiClick();
-                              setCharacterGender('female');
-                              dispatchBuddyAction('setCharacterGender:female');
-                              if (!isCustomGuestNameEdited) {
-                                setPlayerDisplayName('Cerria Citizen');
-                              }
-                            }}
-                            className={`py-1.5 sm:py-2 rounded-full text-xs tracking-wide transition-all cursor-pointer ${
-                              characterGender === 'female'
-                                ? 'bg-[#b8ff3c] text-[#0b0f17] font-extrabold shadow-[0_2px_12px_rgba(184,255,60,0.3)]'
-                                : 'text-white/70 hover:text-white font-semibold'
-                            }`}
-                          >
-                            Female
-                          </button>
-                        </div>
-                      </div>
-
-                      {/* 7–9. DISPLAY NAME section */}
-                      <div className="space-y-1.5">
-                        <div className="flex items-center justify-between gap-2">
-                          <label
-                            htmlFor="guest-display-name-input"
-                            className="block text-[10px] font-bold uppercase tracking-[0.16em] text-white/50"
-                          >
-                            DISPLAY NAME (4–8 CHARS)
-                          </label>
-                          <span className="font-mono text-[10px] font-semibold tabular-nums text-white/60">
-                            {playerDisplayName.trim().length}/{MAX_USERNAME_LENGTH}
-                          </span>
-                        </div>
-                        <input
-                          ref={guestNameInputRef}
-                          id="guest-display-name-input"
-                          type="text"
-                          maxLength={MAX_USERNAME_LENGTH}
-                          data-guest-username-input="true"
-                          value={playerDisplayName}
-                          onChange={(e) => {
-                            setIsCustomGuestNameEdited(true);
-                            setWalletConnectError(null);
-                            setPlayerDisplayName(sanitizeUsernameDraft(e.target.value));
-                          }}
-                          placeholder="CITIZEN"
-                          className="w-full rounded-xl bg-white/[0.08] border border-white/18 px-3.5 py-2.5 text-sm font-semibold text-white placeholder:text-white/35 focus:outline-none focus:border-[#b8ff3c] focus:ring-2 focus:ring-[#b8ff3c]/55 transition-all"
-                        />
-                        <div className="flex items-center justify-between gap-2 text-[11px]">
-                          <span className="text-white/50">Floats above your avatar</span>
-                          {guestUsernameAvailability.checking ? (
-                            <span className="text-[#facc15] font-semibold">Checking...</span>
-                          ) : guestUsernameAvailability.validFormat &&
-                            guestUsernameAvailability.available ? (
-                            <span className="text-[#b8ff3c] font-semibold">Available</span>
-                          ) : (
-                            <span className="text-rose-300 font-semibold">
-                              {guestUsernameAvailability.reason || 'Min 4–Max 8 chars'}
-                            </span>
-                          )}
-                        </div>
-                      </div>
-
-                      {walletConnectError && (
-                        <div
-                          data-character-select-error="true"
-                          className="p-2.5 rounded-xl bg-rose-500/15 border border-rose-400/40 text-rose-200 text-[11px] font-medium"
-                        >
-                          {walletConnectError}
-                        </div>
-                      )}
-
-                      {/* 10–11. Primary PLAY button pinned toward bottom + footer note */}
-                      <div className="mt-auto pt-2 sm:pt-4 space-y-2">
-                        <button
-                          type="button"
-                          data-confirm-guest-character-btn="true"
-                          disabled={
-                            guestUsernameAvailability.checking ||
-                            !guestUsernameAvailability.validFormat ||
-                            !guestUsernameAvailability.available
-                          }
-                          onClick={() => void handleConfirmGuestCharacterAndEnterLobby()}
-                          className="w-full py-3 sm:py-3.5 rounded-2xl bg-[#b8ff3c] hover:bg-[#c9ff66] disabled:opacity-50 disabled:cursor-not-allowed active:scale-[0.985] text-[#0b0f17] font-black text-sm uppercase tracking-[0.14em] shadow-[0_8px_24px_rgba(184,255,60,0.28)] cursor-pointer transition-all"
-                        >
-                          PLAY
-                        </button>
-                        <p className="text-[11px] text-white/45 text-center leading-snug">
-                          No wallet needed. Sign in later to unlock trading.
-                        </p>
-                      </div>
-                    </div>
-                  )}
-
-                  {onboardingStep === 'subwallet_naming' && (
-                    <div className="flex-1 flex flex-col justify-center space-y-3.5 py-4">
-                      <div className="text-center space-y-0.5">
-                        <div className="text-[10px] font-black uppercase tracking-widest text-[#38bdf8]">
-                          CREATE WALLET
-                        </div>
-                        <div className="text-[11px] font-medium text-white/70">
-                          Choose a unique wallet username (4–8 letters).
-                        </div>
-                      </div>
-
-                      <div className="space-y-2">
-                        <div className="flex items-center justify-between gap-2">
-                          <label className="block text-[10px] font-bold uppercase tracking-[0.16em] text-white/50">
-                            USERNAME (4–8 CHARS)
-                          </label>
-                          <span className="font-mono text-[10px] font-semibold tabular-nums text-white/60">
-                            {subWalletHandleDraft.trim().length}/{MAX_USERNAME_LENGTH}
-                          </span>
-                        </div>
-                        <div className="flex items-stretch rounded-xl border border-white/20 bg-white/[0.08] overflow-hidden focus-within:border-[#b8ff3c] focus-within:ring-2 focus-within:ring-[#b8ff3c]/50">
-                          <input
-                            type="text"
-                            maxLength={MAX_USERNAME_LENGTH}
-                            data-subwallet-prefix-input="true"
-                            value={subWalletHandleDraft}
-                            onChange={(e) => {
-                              const sanitized = e.target.value
-                                .toLowerCase()
-                                .replace(/[^a-z0-9_-]/g, '')
-                                .slice(0, MAX_USERNAME_LENGTH);
-                              setSubWalletHandleDraft(sanitized);
-                              setWalletConnectError(null);
-                            }}
-                            onKeyDown={(e) => {
-                              if (
-                                e.key === 'Enter' &&
-                                subWalletAvailability.validFormat &&
-                                subWalletAvailability.available &&
-                                !subWalletAvailability.checking
-                              ) {
-                                void handleProvisionSubWalletAndShowWelcome();
-                              }
-                            }}
-                            placeholder="username"
-                            className="w-full min-w-0 px-3 py-2.5 bg-transparent text-white placeholder:text-white/35 font-mono font-bold text-sm focus:outline-none"
-                          />
-                          <div className="px-2.5 py-2 bg-white/[0.08] text-white/70 border-l border-white/15 font-mono font-semibold text-[10.5px] flex items-center shrink-0">
-                            .cerria.sol
-                          </div>
-                        </div>
-
-                        <div className="p-2.5 rounded-xl bg-white/[0.05] border border-white/12 space-y-1">
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="text-[9.5px] font-bold uppercase text-white/50">
-                              YOUR WALLET
-                            </span>
-                            <span className="text-[10px] font-semibold">
-                              {subWalletAvailability.checking ? (
-                                <span className="text-[#facc15]">Checking...</span>
-                              ) : subWalletAvailability.validFormat &&
-                                subWalletAvailability.available ? (
-                                <span className="text-[#b8ff3c]">
-                                  {subWalletAvailability.ownedByCurrentDevice
-                                    ? 'Restoring your wallet'
-                                    : 'Available'}
-                                </span>
-                              ) : (
-                                <span className="text-rose-300">
-                                  {subWalletAvailability.reason || 'Min 4–Max 8 characters'}
-                                </span>
-                              )}
-                            </span>
-                          </div>
-                          <div
-                            data-subwallet-full-preview="true"
-                            className="font-mono text-xs font-bold text-[#38bdf8] break-all"
-                          >
-                            {(subWalletHandleDraft.trim() || 'username') + '.cerria.sol'}
-                          </div>
-                        </div>
-
-                        {walletConnectError && (
-                          <div className="p-2 rounded-xl bg-rose-500/15 border border-rose-400/40 text-rose-200 text-[10.5px] font-medium">
-                            {walletConnectError}
-                          </div>
-                        )}
-                      </div>
-
-                      <div className="flex items-center justify-between gap-2 pt-2">
+                ) : (
+                  <div className="px-5 py-3.5 bg-[#121820] border-b border-white/[0.08] flex items-center justify-between gap-2.5 shrink-0">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      {onboardingStep === 'guest_character_select' ? (
                         <button
                           type="button"
                           onClick={() => {
                             soundEngine.playUiClick();
-                            setWalletConnectError(null);
-                            setOnboardingStep('guest_character_select');
+                            setOnboardingStep('auth_choice');
                           }}
-                          className="px-3.5 py-2.5 rounded-xl bg-white/10 hover:bg-white/20 text-white border border-white/15 text-[11px] font-bold uppercase cursor-pointer"
+                          title="Back"
+                          aria-label="Back"
+                          className="w-8 h-8 rounded-xl flex items-center justify-center bg-[#19212a] hover:bg-[#232d39] border border-white/[0.10] text-white/85 hover:text-white cursor-pointer active:scale-95 transition-all shrink-0"
                         >
-                          BACK
+                          <ArrowLeft className="w-4 h-4 stroke-[2.2]" aria-hidden="true" />
+                        </button>
+                      ) : (
+                        <img
+                          src="/assets/aistudio/cerria_logo.webp"
+                          alt="Cerria"
+                          className="w-8 h-8 rounded-xl object-cover border border-white/[0.12] shrink-0"
+                        />
+                      )}
+                      <div className="min-w-0">
+                        <h1 className="text-[15px] font-bold tracking-tight text-white leading-tight truncate">
+                          {onboardingStep === 'guest_character_select'
+                            ? 'Create Citizen'
+                            : onboardingStep === 'subwallet_naming'
+                              ? 'Create Wallet'
+                              : onboardingStep === 'provisioning_subwallet'
+                                ? 'Setting Up Account'
+                                : 'Entering Cerria'}
+                        </h1>
+                        <p className="text-[11px] text-white/50 truncate mt-0.5">
+                          {connectedGoogleEmail
+                            ? connectedGoogleEmail
+                            : onboardingStep === 'guest_character_select'
+                              ? 'Choose your avatar & citizen name'
+                              : onboardingStep === 'subwallet_naming'
+                                ? 'Pick your unique Cerria handle'
+                                : 'Preparing your session'}
+                        </p>
+                      </div>
+                    </div>
+
+                    {onboardingStep === 'guest_character_select' && (
+                      <img
+                        src="/assets/aistudio/cerria_logo.webp"
+                        alt="Cerria"
+                        className="w-7 h-7 rounded-lg object-cover border border-white/[0.12] shrink-0"
+                      />
+                    )}
+                  </div>
+                )}
+
+                {/* Scrollable Dark Card Body */}
+                <div
+                  className={`flex-1 min-h-0 flex flex-col overflow-y-auto ${
+                    onboardingStep === 'auth_choice' ? 'px-6 pt-1 pb-6' : 'px-5 py-4'
+                  }`}
+                >
+                  {onboardingStep === 'auth_choice' && (
+                    <div className="flex-1 flex flex-col justify-center space-y-3.5">
+                      {/* Saved Wallet Quick Reconnect */}
+                      {savedWalletSummary && isValidSolanaAddress(savedWalletSummary.walletId) && (
+                        <div className="p-3 rounded-xl bg-[#131920] border border-white/[0.10] flex items-center justify-between gap-2.5">
+                          <div className="min-w-0">
+                            <div className="text-[10px] font-semibold text-white/45 uppercase tracking-wider">
+                              Saved Citizen
+                            </div>
+                            <div className="truncate text-[13px] font-bold text-white mt-0.5">
+                              {savedWalletSummary.displayName}
+                            </div>
+                            <div className="truncate font-mono text-[10.5px] text-[#5cce14]">
+                              {formatShortSolanaAddress(savedWalletSummary.walletId, 6, 6)}
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            data-reconnect-saved-wallet-btn="true"
+                            onClick={() =>
+                              void handleConnectWalletAndEnterLobby(
+                                savedWalletSummary.walletId,
+                                {
+                                  silentRestore: true,
+                                },
+                              )
+                            }
+                            className="px-3 py-1.5 rounded-lg bg-[#19212a] hover:bg-[#232f3d] border border-[#5cce14]/40 text-[#5cce14] font-bold text-[11px] cursor-pointer active:scale-95 transition-all shrink-0"
+                          >
+                            Continue
+                          </button>
+                        </div>
+                      )}
+
+                      {/* Primary Sign-in & Guest Actions */}
+                      <div className="space-y-2.5">
+                        <button
+                          type="button"
+                          data-connect-wallet-enter-btn="true"
+                          disabled={isVerifyingSolanaWallet || privyOAuthLoading}
+                          onClick={() => void handleStartGoogleLoginAndOpenWalletNaming()}
+                          className="w-full h-11 px-4 rounded-xl bg-white hover:bg-slate-100 disabled:opacity-60 text-[#0c1015] font-semibold text-[13px] tracking-tight flex items-center justify-center gap-2.5 cursor-pointer active:scale-[0.985] transition-all"
+                        >
+                          <svg viewBox="0 0 24 24" className="w-[17px] h-[17px] shrink-0" aria-hidden="true">
+                            <path
+                              fill="#4285F4"
+                              d="M23.49 12.27c0-.79-.07-1.54-.19-2.27H12v4.51h6.47c-.29 1.48-1.14 2.73-2.4 3.58v3h3.86c2.26-2.09 3.56-5.17 3.56-8.82z"
+                            />
+                            <path
+                              fill="#34A853"
+                              d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.86-3c-1.08.72-2.45 1.16-4.07 1.16-3.13 0-5.78-2.11-6.73-4.96H1.29v3.09C3.26 21.3 7.31 24 12 24z"
+                            />
+                            <path
+                              fill="#FBBC05"
+                              d="M5.27 14.29c-.25-.72-.38-1.49-.38-2.29s.13-1.57.38-2.29V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.98-3.09z"
+                            />
+                            <path
+                              fill="#EA4335"
+                              d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.98 3.09c.95-2.85 3.6-4.96 6.73-4.96z"
+                            />
+                          </svg>
+                          <span>
+                            {isVerifyingSolanaWallet || privyOAuthLoading
+                              ? 'Signing in...'
+                              : 'Continue with Google'}
+                          </span>
                         </button>
 
                         <button
                           type="button"
-                          data-create-subwallet-btn="true"
-                          disabled={
-                            subWalletAvailability.checking ||
-                            !subWalletAvailability.validFormat ||
-                            !subWalletAvailability.available
-                          }
-                          onClick={() => void handleProvisionSubWalletAndShowWelcome()}
-                          className="flex-1 py-2.5 px-4 rounded-xl bg-[#b8ff3c] hover:bg-[#c9ff66] disabled:opacity-50 disabled:cursor-not-allowed text-[#0b0f17] font-black text-xs uppercase tracking-wider cursor-pointer transition-all"
+                          data-login-guest-btn="true"
+                          onClick={() => {
+                            soundEngine.playUiClick();
+                            setWalletConnectError(null);
+                            setConnectedExternalWalletId('');
+                            setOnboardingAuthMode('guest');
+                            setConnectedGoogleEmail('');
+                            setCharacterGender('male');
+                            setIsCustomGuestNameEdited(false);
+                            setPlayerDisplayName('');
+                            dispatchBuddyAction('setCharacterGender:male');
+                            beginPlazaFlyToOnboarding('character_select', 'guest_character_select');
+                          }}
+                          className="w-full h-11 px-4 rounded-xl bg-[#4bcc00] hover:bg-[#5cce14] text-[#081004] font-bold text-[13px] tracking-tight shadow-[0_6px_18px_rgba(75,204,0,0.22)] cursor-pointer active:scale-[0.985] transition-all"
                         >
-                          CREATE WALLET
+                          Play as Guest
                         </button>
                       </div>
-                    </div>
-                  )}
 
-                  {onboardingStep === 'provisioning_subwallet' && (
-                    <div
-                      data-provisioning-subwallet-state="true"
-                      className="flex-1 flex flex-col items-center justify-center gap-3 text-center py-4"
-                    >
-                      <div className="px-4 py-1.5 rounded-full bg-[#38bdf8] text-[#0b0f17] font-black text-xs tracking-widest uppercase">
-                        SETTING UP ACCOUNT...
-                      </div>
-
-                      <div className="w-full p-2.5 rounded-xl bg-white/[0.06] border border-white/15 font-mono text-xs font-bold text-[#b8ff3c] break-all">
-                        {privySolanaWalletAddress
-                          ? formatShortSolanaAddress(privySolanaWalletAddress, 6, 6)
-                          : playerDisplayName.trim() || 'Setting up your Solana wallet...'}
-                      </div>
-
-                      <div className="text-[11px] font-semibold text-white/80">
-                        {subWalletProvisionStageLabel}
-                      </div>
-
-                      <div className="w-full h-2.5 rounded-full bg-white/10 overflow-hidden">
+                      {walletConnectError && (
                         <div
-                          className="h-full rounded-full bg-[#b8ff3c] transition-all duration-200"
-                          style={{ width: `${onboardingLoadingProgress}%` }}
-                        />
+                          data-wallet-connect-error="true"
+                          className="p-3 rounded-xl bg-rose-500/12 border border-rose-400/35 text-rose-200 text-[11.5px] font-medium space-y-2"
+                        >
+                          <div>{walletConnectError}</div>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              soundEngine.playUiClick();
+                              setWalletConnectError(null);
+                              setConnectedExternalWalletId('');
+                              setOnboardingAuthMode('wallet');
+                              setIsCustomGuestNameEdited(false);
+                              setPlayerDisplayName('');
+                              beginPlazaFlyToOnboarding(
+                                'character_select',
+                                'guest_character_select',
+                              );
+                            }}
+                            className="w-full h-9 px-3 rounded-lg bg-[#4bcc00] hover:bg-[#5cce14] text-[#081004] font-bold text-[11.5px] cursor-pointer transition-colors"
+                          >
+                            Choose Character &amp; Play
+                          </button>
+                        </div>
+                      )}
+
+                      {/* Subtle Divider */}
+                      <div className="flex items-center gap-3 py-0.5">
+                        <div className="flex-1 h-px bg-white/[0.08]" />
+                        <span className="text-[10px] font-semibold uppercase tracking-[0.18em] text-white/35">
+                          or
+                        </span>
+                        <div className="flex-1 h-px bg-white/[0.08]" />
                       </div>
+
+                      {/* External Solana Wallet Button */}
+                      <button
+                        type="button"
+                        data-open-solana-wallet-selector-start-btn="true"
+                        disabled={
+                          isVerifyingSolanaWallet ||
+                          privyOAuthLoading ||
+                          isOpeningExternalSolanaWallet
+                        }
+                        onClick={() => void handleDirectConnectExternalSolanaWallet()}
+                        className="w-full h-11 px-4 rounded-xl bg-[#141b22] hover:bg-[#1b242e] border border-white/[0.10] hover:border-white/[0.18] flex items-center justify-center gap-2 text-[12.5px] font-semibold text-white/90 hover:text-white disabled:opacity-60 cursor-pointer active:scale-[0.985] transition-all"
+                      >
+                        <Wallet className="w-4 h-4 text-[#5cce14] shrink-0" aria-hidden="true" />
+                        <span>
+                          {isOpeningExternalSolanaWallet
+                            ? 'Opening Solana wallet...'
+                            : 'Connect Solana Wallet'}
+                        </span>
+                      </button>
                     </div>
                   )}
 
-                  {onboardingStep === 'entering_lobby' && (
-                    <div className="flex-1 flex flex-col items-center justify-center gap-3 text-center py-4">
-                      <div className="px-5 py-1.5 rounded-full bg-[#b8ff3c] text-[#0b0f17] font-black text-sm tracking-widest uppercase">
-                        LOADING...
-                      </div>
+                    {onboardingStep === 'guest_character_select' && (
+                      <div className="flex-1 flex flex-col gap-3.5">
+                        {/* Character Selector Card */}
+                        <div className="rounded-xl bg-[#13191f] border border-white/[0.08] p-3 space-y-2.5">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-[10.5px] font-semibold uppercase tracking-wider text-white/50">
+                              Character
+                            </span>
 
-                      <div className="text-[11px] font-bold tracking-widest uppercase text-[#38bdf8]">
-                        {onboardingAuthMode === 'wallet'
-                          ? hud.nearWalletId || walletConnectInput || connectedGoogleEmail
-                          : playerDisplayName.toUpperCase()}
-                      </div>
+                            {/* Compact Pager Controls */}
+                            <div className="flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                data-char-select-prev="true"
+                                onClick={() => {
+                                  soundEngine.playUiClick();
+                                  const nextGender: 'male' | 'female' =
+                                    characterGender === 'male' ? 'female' : 'male';
+                                  setCharacterGender(nextGender);
+                                  dispatchBuddyAction(`setCharacterGender:${nextGender}`);
+                                  guestNameInputRef.current?.focus({ preventScroll: true });
+                                }}
+                                aria-label="Previous Character"
+                                className="w-7 h-7 rounded-lg bg-[#0a0e12] hover:bg-[#19212a] border border-white/[0.09] flex items-center justify-center text-white/80 hover:text-[#5cce14] cursor-pointer active:scale-90 transition-all"
+                              >
+                                <ChevronLeft className="w-4 h-4 stroke-[2.4]" />
+                              </button>
 
-                      <div className="w-full h-2.5 rounded-full bg-white/10 overflow-hidden">
-                        <div
-                          className="h-full rounded-full bg-[#b8ff3c] transition-all duration-150"
-                          style={{ width: `${onboardingLoadingProgress}%` }}
-                        />
-                      </div>
-                    </div>
-                  )}
-                </div>
+                              <span className="min-w-[36px] text-center text-[11px] font-bold font-mono tabular-nums text-white/85 select-none">
+                                {characterGender === 'male' ? '1 / 2' : '2 / 2'}
+                              </span>
 
-                {/* Centered Phone Home Indicator Bar */}
-                <div
-                  className="shrink-0 pt-1.5 pb-2.5 flex items-center justify-center"
-                  aria-hidden="true"
-                >
-                  <div className="w-28 h-1 rounded-full bg-white/35" />
+                              <button
+                                type="button"
+                                data-char-select-next="true"
+                                onClick={() => {
+                                  soundEngine.playUiClick();
+                                  const nextGender: 'male' | 'female' =
+                                    characterGender === 'male' ? 'female' : 'male';
+                                  setCharacterGender(nextGender);
+                                  dispatchBuddyAction(`setCharacterGender:${nextGender}`);
+                                  guestNameInputRef.current?.focus({ preventScroll: true });
+                                }}
+                                aria-label="Next Character"
+                                className="w-7 h-7 rounded-lg bg-[#0a0e12] hover:bg-[#19212a] border border-white/[0.09] flex items-center justify-center text-white/80 hover:text-[#5cce14] cursor-pointer active:scale-90 transition-all"
+                              >
+                                <ChevronRight className="w-4 h-4 stroke-[2.4]" />
+                              </button>
+                            </div>
+                          </div>
+
+                          {/* Settings-style Segmented Control: Male | Female */}
+                          <div
+                            role="group"
+                            aria-label="Character gender"
+                            className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-[#0a0e12] border border-white/[0.08]"
+                          >
+                            <button
+                              type="button"
+                              aria-pressed={characterGender === 'male'}
+                              onClick={() => {
+                                if (characterGender !== 'male') {
+                                  soundEngine.playUiClick();
+                                  setCharacterGender('male');
+                                  dispatchBuddyAction('setCharacterGender:male');
+                                }
+                                guestNameInputRef.current?.focus({ preventScroll: true });
+                              }}
+                              className={`py-2 rounded-lg text-[12px] font-semibold transition-all cursor-pointer flex items-center justify-center gap-1.5 ${
+                                characterGender === 'male'
+                                  ? 'bg-[#19212a] text-white border border-white/[0.12] shadow-[0_1px_4px_rgba(0,0,0,0.45)]'
+                                  : 'text-white/55 hover:text-white/85 border border-transparent'
+                              }`}
+                            >
+                              <svg
+                                viewBox="0 0 24 24"
+                                fill="none"
+                                stroke="currentColor"
+                                strokeWidth="2.3"
+                                strokeLinecap="round"
+                                strokeLinejoin="round"
+                                aria-hidden="true"
+                                className={`w-3.5 h-3.5 shrink-0 transition-colors ${
+                                  characterGender === 'male' ? 'text-sky-400' : 'text-white/45'
+                                }`}
+                              >
+                                <circle cx="10" cy="14" r="5.5" />
+                                <path d="M14 10l6-6" />
+                                <path d="M15 4h5v5" />
+                              </svg>
+                              <span>Male</span>
+                            </button>
+                            <button
+                              type="button"
+                              aria-pressed={characterGender === 'female'}
+                              onClick={() => {
+                                if (characterGender !== 'female') {
+                                  soundEngine.playUiClick();
+                                  setCharacterGender('female');
+                                  dispatchBuddyAction('setCharacterGender:female');
+                                }
+                                guestNameInputRef.current?.focus({ preventScroll: true });
+                              }}
+                              className={`py-2 rounded-lg text-[12px] font-semibold transition-all cursor-pointer flex items-center justify-center gap-1.5 ${
+                                characterGender === 'female'
+                                  ? 'bg-[#19212a] text-white border border-white/[0.12] shadow-[0_1px_4px_rgba(0,0,0,0.45)]'
+                                  : 'text-white/55 hover:text-white/85 border border-transparent'
+                              }`}
+                            >
+                              <svg
+                                viewBox="0 0 24 24"
+                                fill="none"
+                                stroke="currentColor"
+                                strokeWidth="2.3"
+                                strokeLinecap="round"
+                                strokeLinejoin="round"
+                                aria-hidden="true"
+                                className={`w-3.5 h-3.5 shrink-0 transition-colors ${
+                                  characterGender === 'female' ? 'text-rose-400' : 'text-white/45'
+                                }`}
+                              >
+                                <circle cx="12" cy="9" r="5.5" />
+                                <path d="M12 14.5V21" />
+                                <path d="M9 18h6" />
+                              </svg>
+                              <span>Female</span>
+                            </button>
+                          </div>
+                        </div>
+
+                        {/* Display Name Card */}
+                        <div className="rounded-xl bg-[#13191f] border border-white/[0.08] p-3 space-y-2">
+                          <div className="flex items-center justify-between gap-2">
+                            <label
+                              htmlFor="guest-display-name-input"
+                              className="block text-[10.5px] font-semibold uppercase tracking-wider text-white/50"
+                            >
+                              Display Name
+                            </label>
+                            <span className="font-mono text-[10px] font-semibold tabular-nums text-white/50">
+                              {playerDisplayName.trim().length}/{MAX_USERNAME_LENGTH}
+                            </span>
+                          </div>
+                          <input
+                            ref={guestNameInputRef}
+                            id="guest-display-name-input"
+                            type="text"
+                            autoFocus
+                            maxLength={MAX_USERNAME_LENGTH}
+                            data-guest-username-input="true"
+                            value={playerDisplayName}
+                            onChange={(e) => {
+                              setIsCustomGuestNameEdited(true);
+                              setWalletConnectError(null);
+                              setPlayerDisplayName(sanitizeUsernameDraft(e.target.value));
+                            }}
+                            onKeyDown={(e) => {
+                              if (
+                                e.key === 'Enter' &&
+                                !guestUsernameAvailability.checking &&
+                                guestUsernameAvailability.validFormat &&
+                                guestUsernameAvailability.available
+                              ) {
+                                e.preventDefault();
+                                void handleConfirmGuestCharacterAndEnterLobby();
+                              }
+                            }}
+                            placeholder="Enter 4–8 characters"
+                            className="w-full h-10 rounded-xl bg-[#0a0e12] border border-white/[0.10] px-3 text-[13px] leading-normal font-semibold text-white placeholder:text-white/35 focus:outline-none focus:border-[#5cce14]/70 focus:ring-2 focus:ring-[#5cce14]/20 transition-all"
+                          />
+                          <div className="flex items-center justify-between gap-2 text-[10.5px]">
+                            <span className="text-white/45 shrink-0">Shown above your avatar</span>
+                            {playerDisplayName.trim().length === 0 ? (
+                              <span className="text-white/40 text-right">4–8 chars</span>
+                            ) : guestUsernameAvailability.checking ? (
+                              <span className="text-amber-300 font-semibold text-right">
+                                Checking...
+                              </span>
+                            ) : guestUsernameAvailability.validFormat &&
+                              guestUsernameAvailability.available ? (
+                              <span className="text-[#5cce14] font-semibold text-right">
+                                Available
+                              </span>
+                            ) : (
+                              <span className="text-rose-300 font-semibold text-right">
+                                {guestUsernameAvailability.reason || 'Min 4–Max 8 chars'}
+                              </span>
+                            )}
+                          </div>
+                        </div>
+
+                        {walletConnectError && (
+                          <div
+                            data-character-select-error="true"
+                            className="p-2.5 rounded-xl bg-rose-500/12 border border-rose-400/35 text-rose-200 text-[11px] font-medium"
+                          >
+                            {walletConnectError}
+                          </div>
+                        )}
+
+                        {/* Primary PLAY CTA pinned cleanly at bottom */}
+                        <div className="mt-auto pt-2 space-y-2">
+                          <button
+                            type="button"
+                            data-confirm-guest-character-btn="true"
+                            disabled={
+                              guestUsernameAvailability.checking ||
+                              !guestUsernameAvailability.validFormat ||
+                              !guestUsernameAvailability.available
+                            }
+                            onClick={() => void handleConfirmGuestCharacterAndEnterLobby()}
+                            className="w-full py-2.5 sm:py-3 rounded-xl bg-[#4bcc00] hover:bg-[#5cce14] disabled:opacity-45 disabled:cursor-not-allowed active:scale-[0.985] text-[#081004] font-bold text-[13px] tracking-wide shadow-[0_6px_18px_rgba(75,204,0,0.22)] cursor-pointer transition-all"
+                          >
+                            Play
+                          </button>
+                          <p className="text-[10.5px] text-white/45 text-center leading-snug">
+                            No wallet needed · Sign in later to unlock trading.
+                          </p>
+                        </div>
+                      </div>
+                    )}
+
+                    {onboardingStep === 'subwallet_naming' && (
+                      <div className="flex-1 flex flex-col justify-center space-y-3.5">
+                        <div className="rounded-xl bg-[#13191f] border border-white/[0.08] p-3 space-y-2.5">
+                          <div className="flex items-center justify-between gap-2">
+                            <label className="block text-[10.5px] font-semibold uppercase tracking-wider text-white/50">
+                              Wallet Username
+                            </label>
+                            <span className="font-mono text-[10px] font-semibold tabular-nums text-white/50">
+                              {subWalletHandleDraft.trim().length}/{MAX_USERNAME_LENGTH}
+                            </span>
+                          </div>
+
+                          <div className="flex items-stretch rounded-xl border border-white/[0.10] bg-[#0a0e12] overflow-hidden focus-within:border-[#5cce14]/70 focus-within:ring-2 focus-within:ring-[#5cce14]/20 transition-all">
+                            <input
+                              type="text"
+                              maxLength={MAX_USERNAME_LENGTH}
+                              data-subwallet-prefix-input="true"
+                              value={subWalletHandleDraft}
+                              onChange={(e) => {
+                                const sanitized = e.target.value
+                                  .toLowerCase()
+                                  .replace(/[^a-z0-9_-]/g, '')
+                                  .slice(0, MAX_USERNAME_LENGTH);
+                                setSubWalletHandleDraft(sanitized);
+                                setWalletConnectError(null);
+                              }}
+                              onKeyDown={(e) => {
+                                if (
+                                  e.key === 'Enter' &&
+                                  subWalletAvailability.validFormat &&
+                                  subWalletAvailability.available &&
+                                  !subWalletAvailability.checking
+                                ) {
+                                  void handleProvisionSubWalletAndShowWelcome();
+                                }
+                              }}
+                              placeholder="username"
+                              className="w-full min-w-0 px-3 py-2.5 bg-transparent text-white placeholder:text-white/30 font-mono font-bold text-[13px] focus:outline-none"
+                            />
+                            <div className="px-2.5 py-2 bg-[#13191f] text-white/60 border-l border-white/[0.08] font-mono font-semibold text-[10.5px] flex items-center shrink-0">
+                              .cerria.sol
+                            </div>
+                          </div>
+
+                          <div className="p-2.5 rounded-lg bg-[#0a0e12] border border-white/[0.06] space-y-1">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-[9.5px] font-semibold uppercase tracking-wider text-white/45">
+                                Preview
+                              </span>
+                              <span className="text-[10px] font-semibold">
+                                {subWalletAvailability.checking ? (
+                                  <span className="text-amber-300">Checking...</span>
+                                ) : subWalletAvailability.validFormat &&
+                                  subWalletAvailability.available ? (
+                                  <span className="text-[#5cce14]">
+                                    {subWalletAvailability.ownedByCurrentDevice
+                                      ? 'Restoring your wallet'
+                                      : 'Available'}
+                                  </span>
+                                ) : (
+                                  <span className="text-rose-300">
+                                    {subWalletAvailability.reason || 'Min 4–Max 8 characters'}
+                                  </span>
+                                )}
+                              </span>
+                            </div>
+                            <div
+                              data-subwallet-full-preview="true"
+                              className="font-mono text-[12px] font-bold text-white break-all"
+                            >
+                              {(subWalletHandleDraft.trim() || 'username') + '.cerria.sol'}
+                            </div>
+                          </div>
+
+                          {walletConnectError && (
+                            <div className="p-2 rounded-lg bg-rose-500/12 border border-rose-400/35 text-rose-200 text-[10.5px] font-medium">
+                              {walletConnectError}
+                            </div>
+                          )}
+                        </div>
+
+                        <div className="flex items-center justify-between gap-2 pt-1">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              soundEngine.playUiClick();
+                              setWalletConnectError(null);
+                              setOnboardingStep('guest_character_select');
+                            }}
+                            className="px-3.5 py-2.5 rounded-xl bg-[#13191f] hover:bg-[#19212a] text-white/85 border border-white/[0.10] text-[11.5px] font-semibold cursor-pointer transition-colors"
+                          >
+                            Back
+                          </button>
+
+                          <button
+                            type="button"
+                            data-create-subwallet-btn="true"
+                            disabled={
+                              subWalletAvailability.checking ||
+                              !subWalletAvailability.validFormat ||
+                              !subWalletAvailability.available
+                            }
+                            onClick={() => void handleProvisionSubWalletAndShowWelcome()}
+                            className="flex-1 py-2.5 px-4 rounded-xl bg-[#4bcc00] hover:bg-[#5cce14] disabled:opacity-45 disabled:cursor-not-allowed text-[#081004] font-bold text-[12px] tracking-wide cursor-pointer transition-all"
+                          >
+                            Create Wallet
+                          </button>
+                        </div>
+                      </div>
+                    )}
+
+                    {onboardingStep === 'provisioning_subwallet' && (
+                      <div
+                        data-provisioning-subwallet-state="true"
+                        className="flex-1 flex flex-col items-center justify-center gap-3 text-center py-4"
+                      >
+                        <div className="text-[11px] font-semibold uppercase tracking-wider text-[#5cce14]">
+                          Setting up account...
+                        </div>
+
+                        <div className="w-full p-2.5 rounded-xl bg-[#13191f] border border-white/[0.08] font-mono text-xs font-bold text-white break-all">
+                          {privySolanaWalletAddress
+                            ? formatShortSolanaAddress(privySolanaWalletAddress, 6, 6)
+                            : playerDisplayName.trim() || 'Setting up your Solana wallet...'}
+                        </div>
+
+                        <div className="text-[11px] font-medium text-white/65">
+                          {subWalletProvisionStageLabel}
+                        </div>
+
+                        <div className="w-full h-2 rounded-full bg-[#0a0e12] border border-white/[0.06] overflow-hidden">
+                          <div
+                            className="h-full rounded-full bg-[#4bcc00] transition-all duration-200"
+                            style={{ width: `${onboardingLoadingProgress}%` }}
+                          />
+                        </div>
+                      </div>
+                    )}
+
+                    {onboardingStep === 'entering_lobby' && (
+                      <div className="flex-1 flex flex-col items-center justify-center gap-3 text-center py-4">
+                        <div className="text-[11px] font-semibold uppercase tracking-wider text-[#5cce14]">
+                          Loading Cerria City...
+                        </div>
+
+                        <div className="text-[12px] font-mono font-bold text-white/90 truncate max-w-full">
+                          {onboardingAuthMode === 'wallet'
+                            ? hud.nearWalletId || walletConnectInput || connectedGoogleEmail
+                            : playerDisplayName}
+                        </div>
+
+                        <div className="w-full h-2 rounded-full bg-[#0a0e12] border border-white/[0.06] overflow-hidden">
+                          <div
+                            className="h-full rounded-full bg-[#4bcc00] transition-all duration-150"
+                            style={{ width: `${onboardingLoadingProgress}%` }}
+                          />
+                        </div>
+                      </div>
+                    )}
                 </div>
               </div>
             </div>
@@ -15953,6 +16414,7 @@ export default function App() {
       {isPreloadComplete &&
         onboardingStep === 'completed' &&
         tutorialStage === 'go_to_hana' &&
+        hanaTourPhase === 'none' &&
         !cityViewActive &&
         !isSelfieCameraOpen &&
         !isInsideGrandCasino &&
@@ -15973,7 +16435,7 @@ export default function App() {
                   Hana
                 </span>
                 <span className="text-[11px] font-medium text-white/90 truncate">
-                  Follow the blue path to Hana at Central Plaza — opens straight in Chat Session.
+                  Follow the blue path to Hana at West Plaza — opens straight in Chat Session.
                 </span>
               </div>
               <button
@@ -16206,7 +16668,7 @@ export default function App() {
                   Map Preview (Live Free Camera)
                 </div>
                 <div className="text-[10.5px] font-normal text-white/80">
-                  Left Drag / WASD: Pan · Right Drag: Orbit · Scroll: Zoom
+                  WASD / Middle / Right / Alt+Left Drag: Orbit · Left Drag / Arrows: Pan · Scroll: Zoom
                 </div>
                 <button
                   type="button"
@@ -17233,15 +17695,82 @@ export default function App() {
                   publishPlayerSocialMessage({ text: trimmed });
                   setSocialChatText('');
                 }}
-                className="w-full flex items-center gap-1.5 bg-[#111622]/86 border border-white/22 focus-within:border-white/35 shadow-[0_8px_28px_rgba(0,0,0,0.45)] px-2 py-1.5 rounded-full transition-colors"
+                className="relative w-full flex items-center gap-1.5 bg-[#111622]/86 border border-white/22 focus-within:border-white/35 shadow-[0_8px_28px_rgba(0,0,0,0.45)] px-2 py-1.5 rounded-full transition-colors"
               >
-                {bottomChatTarget.kind === 'npc' && (
+                {bottomChatTarget.kind === 'npc' ? (
                   <span
                     data-social-chat-mode="npc"
                     className="px-2 py-0.5 rounded-full bg-amber-300/90 text-slate-950 text-[10px] font-semibold shrink-0"
                   >
                     {bottomChatTarget.npcBadgeLabel}
                   </span>
+                ) : (
+                  <div ref={bubbleColorPickerRef} className="relative shrink-0">
+                    <button
+                      type="button"
+                      data-chat-bubble-color-btn="true"
+                      onClick={() => {
+                        soundEngine.playUiClick();
+                        setIsBubbleColorPickerOpen((prev) => !prev);
+                      }}
+                      aria-label="Speech bubble color"
+                      aria-expanded={isBubbleColorPickerOpen}
+                      title="Change speech bubble color"
+                      className={`w-7 h-7 rounded-full flex items-center justify-center transition-colors cursor-pointer ${
+                        isBubbleColorPickerOpen
+                          ? 'bg-white/18 ring-1 ring-white/35'
+                          : 'hover:bg-white/12'
+                      }`}
+                    >
+                      <span
+                        aria-hidden="true"
+                        style={{ backgroundColor: chatBubbleBgColor }}
+                        className="w-4 h-4 rounded-full border border-white/65 shadow-[0_1px_4px_rgba(0,0,0,0.45)]"
+                      />
+                    </button>
+
+                    {isBubbleColorPickerOpen && (
+                      <div
+                        data-chat-bubble-color-popover="true"
+                        className="absolute bottom-[calc(100%+10px)] left-0 z-50 px-2.5 py-2 rounded-2xl bg-[#13191f]/96 border border-white/[0.15] shadow-[0_14px_34px_rgba(0,0,0,0.68)] flex items-center gap-2 cerria-popover-enter"
+                      >
+                        {BUBBLE_COLOR_SWATCHES.map((swatch) => {
+                          const isSelected =
+                            chatBubbleBgColor.toLowerCase() === swatch.bg.toLowerCase();
+                          return (
+                            <button
+                              key={swatch.bg}
+                              type="button"
+                              data-chat-bubble-swatch={swatch.bg}
+                              title={swatch.label}
+                              aria-label={swatch.label}
+                              onClick={() => {
+                                soundEngine.playUiClick();
+                                setChatBubbleBgColor(swatch.bg);
+                                setChatBubbleTextColor(swatch.text);
+                                window.dispatchEvent(
+                                  new CustomEvent('update-social-bubble-style', {
+                                    detail: { bgColor: swatch.bg, textColor: swatch.text },
+                                  }),
+                                );
+                                setIsBubbleColorPickerOpen(false);
+                              }}
+                              style={{ backgroundColor: swatch.bg, color: swatch.text }}
+                              className={`w-6 h-6 rounded-full flex items-center justify-center border transition-transform cursor-pointer hover:scale-110 active:scale-95 ${
+                                isSelected
+                                  ? 'border-[#5cce14] ring-2 ring-[#5cce14]/55 scale-105'
+                                  : 'border-white/30'
+                              }`}
+                            >
+                              {isSelected && (
+                                <Check className="w-3.5 h-3.5 stroke-[2.8]" aria-hidden="true" />
+                              )}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
                 )}
                 <input
                   type="text"
@@ -17252,6 +17781,7 @@ export default function App() {
                   onKeyDown={(e) => {
                     e.stopPropagation();
                     if (e.key === 'Escape') {
+                      setIsBubbleColorPickerOpen(false);
                       e.currentTarget.blur();
                       if (isNpcTarget) {
                         setDockGiftPickerTarget(null);
@@ -17334,11 +17864,13 @@ export default function App() {
           {playMode !== 'editor' &&
             activeSpecialModal !== 'house_interior' &&
             !districtFlyoverUi?.active &&
-            hanaTourPhase !== 'welcome' &&
-            hanaTourPhase !== 'smartphone' &&
-            (hanaTourPhase !== 'bottom_dock' ||
-              HANA_BOTTOM_DOCK_TOUR_STEPS[hanaTourStepIdx]?.targetId === 'avatar_dock' ||
-              HANA_BOTTOM_DOCK_TOUR_STEPS[hanaTourStepIdx]?.targetId === 'action_buttons') &&
+            (hanaTourPhase === 'none' ||
+              (hanaTourPhase === 'welcome' &&
+                HANA_WELCOME_TOUR_STEPS[hanaTourStepIdx]?.targetId === 'game_overview') ||
+              hanaTourPhase === 'smartphone' ||
+              (hanaTourPhase === 'bottom_dock' &&
+                (HANA_BOTTOM_DOCK_TOUR_STEPS[hanaTourStepIdx]?.targetId === 'avatar_dock' ||
+                  HANA_BOTTOM_DOCK_TOUR_STEPS[hanaTourStepIdx]?.targetId === 'action_buttons'))) &&
             hud.worldMode !== 'warzone' &&
             (!isAnyNpcChatBarMode || isCitizenDialogueOpen || activeSpecialModal === 'npc_merchant') &&
             fishingPhase === 'idle' &&
@@ -17466,6 +17998,7 @@ export default function App() {
                           : 'emerald'
                   }
                   isFishingRodEquipped={hud.equippedWeapon === 'Joran Fishing'}
+                  isSelfVerifiedCitizen={hasVerifiedCitizenPassport}
                   equippedScooterKind={isGuestTourMode ? null : equippedScooterKind}
                   ownedScooterIds={isGuestTourMode ? [] : effectiveOwnedScooterIds}
                   canMountScooterOutdoors={
@@ -17498,6 +18031,14 @@ export default function App() {
                     hanaTourPhase === 'bottom_dock' &&
                     HANA_BOTTOM_DOCK_TOUR_STEPS[hanaTourStepIdx]?.targetId === 'action_buttons'
                   }
+                  isSmartphonePortraitTourHighlighted={
+                    hanaTourPhase === 'welcome' &&
+                    HANA_WELCOME_TOUR_STEPS[hanaTourStepIdx]?.targetId === 'game_overview'
+                  }
+                  isMyThingsShortcutsTourHighlighted={
+                    hanaTourPhase === 'smartphone' &&
+                    HANA_SMARTPHONE_TOUR_STEPS[hanaTourStepIdx]?.targetId === 'my_things'
+                  }
                   pendingTogethernessChip={pendingDockChip}
                   showPendingChipLabel={Boolean(
                     pendingDockChip && !seenDockChipLabels.includes(pendingDockChip.category),
@@ -17528,6 +18069,11 @@ export default function App() {
                       setIsPinTargetPopupOpen(false);
                       setSelectedTargetUser(nextUser);
                       setIsTargetMenuExpanded(true);
+                      if (nextUser.isNpc) {
+                        window.dispatchEvent(
+                          new CustomEvent('npc-attention-pause', { detail: { id: nextUser.id } }),
+                        );
+                      }
                       window.dispatchEvent(
                         new CustomEvent('select-character-by-id', {
                           detail: { id: nextUser.id },
@@ -17813,6 +18359,15 @@ export default function App() {
                   }
                   hasUrgentSmartphoneBadge={activePendingWalletTxCount > 0}
                   onToggleSmartphone={() => {
+                    if (
+                      hanaTourPhase === 'welcome' &&
+                      HANA_WELCOME_TOUR_STEPS[hanaTourStepIdx]?.targetId === 'game_overview'
+                    ) {
+                      setHanaTourPhase('smartphone');
+                      setHanaTourStepIdx(0);
+                      openSmartphoneApp('home');
+                      return;
+                    }
                     setIsQuickPoseModalOpen(false);
                     setPairedInteractTarget(null);
                     if (isSocialChatModalOpen) {
@@ -18612,7 +19167,7 @@ export default function App() {
         <aside
           role="dialog"
           aria-modal="false"
-          aria-label="My Things"
+          aria-label="Backpack"
           data-my-things-modal="true"
           className="fixed left-4 top-16 bottom-20 z-40 w-full max-w-md flex flex-col select-none pointer-events-auto"
         >
@@ -18902,6 +19457,12 @@ export default function App() {
           closeSmartphone();
           setIsWardrobeStudioOpen(true);
         }}
+        onOpenDex={() => {
+          closeSmartphone();
+          setDexInitialToken(null);
+          setIsDexModalOpen(true);
+          completeDailyMission('check_market_pulse');
+        }}
         onOpenDexForToken={(mintAddress, poolAddress) => {
           closeSmartphone();
           setDexInitialToken({ mint: mintAddress, pool: poolAddress ?? null });
@@ -18919,6 +19480,7 @@ export default function App() {
       <HanaOnboardingTourOverlay
         phase={hanaTourPhase}
         stepIndex={hanaTourStepIdx}
+        playerName={playerDisplayName}
         onNext={() => {
           if (hanaTourPhase === 'welcome') {
             if (hanaTourStepIdx + 1 < HANA_WELCOME_TOUR_STEPS.length) {
@@ -20163,7 +20725,7 @@ export default function App() {
             {localSystemToast && !floatingFriendRequestToast && !floatingFriendAcceptedToast && (
               <div
                 data-local-system-toast="true"
-                className={`fixed top-20 left-1/2 -translate-x-1/2 z-[150] pointer-events-none flex items-center gap-2 px-4 py-2 rounded-full bg-[#111622]/92 backdrop-blur-xl text-white shadow-[0_12px_32px_rgba(0,0,0,0.48)] max-w-[92vw] border ${
+                className={`fixed top-20 left-1/2 -translate-x-1/2 z-[1400] pointer-events-none flex items-center gap-2 px-4 py-2 rounded-full bg-[#111622]/92 backdrop-blur-xl text-white shadow-[0_12px_32px_rgba(0,0,0,0.48)] max-w-[92vw] border ${
                   localSystemToast.tone === 'error'
                     ? 'border-rose-400/45'
                     : localSystemToast.tone === 'success'
@@ -21209,6 +21771,7 @@ export default function App() {
         onClose={() => {
           setIsDexModalOpen(false);
           setDexInitialToken(null);
+          setDexInitialTabState(null);
           window.dispatchEvent(new CustomEvent('west-plaza-kiosk-dex-closed'));
         }}
         walletConnected={Boolean(hud.nearWalletConnected)}
@@ -21220,8 +21783,32 @@ export default function App() {
         caughtFishBucket={caughtFishBucket}
         fishMarketListings={fishMarketListings}
         fishSalesStats={fishSalesStats}
+        hasVerifiedPassport={hasVerifiedCitizenPassport}
+        passportRecord={citizenPassportRecord}
+        passportAvatarUrl={
+          readStoredAvatarPhotoUrl() || resolveDefaultPlayerPhotoUrl(characterGender, 'avatar')
+        }
+        passportNetWorthUsd={computeCitizenPortfolioNetWorthUsd({
+          solBalance: nearTestnetBalance,
+          solUsdPrice: liveSolUsdPrice,
+          usdcBalance,
+          respiteBalance,
+          cercoinBalance,
+          cerbuckBalance: effectiveGold,
+        })}
+        collectionPassListings={collectionPassListings}
+        onListCollectionPass={handleListCollectionPassOnMarket}
+        onBuyCollectionPass={handleBuyCollectionPassFromMarket}
+        onUnlistCollectionPass={handleUnlistCollectionPassFromMarket}
+        onOpenCollectionPassMintModal={() => {
+          setIsDexModalOpen(false);
+          setDexInitialTabState(null);
+          window.dispatchEvent(new CustomEvent('west-plaza-kiosk-dex-closed'));
+          setActiveFlagshipPavilionModal('solana_store');
+        }}
         onConnectWallet={() => {
           setIsDexModalOpen(false);
+          setDexInitialTabState(null);
           window.dispatchEvent(new CustomEvent('west-plaza-kiosk-dex-closed'));
           if (!hud.nearWalletConnected) {
             setOnboardingStep('auth_choice');
@@ -21241,6 +21828,8 @@ export default function App() {
         }}
         initialTokenMint={dexInitialToken?.mint ?? null}
         initialPoolAddress={dexInitialToken?.pool ?? null}
+        initialTopTab={dexInitialTabState?.topTab ?? null}
+        initialMarketplaceSection={dexInitialTabState?.section ?? null}
         solBalance={nearTestnetBalance}
         usdcBalance={usdcBalance}
         walletSource={activeWalletSource}
@@ -21551,7 +22140,7 @@ export default function App() {
           </div>
         )}
 
-      {/* Lot N-01: CoinGecko RWA & Digital Asset Pavilion Modal */}
+      {/* Lot N-01: CoinGecko Market Pulse Guild Modal (Bull vs Bear Live Game + RWA Hub) */}
       <CoinGeckoRwaPavilionModal
         isOpen={activeFlagshipPavilionModal === 'coingecko_rwa'}
         onClose={() => setActiveFlagshipPavilionModal('none')}
@@ -21565,17 +22154,294 @@ export default function App() {
           setIsDexModalOpen(true);
         }}
         onSwitchToSolanaStore={() => setActiveFlagshipPavilionModal('solana_store')}
+        respiteBalance={respiteBalance}
+        walletConnected={Boolean(hud.nearWalletConnected && (hud.nearWalletId || playerUid))}
+        onConnectWallet={() => {
+          setActiveFlagshipPavilionModal('none');
+          setIsNearWalletSelectorOpen(true);
+        }}
+        onOpenWalletTopUp={() => {
+          setActiveFlagshipPavilionModal('none');
+          setPersonalWalletTab('wallet');
+          setIsPersonalWalletModalOpen(true);
+        }}
+        playerDisplayName={playerDisplayName || 'Citizen'}
+        avatarUrl={
+          readStoredAvatarPhotoUrl() || resolveDefaultPlayerPhotoUrl(characterGender, 'avatar')
+        }
+        isVerifiedCitizen={hasVerifiedCitizenPassport}
+        onPlaceMarketPulseBet={async ({
+          direction,
+          stakeRespite,
+          tokenSymbol,
+          tokenMint,
+          entryPriceUsd,
+        }) => {
+          const actorAccount = (hudRef.current.nearWalletId || playerUid || '').trim();
+          if (!actorAccount || !isValidSolanaAddress(actorAccount)) {
+            return { ok: false, error: 'Connect a Solana wallet first to wager RESPITE.' };
+          }
+          if (respiteBalanceRef.current < stakeRespite) {
+            return {
+              ok: false,
+              error: `Insufficient RESPITE (${respiteBalanceRef.current.toLocaleString()} / ${stakeRespite} RESPITE required).`,
+            };
+          }
+          const betRes = await executeSolanaMarketAction({
+            signerAccountId: actorAccount,
+            methodName: 'bull_bear_bet',
+            args: {
+              item_id: `${tokenSymbol}_${direction}`,
+              token_id: tokenMint,
+              amount: String(stakeRespite),
+              direction,
+              entry_price_usd: entryPriceUsd.toFixed(6),
+            },
+            lamports: respiteToLamports(stakeRespite, liveSolUsdPrice),
+            tokenAmountUi: stakeRespite,
+            tokenSymbol: 'RESPITE',
+            amountUsd: respiteToUsd(stakeRespite),
+          });
+          if (!betRes.ok || !betRes.txHash) {
+            return {
+              ok: false,
+              error:
+                betRes.error ||
+                'Wallet transaction was cancelled. Your RESPITE was not charged.',
+            };
+          }
+          const resolvedActor = betRes.signerAccountId || actorAccount;
+          const nextRespite = Math.max(
+            0,
+            Math.round((respiteBalanceRef.current - stakeRespite) * 100) / 100,
+          );
+          respiteBalanceRef.current = nextRespite;
+          setRespiteBalance(nextRespite);
+          void syncPlayerBalancesToSupabase({
+            nearAccountId: resolvedActor,
+            cerbuckBalance: Math.max(0, Math.floor(hudRef.current.gold)),
+            cercoinBalance,
+            respiteBalance: nextRespite,
+          });
+          void logMarketTransactionToSupabase({
+            actor_near_account: resolvedActor,
+            action_type: 'bull_bear_bet',
+            item_id: `${tokenSymbol}_${direction}`,
+            nep245_token_id: tokenMint,
+            currency: 'RESPITE',
+            amount: 1,
+            unit_price: stakeRespite,
+            reasoning_summary: `Bull vs Bear wager: ${stakeRespite} RESPITE on ${tokenSymbol} ${direction.toUpperCase()} @ $${entryPriceUsd.toFixed(4)}`,
+            near_tx_hash: betRes.txHash,
+          });
+          return {
+            ok: true,
+            txHash: betRes.txHash,
+            explorerUrl: betRes.explorerUrl,
+          };
+        }}
+        onSettleMarketPulseBet={async ({
+          outcome,
+          tokenSymbol,
+          tokenMint,
+          entryPriceUsd,
+          settledPriceUsd,
+          betTxHash,
+        }) => {
+          const actorAccount = (hudRef.current.nearWalletId || playerUid || '').trim();
+          if (outcome.payoutRespite > 0) {
+            const nextRespite = Math.max(
+              0,
+              Math.round((respiteBalanceRef.current + outcome.payoutRespite) * 100) / 100,
+            );
+            respiteBalanceRef.current = nextRespite;
+            setRespiteBalance(nextRespite);
+            if (actorAccount) {
+              void syncPlayerBalancesToSupabase({
+                nearAccountId: actorAccount,
+                cerbuckBalance: Math.max(0, Math.floor(hudRef.current.gold)),
+                cercoinBalance,
+                respiteBalance: nextRespite,
+              });
+              void logMarketTransactionToSupabase({
+                actor_near_account: actorAccount,
+                action_type:
+                  outcome.outcomeStatus === 'push' ? 'bull_bear_refund' : 'bull_bear_payout',
+                item_id: tokenSymbol,
+                nep245_token_id: tokenMint,
+                currency: 'RESPITE',
+                amount: 1,
+                unit_price: outcome.payoutRespite,
+                reasoning_summary: `${outcome.summaryText} (Entry $${entryPriceUsd.toFixed(4)} -> Close $${settledPriceUsd.toFixed(4)})`,
+                near_tx_hash: betTxHash,
+              });
+            }
+          }
+          grantPlayerXp(
+            outcome.xpReward,
+            outcome.isWin
+              ? `Bull vs Bear (${tokenSymbol}) · +${outcome.payoutRespite} RESPITE`
+              : outcome.outcomeStatus === 'push'
+                ? `Bull vs Bear (${tokenSymbol}) · ${outcome.payoutRespite} RESPITE refunded`
+                : `Bull vs Bear Analyst (${tokenSymbol})`,
+          );
+        }}
       />
 
-      {/* Lot N-02: Solana Flagship "Pay with Any Token" Store Modal */}
+      {/* Lot N-02: Solana × CoinGecko Collection Pass Event Modal */}
       <SolanaFlagshipStoreModal
         isOpen={activeFlagshipPavilionModal === 'solana_store'}
         onClose={() => setActiveFlagshipPavilionModal('none')}
         onOpenDexSwap={() => {
           setActiveFlagshipPavilionModal('none');
+          setDexInitialTabState(null);
+          setIsDexModalOpen(true);
+        }}
+        onOpenCerriaMarketplace={() => {
+          setActiveFlagshipPavilionModal('none');
+          setDexInitialTabState({
+            topTab: 'marketplace',
+            section: 'collection_pass',
+          });
           setIsDexModalOpen(true);
         }}
         onSwitchToCoinGeckoPavilion={() => setActiveFlagshipPavilionModal('coingecko_rwa')}
+        playerDisplayName={playerDisplayName || 'Citizen'}
+        avatarUrl={
+          readStoredAvatarPhotoUrl() || resolveDefaultPlayerPhotoUrl(characterGender, 'avatar')
+        }
+        roleLabel={getAnyRoleBadgeSpec(playerProfileIdentity.roleBadge).label}
+        accountKey={passportAccountKey}
+        walletConnected={Boolean(hud.nearWalletConnected && (hud.nearWalletId || playerUid))}
+        onConnectWallet={() => {
+          setActiveFlagshipPavilionModal('none');
+          setIsNearWalletSelectorOpen(true);
+        }}
+        onOpenWalletTopUp={() => {
+          setActiveFlagshipPavilionModal('none');
+          setPersonalWalletTab('wallet');
+          setIsPersonalWalletModalOpen(true);
+        }}
+        mintFeeRespite={CITIZEN_PASSPORT_MINT_PRICE_RESPITE}
+        solBalance={nearTestnetBalance}
+        usdcBalance={usdcBalance}
+        respiteBalance={respiteBalance}
+        cercoinBalance={cercoinBalance}
+        cerbuckBalance={effectiveGold}
+        solUsdPrice={liveSolUsdPrice}
+        hasVerifiedPassport={hasVerifiedCitizenPassport}
+        hasActivePassListing={hasActiveCollectionPassListing}
+        passportRecord={citizenPassportRecord}
+        onMintOrUpdatePassport={async (record, isFirstMint) => {
+          if (!isFirstMint) {
+            return {
+              ok: false,
+              error: 'Collection Pass is immutable after minting and cannot be edited.',
+            };
+          }
+          const mintCheck = canMintNewCollectionPass({
+            accountKey: passportAccountKey,
+            passportRecord: citizenPassportRecord,
+            ownedItemIds: ownedMerchantItemIdsRef.current,
+            activeListings: collectionPassListings,
+          });
+          if (!mintCheck.allowed) {
+            return {
+              ok: false,
+              error: mintCheck.reason || '1 Pass per Wallet limit reached.',
+            };
+          }
+          const actorAccount = (hudRef.current.nearWalletId || playerUid || '').trim();
+          if (!actorAccount || !isValidSolanaAddress(actorAccount)) {
+            return {
+              ok: false,
+              error: 'Connect a Solana wallet first to mint your Collection Pass.',
+            };
+          }
+          if (respiteBalanceRef.current < CITIZEN_PASSPORT_MINT_PRICE_RESPITE) {
+            return {
+              ok: false,
+              error: `Insufficient RESPITE (${respiteBalanceRef.current.toLocaleString()} / ${CITIZEN_PASSPORT_MINT_PRICE_RESPITE} RESPITE required).`,
+            };
+          }
+          const mintRes = await executeSolanaMarketAction({
+            signerAccountId: actorAccount,
+            methodName: 'mint_citizen_passport',
+            args: {
+              token_id: SOLANA_CITIZEN_PASSPORT_ITEM_ID,
+              item_id: record.serialId,
+              amount: '1',
+              price: String(CITIZEN_PASSPORT_MINT_PRICE_RESPITE),
+            },
+            lamports: respiteToLamports(CITIZEN_PASSPORT_MINT_PRICE_RESPITE, liveSolUsdPrice),
+            tokenAmountUi: CITIZEN_PASSPORT_MINT_PRICE_RESPITE,
+            tokenSymbol: 'RESPITE',
+            amountUsd: respiteToUsd(CITIZEN_PASSPORT_MINT_PRICE_RESPITE),
+          });
+          if (!mintRes.ok || !mintRes.txHash) {
+            return {
+              ok: false,
+              error:
+                mintRes.error ||
+                'Collection Pass mint transaction was cancelled. Your RESPITE was not charged.',
+            };
+          }
+          const resolvedActor = mintRes.signerAccountId || actorAccount;
+          const nextRespite = Math.max(
+            0,
+            Math.round((respiteBalanceRef.current - CITIZEN_PASSPORT_MINT_PRICE_RESPITE) * 100) /
+              100,
+          );
+          respiteBalanceRef.current = nextRespite;
+          setRespiteBalance(nextRespite);
+
+          const verifiedRecord: CitizenPassportRecord = {
+            ...record,
+            mintTxHash: mintRes.txHash,
+            mintExplorerUrl: mintRes.explorerUrl,
+            mintPriceRespite: CITIZEN_PASSPORT_MINT_PRICE_RESPITE,
+          };
+          saveCitizenPassportRecord(verifiedRecord);
+          setCitizenPassportRecord(verifiedRecord);
+
+          const nextOwned = ownedMerchantItemIdsRef.current.includes(
+            SOLANA_CITIZEN_PASSPORT_ITEM_ID,
+          )
+            ? ownedMerchantItemIdsRef.current
+            : [...ownedMerchantItemIdsRef.current, SOLANA_CITIZEN_PASSPORT_ITEM_ID];
+          ownedMerchantItemIdsRef.current = nextOwned;
+          setOwnedMerchantItemIds(nextOwned);
+
+          void syncPlayerBalancesToSupabase({
+            nearAccountId: resolvedActor,
+            cerbuckBalance: Math.max(0, Math.floor(hudRef.current.gold)),
+            cercoinBalance,
+            respiteBalance: nextRespite,
+            ownedTokenIds: nextOwned,
+          });
+          void logMarketTransactionToSupabase({
+            actor_near_account: resolvedActor,
+            action_type: 'mint_citizen_passport',
+            item_id: verifiedRecord.serialId,
+            nep245_token_id: SOLANA_CITIZEN_PASSPORT_ITEM_ID,
+            currency: 'RESPITE',
+            amount: 1,
+            unit_price: CITIZEN_PASSPORT_MINT_PRICE_RESPITE,
+            reasoning_summary: `Minted Collection Pass (${verifiedRecord.serialId}) for ${CITIZEN_PASSPORT_MINT_PRICE_RESPITE} RESPITE.`,
+            near_tx_hash: mintRes.txHash,
+          });
+          grantPlayerXp(35, `Collection Pass Minted (${verifiedRecord.serialId})`);
+          return {
+            ok: true,
+            txHash: mintRes.txHash,
+            explorerUrl: mintRes.explorerUrl,
+          };
+        }}
+        onOpenPassportInMyThings={() => {
+          setActiveFlagshipPavilionModal('none');
+          setMyThingsTab('collectibles');
+          openSmartphoneApp('my_things');
+        }}
       />
 
       {/* West Plaza Hero Cubes: What's New Read Me Modal */}
@@ -22482,6 +23348,8 @@ export default function App() {
                 setHanaTourStepIdx(0);
                 setTutorialStage('none');
                 preparePlazaReturnForAuth();
+                setIsCustomGuestNameEdited(false);
+                setPlayerDisplayName('');
                 setOnboardingStep('guest_character_select');
                 return;
               }
@@ -22613,7 +23481,7 @@ export default function App() {
           const summary = formatPendingTxSummary(activeTx.request);
           return (
             <div
-              className="fixed inset-0 z-[140] flex items-center justify-center bg-black/60 backdrop-blur-sm p-4"
+              className="fixed inset-0 z-[1500] flex items-center justify-center bg-black/60 backdrop-blur-sm p-4"
               data-global-wallet-tx-confirm="true"
             >
               <div className="w-full max-w-sm rounded-3xl bg-[#121622] text-white border border-white/15 shadow-2xl p-5 space-y-4">

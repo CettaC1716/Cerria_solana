@@ -96,6 +96,10 @@ export interface MyThingsInventoryInput {
   characterGender: 'male' | 'female';
 }
 
+import { SOLANA_CITIZEN_PASSPORT_ITEM_ID } from '../lib/citizenPassport';
+
+export { SOLANA_CITIZEN_PASSPORT_ITEM_ID };
+
 /**
  * Soulbound collectible item ID granted 1x per account when claiming Hana's
  * Cerria Tester Welcome Gift Card. Ownership hides Hana's welcome gift bubble
@@ -110,6 +114,7 @@ export interface MyThingsInventorySummary {
   ownedPropertyItems: MerchantCatalogItem[];
   ownedMerchantCounts: Record<string, number>;
   hasTesterWelcomePass: boolean;
+  hasCitizenPassport: boolean;
   sectionCounts: Record<MyThingsSectionId, number>;
   totalCount: number;
 }
@@ -119,7 +124,7 @@ export interface MyThingsInventorySummary {
  * - Items: starter fishing rod + owned fishing gear/tackle + owned clothing
  * - Vehicles: owned scooters
  * - Properties: owned house + owned house themes + owned furniture
- * - Collectibles: caught fish + player's listed fish + recruited companions
+ * - Collectibles: caught fish + player's listed fish + soulbound passes/passport
  */
 export function partitionMyThingsInventory(
   input: MyThingsInventoryInput,
@@ -190,6 +195,7 @@ export function partitionMyThingsInventory(
   );
 
   const hasTesterWelcomePass = (ownedMerchantCounts[CERRIA_TESTER_WELCOME_PASS_ITEM_ID] ?? 0) > 0;
+  const hasCitizenPassport = (ownedMerchantCounts[SOLANA_CITIZEN_PASSPORT_ITEM_ID] ?? 0) > 0;
 
   const sectionCounts: Record<MyThingsSectionId, number> = {
     // +1 for the player's always-owned starter Fishing Rod
@@ -197,7 +203,10 @@ export function partitionMyThingsInventory(
     vehicles: ownedVehicles.length,
     properties: (input.hasHouseOwnership ? 1 : 0) + propertyItemsTotalQty,
     collectibles:
-      (hasTesterWelcomePass ? 1 : 0) + input.caughtFishCount + input.listedFishCount,
+      (hasTesterWelcomePass ? 1 : 0) +
+      (hasCitizenPassport ? 1 : 0) +
+      input.caughtFishCount +
+      input.listedFishCount,
   };
 
   const totalCount =
@@ -213,6 +222,7 @@ export function partitionMyThingsInventory(
     ownedPropertyItems,
     ownedMerchantCounts,
     hasTesterWelcomePass,
+    hasCitizenPassport,
     sectionCounts,
     totalCount,
   };

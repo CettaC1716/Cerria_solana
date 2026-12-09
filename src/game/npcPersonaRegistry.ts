@@ -54,6 +54,15 @@ export function normalizeNpcEmotionTag(value: unknown): NpcEmotionTag {
 
 export type NpcTimeSlotWindow = 'morning' | 'afternoon' | 'evening' | 'night';
 
+export interface NpcSchedulePatrolStop {
+  /** Deterministic city anchor ID in `CITY_LIFE_ANCHORS` for multi-stop patrol circuits. */
+  anchorId: string;
+  /** Optional inspect/pause duration at this checkpoint (seconds). */
+  durationSec?: number;
+  /** Optional plain-English patrol label shown while visiting this checkpoint. */
+  activityLabel?: string;
+}
+
 export interface NpcScheduleSlot {
   window: NpcTimeSlotWindow;
   /** Deterministic city anchor / waypoint ID for F3 movement (LLM never decides movement). */
@@ -70,6 +79,8 @@ export interface NpcScheduleSlot {
   shiftKind?: 'work' | 'off_duty';
   /** Optional cafe drink/pastry prop held during this scheduled stop (e.g. 'latte', 'croissant'). */
   holdingCafeItemId?: string;
+  /** Optional ordered multi-stop patrol route using verified city anchor IDs. */
+  patrolStops?: readonly NpcSchedulePatrolStop[];
 }
 
 export interface NpcVoiceProfile {

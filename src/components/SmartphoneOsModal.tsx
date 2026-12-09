@@ -15,14 +15,12 @@ import {
   Newspaper,
   Settings,
   Shirt,
-  TrendingUp,
   Users,
   Wallet,
   Wifi,
   X,
 } from 'lucide-react';
 import { RotatingCoinGeckoPriceAlertCard } from './CoinGeckoPriceAlertWidget';
-import { TokenCheckPhoneApp } from './TokenCheckPhoneApp';
 import { soundEngine } from '../game/audio';
 import { formatClock24h } from '../game/cerriaWeatherSystem';
 import type { LightingPresetKey, WeatherConditionKey } from '../game/cerriaRules';
@@ -73,6 +71,7 @@ export interface SmartphoneOsModalProps {
   isRidingScooter: boolean;
   onOpenCityMap: () => void;
   onOpenWardrobe: () => void;
+  onOpenDex?: () => void;
   isGuestMode?: boolean;
   onGuestSignIn?: () => void;
   highlightedTourAppId?: 'my_things' | 'wallet' | 'missions' | 'contacts' | null;
@@ -163,11 +162,12 @@ export const SmartphoneOsModal: React.FC<SmartphoneOsModalProps> = ({
   isRidingScooter,
   onOpenCityMap,
   onOpenWardrobe,
+  onOpenDex,
   isGuestMode = false,
   onGuestSignIn,
   highlightedTourAppId = null,
-  onOpenDexForToken,
-  initialTokenCheckMint = null,
+  onOpenDexForToken: _onOpenDexForToken,
+  initialTokenCheckMint: _initialTokenCheckMint = null,
 }) => {
   const [isExpanded, setIsExpanded] = useState(false);
   const [hasEntered, setHasEntered] = useState(false);
@@ -262,7 +262,7 @@ export const SmartphoneOsModal: React.FC<SmartphoneOsModalProps> = ({
     },
     {
       id: 'my_things',
-      label: 'My Things',
+      label: 'Backpack',
       gradient: 'from-emerald-400 to-teal-600',
       icon: <Backpack className="w-6 h-6 text-white stroke-[1.9]" />,
       badge: isRidingScooter
@@ -312,9 +312,16 @@ export const SmartphoneOsModal: React.FC<SmartphoneOsModalProps> = ({
     {
       id: 'token_check',
       label: 'Cerria DEX',
-      gradient: 'from-emerald-400 to-cyan-600',
-      icon: <TrendingUp className="w-6 h-6 text-white stroke-[1.9]" />,
-      onClick: () => openInPhone('token_check'),
+      gradient: 'from-[#23204a] to-[#171931]',
+      icon: (
+        <img
+          src="/assets/aistudio/cerria_logo.webp"
+          alt="Cerria DEX"
+          decoding="sync"
+          className="w-full h-full object-cover rounded-[14px]"
+        />
+      ),
+      onClick: () => (onOpenDex ? launchExternal(onOpenDex) : openInPhone('token_check')),
     },
     {
       id: 'settings',
@@ -424,7 +431,10 @@ export const SmartphoneOsModal: React.FC<SmartphoneOsModalProps> = ({
           {/* Middle Flexible Screen */}
           <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
             {isHome ? (
-              <div className="flex-1 min-h-0 flex flex-col px-4 pt-2 pb-3 overflow-y-auto">
+              <div
+                key="home"
+                className="flex-1 min-h-0 flex flex-col px-4 pt-2 pb-3 overflow-y-auto cerria-tab-enter"
+              >
                 {/* Clock + Weather Header */}
                 <div className="flex items-end justify-between px-1 mb-3">
                   <div>
@@ -541,7 +551,9 @@ export const SmartphoneOsModal: React.FC<SmartphoneOsModalProps> = ({
                   <div className="px-2 mb-4">
                     <RotatingCoinGeckoPriceAlertCard
                       variant="banner"
-                      onOpenDex={() => openInPhone('token_check')}
+                      onOpenDex={() =>
+                        onOpenDex ? launchExternal(onOpenDex) : openInPhone('token_check')
+                      }
                     />
                   </div>
                 )}
@@ -681,23 +693,11 @@ export const SmartphoneOsModal: React.FC<SmartphoneOsModalProps> = ({
                 )}
               </div>
             ) : (
-              <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
-                {activeApp === 'token_check' ? (
-                  <TokenCheckPhoneApp
-                    initialMint={initialTokenCheckMint || undefined}
-                    onOpenInDex={
-                      onOpenDexForToken
-                        ? (mint, pool) => {
-                            onClose();
-                            onOpenDexForToken(mint, pool);
-                          }
-                        : undefined
-                    }
-                    onClose={onGoHome}
-                  />
-                ) : (
-                  renderAppContent(activeApp)
-                )}
+              <div
+                key={activeApp}
+                className="flex-1 min-h-0 flex flex-col overflow-hidden cerria-tab-enter"
+              >
+                {renderAppContent(activeApp)}
               </div>
             )}
           </div>

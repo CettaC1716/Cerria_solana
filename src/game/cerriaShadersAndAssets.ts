@@ -128,9 +128,12 @@ import {
   COASTAL_HILL_FULL_LOOP_SPLINE_POINTS,
   COASTAL_HILL_RIDGE_ELEV_Y,
   COASTAL_HILL_ROAD_HALF_WIDTH,
+  SW_HILL_DIRT_TRAIL_VISUAL_HALF_WIDTH,
+  SW_HILL_DIRT_TRAIL_WALKABLE_HALF_WIDTH,
   buildCoastalHillGlslSnippet,
   evaluateCoastalHillRoadSample,
   evaluateHillVillaPlateauSdf,
+  evaluateSwHillDirtTrailSample,
   isPointInCoastalHillDrivewayGap,
 } from './cerriaCoastalHillsRules';
 import {
@@ -432,9 +435,9 @@ const PLANET_TERRAIN_GLSL_SNIPPET = /* glsl */ `
       (1.0 - smoothstep(-99.5, -111.5, p.y));
     float rearRoadClear =
       smoothstep(-76.0, -65.5, p.x) *
-      (1.0 - smoothstep(95.0, 100.5, p.x)) *
-      (1.0 - smoothstep(112.5, 115.5, abs(p.y))) *
-      7.2;
+      (1.0 - smoothstep(91.5, 96.5, p.x)) *
+      (1.0 - smoothstep(113.4, 116.2, abs(p.y))) *
+      9.5;
     float eastCoastalOpen = smoothstep(96.5, 102.0, p.x) * 92.0;
     float d0 = dBox + westCornerBulge - westPlantClear - tennisClubClear - grandCasinoClear - rearRoadClear - eastCoastalOpen;
     if (d0 < -6.5) {
@@ -482,7 +485,8 @@ const PLANET_TERRAIN_GLSL_SNIPPET = /* glsl */ `
     float hillRoadWalkSdf = hillRoad.x - 4.15;
     float plateauWalkSdf = evaluateHillVillaPlateauSdf(p);
     float drivewayApronSdf = evaluateHillVillaDrivewayApronSdf(p);
-    return min(baseWalkSdf, min(hillRoadWalkSdf, min(plateauWalkSdf, drivewayApronSdf)));
+    float swDirtTrailWalkSdf = evalSwHillDirtTrail(p).x - ${SW_HILL_DIRT_TRAIL_WALKABLE_HALF_WIDTH.toFixed(2)};
+    return min(baseWalkSdf, min(hillRoadWalkSdf, min(plateauWalkSdf, min(drivewayApronSdf, swDirtTrailWalkSdf))));
   }
 
   float evalMirroredCentralSCurveDist(vec2 p, float az) {
@@ -727,13 +731,19 @@ const PLANET_TERRAIN_GLSL_SNIPPET = /* glsl */ `
       ${(COASTAL_HILL_ROAD_HALF_WIDTH + 0.85).toFixed(2)},
       hillRoad.x
     );
+    vec3 swDirtTrail = evalSwHillDirtTrail(p);
+    float swDirtTrailSafe = smoothstep(
+      ${(SW_HILL_DIRT_TRAIL_VISUAL_HALF_WIDTH - 0.25).toFixed(2)},
+      ${(SW_HILL_DIRT_TRAIL_VISUAL_HALF_WIDTH + 0.65).toFixed(2)},
+      swDirtTrail.x
+    );
 
     float halteSdf = evalHaltePlatformSdf(p);
     float halteSafe = smoothstep(-0.2, 0.6, halteSdf);
 
     float centralParkSafe = smoothstep(-0.35, 0.25, evaluateCentralParkOctagonSdf(p));
 
-    return clamp(grassMask * roadSafe * hillRoadSafe * lakeSafe * harborSafe * westPlantSafe * padSafe * embSafe * halteSafe * centralParkSafe, 0.0, 1.0);
+    return clamp(grassMask * roadSafe * hillRoadSafe * swDirtTrailSafe * lakeSafe * harborSafe * westPlantSafe * padSafe * embSafe * halteSafe * centralParkSafe, 0.0, 1.0);
   }
 
   float evaluateBlitzGrassMask(vec2 p) {
@@ -779,13 +789,15 @@ const PLANET_TERRAIN_GLSL_SNIPPET = /* glsl */ `
       float b2 = smoothstep(-0.5, 6.2, embT.y) * 3.2;
       float b3 = smoothstep(-0.5, 7.6, embT.z) * 2.2;
       float b4 = smoothstep(-0.5, 9.2, embT.w) * 1.4;
-      coastalHillBaseElev = b1 + b2 + b3 + b4;
+      coastalHillBaseElev = applyCoastalSwitchbackMedianTrim(p, b1 + b2 + b3 + b4);
     }
     float plateauSdf = evaluateHillVillaPlateauSdf(p);
     float plateauMask = 1.0 - smoothstep(-0.05, 5.8, plateauSdf);
     float withPlateauElev = mix(coastalHillBaseElev, ${COASTAL_HILL_RIDGE_ELEV_Y.toFixed(2)}, plateauMask);
+    vec3 swDirtTrail = evalSwHillDirtTrail(p);
+    float withSwDirtTrailElev = mix(withPlateauElev, swDirtTrail.y, swDirtTrail.z);
     vec3 hillRoad = evalCoastalHillRoad(p);
-    float coastalTerrainElev = mix(withPlateauElev, hillRoad.y, hillRoad.z);
+    float coastalTerrainElev = mix(withSwDirtTrailElev, hillRoad.y, hillRoad.z);
 
     // Wide flat subsurface roadbed trough (<= 6.45m, tapering cleanly across 6.45..7.15m)
     // clamping coarse terrain vertices below hillRoad.y - 0.42m so diagonal terrain triangles never poke through curved shoulders or curbs
@@ -793,7 +805,10 @@ const PLANET_TERRAIN_GLSL_SNIPPET = /* glsl */ `
       float rampIn = smoothstep(0.04, 0.35, hillRoad.y);
       float outerTrough = (1.0 - smoothstep(6.45, 7.15, hillRoad.x)) * rampIn;
       float innerDeckTrough = (1.0 - smoothstep(4.85, 5.65, hillRoad.x)) * rampIn;
-      float plateauOrApronSdf = min(plateauSdf, evaluateHillVillaDrivewayApronSdf(p));
+      float plateauOrApronSdf = min(
+        plateauSdf,
+        min(evaluateHillVillaDrivewayApronSdf(p), evaluateSwHillDirtTrailApronSdf(p))
+      );
       float plateauClear = smoothstep(-0.15, 0.75, plateauOrApronSdf);
       float troughDepth = mix(0.08 * innerDeckTrough, 0.42 * outerTrough, plateauClear) * roadTroughScale;
       float targetTroughY = hillRoad.y - troughDepth;
@@ -1031,6 +1046,7 @@ export function bakeBlitzTerrainAccelTexture(
         float embSdf = max(embT.x, p.x - (getEastCoastalShorelineX(p.y) - 0.8));
         float grassMask = evaluateBlitzGrassMaskFromSdfs(p, roadSdf, lakeSdf, harborSdf, westPlantSdf, embSdf);
         vec3 hillRoad = evalCoastalHillRoad(p);
+        vec3 swDirtTrail = evalSwHillDirtTrail(p);
         float plateauSdf = evaluateHillVillaPlateauSdf(p);
 
         float roadBroad = clamp((roadSdf + 2.0) / 10.0, 0.0, 1.0);
@@ -1041,6 +1057,7 @@ export function bakeBlitzTerrainAccelTexture(
             harborSdf.y > 2.2 &&
             p.x < 90.0 &&
             hillRoad.x > 8.0 &&
+            swDirtTrail.x > 7.5 &&
             plateauSdf > 7.5 &&
             abs(p.x) < 152.0 &&
             abs(p.y) < 152.0)
@@ -6367,26 +6384,32 @@ export interface LoadedBlitzAssets {
   nadiaWalkClip: THREE.AnimationClip | null;
   nadiaRunClip: THREE.AnimationClip | null;
   nadiaSitClip: THREE.AnimationClip | null;
+  nadiaLayClip?: THREE.AnimationClip | null;
   miraIdleClip: THREE.AnimationClip | null;
   miraWalkClip: THREE.AnimationClip | null;
   miraRunClip: THREE.AnimationClip | null;
   miraSitClip: THREE.AnimationClip | null;
+  miraClubDanceClip?: THREE.AnimationClip | null;
   bimaIdleClip: THREE.AnimationClip | null;
   bimaWalkClip: THREE.AnimationClip | null;
   bimaRunClip: THREE.AnimationClip | null;
   bimaSitClip: THREE.AnimationClip | null;
+  bimaLayClip?: THREE.AnimationClip | null;
   kenjiIdleClip: THREE.AnimationClip | null;
   kenjiWalkClip: THREE.AnimationClip | null;
   kenjiRunClip: THREE.AnimationClip | null;
   kenjiSitClip: THREE.AnimationClip | null;
+  kenjiLayClip?: THREE.AnimationClip | null;
   tariIdleClip: THREE.AnimationClip | null;
   tariWalkClip: THREE.AnimationClip | null;
   tariRunClip: THREE.AnimationClip | null;
   tariSitClip: THREE.AnimationClip | null;
+  tariLayClip?: THREE.AnimationClip | null;
   rakaIdleClip: THREE.AnimationClip | null;
   rakaWalkClip: THREE.AnimationClip | null;
   rakaRunClip: THREE.AnimationClip | null;
   rakaSitClip: THREE.AnimationClip | null;
+  rakaLayClip?: THREE.AnimationClip | null;
   cafeWorkGltf?: GLTF | null;
   cafeEatGltf?: GLTF | null;
   sleepingGltf?: GLTF | null;
@@ -6613,7 +6636,7 @@ function syncWarzoneWeaponClipsIntoController(ctrl: CharCerriaGlbRigController):
   ctrl.warzoneWeaponClipsSynced = true;
 }
 
-const BLITZ_3D_TOTAL_ASSET_TASKS = 36;
+const BLITZ_3D_TOTAL_ASSET_TASKS = 37;
 let blitz3dCompletedAssetTasks = 0;
 const blitz3dProgressListeners = new Set<(loaded: number, total: number) => void>();
 let deferredWarzoneAssetsLoaded = false;
@@ -6893,7 +6916,7 @@ export async function loadAllRealBlitzAssets(
     label: string,
   ): Promise<
     Record<
-      `${P}_idle.001` | `${P}_walk.001` | `${P}_run.001` | `${P}_sit.001`,
+      `${P}_idle.001` | `${P}_walk.001` | `${P}_run.001` | `${P}_sit.001` | `${P}_lay.001`,
       THREE.AnimationClip | null
     >
   > =>
@@ -6904,6 +6927,7 @@ export async function loadAllRealBlitzAssets(
         { sourceClipName: `Walk_${sourceSuffix}`, targetClipName: `${targetPrefix}_walk.001` },
         { sourceClipName: `Run_${sourceSuffix}`, targetClipName: `${targetPrefix}_run.001` },
         { sourceClipName: `Sit_${sourceSuffix}`, targetClipName: `${targetPrefix}_sit.001` },
+        { sourceClipName: `Laying_${sourceSuffix}`, targetClipName: `${targetPrefix}_lay.001` },
       ],
       label,
     ).then((pack) => {
@@ -7054,6 +7078,20 @@ export async function loadAllRealBlitzAssets(
     'Mira animation set (Lively & Energetic #6)',
   );
 
+  // Mira Beach Club Skylight Dance Floor choreography (11.20s loop, longest sultry female dance GLB)
+  const miraClubDanceClipPromise = loadAnimationOnlyGlbClip(
+    '/assets/animations/dance/7C6DE2DA__dance_workthatbooty02.glb',
+    'mira_club_dance.001',
+    'Mira Beach Club Skylight dance clip (Work That Booty 02)',
+  ).then((clip) => {
+    if (clip) {
+      loadedCustomPelvisClips.set('mira_club_dance.001', clip);
+      const srcScene = personalClipSourceSceneMap.get(clip);
+      registerCustomPelvisAnimationClip('mira_club_dance.001', clip, srcScene);
+    }
+    return clip;
+  });
+
   // Bima personal 4-state locomotion & sit set from /assets/bima-anims.glb (PelvisRoot skeleton,
   // 5-clip custom pack: Idle / Walk / Run / Sit mapped to bima_* clip overrides).
   const bimaAnimPackPromise = loadFourStateNpcAnimPack(
@@ -7186,6 +7224,17 @@ export async function loadAllRealBlitzAssets(
         gltf.scene.userData.useMixamoLocomotionSuite = true;
         gltf.scene.userData.recessBakedOutfitSkinOnSpawn = true;
       }
+      if (gltf?.animations?.length) {
+        const nativeLay = gltf.animations.find((c) => /(?:^|_)Laying(?:_|$)/i.test(c.name));
+        if (nativeLay) {
+          const clonedLay = nativeLay.clone();
+          clonedLay.name = 'nadia_lay.001';
+          if (gltf.scene) {
+            personalClipSourceSceneMap.set(clonedLay, gltf.scene);
+          }
+          loadedCustomPelvisClips.set('nadia_lay.001', clonedLay);
+        }
+      }
       loadedNadiaCustomGlb = gltf;
       return gltf;
     },
@@ -7250,6 +7299,7 @@ export async function loadAllRealBlitzAssets(
       hanaAnimPackPromise,
       nadiaAnimPackPromise,
       miraAnimPackPromise,
+      miraClubDanceClipPromise,
       bimaAnimPackPromise,
       kenjiAnimPackPromise,
       tariAnimPackPromise,
@@ -7332,6 +7382,7 @@ export async function loadAllRealBlitzAssets(
     sunLoungerGltfPromise,
     fishingCarryGltfPromise,
     fishingBbqCarryIdleClipPromise,
+    miraClubDanceClipPromise,
   ]).then(
     ([
       tree1aGltf,
@@ -7444,26 +7495,32 @@ export async function loadAllRealBlitzAssets(
         nadiaWalkClip: nadiaAnimPack['nadia_walk.001'],
         nadiaRunClip: nadiaAnimPack['nadia_run.001'],
         nadiaSitClip: nadiaAnimPack['nadia_sit.001'],
+        nadiaLayClip: loadedCustomPelvisClips.get('nadia_lay.001') ?? null,
         miraIdleClip: miraAnimPack['mira_idle.001'],
         miraWalkClip: miraAnimPack['mira_walk.001'],
         miraRunClip: miraAnimPack['mira_run.001'],
         miraSitClip: miraAnimPack['mira_sit.001'],
+        miraClubDanceClip: loadedCustomPelvisClips.get('mira_club_dance.001') ?? null,
         bimaIdleClip: bimaAnimPack['bima_idle.001'],
         bimaWalkClip: bimaAnimPack['bima_walk.001'],
         bimaRunClip: bimaAnimPack['bima_run.001'],
         bimaSitClip: bimaAnimPack['bima_sit.001'],
+        bimaLayClip: bimaAnimPack['bima_lay.001'],
         kenjiIdleClip: kenjiAnimPack['kenji_idle.001'],
         kenjiWalkClip: kenjiAnimPack['kenji_walk.001'],
         kenjiRunClip: kenjiAnimPack['kenji_run.001'],
         kenjiSitClip: kenjiAnimPack['kenji_sit.001'],
+        kenjiLayClip: kenjiAnimPack['kenji_lay.001'],
         tariIdleClip: tariAnimPack['tari_idle.001'],
         tariWalkClip: tariAnimPack['tari_walk.001'],
         tariRunClip: tariAnimPack['tari_run.001'],
         tariSitClip: tariAnimPack['tari_sit.001'],
+        tariLayClip: tariAnimPack['tari_lay.001'],
         rakaIdleClip: rakaAnimPack['raka_idle.001'],
         rakaWalkClip: rakaAnimPack['raka_walk.001'],
         rakaRunClip: rakaAnimPack['raka_run.001'],
         rakaSitClip: rakaAnimPack['raka_sit.001'],
+        rakaLayClip: rakaAnimPack['raka_lay.001'],
         cafeWorkGltf,
         cafeEatGltf,
         sleepingGltf: loadedSleepingGltf,
@@ -10659,6 +10716,7 @@ export interface CharCerriaGlbRigController {
   lastStepTimeMs: number;
   bones: Map<string, THREE.Bone>;
   bindQuats: Map<string, THREE.Quaternion>;
+  bindPositions?: Map<string, THREE.Vector3>;
   boxCarryUpperQuats: Map<string, THREE.Quaternion>;
   fireUpperQuats: Map<string, THREE.Quaternion>;
   scooterFistQuats?: Map<string, THREE.Quaternion>;
@@ -10715,6 +10773,7 @@ export interface BuddyCharacterRig {
   walkClipOverrideName?: string;
   runClipOverrideName?: string;
   sitClipOverrideName?: string;
+  sleepClipOverrideName?: string;
   /** Optional explicit locomotion gait ('walk' | 'run') driven by player controls (WASD+Shift & Click-to-Walk distance). */
   forceLocomotionGait?: 'walk' | 'run' | null;
   /** Strictly true ONLY in Warzone Arena mode — gates Pistol Handgun & Rifle 8-Way combat locomotion packs. */
@@ -13041,6 +13100,7 @@ interface SanitizedCharCerriaTemplate {
   validNodeNames: Set<string>;
   clips: Map<string, THREE.AnimationClip>;
   bindQuats: Map<string, THREE.Quaternion>;
+  bindPositions: Map<string, THREE.Vector3>;
   boxCarryUpperQuats: Map<string, THREE.Quaternion>;
   fireUpperQuats: Map<string, THREE.Quaternion>;
   fireUpperFrames: Map<string, Float32Array>;
@@ -14742,6 +14802,7 @@ function syncLoadedPersonalClipsIntoTemplate(
     ['hana_run.001', loadedHanaRunClip ?? cachedLoadedBlitzAssets?.hanaRunClip],
     ['hana_sit.001', loadedHanaSitClip ?? cachedLoadedBlitzAssets?.hanaSitClip],
     ['nadia_sit.001', cachedLoadedBlitzAssets?.nadiaSitClip],
+    ['nadia_lay.001', cachedLoadedBlitzAssets?.nadiaLayClip],
     ['mira_idle.001', cachedLoadedBlitzAssets?.miraIdleClip],
     ['mira_walk.001', cachedLoadedBlitzAssets?.miraWalkClip],
     ['mira_run.001', cachedLoadedBlitzAssets?.miraRunClip],
@@ -14750,6 +14811,7 @@ function syncLoadedPersonalClipsIntoTemplate(
     ['bima_walk.001', cachedLoadedBlitzAssets?.bimaWalkClip],
     ['bima_run.001', cachedLoadedBlitzAssets?.bimaRunClip],
     ['bima_sit.001', cachedLoadedBlitzAssets?.bimaSitClip],
+    ['bima_lay.001', cachedLoadedBlitzAssets?.bimaLayClip],
     [
       'raka_idle.001',
       cachedLoadedBlitzAssets?.rakaIdleClip ??
@@ -14760,14 +14822,17 @@ function syncLoadedPersonalClipsIntoTemplate(
     ['raka_walk.001', cachedLoadedBlitzAssets?.rakaWalkClip],
     ['raka_run.001', cachedLoadedBlitzAssets?.rakaRunClip],
     ['raka_sit.001', cachedLoadedBlitzAssets?.rakaSitClip],
+    ['raka_lay.001', cachedLoadedBlitzAssets?.rakaLayClip],
     ['kenji_idle.001', cachedLoadedBlitzAssets?.kenjiIdleClip],
     ['kenji_walk.001', cachedLoadedBlitzAssets?.kenjiWalkClip],
     ['kenji_run.001', cachedLoadedBlitzAssets?.kenjiRunClip],
     ['kenji_sit.001', cachedLoadedBlitzAssets?.kenjiSitClip],
+    ['kenji_lay.001', cachedLoadedBlitzAssets?.kenjiLayClip],
     ['tari_idle.001', cachedLoadedBlitzAssets?.tariIdleClip],
     ['tari_walk.001', cachedLoadedBlitzAssets?.tariWalkClip],
     ['tari_run.001', cachedLoadedBlitzAssets?.tariRunClip],
     ['tari_sit.001', cachedLoadedBlitzAssets?.tariSitClip],
+    ['tari_lay.001', cachedLoadedBlitzAssets?.tariLayClip],
     ['fishing_carry_idle.001', loadedFishingCarryIdleClip],
   ];
   const tgtNeedsPreRotRetarget =
@@ -15983,6 +16048,7 @@ function getSanitizedCharCerriaTemplate(gltf: GLTF): SanitizedCharCerriaTemplate
   }
 
   const bindQuats = new Map<string, THREE.Quaternion>();
+  const bindPositions = new Map<string, THREE.Vector3>();
   const boxCarryUpperQuats = new Map<string, THREE.Quaternion>();
   const fireUpperQuats = new Map<string, THREE.Quaternion>();
   const fireUpperFrames = new Map<string, Float32Array>();
@@ -15993,10 +16059,15 @@ function getSanitizedCharCerriaTemplate(gltf: GLTF): SanitizedCharCerriaTemplate
     if ((node as THREE.Bone).isBone) {
       const shortName = stripMixamoPrefix(node.name);
       const bq = node.quaternion.clone();
+      const bp = node.position.clone();
       bindQuats.set(shortName, bq);
+      bindPositions.set(shortName, bp);
       const mixamoAlias = PELVIS_TO_MIXAMO_SHORT_MAP.get(shortName);
       if (mixamoAlias && !bindQuats.has(mixamoAlias)) {
         bindQuats.set(mixamoAlias, bq.clone());
+      }
+      if (mixamoAlias && !bindPositions.has(mixamoAlias)) {
+        bindPositions.set(mixamoAlias, bp.clone());
       }
     }
   });
@@ -16103,6 +16174,7 @@ function getSanitizedCharCerriaTemplate(gltf: GLTF): SanitizedCharCerriaTemplate
     validNodeNames,
     clips,
     bindQuats,
+    bindPositions,
     boxCarryUpperQuats,
     fireUpperQuats,
     fireUpperFrames,
@@ -16243,7 +16315,9 @@ const SCOOTER_LIMB_RESET_BONES = [
   'RightFoot',
 ] as const;
 
-const SCOOTER_SPINE_RESET_BONES = ['Hips', 'Spine', 'Spine1', 'Spine2', 'Neck', 'Head'] as const;
+const SCOOTER_BIKE_SPINE_RESET_BONES = ['Hips', 'Spine', 'Spine1', 'Spine2', 'Neck', 'Head'] as const;
+const PUSH_SCOOTER_SPINE_RESET_BONES = ['PelvisRoot', 'Hips', 'Spine', 'Spine1', 'Spine2', 'Neck', 'Head'] as const;
+const PUSH_SCOOTER_POSITION_RESET_BONES = ['PelvisRoot', 'Hips', 'Spine', 'Spine1', 'Spine2'] as const;
 
 const SCOOTER_FINGER_BONE_SUFFIXES = [
   'Index1',
@@ -16734,37 +16808,62 @@ function applyScooterRiderGlbRig(
   if (!ctrl.isCustomSkeleton) {
     stabilizeCharCerriaUprightPosture(ctrl.bones, ctrl.bindQuats, 0);
   }
+  const isElectricBike = pose.kind === 'electric_scooter_bike';
   for (const name of SCOOTER_LIMB_RESET_BONES) {
     const bone = ctrl.bones.get(name);
     const bindQ = ctrl.bindQuats.get(name);
     if (bone && bindQ) bone.quaternion.slerp(bindQ, bp);
   }
-  for (const name of SCOOTER_SPINE_RESET_BONES) {
+  const spineResetBones = isElectricBike
+    ? SCOOTER_BIKE_SPINE_RESET_BONES
+    : PUSH_SCOOTER_SPINE_RESET_BONES;
+  for (const name of spineResetBones) {
     const bone = ctrl.bones.get(name);
     const bindQ = ctrl.bindQuats.get(name);
     if (bone && bindQ) bone.quaternion.slerp(bindQ, bp);
   }
+  // Only standing push_kick_scooter resets pelvis/spine bone positions to standing bind pose;
+  // seated electric_scooter_bike MUST preserve sitting.001's lowered PelvisRoot/Hip saddle height!
+  if (!isElectricBike && ctrl.bindPositions) {
+    for (const name of PUSH_SCOOTER_POSITION_RESET_BONES) {
+      const bone = ctrl.bones.get(name);
+      const bindP = ctrl.bindPositions.get(name);
+      if (bone && bindP) bone.position.lerp(bindP, bp);
+    }
+  }
 
-  // Anchor seated pelvis cleanly onto the contoured saddle center across all Mixamo/PelvisRoot rigs.
-  if (pose.kind === 'electric_scooter_bike') {
-    bodyGroup.updateWorldMatrix(true, true);
-    const hipBone = ctrl.bones.get('Hips') ?? ctrl.bones.get('Hip');
-    if (hipBone) {
-      hipBone.getWorldPosition(_scooterHipLocalScratch);
-      bodyGroup.worldToLocal(_scooterHipLocalScratch);
-      const clampShift = (d: number) => Math.max(-0.26, Math.min(0.26, d)) * bp;
-      ctrl.glbRoot.position.x += clampShift(0 - _scooterHipLocalScratch.x);
+  // Anchor seated pelvis onto the contoured saddle (electric_scooter_bike) or recenter lateral drift (push_kick_scooter).
+  bodyGroup.updateWorldMatrix(true, true);
+  const hipBone = ctrl.bones.get('Hips') ?? ctrl.bones.get('Hip');
+  if (hipBone) {
+    hipBone.getWorldPosition(_scooterHipLocalScratch);
+    bodyGroup.worldToLocal(_scooterHipLocalScratch);
+    const clampShift = (d: number) => Math.max(-0.26, Math.min(0.26, d)) * bp;
+    ctrl.glbRoot.position.x += clampShift(0 - _scooterHipLocalScratch.x);
+    if (isElectricBike) {
       ctrl.glbRoot.position.y += clampShift(0.99 - _scooterHipLocalScratch.y);
       ctrl.glbRoot.position.z += clampShift(0 - _scooterHipLocalScratch.z);
     }
   }
 
+  const baseScale = ctrl.glbRoot.userData?.baseUnifiedModelScale;
+  const bodyHeightScale =
+    !isElectricBike && typeof baseScale === 'number' && baseScale > 1e-4
+      ? Math.max(0.84, Math.min(1.18, ctrl.glbRoot.scale.y / baseScale))
+      : 1.0;
+  const heightPitchAdjust = !isElectricBike
+    ? bodyHeightScale > 1.0
+      ? Math.min(0.14, (bodyHeightScale - 1.0) * 0.55)
+      : Math.max(-0.04, (bodyHeightScale - 1.0) * 0.22)
+    : 0;
+  const effectiveTorsoPitchRad = pose.torsoPitchRad + heightPitchAdjust;
+
   const sp0 = ctrl.bones.get('Spine');
   const sp1 = ctrl.bones.get('Spine1') ?? ctrl.bones.get('Spine01');
   const sp2 = ctrl.bones.get('Spine2') ?? ctrl.bones.get('Spine02');
-  if (sp0) rotateBoneAroundBodyLocalAxis(bodyGroup, sp0, 1, 0, 0, pose.torsoPitchRad * 0.30, bp);
-  if (sp1) rotateBoneAroundBodyLocalAxis(bodyGroup, sp1, 1, 0, 0, pose.torsoPitchRad * 0.35, bp);
-  if (sp2) rotateBoneAroundBodyLocalAxis(bodyGroup, sp2, 1, 0, 0, pose.torsoPitchRad * 0.35, bp);
+  if (sp0) rotateBoneAroundBodyLocalAxis(bodyGroup, sp0, 1, 0, 0, effectiveTorsoPitchRad * 0.30, bp);
+  if (sp1) rotateBoneAroundBodyLocalAxis(bodyGroup, sp1, 1, 0, 0, effectiveTorsoPitchRad * 0.35, bp);
+  if (sp2) rotateBoneAroundBodyLocalAxis(bodyGroup, sp2, 1, 0, 0, effectiveTorsoPitchRad * 0.35, bp);
 
   if (Math.abs(pose.torsoYawRad) > 1e-4) {
     if (sp0) rotateBoneAroundBodyLocalAxis(bodyGroup, sp0, 0, 1, 0, pose.torsoYawRad * 0.30, bp);
@@ -16784,7 +16883,7 @@ function applyScooterRiderGlbRig(
   // 1) Curl fingers first so fist hollow center reflects actual grip geometry.
   // 2) Pass 1 places wrist slightly up & back and orients palm/knuckles along grip bar axis.
   // 3) Pass 2 measures the actual curled fist palm center and shifts wrist so the hollow fist locks dead-center on the rubber grip.
-  const palmSpan = ctrl.bindPalmOffsetM * 2.0;
+  const palmSpan = ctrl.bindPalmOffsetM * 2.0 * bodyHeightScale;
   const solveSideGrip = (
     side: 'Left' | 'Right',
     gripBody: { x: number; y: number; z: number },
@@ -16850,16 +16949,18 @@ function applyScooterRiderGlbRig(
   solveSideGrip('Right', pose.rightGripBodyLocal, pose.rightGripBarAxisLocal, -0.52);
 
   // Legs -> Floorboard / Scooter Deck / Ground Push Sweep (rocker-compensated ankle height)
+  const scaledFootBallLenM = ctrl.bindFootBallLenM * bodyHeightScale;
+  const scaledAnkleHeightY = ctrl.bindAnkleHeightY * bodyHeightScale;
   const computeAnkleTargetY = (soleY: number, pitchRad: number) => {
     const rockerLift =
       pitchRad < 0
-        ? ctrl.bindFootBallLenM *
+        ? scaledFootBallLenM *
           Math.max(
             0,
             Math.sin(ctrl.bindFootDropPitchRad - pitchRad) - Math.sin(ctrl.bindFootDropPitchRad),
           )
         : 0;
-    return soleY + ctrl.bindAnkleHeightY + rockerLift;
+    return soleY + scaledAnkleHeightY + rockerLift;
   };
 
   solveTwoBoneLimbPoleIkBodyLocal(
@@ -17712,6 +17813,7 @@ export function upgradeBuddyRigWithCharCerriaGlb(
     if (gltf) {
       const refreshed = getSanitizedCharCerriaTemplate(gltf);
       rig.customGlbController.clips = refreshed.clips;
+      rig.customGlbController.bindPositions = refreshed.bindPositions;
     }
     return;
   }
@@ -18004,6 +18106,7 @@ export function upgradeBuddyRigWithCharCerriaGlb(
     lastStepTimeMs: typeof performance !== 'undefined' ? performance.now() : 0,
     bones,
     bindQuats: template.bindQuats,
+    bindPositions: template.bindPositions,
     boxCarryUpperQuats: template.boxCarryUpperQuats,
     fireUpperQuats: template.fireUpperQuats,
     scooterFistQuats,
@@ -21555,6 +21658,59 @@ export async function loadAndAttachExternalStyleAnimationClip(
 }
 
 /**
+ * Ensures a preloaded or registered custom PelvisRoot clip (such as Mira's Beach Club
+ * Skylight Dance Floor choreography `mira_club_dance.001`) is adapted onto a live rig's
+ * controller clip map when available.
+ */
+export function ensureCustomPelvisClipOnRig(
+  rig: BuddyCharacterRig,
+  clipName: string,
+): boolean {
+  const controller = rig.customGlbController;
+  if (!controller || !controller.glbRoot) return false;
+  if (controller.clips.has(clipName)) return true;
+
+  const srcClip =
+    registeredCustomPelvisClips.get(clipName) ?? loadedCustomPelvisClips.get(clipName);
+  if (!srcClip) return false;
+
+  const validNodeNames =
+    controller.validNodeNames ??
+    (() => {
+      const names = new Set<string>();
+      controller.glbRoot.traverse((obj) => {
+        if (obj.name) names.add(obj.name);
+      });
+      return names;
+    })();
+
+  const tgtNeedsPreRotRetarget =
+    validNodeNames.has('PelvisRoot') && !validNodeNames.has('Spine_PreRotation');
+  const srcSceneRoot = personalClipSourceSceneMap.get(srcClip);
+  let adapted: THREE.AnimationClip | null = null;
+  if (
+    tgtNeedsPreRotRetarget &&
+    srcSceneRoot &&
+    srcSceneRoot.getObjectByName('Spine_PreRotation')
+  ) {
+    const cleanRestTargetRoot = controller.sourceGltf?.scene ?? controller.glbRoot;
+    adapted = retargetPelvisPreRotClipToDirectPelvis(
+      srcClip,
+      srcSceneRoot,
+      cleanRestTargetRoot,
+      clipName,
+    );
+  }
+  if (!adapted || adapted.tracks.length === 0) {
+    adapted = cloneDirectPelvisClipForNodes(srcClip, clipName, validNodeNames);
+  }
+  if (!adapted || adapted.tracks.length === 0) return false;
+
+  controller.clips.set(clipName, adapted);
+  return true;
+}
+
+/**
  * Resets a clip's AnimationAction clock to t = 0 so solo quick actions and paired
  * 2-avatar animations start in exact frame-0 synchronization.
  */
@@ -21580,6 +21736,7 @@ export interface BuddyStyleAnimSpec {
   walkClipCandidates?: readonly string[];
   runClipCandidates?: readonly string[];
   sitClipCandidates?: readonly string[];
+  layClipCandidates?: readonly string[];
   externalAnimGlbUrl?: string | null;
   externalClipKey?: string | null;
   walkGlbUrl?: string | null;
@@ -21588,12 +21745,14 @@ export interface BuddyStyleAnimSpec {
   runClipKey?: string | null;
   sitGlbUrl?: string | null;
   sitClipKey?: string | null;
+  layGlbUrl?: string | null;
+  layClipKey?: string | null;
 }
 
 /**
- * Applies & persists a Wardrobe Studio Style animation — including COMPLETE 4-state
- * Animation Sets (Idle + Walk + Run + Sit) or Dance/Pose/Action overrides — onto a live
- * open-world BuddyCharacterRig so walking, running, sitting, and idling all use the
+ * Applies & persists a Wardrobe Studio Style animation — including COMPLETE 5-state
+ * Animation Sets (Idle + Walk + Run + Sit + Lay/Bed) or Dance/Pose/Action overrides — onto a live
+ * open-world BuddyCharacterRig so walking, running, sitting, sleeping, and idling all use the
  * chosen set immediately and survive async base-avatar GLB upgrades.
  */
 export async function applyBuddyRigStyleAnimation(
@@ -21612,8 +21771,16 @@ export async function applyBuddyRigStyleAnimation(
     rig.walkClipOverrideName = undefined;
     rig.runClipOverrideName = undefined;
     rig.sitClipOverrideName = undefined;
+    rig.sleepClipOverrideName = undefined;
     return true;
   }
+
+  // Ensure any newly loaded personal sit/lay clips are synced onto this rig before matching candidates.
+  syncLoadedPersonalClipsIntoTemplate(
+    controller.clips,
+    controller.validNodeNames ?? new Set<string>(),
+    controller.sourceGltf?.scene,
+  );
 
   const resolveStateClip = async (
     glbUrl: string | null | undefined,
@@ -21631,7 +21798,7 @@ export async function applyBuddyRigStyleAnimation(
     return undefined;
   };
 
-  const [idleClip, walkClip, runClip, sitClip] = await Promise.all([
+  const [idleClip, walkClip, runClip, sitClip, layClip] = await Promise.all([
     resolveStateClip(
       animStyle.externalAnimGlbUrl,
       animStyle.externalClipKey,
@@ -21640,13 +21807,15 @@ export async function applyBuddyRigStyleAnimation(
     resolveStateClip(animStyle.walkGlbUrl, animStyle.walkClipKey, animStyle.walkClipCandidates),
     resolveStateClip(animStyle.runGlbUrl, animStyle.runClipKey, animStyle.runClipCandidates),
     resolveStateClip(animStyle.sitGlbUrl, animStyle.sitClipKey, animStyle.sitClipCandidates),
+    resolveStateClip(animStyle.layGlbUrl, animStyle.layClipKey, animStyle.layClipCandidates),
   ]);
 
   rig.idleClipOverrideName = idleClip;
   rig.walkClipOverrideName = walkClip;
   rig.runClipOverrideName = runClip;
   rig.sitClipOverrideName = sitClip;
-  return Boolean(idleClip || walkClip || runClip || sitClip);
+  rig.sleepClipOverrideName = layClip;
+  return Boolean(idleClip || walkClip || runClip || sitClip || layClip);
 }
 
 const _citizenTintColor = new THREE.Color();
@@ -21862,29 +22031,144 @@ export function computeSeatedFloorBodyY(bodyGroupPosY: number, bodyGroupScaleY: 
 }
 
 /**
- * Keeps seated hips flush on the chair cushion while grounding both feet cleanly on the floor (root y = 0)
+ * Canonical seated contact underside Y in `bodyGroup` local space (where outdoor `root.scale = 1.0`
+ * maps 1:1 to meters and indoor `root.scale = 0.55` maps `0.78 -> 0.429m`).
+ * Every upright sit pose (default + all 60+ Animation Set sit clips) is dynamically anchored here
+ * so thighs/glutes rest flush on every bench, chair, stool, and sofa with zero floating.
+ */
+export const CANONICAL_SEAT_CONTACT_BODY_Y = 0.78;
+
+export interface SeatedPoseBoneMetrics {
+  hipsY: number;
+  minUpLegY: number;
+  hipsZ: number;
+  rearTorsoZ: number;
+  avatarHeightScale?: number;
+  targetSeatContactBodyY?: number;
+  minRearTorsoZ?: number;
+  maxHipsForwardZ?: number;
+}
+
+/**
+ * Pure bone-driven seated pose calibration:
+ * 1) Computes `deltaY` so the anatomical glute/thigh underside rests flush on `targetSeatContactBodyY`.
+ * 2) Computes `deltaZ` so the rearmost spine/pelvis clears wooden & stone backrests (`>= minRearTorsoZ`)
+ *    while preventing hips from drifting too far forward toward tables (`<= maxHipsForwardZ`).
+ */
+export function computeSeatedPoseCalibrationOffsets(metrics: SeatedPoseBoneMetrics): {
+  deltaY: number;
+  deltaZ: number;
+} {
+  const hScale = Math.max(0.75, Math.min(1.25, metrics.avatarHeightScale ?? 1.0));
+  const targetY = metrics.targetSeatContactBodyY ?? CANONICAL_SEAT_CONTACT_BODY_Y;
+  const minRearZ = metrics.minRearTorsoZ ?? -0.05;
+  const maxHipsZ = metrics.maxHipsForwardZ ?? 0.09;
+
+  // Measured skinned-mesh glute & thigh undersides beneath Hip / UpLeg joints at standardized scale
+  const gluteBottomY = metrics.hipsY - 0.22 * hScale;
+  const thighBottomY = metrics.minUpLegY - 0.185 * hScale;
+  const seatContactY = Math.min(gluteBottomY, thighBottomY);
+  const deltaY = Math.max(-0.65, Math.min(0.95, targetY - seatContactY));
+
+  let deltaZ = 0;
+  // Pull forward-drifting clips back onto the cushion center so knees clear front tables
+  if (metrics.hipsZ > maxHipsZ) {
+    deltaZ = maxHipsZ - metrics.hipsZ;
+  }
+  // Ensure the back/spine never clips through wooden or stone backrests
+  if (metrics.rearTorsoZ + deltaZ < minRearZ) {
+    deltaZ = minRearZ - metrics.rearTorsoZ;
+  }
+  deltaZ = Math.max(-0.22, Math.min(0.28, deltaZ));
+  return { deltaY, deltaZ };
+}
+
+const _sitCalibPos = new THREE.Vector3();
+
+function applyUniversalSeatedPoseCalibration(
+  ctrl: CharCerriaGlbRigController,
+  bodyGroup: THREE.Group,
+  targetSeatContactBodyY = CANONICAL_SEAT_CONTACT_BODY_Y,
+): void {
+  const hipBone = ctrl.bones.get('Hips') ?? ctrl.bones.get('Hip');
+  if (!hipBone) return;
+
+  hipBone.getWorldPosition(_sitHipsPos);
+  bodyGroup.worldToLocal(_sitHipsPos);
+
+  let minUpLegY = _sitHipsPos.y;
+  for (const legKey of ['LeftUpLeg', 'RightUpLeg'] as const) {
+    const legBone = ctrl.bones.get(legKey);
+    if (!legBone) continue;
+    legBone.getWorldPosition(_sitCalibPos);
+    bodyGroup.worldToLocal(_sitCalibPos);
+    if (_sitCalibPos.y < minUpLegY) minUpLegY = _sitCalibPos.y;
+  }
+
+  let rearTorsoZ = _sitHipsPos.z;
+  for (const torsoKey of ['Spine', 'Spine1', 'Spine01', 'Spine2', 'Spine02'] as const) {
+    const tBone = ctrl.bones.get(torsoKey);
+    if (!tBone) continue;
+    tBone.getWorldPosition(_sitCalibPos);
+    bodyGroup.worldToLocal(_sitCalibPos);
+    if (_sitCalibPos.z < rearTorsoZ) rearTorsoZ = _sitCalibPos.z;
+  }
+
+  const avatarHeightScale =
+    typeof ctrl.standingHeadLocalY === 'number' && ctrl.standingHeadLocalY > 1.5
+      ? ctrl.standingHeadLocalY / 3.18
+      : 1.0;
+
+  const { deltaY, deltaZ } = computeSeatedPoseCalibrationOffsets({
+    hipsY: _sitHipsPos.y,
+    minUpLegY,
+    hipsZ: _sitHipsPos.z,
+    rearTorsoZ,
+    avatarHeightScale,
+    targetSeatContactBodyY,
+  });
+
+  if (Math.abs(deltaY) > 1e-4 || Math.abs(deltaZ) > 1e-4) {
+    ctrl.glbRoot.position.y += deltaY;
+    ctrl.glbRoot.position.z += deltaZ;
+    ctrl.glbRoot.updateWorldMatrix(true, true);
+  }
+}
+
+function applyUniversalBedLayCenteringZ(
+  ctrl: CharCerriaGlbRigController,
+  bodyGroup: THREE.Group,
+): void {
+  const hipBone = ctrl.bones.get('Hips') ?? ctrl.bones.get('Hip');
+  if (!hipBone) return;
+  hipBone.getWorldPosition(_sitHipsPos);
+  bodyGroup.worldToLocal(_sitHipsPos);
+  // Keep every lay animation centered horizontally over the mattress so no clip clips the headboard or slides off the foot
+  const clampedDeltaZ =
+    _sitHipsPos.z < -0.22
+      ? -0.22 - _sitHipsPos.z
+      : _sitHipsPos.z > 0.22
+        ? 0.22 - _sitHipsPos.z
+        : 0;
+  if (Math.abs(clampedDeltaZ) > 1e-4) {
+    ctrl.glbRoot.position.z += Math.max(-0.45, Math.min(0.45, clampedDeltaZ));
+    ctrl.glbRoot.updateWorldMatrix(true, true);
+  }
+}
+
+/**
+ * Keeps seated hips flush on the chair cushion while grounding feet cleanly on the floor (root y = 0)
  * using two-bone leg IK and level sole orientation so sneakers never hover on park benches, cafe chairs,
- * casino seats, or seated fishing poses regardless of scale or `seatLiftY`.
+ * casino seats, or custom Animation Set sit poses, while preserving stylish crossed/elevated legs.
  */
 function applySeatedFloorGroundingIk(
   ctrl: CharCerriaGlbRigController,
   bodyGroup: THREE.Group,
-  targetClip: string,
+  _targetClip: string,
   floorClampOnly = false,
+  preserveCrossedLegs = false,
 ): void {
   const floorBodyY = computeSeatedFloorBodyY(bodyGroup.position.y, bodyGroup.scale.y);
-
-  if (targetClip === 'fishing_carry_sit.001') {
-    const hipBone = ctrl.bones.get('Hips') ?? ctrl.bones.get('Hip');
-    if (hipBone) {
-      hipBone.getWorldPosition(_sitHipsPos);
-      bodyGroup.worldToLocal(_sitHipsPos);
-      const targetSitHipLocalY = 0.96;
-      ctrl.glbRoot.position.y += targetSitHipLocalY - _sitHipsPos.y;
-      ctrl.glbRoot.updateWorldMatrix(true, true);
-    }
-  }
-
   const ankleClearanceBodyY = ctrl.bindAnkleHeightY + (floorClampOnly ? 0.025 : 0.004);
   const targetAnkleFloorY = floorBodyY + ankleClearanceBodyY;
 
@@ -21901,7 +22185,15 @@ function applySeatedFloorGroundingIk(
     foot.getWorldPosition(_sitFootPos);
     bodyGroup.worldToLocal(_sitFootPos);
 
-    if (floorClampOnly && _sitFootPos.y >= targetAnkleFloorY - 0.002) {
+    const signX = side === 'Left' ? 1 : -1;
+    // Detect intentionally crossed or tucked-up legs in custom Animation Set sit poses so we
+    // never uncross them — only prevent them from sinking below floor Y = 0.
+    const isIntentionalCrossedLeg =
+      preserveCrossedLegs &&
+      (_sitFootPos.y > _sitKneePos.y - 0.26 || signX * _sitFootPos.x < 0.015);
+    const effectiveClampOnly = floorClampOnly || isIntentionalCrossedLeg;
+
+    if (effectiveClampOnly && _sitFootPos.y >= targetAnkleFloorY - 0.002) {
       continue;
     }
 
@@ -21909,11 +22201,15 @@ function applySeatedFloorGroundingIk(
     const shinLen = _sitKneePos.distanceTo(_sitFootPos);
     const maxReach = Math.max(0.25, (thighLen + shinLen) * 0.96);
 
-    const minSpreadX = 0.14;
-    const signX = side === 'Left' ? 1 : -1;
+    const minSpreadX = preserveCrossedLegs ? 0.09 : 0.14;
     const targetX =
-      Math.abs(_sitFootPos.x) < minSpreadX ? signX * minSpreadX : _sitFootPos.x;
-    const minForwardZ = floorClampOnly ? _sitFootPos.z : _sitUpLegPos.z + 0.44;
+      effectiveClampOnly || Math.abs(_sitFootPos.x) >= minSpreadX
+        ? _sitFootPos.x
+        : signX * minSpreadX;
+    const minForwardZ =
+      effectiveClampOnly || preserveCrossedLegs
+        ? _sitFootPos.z
+        : _sitUpLegPos.z + 0.44;
     const targetZ = Math.max(_sitFootPos.z, minForwardZ);
 
     _sitReachVec.set(
@@ -22162,8 +22458,18 @@ function stepCharCerriaGlbRigController(
         ? 'sitting.001'
         : 'idle.001';
     timeScale = 1.0;
-  } else if (isSleeping && !isMoving && jumpOffset <= 0.05 && !carryingCrate && ctrl.clips.has('sleeping.001')) {
-    targetClip = 'sleeping.001';
+  } else if (
+    isSleeping &&
+    !isMoving &&
+    jumpOffset <= 0.05 &&
+    !carryingCrate &&
+    ((rig.sleepClipOverrideName && ctrl.clips.has(rig.sleepClipOverrideName)) ||
+      ctrl.clips.has('sleeping.001'))
+  ) {
+    targetClip =
+      rig.sleepClipOverrideName && ctrl.clips.has(rig.sleepClipOverrideName)
+        ? rig.sleepClipOverrideName
+        : 'sleeping.001';
     timeScale = 1.0;
   } else if (
     isSitting &&
@@ -22593,6 +22899,7 @@ function stepCharCerriaGlbRigController(
       (rig.walkClipOverrideName && !ctrl.clips.has(rig.walkClipOverrideName)) ||
       (rig.runClipOverrideName && !ctrl.clips.has(rig.runClipOverrideName)) ||
       (rig.sitClipOverrideName && !ctrl.clips.has(rig.sitClipOverrideName)) ||
+      (rig.sleepClipOverrideName && !ctrl.clips.has(rig.sleepClipOverrideName)) ||
       (weaponId === 'fishing_rod' &&
         !Map.prototype.has.call(ctrl.clips, 'fishing_carry_idle.001') &&
         Boolean(
@@ -22607,38 +22914,46 @@ function stepCharCerriaGlbRigController(
       ctrl.sourceGltf?.scene,
     );
   }
-  if (
-    targetClip === 'idle.001' &&
-    rig.activeSocialClipName &&
-    ctrl.clips.has(rig.activeSocialClipName)
-  ) {
-    targetClip = rig.activeSocialClipName;
-  } else if (
-    targetClip === 'idle.001' &&
-    rig.idleClipOverrideName &&
-    ctrl.clips.has(rig.idleClipOverrideName)
-  ) {
-    targetClip = rig.idleClipOverrideName;
-  } else if (
-    targetClip === 'walk.001' &&
-    rig.walkClipOverrideName &&
-    ctrl.clips.has(rig.walkClipOverrideName)
-  ) {
-    targetClip = rig.walkClipOverrideName;
-  } else if (
-    targetClip === 'run.001' &&
-    rig.runClipOverrideName &&
-    ctrl.clips.has(rig.runClipOverrideName)
-  ) {
-    targetClip = rig.runClipOverrideName;
-  } else if (
-    (targetClip === 'sitting.001' ||
-      targetClip === 'bench_lounge.001' ||
-      targetClip === 'chair_casual.001') &&
-    rig.sitClipOverrideName &&
-    ctrl.clips.has(rig.sitClipOverrideName)
-  ) {
-    targetClip = rig.sitClipOverrideName;
+  // Never let custom Animation Set overrides (hip-pop idle/sit/social clips) hijack the neutral scooter rider base clip.
+  const isScooterRideActive = Boolean(scooterRidePose && scooterRidePose.blend > 0.001);
+  if (!isScooterRideActive) {
+    if (
+      targetClip === 'idle.001' &&
+      rig.activeSocialClipName &&
+      ctrl.clips.has(rig.activeSocialClipName)
+    ) {
+      targetClip = rig.activeSocialClipName;
+    } else if (
+      targetClip === 'idle.001' &&
+      rig.idleClipOverrideName &&
+      ctrl.clips.has(rig.idleClipOverrideName)
+    ) {
+      targetClip = rig.idleClipOverrideName;
+    } else if (
+      targetClip === 'walk.001' &&
+      rig.walkClipOverrideName &&
+      ctrl.clips.has(rig.walkClipOverrideName)
+    ) {
+      targetClip = rig.walkClipOverrideName;
+    } else if (
+      targetClip === 'run.001' &&
+      rig.runClipOverrideName &&
+      ctrl.clips.has(rig.runClipOverrideName)
+    ) {
+      targetClip = rig.runClipOverrideName;
+    } else if (
+      targetClip === 'sleeping.001' &&
+      rig.sleepClipOverrideName &&
+      ctrl.clips.has(rig.sleepClipOverrideName)
+    ) {
+      targetClip = rig.sleepClipOverrideName;
+    } else if (
+      (targetClip === 'sitting.001' || targetClip === 'chair_casual.001') &&
+      rig.sitClipOverrideName &&
+      ctrl.clips.has(rig.sitClipOverrideName)
+    ) {
+      targetClip = rig.sitClipOverrideName;
+    }
   }
 
   const prevClipName = ctrl.activeClipName;
@@ -22966,6 +23281,7 @@ function stepCharCerriaGlbRigController(
   const bodyGroup = rig.bodyGroupRef;
   ctrl.glbRoot.position.x = 0;
   ctrl.glbRoot.position.y = ctrl.baseRootY;
+  ctrl.glbRoot.position.z = 0;
   if (scooterRidePose && scooterRidePose.blend > 0.001 && bodyGroup) {
     applyScooterRiderGlbRig(ctrl, bodyGroup, scooterRidePose);
   }
@@ -22975,6 +23291,7 @@ function stepCharCerriaGlbRigController(
   }
 
   // 5. Zero-allocation Dynamic Foot Grounding (lowest stance foot always touches local Y = 0 on the ground ring)
+  //    + universal bone-driven seat cushion / backrest calibration + bed mattress grounding
   //    + live Right/Left Palm Grip Center sampling & Two-Bone Arm IK alignment
   let footGroundShiftY = 0;
   const needHandSampling =
@@ -22983,10 +23300,13 @@ function stepCharCerriaGlbRigController(
       isCafeEatingPose ||
       isHoldingUmbrellaPose ||
       (punchTimer <= 0 && weaponId !== 'unarmed'));
+  const isRecliningLoungerSit =
+    isSitting && (targetClip === 'bench_lounge.001' || targetClip === 'sun_lounger.001');
   const surfaceAnchorSpec =
-    !hasScooterPose && ((isSleeping && targetClip === 'sleeping.001') || isSitting)
-      ? CUSTOM_POSE_SURFACE_ANCHOR[targetClip]
+    !hasScooterPose && (isSleeping || isRecliningLoungerSit)
+      ? CUSTOM_POSE_SURFACE_ANCHOR[targetClip] ?? (isSleeping ? { targetWorldY: 0.062 } : undefined)
       : undefined;
+  const isUprightSeatPose = Boolean(!hasScooterPose && isSitting && !isRecliningLoungerSit);
   const isKaiGroundedIdle =
     targetClip === 'kai_idle.001' && !isActuallySeatedOrSpecial && !carryingCrate;
   const didFloorPass = Boolean(
@@ -22994,8 +23314,8 @@ function stepCharCerriaGlbRigController(
       (!isSeatedOrPiloting ||
         isKaiGroundedIdle ||
         surfaceAnchorSpec ||
-        needHandSampling ||
-        (isSitting && !hasScooterPose)),
+        isUprightSeatPose ||
+        needHandSampling),
   );
   if (didFloorPass && bodyGroup) {
     ctrl.glbRoot.updateWorldMatrix(true, true);
@@ -23018,18 +23338,16 @@ function stepCharCerriaGlbRigController(
         ctrl.baseRootY,
         surfaceAnchorSpec,
       );
-      if (isSitting && targetClip === 'chair_casual.001') {
-        applySeatedFloorGroundingIk(ctrl, bodyGroup, targetClip, true);
+      if (isSleeping) {
+        applyUniversalBedLayCenteringZ(ctrl, bodyGroup);
       }
-    } else if (
-      !hasScooterPose &&
-      isSitting &&
-      !isMoving &&
-      jumpOffset <= 0.05 &&
-      !carryingCrate &&
-      (targetClip === 'sitting.001' || targetClip === 'fishing_carry_sit.001')
-    ) {
-      applySeatedFloorGroundingIk(ctrl, bodyGroup, targetClip, false);
+    } else if (isUprightSeatPose) {
+      applyUniversalSeatedPoseCalibration(ctrl, bodyGroup, CANONICAL_SEAT_CONTACT_BODY_Y);
+      if (!isMoving && jumpOffset <= 0.05 && !carryingCrate) {
+        const isBaseStandardSit =
+          targetClip === 'sitting.001' || targetClip === 'fishing_carry_sit.001';
+        applySeatedFloorGroundingIk(ctrl, bodyGroup, targetClip, false, !isBaseStandardSit);
+      }
     }
     if (needHandSampling) {
       if (isCafeEatingPose) {
@@ -25902,13 +26220,15 @@ export function createCurvedPlanetEnvironment(
       uGrassBright: { value: new THREE.Color('#75d424') },
       uDirtShadowTint: { value: new THREE.Color('#a47c48') },
       uGrassShadowTint: { value: new THREE.Color('#2f7836') },
-      // San Francisco Coastal Hill & Stratified Sandstone Cut-Cliff Palette
-      uCliffCream: { value: new THREE.Color('#ebe2cf') },
-      uCliffBuff: { value: new THREE.Color('#d5c2a0') },
-      uCliffOchre: { value: new THREE.Color('#ba9e78') },
-      uHillGrassMid: { value: new THREE.Color('#56b838') },
-      uHillGrassBright: { value: new THREE.Color('#86dd44') },
+      // Natural Coastal Hill / Forest Meadow & Weathered Stratified Earth/Sandstone Cut-Cliff Palette (strictly isolated from City Park grass!)
+      uCliffCream: { value: new THREE.Color('#c2b093') },
+      uCliffBuff: { value: new THREE.Color('#a68d6c') },
+      uCliffOchre: { value: new THREE.Color('#8c6d4b') },
+      uHillMossDeep: { value: new THREE.Color('#245728') },
+      uHillGrassMid: { value: new THREE.Color('#3f852c') },
+      uHillGrassBright: { value: new THREE.Color('#63a338') },
       uCentralPlazaCutout: { value: 1.0 },
+      uCommercialLotsCutout: { value: 0.0 },
     },
     fog: true,
     vertexShader: /* glsl */ `
@@ -25937,11 +26257,12 @@ export function createCurvedPlanetEnvironment(
           vFlatWorldPos = worldPos.xyz;
 
           if (abs(rawElev) > 0.002 || evalEmbankmentTierOffsets(worldPos.xz).x > -2.5) {
-            float eps = 0.65;
-            float hXp = getRawGroundElevationWithTrough(worldPos.xz + vec2(eps, 0.0), 1.0);
-            float hXm = getRawGroundElevationWithTrough(worldPos.xz - vec2(eps, 0.0), 1.0);
-            float hZp = getRawGroundElevationWithTrough(worldPos.xz + vec2(0.0, eps), 1.0);
-            float hZm = getRawGroundElevationWithTrough(worldPos.xz - vec2(0.0, eps), 1.0);
+            float eps = 1.05;
+            // Sample smooth surface normal WITHOUT subsurface roadbed trough (0.0) so hidden road troughs never create false cliff kinks
+            float hXp = getRawGroundElevationWithTrough(worldPos.xz + vec2(eps, 0.0), 0.0);
+            float hXm = getRawGroundElevationWithTrough(worldPos.xz - vec2(eps, 0.0), 0.0);
+            float hZp = getRawGroundElevationWithTrough(worldPos.xz + vec2(0.0, eps), 0.0);
+            float hZm = getRawGroundElevationWithTrough(worldPos.xz - vec2(0.0, eps), 0.0);
             vNormalW = normalize(vec3(-(hXp - hXm) / (2.0 * eps), 1.0, -(hZp - hZm) / (2.0 * eps)));
           } else {
             vNormalW = vec3(0.0, 1.0, 0.0);
@@ -25975,9 +26296,11 @@ export function createCurvedPlanetEnvironment(
       uniform vec3 uCliffCream;
       uniform vec3 uCliffBuff;
       uniform vec3 uCliffOchre;
+      uniform vec3 uHillMossDeep;
       uniform vec3 uHillGrassMid;
       uniform vec3 uHillGrassBright;
       uniform float uCentralPlazaCutout;
+      uniform float uCommercialLotsCutout;
 
       varying vec3 vFlatWorldPos;
       varying vec3 vNormalW;
@@ -26215,7 +26538,7 @@ export function createCurvedPlanetEnvironment(
             // Rear Base Collector Road at |z| = 108.0
             singleDash = max(singleDash, evalSegmentCenterDash(mp, vec2(-60.0, 108.0), vec2(0.0, 108.0), 5.6, 5.6, gradP));
             singleDash = max(singleDash, evalSegmentCenterDash(mp, vec2(0.0, 108.0), vec2(60.0, 108.0), 5.6, 5.6, gradP));
-            singleDash = max(singleDash, evalSegmentCenterDash(mp, vec2(60.0, 108.0), vec2(96.0, 108.0), 5.6, 4.6, gradP));
+            singleDash = max(singleDash, evalSegmentCenterDash(mp, vec2(60.0, 108.0), vec2(96.0, 108.0), 5.6, 0.5, gradP));
 
             // Model Estate Drive Spur (x = -45, |z| in [52.0..64.2])
             // WS20: Removed legacy Model Estate driveway spur dash at x = -45.0
@@ -26281,13 +26604,22 @@ export function createCurvedPlanetEnvironment(
           ? accelF.r
           : evaluateBlitzGrassMaskFromSdfs(p, roadSdf, lakeSdf, harborSdf, westPlantSdf, embSdf);
 
-        // Multi-scale organic soil & meadow noise (like Blitz's uNoiseTexture on the floor)
+        // Multi-scale organic soil, turf clump & anti-aliased grass-blade fibrous micro-texture
+        float pxScale = max(length(gradP.xy), length(gradP.zw));
+        float fineFade = 1.0 - smoothstep(0.18, 0.85, pxScale);
+        float microFade = 1.0 - smoothstep(0.06, 0.36, pxScale);
+
+        float m0 = planetValueNoise(p * 0.085);
         float n1 = planetValueNoise(p * 0.22);
         float n2 = planetValueNoise(p * 0.68 + vec2(11.3, -7.9));
         float n3 = planetValueNoise(p * 1.85 + vec2(-5.4, 19.1));
+        float tuftNoise = planetValueNoise(p * 3.45 + vec2(7.8, -12.4));
+        float blade1 = planetValueNoise(p * vec2(8.6, 11.4) + vec2(n3 * 1.3, -tuftNoise * 1.1));
+        float blade2 = planetValueNoise(p * vec2(17.2, 14.8) - vec2(tuftNoise * 1.6, n3 * 1.4));
         float soilNoise = n1 * 0.55 + n2 * 0.30 + n3 * 0.15;
 
-        // 1. Warm Blitz Golden-Tan Dirt (#eab664) & Lush Green Grass (#4ea832 -> #75d424) Splatmap
+        // 1. Original Warm Blitz Golden-Tan Dirt (#eab664) & Vibrant City Park Grass (#4ea832 -> #75d424) Splatmap
+        //    (Strictly preserved for City / Taman Kota lawns — completely separate from Hill/Forest grass!)
         vec3 dirtCol = mix(uDirtDeep, uDirtMain, smoothstep(0.22, 0.78, soilNoise));
         float warmPatch = smoothstep(0.66, 0.90, n1 * 0.65 + n2 * 0.35);
         dirtCol = mix(dirtCol, uDirtHighlight, warmPatch * 0.18);
@@ -26302,6 +26634,19 @@ export function createCurvedPlanetEnvironment(
         // inside the 0.36m granite perimeter curb (-0.18..+0.18) so zero green ground plane
         // ever sits beneath the terrazzo floor or Z-fights at high camera altitudes.
         if (uCentralPlazaCutout > 0.5 && centralParkSdf < -0.08) {
+          discard;
+        }
+        // Cut out CurvedPlanetGround underneath Safezone commercial block rental/flagship lot slabs (+0.09m / +0.104m)
+        // while keeping a hairline collar under curbs & lot dividers so zero ground Z-fighting or seam cracks ever appear.
+        if (
+          uCommercialLotsCutout > 0.5 &&
+          abs(p.x) > 10.04 &&
+          abs(p.x) < 49.96 &&
+          abs(p.y) > 60.37 &&
+          abs(p.y) < 100.29 &&
+          abs(abs(p.x) - 30.0) > 0.02 &&
+          abs(abs(p.y) - 80.33) > 0.02
+        ) {
           discard;
         }
         float inCentralParkMask = 1.0 - smoothstep(-0.12, 0.42, centralParkSdf);
@@ -26613,9 +26958,9 @@ export function createCurvedPlanetEnvironment(
           surfaceCol = mix(surfaceCol, asphaltCol, roadMask);
         }
 
-        // 5. San Francisco-Inspired Coastal Hill Terrain:
-        //    Smooth bright green grassy slopes/bluffs + warm stratified limestone/sandstone cut-cliffs
-        //    along steep cut-slopes (1.0 - vNormalW.y), zero dark contour ink lines.
+        // 5. Natural Coastal Hill Terrain:
+        //    Smooth per-pixel analytical normals (eliminating coarse 2.41m triangle faceting & road-trough blotches),
+        //    multi-layer realistic green meadow turf, loamy topsoil banks, and weathered sedimentary coastal rock.
         vec3 hillNormal = normalize(vNormalW);
         float slopeSteep = 1.0 - clamp(hillNormal.y, 0.0, 1.0);
         float plateauFlatMask = isFlatFast ? 0.0 : (1.0 - smoothstep(-0.25, 0.9, evaluateHillVillaPlateauSdf(p)));
@@ -26626,37 +26971,145 @@ export function createCurvedPlanetEnvironment(
           (1.0 - concreteMask) *
           (1.0 - westPlantMask) *
           (1.0 - plateauFlatMask);
+        vec3 swTrailF = isFlatFast ? vec3(999.0, 0.0, 0.0) : evalSwHillDirtTrail(p);
+        float swTrailEdgeWobble = (n1 * 0.45 + n2 * 0.30 + n3 * 0.15 + tuftNoise * 0.10 - 0.5) * 0.82;
+        float swTrailMask =
+          (1.0 -
+            smoothstep(
+              ${(SW_HILL_DIRT_TRAIL_VISUAL_HALF_WIDTH - 0.48).toFixed(2)},
+              ${(SW_HILL_DIRT_TRAIL_VISUAL_HALF_WIDTH + 0.42).toFixed(2)},
+              swTrailF.x + swTrailEdgeWobble
+            )) *
+          (1.0 - roadMask) *
+          (1.0 - seaMask) *
+          (1.0 - concreteMask) *
+          (1.0 - westPlantMask);
+        float microNormalRelief = 0.0;
+
         if (coastalSlopeRegion > 0.001) {
-          float crestLift = smoothstep(3.5, 11.2, vFlatWorldPos.y);
+          // Exact smooth per-pixel normal from trough-free heightfield -> ZERO coarse triangle blotches!
+          float nEps = 1.15;
+          float hC = getRawGroundElevationWithTrough(p, 0.0);
+          float hXp = getRawGroundElevationWithTrough(p + vec2(nEps, 0.0), 0.0);
+          float hXm = getRawGroundElevationWithTrough(p - vec2(nEps, 0.0), 0.0);
+          float hZp = getRawGroundElevationWithTrough(p + vec2(0.0, nEps), 0.0);
+          float hZm = getRawGroundElevationWithTrough(p - vec2(0.0, nEps), 0.0);
+          hillNormal = normalize(vec3(-(hXp - hXm) / (2.0 * nEps), 1.0, -(hZp - hZm) / (2.0 * nEps)));
+          slopeSteep = 1.0 - clamp(hillNormal.y, 0.0, 1.0);
+
+          // 5A. Rich multi-layered hillside & forest meadow grass (isolated from City Park grass via uHillMossDeep / uHillGrassMid / uHillGrassBright)
+          float crestLift = smoothstep(3.5, 11.4, hC);
+          vec3 hillDeepMoss = uHillMossDeep * 1.05;
+          float hillWarmPatch = smoothstep(0.62, 0.90, m0 * 0.45 + n1 * 0.35 + n2 * 0.20);
           vec3 hillGrassCol = mix(
+            hillDeepMoss,
             uHillGrassMid,
-            uHillGrassBright,
-            smoothstep(0.18, 0.86, soilNoise * 0.82 + crestLift * 0.24)
+            smoothstep(0.10, 0.72, m0 * 0.44 + n1 * 0.34 + n2 * 0.22 + crestLift * 0.14)
           );
-          hillGrassCol = mix(hillGrassCol, uHillGrassBright * vec3(1.06, 1.04, 0.90), warmPatch * crestLift * 0.18);
-
-          // Gentle cool-green ambient shading right at the hill toe (no ink stroke)
+          hillGrassCol = mix(
+            hillGrassCol,
+            uHillGrassBright,
+            smoothstep(0.32, 0.88, m0 * 0.32 + n1 * 0.38 + n2 * 0.20 + n3 * 0.10 + crestLift * 0.20) * 0.62
+          );
+          // Warm sunlit olive-meadow highlights on high crests & natural turf clump variation
+          hillGrassCol = mix(hillGrassCol, vec3(0.49, 0.58, 0.24), hillWarmPatch * crestLift * 0.26);
+          float hillTuft = smoothstep(0.14, 0.82, n3 * 0.52 + tuftNoise * 0.48);
+          hillGrassCol *= mix(0.84, 1.09, hillTuft);
+          float bladeDetail = (blade1 * 0.62 + blade2 * 0.38 - 0.5) * (0.22 * fineFade + 0.11 * microFade);
+          hillGrassCol *= (1.0 + bladeDetail);
+          // Subtle rooted earthy loam peek-through between grass clumps + soft toe shadow
+          vec3 richLoam = vec3(0.37, 0.28, 0.19);
+          float rootSoilPeek = (1.0 - smoothstep(0.16, 0.50, n3 * 0.58 + tuftNoise * 0.42)) * 0.11;
+          hillGrassCol = mix(hillGrassCol, richLoam, rootSoilPeek);
           float toeSoftAO = smoothstep(-2.1, -0.5, embT.x) * (1.0 - smoothstep(-0.1, 1.2, embT.x));
-          hillGrassCol = mix(hillGrassCol, uGrassShadowTint * 1.15, toeSoftAO * 0.22);
+          hillGrassCol = mix(hillGrassCol, hillDeepMoss * 0.92, toeSoftAO * 0.24);
 
-          // Warm stratified limestone/sandstone cut-cliffs (#ebe2cf -> #d5c2a0 -> #ba9e78) on steep cut slopes
-          float cliffMask = smoothstep(0.055, 0.195, slopeSteep) * smoothstep(0.18, 0.62, vFlatWorldPos.y);
+          // 5B. Clean, organic 3-zone slope layering: Grass -> Loamy Topsoil Bank -> Weathered Layered Rock
+          // Gentle slopes (< ~30 deg) & dirt-trail shoulders stay clean grassy turf — zero chaotic rock blotches!
+          float slopeWarp = (n1 - 0.5) * 0.065 + (n2 - 0.5) * 0.042 + (n3 - 0.5) * 0.022;
+          float trailRockSuppress = smoothstep(2.4, 6.0, swTrailF.x);
+          float soilBankMask =
+            smoothstep(0.13, 0.25, slopeSteep + slopeWarp) *
+            smoothstep(0.32, 0.95, hC) *
+            (1.0 - smoothstep(0.10, 0.72, swTrailMask)) *
+            mix(0.42, 1.0, trailRockSuppress);
+          float cliffMask =
+            smoothstep(0.22, 0.36, slopeSteep + slopeWarp * 0.85) *
+            smoothstep(0.55, 1.35, hC) *
+            (1.0 - smoothstep(0.08, 0.65, swTrailMask)) *
+            trailRockSuppress;
+
           vec3 slopeTerrainCol = hillGrassCol;
+          if (soilBankMask > 0.001) {
+            vec3 bankLoam = mix(richLoam * 0.85, uCliffOchre * 0.86, smoothstep(0.18, 0.82, soilNoise * 0.7 + tuftNoise * 0.3));
+            float bankGrit = (blade1 * 0.55 + blade2 * 0.45 - 0.5) * (0.20 * fineFade + 0.08 * microFade);
+            bankLoam *= (1.0 + bankGrit);
+            // Organic grass-root streaks clinging to the loamy transition bank
+            float grassGrip = smoothstep(0.48, 0.84, n2 * 0.55 + tuftNoise * 0.45) * (1.0 - cliffMask);
+            bankLoam = mix(bankLoam, hillDeepMoss * 1.10, grassGrip * 0.42);
+            slopeTerrainCol = mix(slopeTerrainCol, bankLoam, soilBankMask * 0.78);
+            microNormalRelief = max(microNormalRelief, soilBankMask * 0.55);
+          }
           if (cliffMask > 0.001) {
-            float strataCoord = vFlatWorldPos.y * 1.42 + n1 * 0.58 + n2 * 0.26 + sin(p.x * 0.075 + p.y * 0.068) * 0.32;
-            float strataBand = sin(strataCoord * 3.14159265) * 0.5 + 0.5;
-            float fineStrata = sin(strataCoord * 7.4 + n3 * 1.3) * 0.5 + 0.5;
-            vec3 cliffCol = mix(uCliffOchre, uCliffBuff, smoothstep(0.16, 0.66, strataBand));
-            cliffCol = mix(cliffCol, uCliffCream, smoothstep(0.60, 0.94, strataBand * 0.72 + fineStrata * 0.28));
+            // Irregular domain-warped sedimentary rock bedding + fractured cracks + fine mineral grit (ZERO cartoon zebra bars!)
+            float strataWarp = m0 * 1.35 + n1 * 0.68 + n2 * 0.32 + sin(p.x * 0.055 + p.y * 0.048) * 0.28;
+            float bedMacro = planetValueNoise(vec2(hC * 1.18 + strataWarp, (p.x + p.y) * 0.045));
+            float bedFine = planetValueNoise(vec2(hC * 3.65 + strataWarp * 1.45, (p.x - p.y) * 0.12));
+            float crackField = planetValueNoise(vec2((p.x + p.y) * 0.52 + n2 * 0.9, hC * 0.48 + n1 * 0.8));
+            float rockCrack = 1.0 - smoothstep(0.03, 0.15, abs(crackField * 2.0 - 1.0));
+            float rockGrit = (blade1 * 0.55 + blade2 * 0.45 - 0.5) * (0.26 * fineFade + 0.12 * microFade);
 
-            // Warm sandy soil bevel transition where grass overhangs top of cut-cliff
-            float cliffRim = smoothstep(0.12, 0.45, cliffMask) * (1.0 - smoothstep(0.55, 0.92, cliffMask));
-            cliffCol = mix(cliffCol, uCliffOchre * vec3(0.95, 0.98, 0.82), cliffRim * 0.30);
-            slopeTerrainCol = mix(hillGrassCol, cliffCol, cliffMask);
+            vec3 cliffCol = mix(richLoam * 0.86, uCliffOchre, smoothstep(0.16, 0.60, bedMacro));
+            cliffCol = mix(cliffCol, uCliffBuff, smoothstep(0.42, 0.84, bedMacro * 0.66 + bedFine * 0.34));
+            cliffCol = mix(cliffCol, uCliffCream, smoothstep(0.74, 0.96, bedFine * 0.62 + bedMacro * 0.38) * 0.46);
+            // Darken recessed hairline fissures & horizontal bedding crevices
+            float ledgeShadow = smoothstep(0.72, 0.96, abs(bedFine - 0.5) * 2.0);
+            cliffCol *= mix(1.0, 0.62, clamp(rockCrack * 0.68 + ledgeShadow * 0.34, 0.0, 0.85));
+            cliffCol *= (1.0 + rockGrit);
+
+            // Damp mossy crevices on ledges & dark organic topsoil overhang where grass meets cliff rim
+            float ledgeMoss = smoothstep(0.60, 0.90, n2 * 0.52 + tuftNoise * 0.48) * (1.0 - cliffMask * 0.40);
+            cliffCol = mix(cliffCol, hillDeepMoss * 0.92, ledgeMoss * 0.40);
+            float cliffRim = smoothstep(0.06, 0.36, cliffMask) * (1.0 - smoothstep(0.46, 0.88, cliffMask));
+            cliffCol = mix(cliffCol, richLoam * 0.92, cliffRim * 0.46);
+
+            slopeTerrainCol = mix(slopeTerrainCol, cliffCol, cliffMask);
+            microNormalRelief = max(microNormalRelief, cliffMask);
+          }
+
+          // Subtle earthy grass-shoulder blend bordering the dirt footpath so path integrates naturally into hillside
+          float trailShoulder =
+            (1.0 - smoothstep(2.05, 3.65, swTrailF.x + swTrailEdgeWobble * 0.85)) *
+            (1.0 - swTrailMask);
+          if (trailShoulder > 0.001) {
+            vec3 shoulderEarth = mix(hillGrassCol * 0.86, richLoam * 1.08, 0.42);
+            slopeTerrainCol = mix(slopeTerrainCol, shoulderEarth, trailShoulder * 0.55);
           }
 
           slopeTerrainCol *= uGroundLightTint;
           surfaceCol = mix(surfaceCol, slopeTerrainCol, coastalSlopeRegion);
+        }
+
+        // 5C. Compacted Earth Footpath ("Jalan Setapak Tanah" — realistic packed loam, subtle track wear & gravel grain)
+        if (swTrailMask > 0.001) {
+          vec3 soilDeep = vec3(0.36, 0.26, 0.17);
+          vec3 soilMid = vec3(0.54, 0.42, 0.28);
+          vec3 soilWornCenter = vec3(0.66, 0.53, 0.37);
+          vec3 trailCol = mix(soilDeep, soilMid, smoothstep(0.16, 0.84, soilNoise * 0.72 + tuftNoise * 0.28));
+          float centerTrack = 1.0 - smoothstep(0.22, 1.38, swTrailF.x);
+          trailCol = mix(trailCol, soilWornCenter, centerTrack * 0.44);
+          // Subtle compacted soil grit & scattered fine pebbles along tread
+          float soilGrit = (blade1 * 0.58 + blade2 * 0.42 - 0.5) * (0.24 * fineFade + 0.12 * microFade);
+          float pebbleSpeck = smoothstep(0.76, 0.93, blade2) * fineFade;
+          float edgeRim = smoothstep(1.10, 2.08, swTrailF.x);
+          trailCol *= (1.0 + soilGrit);
+          trailCol = mix(trailCol, vec3(0.72, 0.65, 0.55), pebbleSpeck * 0.26);
+          trailCol = mix(trailCol, soilDeep * 0.82, edgeRim * 0.42);
+          // Tiny encroaching grass tufts right along the ragged outer border of the dirt footpath
+          float edgeGrassTuft = smoothstep(1.35, 2.15, swTrailF.x) * smoothstep(0.56, 0.86, tuftNoise * 0.6 + blade1 * 0.4);
+          trailCol = mix(trailCol, uHillGrassMid * 0.82, edgeGrassTuft * 0.45);
+          trailCol *= mix(1.0, 0.76, uRainFactor * 0.85) * uGroundLightTint;
+          surfaceCol = mix(surfaceCol, trailCol, swTrailMask);
         }
 
         #ifdef CERRIA_GROUND_BAKE_PASS
@@ -26665,10 +27118,15 @@ export function createCurvedPlanetEnvironment(
           return;
         #endif
 
-        // Slope shading (subtle 3D coastal hill & cut-cliff directional relief)
-        float ndl = clamp(dot(hillNormal, normalize(uLightDirection)) * 0.5 + 0.5, 0.0, 1.0);
-        float slopeContrast = mix(0.12, 0.20, max(smoothstep(-0.2, 0.5, embSdf), smoothstep(0.05, 0.25, slopeSteep)));
-        surfaceCol *= mix(1.0 - slopeContrast, 1.0 + slopeContrast * 0.22, ndl);
+        // Slope shading with subtle organic grass/rock micro-normal directional relief strictly on coastal hills (leaving City Park smooth & crisp)
+        float bumpAmp = coastalSlopeRegion * mix(0.08, 0.22, microNormalRelief) * (0.45 + 0.55 * fineFade);
+        vec3 litNormal = normalize(
+          hillNormal +
+          vec3((tuftNoise - 0.5) * bumpAmp + (blade1 - 0.5) * bumpAmp * 0.75, 0.0, (n3 - 0.5) * bumpAmp + (blade2 - 0.5) * bumpAmp * 0.75)
+        );
+        float ndl = clamp(dot(litNormal, normalize(uLightDirection)) * 0.5 + 0.5, 0.0, 1.0);
+        float slopeContrast = mix(0.12, 0.24, max(smoothstep(-0.2, 0.5, embSdf), smoothstep(0.06, 0.28, slopeSteep)));
+        surfaceCol *= mix(1.0 - slopeContrast, 1.0 + slopeContrast * 0.24, ndl);
 
         // Soft real-time 9-tap Vogel-disk PCF cast shadows from palm fronds, trees, stilt cabin, vehicles & buildings
         // (Smooth organic dappled cast-shadow treatment across the entire map — zero comic halftone dot noise)
@@ -26762,6 +27220,7 @@ export function createCurvedPlanetEnvironment(
       bakeUniforms.uRainFactor = { value: 0.0 };
       bakeUniforms.uTimeOfDayNightFactor = { value: 0.0 };
       bakeUniforms.uCentralPlazaCutout = { value: 0.0 };
+      bakeUniforms.uCommercialLotsCutout = { value: 0.0 };
 
       const bakeVert = /* glsl */ `
         uniform sampler2D uTerrainAccelTex;
@@ -26772,9 +27231,14 @@ export function createCurvedPlanetEnvironment(
         void main() {
           vec2 uv01 = position.xy * 0.5 + 0.5;
           vec2 worldXZ = uv01 * 312.0 - 156.0;
-          float rawElev = getRawGroundElevationWithTrough(worldXZ, 1.0);
+          float rawElev = getRawGroundElevationWithTrough(worldXZ, 0.0);
           vFlatWorldPos = vec3(worldXZ.x, rawElev, worldXZ.y);
-          vNormalW = vec3(0.0, 1.0, 0.0);
+          float epsB = 1.05;
+          float hXpB = getRawGroundElevationWithTrough(worldXZ + vec2(epsB, 0.0), 0.0);
+          float hXmB = getRawGroundElevationWithTrough(worldXZ - vec2(epsB, 0.0), 0.0);
+          float hZpB = getRawGroundElevationWithTrough(worldXZ + vec2(0.0, epsB), 0.0);
+          float hZmB = getRawGroundElevationWithTrough(worldXZ - vec2(0.0, epsB), 0.0);
+          vNormalW = normalize(vec3(-(hXpB - hXmB) / (2.0 * epsB), 1.0, -(hZpB - hZmB) / (2.0 * epsB)));
           gl_Position = vec4(position.xy, 0.0, 1.0);
         }
       `;
@@ -26826,6 +27290,7 @@ export function createCurvedPlanetEnvironment(
           uGroundLightTint: groundMat.uniforms.uGroundLightTint,
           uRainFactor: groundMat.uniforms.uRainFactor,
           uCentralPlazaCutout: groundMat.uniforms.uCentralPlazaCutout,
+          uCommercialLotsCutout: groundMat.uniforms.uCommercialLotsCutout,
           uBakedGroundAlbedoTex: { value: bakedGroundRt.texture },
         },
         fog: true,
@@ -26836,6 +27301,7 @@ export function createCurvedPlanetEnvironment(
           uniform vec3 uGroundLightTint;
           uniform float uRainFactor;
           uniform float uCentralPlazaCutout;
+          uniform float uCommercialLotsCutout;
           varying vec3 vFlatWorldPos;
           varying vec3 vNormalW;
           #include <fog_pars_fragment>
@@ -26852,6 +27318,17 @@ export function createCurvedPlanetEnvironment(
               vFlatWorldPos.x < 50.0 &&
               vFlatWorldPos.z > -26.0 &&
               vFlatWorldPos.z < 26.0
+            ) {
+              discard;
+            }
+            if (
+              uCommercialLotsCutout > 0.5 &&
+              abs(vFlatWorldPos.x) > 10.04 &&
+              abs(vFlatWorldPos.x) < 49.96 &&
+              abs(vFlatWorldPos.z) > 60.37 &&
+              abs(vFlatWorldPos.z) < 100.29 &&
+              abs(abs(vFlatWorldPos.x) - 30.0) > 0.02 &&
+              abs(abs(vFlatWorldPos.z) - 80.33) > 0.02
             ) {
               discard;
             }
@@ -29848,9 +30325,43 @@ export function createCurvedPlanetEnvironment(
   addChToonPart(civicHallGrp, new THREE.BoxGeometry(9.48, 0.18, 0.28), COL_CH_SLATE_DARK, [0, 5.52, -0.55], [0, 0, 0], 0.009);
 
   // Arched Sage-Green Louvered Attic Vents on Left & Right Side Gables (Panel 2 Side Elevation View!)
-  for (const sideX of [-4.50, 4.50]) {
-    addChToonPart(civicHallGrp, new THREE.BoxGeometry(0.12, 0.62, 0.52), COL_CH_SAGE, [sideX, 4.32, -0.55], [0, 0, 0], 0.007, lobbyLouverTex);
-    addChToonPart(civicHallGrp, new THREE.CylinderGeometry(0.26, 0.26, 0.12, 10), COL_CH_SAGE, [sideX, 4.63, -0.55], [0, 0, Math.PI / 2], 0.007);
+  // Built as unified arched extrusions with stepped non-coplanar X depths (frame |x|=4.56, louver |x|=4.585) to eliminate box-vs-cylinder Z-fighting.
+  const makeArchedAtticVentGeo = (halfW: number, straightH: number, depthX: number): THREE.ExtrudeGeometry => {
+    const ventShape = new THREE.Shape();
+    ventShape.moveTo(-halfW, 0);
+    ventShape.lineTo(halfW, 0);
+    ventShape.lineTo(halfW, straightH);
+    ventShape.absarc(0, straightH, halfW, 0, Math.PI, false);
+    ventShape.lineTo(-halfW, 0);
+    ventShape.closePath();
+    const ventGeo = new THREE.ExtrudeGeometry(ventShape, {
+      depth: depthX,
+      bevelEnabled: false,
+      curveSegments: 12,
+    });
+    ventGeo.translate(0, 0, -depthX * 0.5);
+    ventGeo.rotateY(Math.PI / 2);
+    return ventGeo;
+  };
+  for (const sideSign of [-1, 1]) {
+    addChToonPart(
+      civicHallGrp,
+      makeArchedAtticVentGeo(0.28, 0.58, 0.10),
+      COL_CH_SAGE,
+      [sideSign * 4.51, 4.01, -0.55],
+      [0, 0, 0],
+      0.007,
+    );
+    addChToonPart(
+      civicHallGrp,
+      makeArchedAtticVentGeo(0.22, 0.52, 0.07),
+      COL_CH_SAGE_DARK,
+      [sideSign * 4.55, 4.05, -0.55],
+      [0, 0, 0],
+      0.006,
+      lobbyLouverTex,
+      1.6,
+    );
   }
 
   // Red-Brick Chimney Stack & Terracotta Flue Pot on Rear Roof Slope (Panel 2 Side Elevation View!)
@@ -34004,6 +34515,9 @@ export function createCurvedPlanetEnvironment(
     if (evaluateCoastalHillRoadSample(px, pz).distToCenterM < COASTAL_HILL_ROAD_HALF_WIDTH + 2.5) {
       return false;
     }
+    if (evaluateSwHillDirtTrailSample(px, pz).distToCenterM < SW_HILL_DIRT_TRAIL_VISUAL_HALF_WIDTH + 3.0) {
+      return false;
+    }
     return true;
   };
 
@@ -34080,7 +34594,7 @@ export function createCurvedPlanetEnvironment(
     { x: 60.0, az: 128.4, kind: 'boulder', scale: 0.96, yaw: -0.35 },
     { x: 70.0, az: 129.0, kind: 'bush', scale: 0.92, yaw: 1.8 },
     { x: 56.5, az: 141.2, kind: 'bush', scale: 0.98, yaw: 2.3 },
-    { x: 40.5, az: 138.8, kind: 'boulder', scale: 0.90, yaw: 0.6 },
+    { x: 40.5, az: 138.8, kind: 'bush', scale: 0.85, yaw: 0.6 },
     { x: -72.0, az: 132.0, kind: 'bush', scale: 1.06, yaw: 0.9 },
     { x: -115.5, az: 72.0, kind: 'bush', scale: 0.95, yaw: 1.4 },
     { x: -116.5, az: 22.0, kind: 'bush', scale: 1.02, yaw: 0.7 },
@@ -34286,23 +34800,13 @@ export function createCurvedPlanetEnvironment(
           float aaU = max(fwidth(vRoadUV.x), 0.015);
           float aaV = max(fwidth(lat), 0.008);
 
-          // 1) Crisp white shoulder edge lines (suppressed smoothly across the 3 Villa Driveway openings!)
-          float az = abs(p.y);
-          float inNsDriveway =
-            smoothstep(-35.5, -34.2, p.x) * (1.0 - smoothstep(4.2, 5.5, p.x)) *
-            smoothstep(139.0, 140.0, az) * (1.0 - smoothstep(142.2, 143.2, az));
-          float inWestDriveway =
-            (1.0 - smoothstep(25.2, 26.5, az)) *
-            smoothstep(-132.0, -131.0, p.x) * (1.0 - smoothstep(-129.4, -128.4, p.x));
-          float drivewayGap = clamp(max(inNsDriveway, inWestDriveway), 0.0, 1.0);
-
+          // 1) Crisp white shoulder edge lines (continuous along North, South, and West Ridge Highways & Switchbacks)
           float dShoulder = abs(absLat - (hw - 0.56)) - 0.062;
           float shoulderLine =
             (1.0 - smoothstep(-aaV, aaV, dShoulder)) *
-            (1.0 - drivewayGap) *
             smoothstep(0.8, 2.0, vEndDist);
 
-          // 2) Curved golden-amber dashed centerline (symmetric around West Crest z = 0)
+          // 2) Curved golden-amber dashed centerline (symmetric around West Crest z = 0, connecting cleanly at x = 96, |z| = 108)
           float sSym = abs(vRoadUV.x - uHalfLoopArc);
           float pitch = 5.1;
           float dashHalf = 1.38;
@@ -34312,7 +34816,7 @@ export function createCurvedPlanetEnvironment(
           float amberDash =
             (1.0 - smoothstep(-aaU, aaU, dDashAlong)) *
             (1.0 - smoothstep(-aaV, aaV, dDashAcross)) *
-            smoothstep(2.6, 3.8, vEndDist);
+            smoothstep(0.3, 1.2, vEndDist);
 
           vec3 amberPaint = vec3(0.89, 0.58, 0.08);
           vec3 whitePaint = vec3(0.84, 0.88, 0.92);
@@ -34703,6 +35207,8 @@ export function createCurvedPlanetEnvironment(
 
   const fishingClubLodge = buildFishingClubLodge3D({
     enableShadows: !isSoftwareGl,
+    lightDirectionUniform: windUniforms.uLightDirection,
+    lightColorUniform: windUniforms.uLightColor,
   });
   roadsGroup.add(fishingClubLodge.group);
 
@@ -35205,6 +35711,55 @@ export function createCurvedPlanetEnvironment(
   const boltCylGeo = new THREE.CylinderGeometry(0.024, 0.024, 0.07, 6);
   const aspectLensGeo = new THREE.CircleGeometry(0.125, 16);
   const pedFaceGeo = new THREE.PlaneGeometry(0.24, 0.24);
+  const crosswalkLensGeo = new THREE.BoxGeometry(0.48, 0.036, 0.26);
+  const crosswalkGlareGeo = new THREE.PlaneGeometry(1.15, 0.82);
+  const crosswalkDownlightLensMat = new THREE.MeshBasicMaterial({
+    color: '#fff6cc',
+    toneMapped: false,
+  });
+  const crosswalkDownlightGlareMat = new THREE.MeshBasicMaterial({
+    map: tennisFloodlightHaloTex,
+    color: '#ffe89e',
+    transparent: true,
+    opacity: 0.0,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+    toneMapped: false,
+  });
+  const crosswalkPinpointBeamMat = new THREE.ShaderMaterial({
+    uniforms: {
+      uBeamColor: { value: new THREE.Color('#ffe8a3') },
+      uBeamOpacity: { value: 0.0 },
+    },
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    side: THREE.DoubleSide,
+    toneMapped: false,
+    vertexShader: /* glsl */ `
+      varying vec2 vUv;
+      varying vec3 vNormalV;
+      void main() {
+        vUv = uv;
+        vNormalV = normalize(normalMatrix * normal);
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      uniform vec3 uBeamColor;
+      uniform float uBeamOpacity;
+      varying vec2 vUv;
+      varying vec3 vNormalV;
+      void main() {
+        float axialFade = smoothstep(0.0, 0.76, vUv.y) * smoothstep(1.0, 0.88, vUv.y);
+        float fresnel = pow(abs(dot(normalize(vNormalV), vec3(0.0, 0.0, 1.0))), 1.45);
+        float alpha = axialFade * fresnel * uBeamOpacity;
+        if (alpha < 0.002) discard;
+        gl_FragColor = vec4(uBeamColor * alpha, alpha);
+      }
+    `,
+  });
   const signalDynamicExcludes = new Set<THREE.Object3D>();
 
   for (const poleSpec of CITY_TRAFFIC_SIGNAL_POLE_SPECS) {
@@ -35325,6 +35880,92 @@ export function createCurvedPlanetEnvironment(
         );
       }
     }
+
+    // 4B. Cantilever Overhead Crosswalk Luminaire + Downward Pinpoint Spotlight Beam onto Zebra Crosswalk
+    const localCrosswalkDirZ =
+      poleSpec.id === 'north_res_inner' || poleSpec.zone === 'east_harbor' ? -1 : 1;
+    const lumLocalX = armDirX * (armReachM + 0.18);
+    const lumLocalY = boomHeightY + 0.08;
+    const lumLocalZ = localCrosswalkDirZ * 0.62;
+    const lumPitchX = -localCrosswalkDirZ * 0.26;
+
+    // Curved steel luminaire outreach bracket from cantilever boom tip over the zebra crosswalk edge
+    const lumBracketCurve = new THREE.CatmullRomCurve3(
+      [
+        new THREE.Vector3(armDirX * armReachM, boomHeightY, 0),
+        new THREE.Vector3(
+          armDirX * (armReachM + 0.10),
+          boomHeightY + 0.14,
+          localCrosswalkDirZ * 0.26,
+        ),
+        new THREE.Vector3(lumLocalX, lumLocalY + 0.07, lumLocalZ),
+      ],
+      false,
+      'catmullrom',
+      0.3,
+    );
+    addLobbyPart(
+      poleGrp,
+      new THREE.TubeGeometry(lumBracketCurve, 10, 0.042, 8, false),
+      '#272f3b',
+      [0, 0, 0],
+      [0, 0, 0],
+      0.006,
+    );
+    // Sleek dark-slate LED crosswalk luminaire head & hooded glare shield pitched toward zebra crosswalk
+    addLobbyPart(
+      poleGrp,
+      new THREE.BoxGeometry(0.58, 0.11, 0.34),
+      '#1e293b',
+      [lumLocalX, lumLocalY + 0.055, lumLocalZ],
+      [lumPitchX, 0, 0],
+      0.007,
+    );
+    addLobbyPart(
+      poleGrp,
+      new THREE.BoxGeometry(0.62, 0.055, 0.38),
+      '#0f172a',
+      [lumLocalX, lumLocalY + 0.015, lumLocalZ],
+      [lumPitchX, 0, 0],
+      0.006,
+    );
+
+    const crosswalkLensMesh = new THREE.Mesh(crosswalkLensGeo, crosswalkDownlightLensMat);
+    crosswalkLensMesh.position.set(lumLocalX, lumLocalY - 0.012, lumLocalZ);
+    crosswalkLensMesh.rotation.x = lumPitchX;
+    crosswalkLensMesh.castShadow = false;
+    crosswalkLensMesh.receiveShadow = false;
+    poleGrp.add(crosswalkLensMesh);
+    signalDynamicExcludes.add(crosswalkLensMesh);
+
+    const crosswalkGlareMesh = new THREE.Mesh(crosswalkGlareGeo, crosswalkDownlightGlareMat);
+    crosswalkGlareMesh.position.set(
+      lumLocalX,
+      lumLocalY - 0.04,
+      lumLocalZ + localCrosswalkDirZ * 0.04,
+    );
+    crosswalkGlareMesh.rotation.set(-Math.PI * 0.5 + lumPitchX, 0, 0);
+    crosswalkGlareMesh.renderOrder = 4;
+    poleGrp.add(crosswalkGlareMesh);
+    signalDynamicExcludes.add(crosswalkGlareMesh);
+
+    // Volumetric downward pinpoint spotlight cone focused onto the zebra crosswalk stripes below
+    const lumOrigin = new THREE.Vector3(lumLocalX, lumLocalY - 0.02, lumLocalZ);
+    const zebraTarget = new THREE.Vector3(
+      armDirX * (armReachM + 0.45),
+      0.06,
+      localCrosswalkDirZ * 1.62,
+    );
+    const pinpointVec = zebraTarget.clone().sub(lumOrigin);
+    const pinpointLen = pinpointVec.length() * 0.94;
+    const pinpointDir = pinpointVec.normalize();
+    const pinpointConeGeo = new THREE.CylinderGeometry(0.24, 2.75, pinpointLen, 18, 1, true);
+    const pinpointBeamMesh = new THREE.Mesh(pinpointConeGeo, crosswalkPinpointBeamMat);
+    pinpointBeamMesh.position.copy(lumOrigin).addScaledVector(pinpointDir, pinpointLen * 0.5);
+    pinpointBeamMesh.quaternion.setFromUnitVectors(floodlightBeamUpVec, pinpointDir);
+    pinpointBeamMesh.renderOrder = 3;
+    poleGrp.add(pinpointBeamMesh);
+    signalDynamicExcludes.add(pinpointBeamMesh);
 
     // 5. Twin Mid-Mast Hooded Pedestrian Signals + Push-Button Activator Unit
     const pedStopMat =
@@ -35513,6 +36154,16 @@ export function createCurvedPlanetEnvironment(
       tennisFloodlightPoolMat.opacity = 0.16 + courtDarkBoost * 0.42;
       tennisFloodlightLensMat.color.setHex(courtDarkBoost > 0.2 ? 0xffffff : 0xfffce8);
 
+      // Sync Traffic Signal Crosswalk Downlight Lenses, Glares & Pinpoint Spotlight Cones with city streetlamp brightness
+      const crosswalkLampDrive = Math.min(1, Math.max(0, plazaIllum.streetLampBrightness01));
+      crosswalkDownlightLensMat.color.setHex(
+        crosswalkLampDrive > 0.05 ? 0xfff8d6 : 0x64748b,
+      );
+      crosswalkDownlightGlareMat.opacity =
+        crosswalkLampDrive > 0.05 ? 0.35 + crosswalkLampDrive * 0.55 : 0.0;
+      crosswalkPinpointBeamMat.uniforms.uBeamOpacity.value =
+        crosswalkLampDrive > 0.05 ? 0.08 + crosswalkLampDrive * 0.22 : 0.0;
+
       const cullActive = chunkCullRadius > 0;
       const rSq = chunkCullRadius * chunkCullRadius;
 
@@ -35558,9 +36209,9 @@ export function createCurvedPlanetEnvironment(
       const dzCasino = Math.max(-97 - pivotZ, 0, pivotZ - -38);
       grandCasino.group.visible = !cullActive || dxCasino * dxCasino + dzCasino * dzCasino <= rSq;
 
-      // 7. Secret West Hilltop Fishing Club Lodge (x in [-155, -126], z in [-35, -9])
-      const dxLodge = Math.max(-155 - pivotX, 0, pivotX - -126);
-      const dzLodge = Math.max(-35 - pivotZ, 0, pivotZ - -9);
+      // 7. Secret West Hilltop Forest Club Woodland Lodge + Clearing (x in [-158, -126], z in [-42, +6])
+      const dxLodge = Math.max(-158 - pivotX, 0, pivotX - -126);
+      const dzLodge = Math.max(-42 - pivotZ, 0, pivotZ - 6);
       const lodgeVis = !cullActive || dxLodge * dxLodge + dzLodge * dzLodge <= rSq;
       fishingClubLodge.group.visible = lodgeVis;
       if (lodgeVis) {
@@ -35579,6 +36230,11 @@ export function createCurvedPlanetEnvironment(
       floodlightHaloPlaneGeo.dispose();
       floodlightLampGlareGeo.dispose();
       courtPoolGeo.dispose();
+      crosswalkLensGeo.dispose();
+      crosswalkGlareGeo.dispose();
+      crosswalkDownlightLensMat.dispose();
+      crosswalkDownlightGlareMat.dispose();
+      crosswalkPinpointBeamMat.dispose();
       scene.remove(groundMesh);
       scene.remove(waterMesh);
       scene.remove(roadsGroup);

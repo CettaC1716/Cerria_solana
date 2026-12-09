@@ -166,12 +166,66 @@ export const CITY_LIFE_ANCHORS: Readonly<Record<string, CityLifeAnchor>> = {
     activity: 'sightseeing',
     district: 'central_plaza',
   },
+  scooter_hub_dock: {
+    id: 'scooter_hub_dock',
+    label: 'West Plaza Scooter Hub Dock',
+    x: -100.4,
+    z: -12.8,
+    yaw: Math.PI / 2,
+    activity: 'sightseeing',
+    district: 'central_plaza',
+  },
   scooter_display_lane: {
     id: 'scooter_display_lane',
     label: 'Scooter Display Lane',
     x: -93.85,
     z: -11.0,
     yaw: Math.PI,
+    activity: 'sightseeing',
+    district: 'central_plaza',
+  },
+  halte_sakura_garden: {
+    id: 'halte_sakura_garden',
+    label: 'Halte Sakura Garden',
+    x: 3.2,
+    z: -23.4,
+    yaw: 0.0,
+    activity: 'sightseeing',
+    district: 'central_plaza',
+  },
+  central_park_hydrangea_nw: {
+    id: 'central_park_hydrangea_nw',
+    label: 'Central Park Northwest Hydrangeas',
+    x: 16.4,
+    z: -8.2,
+    yaw: Math.PI / 2,
+    activity: 'sightseeing',
+    district: 'central_plaza',
+  },
+  central_park_north_lantern: {
+    id: 'central_park_north_lantern',
+    label: 'Central Park North Lawn Lanterns',
+    x: 18.2,
+    z: -17.4,
+    yaw: 0.0,
+    activity: 'sightseeing',
+    district: 'central_plaza',
+  },
+  central_park_hydrangea_ne: {
+    id: 'central_park_hydrangea_ne',
+    label: 'Central Park Northeast Hydrangeas',
+    x: 33.2,
+    z: -11.8,
+    yaw: -Math.PI / 2,
+    activity: 'sightseeing',
+    district: 'central_plaza',
+  },
+  central_park_east_lantern: {
+    id: 'central_park_east_lantern',
+    label: 'East Oasis Garden Lantern',
+    x: 54.0,
+    z: 6.0,
+    yaw: -Math.PI / 2,
     activity: 'sightseeing',
     district: 'central_plaza',
   },
@@ -182,7 +236,7 @@ export const CITY_LIFE_ANCHORS: Readonly<Record<string, CityLifeAnchor>> = {
     z: -16.05,
     yaw: Math.PI,
     activity: 'sit_relax',
-    seatLiftY: 0.07,
+    seatLiftY: 0.08,
     district: 'central_plaza',
   },
   plaza_bench_mid: {
@@ -192,7 +246,7 @@ export const CITY_LIFE_ANCHORS: Readonly<Record<string, CityLifeAnchor>> = {
     z: -17.65,
     yaw: Math.PI,
     activity: 'sit_relax',
-    seatLiftY: 0.07,
+    seatLiftY: 0.08,
     district: 'central_plaza',
   },
   plaza_bench_south: {
@@ -202,7 +256,7 @@ export const CITY_LIFE_ANCHORS: Readonly<Record<string, CityLifeAnchor>> = {
     z: -24.85,
     yaw: Math.PI,
     activity: 'sit_relax',
-    seatLiftY: 0.07,
+    seatLiftY: 0.08,
     district: 'central_plaza',
   },
   clock_tower_bench: {
@@ -212,27 +266,27 @@ export const CITY_LIFE_ANCHORS: Readonly<Record<string, CityLifeAnchor>> = {
     z: -30.41,
     yaw: 0.0,
     activity: 'sit_relax',
-    seatLiftY: 0.1,
+    seatLiftY: 0.0,
     district: 'central_plaza',
   },
   oasis_bench_north: {
     id: 'oasis_bench_north',
     label: 'Oasis Lake Bench (North)',
-    x: -44.2,
+    x: -46.6,
     z: -2.0,
     yaw: 0.0,
     activity: 'sit_relax',
-    seatLiftY: 0.0,
+    seatLiftY: 0.08,
     district: 'nw_fishing_lake',
   },
   oasis_bench_south: {
     id: 'oasis_bench_south',
     label: 'Oasis Lake Bench (South)',
-    x: -44.2,
+    x: -46.6,
     z: 2.0,
     yaw: 0.0,
     activity: 'sit_relax',
-    seatLiftY: 0.0,
+    seatLiftY: 0.08,
     district: 'nw_fishing_lake',
   },
   nw_lake_shore: {
@@ -305,7 +359,7 @@ export const CITY_LIFE_ANCHORS: Readonly<Record<string, CityLifeAnchor>> = {
     z: -56.6,
     yaw: 0.0,
     activity: 'sit_relax',
-    seatLiftY: 0.12,
+    seatLiftY: 0.08,
     district: 'central_plaza',
   },
   casino_bench_south: {
@@ -315,7 +369,7 @@ export const CITY_LIFE_ANCHORS: Readonly<Record<string, CityLifeAnchor>> = {
     z: -84.6,
     yaw: 0.0,
     activity: 'sit_relax',
-    seatLiftY: 0.12,
+    seatLiftY: 0.08,
     district: 'central_plaza',
   },
   hana_cafe_station: {
@@ -370,6 +424,114 @@ export const CITY_LIFE_ANCHORS: Readonly<Record<string, CityLifeAnchor>> = {
     z: 22.0,
     yaw: Math.PI / 2,
     activity: 'sightseeing',
+    district: 'beachfront_pier',
+  },
+  beach_club_cocktail_bar: {
+    id: 'beach_club_cocktail_bar',
+    label: 'Beach Club Cocktail Bar',
+    x: 99.3,
+    z: 38.2,
+    yaw: 0.0,
+    activity: 'cafe_hangout',
+    district: 'beachfront_pier',
+  },
+  beach_club_skylight_dance_floor: {
+    id: 'beach_club_skylight_dance_floor',
+    label: 'Beach Club Skylight Dance Floor',
+    x: 115.6,
+    z: -3.2,
+    yaw: 0.0,
+    activity: 'dance_perform',
+    district: 'beachfront_pier',
+  },
+  beach_club_north_courtyard: {
+    id: 'beach_club_north_courtyard',
+    label: 'Beach Club North Courtyard',
+    x: 95.0,
+    z: -92.0,
+    yaw: 0.0,
+    activity: 'walk_patrol',
+    district: 'beachfront_pier',
+  },
+  beach_club_north_marble_plaza: {
+    id: 'beach_club_north_marble_plaza',
+    label: 'Beach Club North Marble Plaza',
+    x: 110.0,
+    z: -72.0,
+    yaw: Math.PI / 2,
+    activity: 'walk_patrol',
+    district: 'beachfront_pier',
+  },
+  beach_club_vip_mezzanine_north: {
+    id: 'beach_club_vip_mezzanine_north',
+    label: 'Beach Club VIP Cabana Mezzanine (North)',
+    x: 95.5,
+    z: -47.5,
+    yaw: 0.0,
+    activity: 'walk_patrol',
+    district: 'beachfront_pier',
+  },
+  beach_club_ocean_beachfront: {
+    id: 'beach_club_ocean_beachfront',
+    label: 'Beach Club Oceanfront Sand',
+    x: 122.0,
+    z: -14.2,
+    yaw: 0.0,
+    activity: 'sightseeing',
+    district: 'beachfront_pier',
+  },
+  beach_club_dj_stage_perimeter: {
+    id: 'beach_club_dj_stage_perimeter',
+    label: 'Beach Club DJ Booth & Skylight Perimeter',
+    x: 111.5,
+    z: -8.5,
+    yaw: Math.PI / 2,
+    activity: 'walk_patrol',
+    district: 'beachfront_pier',
+  },
+  beach_club_south_inner_lounge: {
+    id: 'beach_club_south_inner_lounge',
+    label: 'Beach Club South Inner Lounge',
+    x: 102.0,
+    z: 20.0,
+    yaw: 0.0,
+    activity: 'walk_patrol',
+    district: 'beachfront_pier',
+  },
+  beach_club_cocktail_bar_terrace: {
+    id: 'beach_club_cocktail_bar_terrace',
+    label: 'Beach Club Cocktail Bar Terrace',
+    x: 92.5,
+    z: 38.0,
+    yaw: 0.0,
+    activity: 'walk_patrol',
+    district: 'beachfront_pier',
+  },
+  kai_harbor_boardwalk_patrol: {
+    id: 'kai_harbor_boardwalk_patrol',
+    label: 'Kai Fish Market Boardwalk',
+    x: 88.0,
+    z: 58.0,
+    yaw: 0.0,
+    activity: 'walk_patrol',
+    district: 'beachfront_pier',
+  },
+  kai_east_pier_deck: {
+    id: 'kai_east_pier_deck',
+    label: 'Kai Stilt & Fishing Pier Deck',
+    x: 108.0,
+    z: 66.0,
+    yaw: -Math.PI / 2,
+    activity: 'walk_patrol',
+    district: 'beachfront_pier',
+  },
+  kai_south_pergola_lookout: {
+    id: 'kai_south_pergola_lookout',
+    label: 'South Beachfront Pergola & Kai Lookout',
+    x: 87.5,
+    z: 86.0,
+    yaw: 0.0,
+    activity: 'walk_patrol',
     district: 'beachfront_pier',
   },
   central_beauty_salon_front: {
@@ -923,6 +1085,34 @@ export function resolveNpcScheduledPatrolWaypoints(
         surprise.holdingCafeItemId,
         42.0,
       );
+    }
+  }
+
+  if (activeSlot.patrolStops && activeSlot.patrolStops.length >= 2) {
+    const multiStopWaypoints: CityAmbientNpcWaypoint[] = [];
+    for (const stop of activeSlot.patrolStops) {
+      const stopAnchor = getCityLifeAnchor(stop.anchorId);
+      if (!stopAnchor) continue;
+      const defaultDur =
+        stopAnchor.activity === 'sit_relax'
+          ? 24.0
+          : stopAnchor.activity === 'sightseeing'
+            ? 14.0
+            : 10.0;
+      multiStopWaypoints.push({
+        x: stopAnchor.x,
+        z: stopAnchor.z,
+        yaw: stopAnchor.yaw,
+        activity: stopAnchor.activity,
+        moveMode: 'walk',
+        label: stop.activityLabel?.trim() || activeSlot.activityLabel.trim() || stopAnchor.label,
+        durationSec: stop.durationSec ?? defaultDur,
+        seatLiftY: stopAnchor.seatLiftY,
+        holdingCafeItemId: activeSlot.holdingCafeItemId as CityAmbientNpcWaypoint['holdingCafeItemId'],
+      });
+    }
+    if (multiStopWaypoints.length >= 2) {
+      return multiStopWaypoints;
     }
   }
 

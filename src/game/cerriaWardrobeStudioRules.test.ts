@@ -27,6 +27,7 @@ import {
   pushWardrobeDraft,
   redoWardrobeDraft,
   registerOnePieceGarmentGlbPath,
+  resolveStyleTagLayClipCandidates,
   resolveWardrobeDraftAnimStyle,
   resolveWardrobeDraftBodyShape,
   resolveWardrobeDraftFaceCustomization,
@@ -850,7 +851,11 @@ test('hideBaseBra ("No Bra") & hideBaseUnderwear remain allowed when clothed in 
   const anyFemaleTop = WARDROBE_STUDIO_ITEMS.find(
     (i) => i.slot === 'top' && i.gender === 'female' && !i.isStarterDefault,
   )!;
+  const anyFemaleBottoms = WARDROBE_STUDIO_ITEMS.find(
+    (i) => i.slot === 'bottoms' && i.gender === 'female' && !i.isStarterDefault,
+  )!;
   assert.ok(anyFemaleTop, 'female top item must exist');
+  assert.ok(anyFemaleBottoms, 'female bottoms item must exist');
 
   // 1. Toggling No Bra persists across equipping an outer top/outfit
   let draft: WardrobeOutfitDraft = { ...EMPTY_WARDROBE_DRAFT, hideBaseBra: true };
@@ -858,10 +863,40 @@ test('hideBaseBra ("No Bra") & hideBaseUnderwear remain allowed when clothed in 
   assert.equal(draft.hideBaseBra, true);
   assert.equal(draft.hideOuterForUnderwear, false);
 
-  // 2. When clothed in public (hideOuterForUnderwear: false), both hideBaseBra & hideBaseUnderwear survive sanitization
-  const clothedFemaleSanitized = sanitizeDraftToOwnedOnly(
+  // 2a. When ONLY a top is attached (no bottoms), hideBaseBra is allowed for the attached top,
+  //     while hideBaseUnderwear automatically resets to false so the avatar wears underwear in public
+  const topOnlyFemaleSanitized = sanitizeDraftToOwnedOnly(
     { ...draft, hideBaseUnderwear: true, hideBaseBra: true },
     [anyFemaleTop.id],
+    'female',
+  );
+  assert.equal(topOnlyFemaleSanitized.hideBaseBra, true);
+  assert.equal(topOnlyFemaleSanitized.hideBaseUnderwear, false);
+
+  // 2b. When ONLY bottoms are attached (no top), hideBaseUnderwear is allowed for the attached bottoms,
+  //     while hideBaseBra automatically resets to false so the avatar wears a bra in public
+  const bottomsOnlyFemaleSanitized = sanitizeDraftToOwnedOnly(
+    {
+      ...EMPTY_WARDROBE_DRAFT,
+      bottomsId: anyFemaleBottoms.id,
+      hideBaseUnderwear: true,
+      hideBaseBra: true,
+    },
+    [anyFemaleBottoms.id],
+    'female',
+  );
+  assert.equal(bottomsOnlyFemaleSanitized.hideBaseBra, false);
+  assert.equal(bottomsOnlyFemaleSanitized.hideBaseUnderwear, true);
+
+  // 2c. When BOTH top and bottoms are attached, both hideBaseBra & hideBaseUnderwear survive sanitization
+  const clothedFemaleSanitized = sanitizeDraftToOwnedOnly(
+    {
+      ...draft,
+      bottomsId: anyFemaleBottoms.id,
+      hideBaseUnderwear: true,
+      hideBaseBra: true,
+    },
+    [anyFemaleTop.id, anyFemaleBottoms.id],
     'female',
   );
   assert.equal(clothedFemaleSanitized.hideBaseBra, true);
@@ -873,6 +908,18 @@ test('hideBaseBra ("No Bra") & hideBaseUnderwear remain allowed when clothed in 
   );
   assert.equal(clothedFaceProfile.hideBaseBra, true);
   assert.equal(clothedFaceProfile.hideBaseUnderwear, true);
+
+  // 2d. When neither top nor bottoms are attached (or unowned try-on top is stripped on exit to public map),
+  //     both base bra and base underwear are automatically worn in public
+  const unequippedFemaleSanitized = sanitizeDraftToOwnedOnly(
+    { ...draft, hideBaseUnderwear: true, hideBaseBra: true },
+    [],
+    'female',
+  );
+  assert.equal(unequippedFemaleSanitized.topId, null);
+  assert.equal(unequippedFemaleSanitized.bottomsId, null);
+  assert.equal(unequippedFemaleSanitized.hideBaseBra, false);
+  assert.equal(unequippedFemaleSanitized.hideBaseUnderwear, false);
 
   // 3. When outer clothes are hidden in public (hideOuterForUnderwear: true) without covering underwear/corewear,
   //    female must NOT be bare/topless or bottomless in public
@@ -1180,6 +1227,38 @@ test('isOnePieceConnectedGarmentMeshes accurately detects one-piece dresses/play
   const chestOverall = mkBandMesh('Heroiap_1_Overall', 0.547, 1.292);
   assert.equal(isOnePieceConnectedGarmentMeshes([regularSkirt], 'legs', false, false), false);
   assert.equal(isOnePieceConnectedGarmentMeshes([chestOverall], 'legs', true, true), true);
+});
+
+test('Every Wardrobe Animation Set resolves native sit and bed-lay clip candidates and updates cleanly on switch', () => {
+  const animSets = WARDROBE_STUDIO_ITEMS.filter((i) => i.slot === 'style_anim');
+  assert.ok(animSets.length >= 8, 'Expected all built-in Animation Sets');
+  for (const item of animSets) {
+    const resolved = resolveWardrobeDraftAnimStyle({
+      ...EMPTY_WARDROBE_DRAFT,
+      animSetId: item.id,
+    });
+    assert.ok(
+      resolved.sitClipCandidates.length > 0,
+      `Animation Set ${item.id} must resolve at least one sitClipCandidate`,
+    );
+    assert.ok(
+      resolved.layClipCandidates.length > 0,
+      `Animation Set ${item.id} must resolve at least one layClipCandidate`,
+    );
+  }
+  const runway = resolveWardrobeDraftAnimStyle({ ...EMPTY_WARDROBE_DRAFT, animSetId: 'style_anim_runway' });
+  const formal = resolveWardrobeDraftAnimStyle({ ...EMPTY_WARDROBE_DRAFT, animSetId: 'style_anim_formal' });
+  const street = resolveWardrobeDraftAnimStyle({ ...EMPTY_WARDROBE_DRAFT, animSetId: 'style_anim_street' });
+  assert.equal(runway.sitClipCandidates[0], 'nadia_sit.001');
+  assert.equal(runway.layClipCandidates[0], 'nadia_lay.001');
+  assert.equal(formal.sitClipCandidates[0], 'raka_sit.001');
+  assert.equal(formal.layClipCandidates[0], 'raka_lay.001');
+  assert.equal(street.sitClipCandidates[0], 'bima_sit.001');
+  assert.equal(street.layClipCandidates[0], 'bima_lay.001');
+
+  assert.equal(resolveStyleTagLayClipCandidates('Runway Glam', 'female')[0], 'nadia_lay.001');
+  assert.equal(resolveStyleTagLayClipCandidates('Street HipHop', 'male')[0], 'bima_lay.001');
+  assert.equal(resolveStyleTagLayClipCandidates('Energetic Idol', 'female')[0], 'tari_lay.001');
 });
 
 

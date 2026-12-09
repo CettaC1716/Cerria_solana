@@ -44,19 +44,19 @@ export const WalletAssetPortraitCard: React.FC<WalletAssetPortraitCardProps> = (
 }) => {
   const badgeClass =
     badgeTone === 'emerald'
-      ? 'bg-emerald-500/10 text-emerald-700'
+      ? 'bg-[#4bcc00]/16 text-[#7be33b] border border-[#5cce14]/30'
       : badgeTone === 'amber'
-        ? 'bg-amber-500/15 text-amber-800'
+        ? 'bg-amber-400/16 text-amber-300 border border-amber-400/30'
         : badgeTone === 'sky'
-          ? 'bg-sky-500/12 text-sky-800'
-          : 'bg-neutral-900/[0.06] text-neutral-700';
+          ? 'bg-sky-400/16 text-sky-300 border border-sky-400/30'
+          : 'bg-white/[0.08] text-[#cfd9e4] border border-white/[0.08]';
 
   const statusClass =
     statusTone === 'amber'
-      ? 'text-amber-600'
+      ? 'text-amber-300'
       : statusTone === 'neutral'
-        ? 'text-neutral-500'
-        : 'text-emerald-600';
+        ? 'text-[#8796a6]'
+        : 'text-[#5cce14]';
 
   const interactiveProps = onClick
     ? {
@@ -77,29 +77,29 @@ export const WalletAssetPortraitCard: React.FC<WalletAssetPortraitCardProps> = (
     <div
       {...dataAttrs}
       {...interactiveProps}
-      className={`group/card relative flex flex-col bg-[#fafafa] text-neutral-900 border border-white/60 overflow-visible transition-all duration-200 hover:-translate-y-0.5 ${
+      className={`group/card relative flex flex-col bg-[#151c24] text-[#dfe5ec] border border-white/[0.11] hover:border-white/[0.20] overflow-visible transition-all duration-200 hover:-translate-y-0.5 ${
         compact
-          ? 'rounded-[15px] shadow-[0_8px_20px_rgba(0,0,0,0.26),0_1px_2px_rgba(0,0,0,0.14)] hover:shadow-[0_12px_24px_rgba(0,0,0,0.34)] pt-3.5 px-1.5 pb-2'
-          : 'rounded-[20px] shadow-[0_10px_26px_rgba(0,0,0,0.28),0_1px_2px_rgba(0,0,0,0.14)] hover:shadow-[0_16px_32px_rgba(0,0,0,0.34)] pt-5 px-3 pb-3'
+          ? 'rounded-[15px] shadow-[0_8px_20px_rgba(0,0,0,0.42),inset_0_1px_0_rgba(255,255,255,0.06)] hover:shadow-[0_12px_24px_rgba(0,0,0,0.55)] pt-3.5 px-1.5 pb-2'
+          : 'rounded-[20px] shadow-[0_10px_26px_rgba(0,0,0,0.45),inset_0_1px_0_rgba(255,255,255,0.06)] hover:shadow-[0_16px_32px_rgba(0,0,0,0.58)] pt-5 px-3 pb-3'
       } ${
-        onClick ? 'cursor-pointer focus:outline-none focus:ring-2 focus:ring-white/80' : ''
+        onClick ? 'cursor-pointer focus:outline-none focus:ring-2 focus:ring-[#5cce14]/70' : ''
       } ${className}`}
     >
-      {/* Signature Hang-Tag Lanyard Clasp + Recessed Punch Hole */}
+      {/* Signature Hang-Tag Lanyard Clasp + Recessed Punch Hole (Brushed Metallic on Obsidian) */}
       <div
         aria-hidden="true"
         className="pointer-events-none absolute top-0 left-1/2 -translate-x-1/2 flex flex-col items-center z-20"
       >
-        <span className={compact ? 'w-[1.5px] h-1.5 -mt-1.5 bg-white/65' : 'w-[1.5px] h-2 -mt-2 bg-white/65'} />
+        <span className={compact ? 'w-[1.5px] h-1.5 -mt-1.5 bg-slate-300/55' : 'w-[1.5px] h-2 -mt-2 bg-slate-300/55'} />
         <span
           className={`${
             compact ? 'w-[4px] h-2.5' : 'w-[5px] h-3'
-          } -mt-0.5 rounded-b-full rounded-t-[2px] bg-gradient-to-b from-neutral-900 via-neutral-700 to-neutral-950 ring-1 ring-white/25 shadow-[0_1px_3px_rgba(0,0,0,0.45)] relative z-10`}
+          } -mt-0.5 rounded-b-full rounded-t-[2px] bg-gradient-to-b from-slate-200 via-slate-400 to-slate-600 ring-1 ring-white/40 shadow-[0_1px_4px_rgba(0,0,0,0.65)] relative z-10`}
         />
         <span
           className={`${
             compact ? 'w-3 h-3 -mt-1.5' : 'w-3.5 h-3.5 -mt-2'
-          } rounded-full bg-[#e3e5ea] border border-black/[0.09] shadow-[inset_0_1.5px_2.5px_rgba(0,0,0,0.22)]`}
+          } rounded-full bg-[#090d11] border border-white/[0.14] shadow-[inset_0_1.5px_3px_rgba(0,0,0,0.85)]`}
         />
       </div>
 
@@ -121,7 +121,7 @@ export const WalletAssetPortraitCard: React.FC<WalletAssetPortraitCardProps> = (
         )
       ) : (
         <div className="flex items-center justify-between gap-1.5 min-h-[16px]">
-          <span className="text-[10px] font-bold tracking-[-0.015em] text-neutral-900 truncate">
+          <span className="text-[10px] font-bold tracking-[-0.015em] text-white truncate">
             {brandLabel}
           </span>
           {badgeLabel && (
@@ -134,9 +134,9 @@ export const WalletAssetPortraitCard: React.FC<WalletAssetPortraitCardProps> = (
         </div>
       )}
 
-      {/* Light Studio Portrait Showcase Frame */}
+      {/* Dark Studio Portrait Showcase Frame */}
       <div
-        className={`relative w-full ${visualAspectClass} bg-[#f0f1f4] overflow-hidden flex items-center justify-center ${
+        className={`relative w-full ${visualAspectClass} bg-[radial-gradient(circle_at_50%_45%,#24303e_0%,#121922_100%)] border border-white/[0.06] overflow-hidden flex items-center justify-center ${
           compact ? 'mt-1.5 rounded-[10px]' : 'mt-2 rounded-[13px]'
         }`}
       >
@@ -150,8 +150,8 @@ export const WalletAssetPortraitCard: React.FC<WalletAssetPortraitCardProps> = (
         }`}
       >
         <div
-          className={`font-bold tracking-[-0.02em] text-neutral-950 line-clamp-2 min-w-0 ${
-            compact ? 'text-[10px] leading-[1.15]' : 'text-[12.5px] leading-[1.2]'
+          className={`font-semibold tracking-[-0.015em] text-white line-clamp-2 min-w-0 ${
+            compact ? 'text-[10px] leading-[1.2]' : 'text-[12.5px] leading-[1.2]'
           }`}
         >
           {title}
@@ -162,7 +162,7 @@ export const WalletAssetPortraitCard: React.FC<WalletAssetPortraitCardProps> = (
       {/* Status Footer (no price on owned cards) */}
       {(statusLabel || priceLabel) && (
         <div
-          className={`border-t border-black/[0.06] flex items-center justify-between gap-1 font-medium tabular-nums ${
+          className={`border-t border-white/[0.08] flex items-center justify-between gap-1 font-medium tabular-nums ${
             compact ? 'mt-1.5 pt-1 text-[8.5px]' : 'mt-2.5 pt-2 text-[10px]'
           }`}
         >
@@ -174,7 +174,7 @@ export const WalletAssetPortraitCard: React.FC<WalletAssetPortraitCardProps> = (
             <span />
           )}
           {priceLabel && (
-            <span className="text-neutral-600 font-medium shrink-0">
+            <span className="text-[#9fb0c2] font-medium shrink-0">
               {priceLabel}
             </span>
           )}

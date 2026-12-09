@@ -111,6 +111,11 @@ const PLAIN_ENGLISH_METHOD_LABELS: Record<string, string> = {
   claim_deed_payout: 'Collect from House Account',
   authorize_deed_session_key: 'Allow House Access',
   mint_merchant_item: 'Claim Shop Item',
+  bull_bear_bet: 'Stake RESPITE in Bull vs Bear Arena',
+  mint_citizen_passport: 'Mint Solana × CoinGecko Collection Pass',
+  list_collection_pass: 'List Collection Pass on Cerria Marketplace',
+  buy_collection_pass: 'Buy Collection Pass on Cerria Marketplace',
+  unlist_collection_pass: 'Cancel Collection Pass Listing',
   // Legacy method aliases mapped to clean Solana copy
   swap_near_for_respite: 'Exchange SOL for RESPITE',
   claim_hana_welcome_near: 'Buy Cerria Starter Pass',

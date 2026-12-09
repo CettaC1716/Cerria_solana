@@ -211,10 +211,17 @@ test('Post-locked keepers (Hana, Nadia 24/7, Kai on work shift) never relocate a
   assert.equal(isNpcPostLockedForRain('npc_kai', 22), true);
   assert.equal(isNpcPostLockedForRain('npc_kai', 18), false);
 
+  // Mira bartender shifts behind covered Cocktail Bar (08:40, 16:00, 22:00) stay post-locked dry; off-duty / open-air lounge adapts
+  assert.equal(isNpcPostLockedForRain('citizen_mira', 8.67), true);
+  assert.equal(isNpcPostLockedForRain('citizen_mira', 16), true);
+  assert.equal(isNpcPostLockedForRain('citizen_mira', 22), true);
+  assert.equal(isNpcPostLockedForRain('citizen_mira', 14), false);
+  assert.equal(isNpcPostLockedForRain('citizen_mira', 19), false);
+
   const kaiOffDutyBase = resolveNpcScheduledPatrolWaypoints('npc_kai', 18)!;
   const kaiLightRain = resolveRainAdjustedNpcSchedule({
     npcId: 'npc_kai',
-    npcX: -44.2,
+    npcX: -46.6,
     npcZ: 2.0,
     baseWaypoints: kaiOffDutyBase,
     weatherCondition: 'hujan',
@@ -232,7 +239,7 @@ test('Post-locked keepers (Hana, Nadia 24/7, Kai on work shift) never relocate a
   assert.equal(
     shouldNpcHoldUmbrellaNow({
       npcId: 'npc_kai',
-      x: -44.2,
+      x: -46.6,
       z: 2.0,
       isMoving: true,
       isSitting: false,

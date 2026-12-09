@@ -36,13 +36,16 @@ import {
   exchangeCafeBucksToCerbuck,
   getCafeConsumerRemainingSummary,
   isHouseFurnitureCatalogIdSeatable,
+  isTariCafeWorkShiftHour,
   purchaseCafeMenuItem,
   purchaseCafeOrderBatch,
+  resolveHouseVisitBedSleepSpots,
   resolveHouseVisitSeatSpots,
   resolveNearestCafePromptOrSeat,
   serveActiveCafeOrder,
   shouldIndoorTariExitCafe,
   shouldOutdoorTariEnterCafe,
+  shouldTariBeInsideCafeNow,
   startCafeWorkShift,
   startTariCafeServeOrder,
   stepTariCafeServeOrder,
@@ -50,17 +53,25 @@ import {
 } from './cerriaCafeRules';
 import { CERRIA_ZONE_COLLIDERS } from './cerriaInteriorAssets';
 import {
+  CASINO_BLACKJACK_TABLES,
+  CASINO_INTERIOR_SEAT_SPOTS,
+  CASINO_ROULETTE_TABLE,
+  CASINO_SLOT_PLACEMENTS,
+} from './cerriaGrandCasinoRules';
+import {
   DEFAULT_ARENA_MAP_LAYOUT,
   buildStaticWorldStructuresList,
   isInsideSouthPlazaGlasshouseFootprint,
 } from './cerriaWorldBuilder';
 import { buildSouthEastCoastalBeachfront3D } from './cerriaCoastalBeachBuilder';
 import {
+  CANONICAL_SEAT_CONTACT_BODY_Y,
   FISHING_ACTIVE_WAIT_RIGHT_HAND_HANDLE_OFFSET_M,
   FISHING_CARRY_RIGHT_HAND_HANDLE_OFFSET_M,
   FISHING_CAST_RIGHT_HAND_HANDLE_OFFSET_M,
   FISHING_REEL_ROTOR_GEAR_RATIO,
   FISHING_ROD_LOWER_HANDLE_Z_SHIFT_M,
+  computeSeatedPoseCalibrationOffsets,
   resolveFishingRodCarryAndAnchorState,
 } from './cerriaShadersAndAssets';
 import {
@@ -1750,6 +1761,54 @@ test('Unified Tari doorway predicates enforce single instance and guard against 
       false,
     );
   }
+
+  // Tari stays inside Glasshouse Cafe during all barista shifts (06:00-13:00, 16:00-19:00)
+  // and throughout early onboarding before first shift completion
+  assert.equal(isTariCafeWorkShiftHour(6), true);
+  assert.equal(isTariCafeWorkShiftHour(12.5), true);
+  assert.equal(isTariCafeWorkShiftHour(13), false);
+  assert.equal(isTariCafeWorkShiftHour(15.5), false);
+  assert.equal(isTariCafeWorkShiftHour(16), true);
+  assert.equal(isTariCafeWorkShiftHour(18.75), true);
+  assert.equal(isTariCafeWorkShiftHour(19), false);
+  assert.equal(isTariCafeWorkShiftHour(23), false);
+
+  assert.equal(
+    shouldTariBeInsideCafeNow({ worldClockHour: 21, tariCafeShiftCompleted: false }),
+    true,
+  );
+  assert.equal(
+    shouldTariBeInsideCafeNow({ worldClockHour: 21, tariCafeShiftCompleted: true }),
+    false,
+  );
+  assert.equal(
+    shouldTariBeInsideCafeNow({
+      worldClockHour: 21,
+      tariCafeShiftCompleted: true,
+      isServingOrder: true,
+    }),
+    true,
+  );
+  assert.equal(
+    shouldTariBeInsideCafeNow({ worldClockHour: 17, tariCafeShiftCompleted: true }),
+    true,
+  );
+
+  assert.equal(
+    shouldIndoorTariExitCafe({
+      tariInsideCafe: true,
+      npcX: CAFE_TARI_INTERIOR_DOOR_EXIT.x,
+      npcZ: CAFE_TARI_INTERIOR_DOOR_EXIT.z,
+      targetWpX: CAFE_TARI_INTERIOR_DOOR_EXIT.x,
+      targetWpZ: CAFE_TARI_INTERIOR_DOOR_EXIT.z,
+      pauseTimer: 0,
+      isInteractingWithPlayer: false,
+      isServingOrder: false,
+      cafeWorkShiftActive: false,
+      holdInsideForWorkOrOnboarding: true,
+    }),
+    false,
+  );
 });
 
 test('Tari barista serve choreography routes cleanly around east counter end, prepares drink or pastry, holds item at counter, and returns to idle', async () => {
@@ -2531,6 +2590,140 @@ test('Holding fishing_rod in idle carry steps mixer smoothly at 60fps and never 
   } finally {
     performance.now = origNow;
   }
+});
+
+test('computeSeatedPoseCalibrationOffsets eliminates float and backrest clipping across diverse Animation Set bone profiles', () => {
+  // High-pelvis clip that would float above the seat slats if uncalibrated
+  // hipsY=1.16 -> gluteBottomY=0.94, minUpLegY=1.14 -> thighBottomY=0.955 -> seatContactY=0.94
+  const floatingPose = computeSeatedPoseCalibrationOffsets({
+    hipsY: 1.16,
+    minUpLegY: 1.14,
+    hipsZ: 0.14,
+    rearTorsoZ: 0.02,
+  });
+  assert.ok(
+    Math.abs(floatingPose.deltaY - (CANONICAL_SEAT_CONTACT_BODY_Y - 0.94)) < 1e-5,
+    `Expected floating pose to drop to canonical seat contact Y (${CANONICAL_SEAT_CONTACT_BODY_Y}), got deltaY=${floatingPose.deltaY}`,
+  );
+  assert.ok(
+    Math.abs(floatingPose.deltaZ - -0.05) < 1e-5,
+    `Expected forward-drifting hips (0.14) to pull back to maxHipsForwardZ (0.09), got deltaZ=${floatingPose.deltaZ}`,
+  );
+
+  // Deep slouch/reclining sit clip whose rear torso reaches -0.24 behind seat origin
+  // hipsY=0.84 -> gluteBottomY=0.62, minUpLegY=0.83 -> thighBottomY=0.645 -> seatContactY=0.62
+  const backrestClippingPose = computeSeatedPoseCalibrationOffsets({
+    hipsY: 0.84,
+    minUpLegY: 0.83,
+    hipsZ: -0.06,
+    rearTorsoZ: -0.24,
+  });
+  assert.ok(backrestClippingPose.deltaY > 0.14, 'Low-pelvis clip should lift up to seat contact surface');
+  assert.ok(
+    -0.24 + backrestClippingPose.deltaZ >= -0.0501,
+    `Backrest guard must pull slouching spine forward to >= -0.05m, got ${-0.24 + backrestClippingPose.deltaZ}`,
+  );
+});
+
+test('Indoor Cafe, Casino, and House seats maintain positive knee clearance from front tables, desks, and cabinets', () => {
+  // 1. Glasshouse Cafe chairs (radius 0.53m bistro tables at x=5.28 and x=-5.45)
+  for (const spot of CAFE_INTERIOR_SEAT_SPOTS) {
+    const tableX = spot.x > 0 ? 5.28 : -5.45;
+    const kneeClearanceM = Math.abs(tableX - spot.x) - 0.53;
+    assert.ok(
+      kneeClearanceM >= 0.3899,
+      `Cafe chair ${spot.id} knee clearance too tight: ${kneeClearanceM.toFixed(3)}m`,
+    );
+  }
+
+  // 2. Grand Casino slot stools (cabinet front at 0.44m), blackjack armchairs (R=1.68m vs bolster 1.24m), roulette stools (lz=1.16m vs table 0.72m)
+  for (const slot of CASINO_SLOT_PLACEMENTS) {
+    assert.ok(
+      slot.stoolOffsetZ >= 0.88,
+      `Casino slot ${slot.id} stoolOffsetZ should be >= 0.88m for knee clearance, got ${slot.stoolOffsetZ}`,
+    );
+  }
+  for (const tbl of CASINO_BLACKJACK_TABLES) {
+    const bjSeats = CASINO_INTERIOR_SEAT_SPOTS.filter((s) => s.id.startsWith(`seat_${tbl.id}_`));
+    assert.equal(bjSeats.length, 3);
+    for (const s of bjSeats) {
+      const cosT = Math.cos(tbl.rotY);
+      const sinT = Math.sin(tbl.rotY);
+      const bolsterX = tbl.x - 0.24 * sinT;
+      const bolsterZ = tbl.z - 0.24 * cosT;
+      const dist = Math.hypot(s.x - bolsterX, s.z - bolsterZ);
+      assert.ok(
+        dist >= 1.67,
+        `Blackjack armchair ${s.id} radius from bolster should be >= 1.67m, got ${dist.toFixed(3)}m`,
+      );
+    }
+  }
+  const rouletteSeats = CASINO_INTERIOR_SEAT_SPOTS.filter((s) =>
+    s.id.startsWith(`seat_${CASINO_ROULETTE_TABLE.id}_`),
+  );
+  assert.equal(rouletteSeats.length, 3);
+  for (const s of rouletteSeats) {
+    assert.ok(
+      s.z - CASINO_ROULETTE_TABLE.z >= 1.15,
+      `Roulette stool ${s.id} depth clearance should be >= 1.15m, got ${(s.z - CASINO_ROULETTE_TABLE.z).toFixed(3)}m`,
+    );
+  }
+
+  // 3. Glass Modern & Spring Courtyard Villa dining chairs + study taskchairs
+  const gmDining = GLASS_MODERN_STATIC_FURNITURE_PLACEMENTS.find((p) => p.type === 'dining')!;
+  const gmChairs = GLASS_MODERN_STATIC_FURNITURE_PLACEMENTS.filter((p) => p.type === 'chair');
+  for (const ch of gmChairs) {
+    assert.ok(
+      Math.abs(ch.z - gmDining.z) >= 0.82,
+      `Glass Modern dining chair at (${ch.x}, ${ch.z}) too close to dining table`,
+    );
+  }
+  const gmDesk = GLASS_MODERN_STATIC_FURNITURE_PLACEMENTS.find((p) => p.type === 'desk')!;
+  const gmTask = GLASS_MODERN_STATIC_FURNITURE_PLACEMENTS.find((p) => p.type === 'taskchair')!;
+  assert.ok(Math.abs(gmDesk.x - gmTask.x) >= 0.77, 'Glass Modern study taskchair needs >= 0.77m desk offset');
+
+  const svDining = SPRING_VILLA_STATIC_FURNITURE_PLACEMENTS.find((p) => p.type === 'dining')!;
+  const svChairs = SPRING_VILLA_STATIC_FURNITURE_PLACEMENTS.filter((p) => p.type === 'chair');
+  for (const ch of svChairs) {
+    assert.ok(
+      Math.abs(ch.z - svDining.z) >= 0.87,
+      `Spring Villa dining chair at (${ch.x}, ${ch.z}) too close to dining table`,
+    );
+  }
+  const svDesk = SPRING_VILLA_STATIC_FURNITURE_PLACEMENTS.find((p) => p.type === 'desk')!;
+  const svTask = SPRING_VILLA_STATIC_FURNITURE_PLACEMENTS.find((p) => p.type === 'taskchair')!;
+  assert.ok(Math.abs(svTask.z - svDesk.z) >= 0.77, 'Spring Villa 2F taskchair needs >= 0.77m desk offset');
+});
+
+test('resolveHouseVisitBedSleepSpots generates accurate multi-floor pillow sleep spots for Glass Modern 1F, Spring Courtyard Villa 2F, and custom placed beds', () => {
+  const gmBeds = resolveHouseVisitBedSleepSpots({
+    modelId: 'glass_modern',
+    isSampleHouse: true,
+  });
+  assert.equal(gmBeds.length, 2);
+  assert.equal(gmBeds[0].id, 'bed_left');
+  assert.equal(gmBeds[1].id, 'bed_right');
+  assert.equal(gmBeds[0].floorY, 0);
+  assert.ok(Math.abs(gmBeds[0].x - 2.83) < 1e-3 && Math.abs(gmBeds[0].z - -2.22) < 1e-3);
+  assert.ok(Math.abs(gmBeds[1].x - 3.87) < 1e-3 && Math.abs(gmBeds[1].z - -2.22) < 1e-3);
+
+  const svBeds = resolveHouseVisitBedSleepSpots({
+    modelId: 'spring_courtyard_villa',
+    isSampleHouse: true,
+    placedItems: [
+      { instanceId: 'guest_bed_1', catalogId: 'bed', x: 6.0, z: 3.0, ry: Math.PI / 2 },
+    ],
+  });
+  assert.equal(svBeds.length, 4);
+  const masterBeds = svBeds.filter((b) => b.floorY === 4.0);
+  assert.equal(masterBeds.length, 2, 'Spring Villa 2F master bed must expose 2 pillow sleep spots at floorY=4.0');
+  for (const b of masterBeds) {
+    assert.ok(Math.abs(b.yaw - Math.PI / 2) < 1e-4, 'Spring Villa 2F bed faces ry=PI -> yaw=+PI/2');
+    assert.ok(b.wakeZ < 6.3, 'Spring Villa 2F bed wakeZ must step clear of the bedroom foot bench');
+  }
+  const placedBeds = svBeds.filter((b) => b.id.startsWith('placed_guest_bed_1_bed_'));
+  assert.equal(placedBeds.length, 2);
+  assert.equal(placedBeds[0].floorY, 0.2);
 });
 
 

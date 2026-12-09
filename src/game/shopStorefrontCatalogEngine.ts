@@ -1261,7 +1261,7 @@ export function buildBeachfrontHarborDepartments(): Record<
       previewSpecs: [
         { label: 'Type', value: m.isEquippableRod ? 'Equippable Fishing Rod' : 'Harbor Tackle' },
         { label: 'Tier', value: isRespite ? 'Collector Edition' : 'Harbor Standard' },
-        { label: 'Delivery', value: 'My Things · Bag' },
+        { label: 'Delivery', value: 'Backpack' },
         { label: 'Curated By', value: 'Kai · East Beach Pier' },
       ],
       isFeatured: idx < 3,
@@ -1739,7 +1739,7 @@ const WALLET_ASSET_CATALOG_PRESETS: Readonly<Record<string, WalletInventoryStock
     categoryLabel: 'MOBILITY & GEAR',
     suggestedPriceRespite: 210,
     archetype3d: 'pro_gamepad',
-    description: 'Verified citizen mobility & controller kit stocked from owner My Things vault.',
+    description: 'Verified citizen mobility & controller kit stocked from owner Backpack.',
   },
   furniture_arcade_cabinet: {
     catalogItemId: 'furniture_arcade_cabinet',

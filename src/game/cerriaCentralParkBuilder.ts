@@ -13,7 +13,11 @@ import {
   buildPottedMonsteraOnStand,
 } from './cerriaLShapedCafeAssets';
 import { computeInstancedBoundingVolumes } from './cerriaHubRenderOptimizer';
-import { createHorizontalPolygonSlabGeometry } from './cerriaPlanetCurvature';
+import {
+  createHorizontalPolygonSlabGeometry,
+  evaluateNwLakeSdf,
+  getBaseProceduralGroundElevation,
+} from './cerriaPlanetCurvature';
 import {
   CENTRAL_PARK_BENCHES,
   CENTRAL_PARK_BOTANICAL_BEDS,
@@ -42,6 +46,10 @@ import {
   createProceduralTreePrototype,
   type ProceduralTreePrototype,
 } from './cerriaProceduralTreeEngine';
+import {
+  createStylizedWaterFountainEffect,
+  type FountainStreamArcSpec,
+} from './cerriaStylizedWaterFountainEffect';
 
 export interface BuildCentralBotanicalParkOptions {
   windUniforms: BlitzWindUniforms;
@@ -2252,30 +2260,6 @@ function createWaveStoneBenchGeometry(): THREE.BufferGeometry {
   return geo;
 }
 
-function createParabolicWaterArcGeometry(
-  rStart: number,
-  yStart: number,
-  rEnd: number,
-  yEnd: number,
-  apexBoost: number,
-  angleRad: number,
-  tubeRadius: number,
-  segments = 14,
-): THREE.BufferGeometry {
-  const cosA = Math.cos(angleRad);
-  const sinA = Math.sin(angleRad);
-  const pts: THREE.Vector3[] = [];
-  for (let i = 0; i <= segments; i++) {
-    const t = i / segments;
-    const r = rStart + (rEnd - rStart) * t;
-    const linearY = yStart + (yEnd - yStart) * t;
-    const arcY = linearY + Math.sin(t * Math.PI) * apexBoost;
-    pts.push(new THREE.Vector3(cosA * r, arcY, sinA * r));
-  }
-  const curve = new THREE.CatmullRomCurve3(pts);
-  return new THREE.TubeGeometry(curve, segments, tubeRadius, 6, false);
-}
-
 // ============================================================================
 // MAIN BUILDER: buildCentralBotanicalPark3D (Enlarged Central Urban Plaza)
 // ============================================================================
@@ -2287,7 +2271,6 @@ export function buildCentralBotanicalPark3D(
     windUniforms,
     isSoftwareGl,
     leafMaskTexture,
-    waterCascadeTex,
     waterRippleTex,
     upgradeMeshToBlitzWorldMaterial,
     createBlitzStrokeMesh,
@@ -2868,40 +2851,8 @@ export function buildCentralBotanicalPark3D(
   });
   addPart(ftnGrp, new THREE.CylinderGeometry(0.045, 0.068, 0.14, 10), '#d4ab62', [0, 4.31, 0]);
 
-  // Animated Fountain Water Pools, 8+8 Parabolic Streams, Central Frothy Jet Plume & Ripple Rings
-  const fountainBasinTex = registerTex(waterRippleTex.clone());
-  fountainBasinTex.repeat.set(2.8, 2.8);
-  fountainBasinTex.needsUpdate = true;
-
-  const fountainCascadeTex = registerTex(waterCascadeTex.clone());
-  fountainCascadeTex.repeat.set(1.0, 2.4);
-  fountainCascadeTex.needsUpdate = true;
-
-  const cascadeStreamMat = registerMat(
-    new THREE.MeshBasicMaterial({
-      color: '#e2f8ff',
-      map: fountainCascadeTex,
-      transparent: true,
-      opacity: 0.78,
-      side: THREE.DoubleSide,
-      depthWrite: false,
-    }),
-  );
-  const frothRingMat = registerMat(
-    new THREE.MeshBasicMaterial({
-      color: '#f0fbff',
-      map: fountainBasinTex,
-      transparent: true,
-      opacity: 0.56,
-      side: THREE.DoubleSide,
-      depthWrite: false,
-      polygonOffset: true,
-      polygonOffsetFactor: -2,
-      polygonOffsetUnits: -2,
-    }),
-  );
-
-  // NW Oasis Lake-Matched Translucent Optical-Depth Pools in Main Basin, Lower Bowl & Upper Bowl
+  // Animated Fountain Water Pools + Custom GLSL Turbulent Cascade Streams, Crown Plume,
+  // Azimuth-Matched Splash Boils & GPU Ballistic Spray Droplets
   const fountainPools: readonly { r: number; y: number; depth: number; segs: number }[] = [
     { r: 3.10, y: 0.78, depth: 1.25, segs: isSoftwareGl ? 18 : 28 },
     { r: 1.82, y: 2.48, depth: 1.05, segs: isSoftwareGl ? 14 : 20 },
@@ -2930,74 +2881,61 @@ export function buildCentralBotanicalPark3D(
     animatedGroup.add(poolMesh);
   }
 
-  // 8 Upper + 8 Lower Parabolic Falling Water Streams + 4 Upper Central Arc Plumes + Vertical Frothy Plume
-  const streamGeos: THREE.BufferGeometry[] = [];
+  const fountainStreamSpecs: FountainStreamArcSpec[] = [];
   for (let i = 0; i < 8; i++) {
     const a = (i / 8) * Math.PI * 2;
-    streamGeos.push(createParabolicWaterArcGeometry(1.18, 3.80, 1.62, 2.48, 0.14, a, 0.068, 12));
-    streamGeos.push(createParabolicWaterArcGeometry(2.04, 2.52, 2.58, 0.78, 0.16, a, 0.088, 14));
+    fountainStreamSpecs.push({
+      rStart: 1.18,
+      yStart: 3.80,
+      rEnd: 1.62,
+      yEnd: 2.48,
+      apexBoost: 0.14,
+      angleRad: a,
+      baseRadius: 0.072,
+      segments: 14,
+    });
+    fountainStreamSpecs.push({
+      rStart: 2.04,
+      yStart: 2.52,
+      rEnd: 2.58,
+      yEnd: 0.78,
+      apexBoost: 0.16,
+      angleRad: a,
+      baseRadius: 0.092,
+      segments: 16,
+    });
   }
   for (let j = 0; j < 4; j++) {
     const a = (j / 4) * Math.PI * 2 + Math.PI / 4;
-    streamGeos.push(createParabolicWaterArcGeometry(0.08, 4.36, 0.68, 3.76, 0.88, a, 0.052, 14));
+    fountainStreamSpecs.push({
+      rStart: 0.08,
+      yStart: 4.36,
+      rEnd: 0.68,
+      yEnd: 3.76,
+      apexBoost: 0.88,
+      angleRad: a,
+      baseRadius: 0.056,
+      segments: 16,
+    });
   }
-  const mergedStreamsGeo = registerGeo(mergeGeometries(streamGeos, false));
-  streamGeos.forEach((g) => g.dispose());
-  const fountainStreamsMesh = new THREE.Mesh(mergedStreamsGeo, cascadeStreamMat);
-  fountainStreamsMesh.position.set(ftn.x, 0, ftn.z);
-  fountainStreamsMesh.renderOrder = 3;
-  fountainStreamsMesh.userData.isAnimatedWater = true;
-  animatedGroup.add(fountainStreamsMesh);
 
-  // Central Vertical Frothy Water Jet Plume (`y = 4.30..5.85m`, feathered spindle taper matching `39693dad.jpg`)
-  const plumeOuterGeo = new THREE.LatheGeometry(
-    [
-      new THREE.Vector2(0.055, 0.0),
-      new THREE.Vector2(0.145, 0.36),
-      new THREE.Vector2(0.17, 0.72),
-      new THREE.Vector2(0.115, 1.12),
-      new THREE.Vector2(0.05, 1.42),
-      new THREE.Vector2(0.014, 1.56),
+  const fountainWaterFx = createStylizedWaterFountainEffect({
+    position: [ftn.x, 0, ftn.z],
+    streams: fountainStreamSpecs,
+    plume: {
+      yBase: 4.30,
+      height: 1.66,
+      baseRadius: 0.21,
+    },
+    splashRings: [
+      { innerR: 2.26, outerR: 2.92, y: 0.81, spokeCount: 8, spokePhase: 0 },
+      { innerR: 1.34, outerR: 1.88, y: 2.51, spokeCount: 8, spokePhase: 0 },
+      { innerR: 0.44, outerR: 0.92, y: 3.79, spokeCount: 4, spokePhase: Math.PI / 4 },
     ],
-    14,
-  );
-  const plumeInnerGeo = new THREE.LatheGeometry(
-    [
-      new THREE.Vector2(0.032, 0.0),
-      new THREE.Vector2(0.085, 0.44),
-      new THREE.Vector2(0.095, 0.85),
-      new THREE.Vector2(0.052, 1.28),
-      new THREE.Vector2(0.01, 1.58),
-    ],
-    12,
-  );
-  const mergedPlumeGeo = registerGeo(mergeGeometries([plumeOuterGeo, plumeInnerGeo], false));
-  plumeOuterGeo.dispose();
-  plumeInnerGeo.dispose();
-  const centralPlumeMesh = new THREE.Mesh(mergedPlumeGeo, cascadeStreamMat);
-  centralPlumeMesh.position.set(ftn.x, 4.30, ftn.z);
-  centralPlumeMesh.renderOrder = 3;
-  centralPlumeMesh.userData.isAnimatedWater = true;
-  animatedGroup.add(centralPlumeMesh);
-
-  // Frothy Splash & Ripple Rings cleanly above water surfaces (`+0.03m`, renderOrder 4 > water renderOrder 2)
-  const rippleRingGeos: THREE.BufferGeometry[] = [];
-  for (const [rIn, rOut, y] of [
-    [2.32, 2.86, 0.81],
-    [1.42, 1.78, 2.51],
-    [0.50, 0.84, 3.79],
-  ] as const) {
-    const rg = new THREE.RingGeometry(rIn, rOut, 40);
-    rg.rotateX(-Math.PI / 2);
-    rg.translate(0, y, 0);
-    rippleRingGeos.push(rg);
-  }
-  const mergedRippleRingsGeo = registerGeo(mergeGeometries(rippleRingGeos, false));
-  rippleRingGeos.forEach((g) => g.dispose());
-  const fountainRippleMesh = new THREE.Mesh(mergedRippleRingsGeo, frothRingMat);
-  fountainRippleMesh.position.set(ftn.x, 0, ftn.z);
-  fountainRippleMesh.renderOrder = 4;
-  animatedGroup.add(fountainRippleMesh);
+    dropletCount: isSoftwareGl ? 64 : 96,
+    seed: 202604,
+  });
+  animatedGroup.add(fountainWaterFx.group);
 
   // =========================================================================
   // 3. CALL THE URBAN PLAZA BUILDINGS (`cerriaUrbanPlazaBuildingsBuilder.ts` & `cerriaBeautySalonBuilder.ts`)
@@ -3085,7 +3023,7 @@ export function buildCentralBotanicalPark3D(
   }
 
   // Collect all `isAnimatedWater` meshes added by buildings + fountain so `update()` animates every texture & shader cleanly
-  const animatedWaterTextures = new Set<THREE.Texture>([pondWaterTex, fountainBasinTex]);
+  const animatedWaterTextures = new Set<THREE.Texture>([pondWaterTex]);
   const animatedWaterShaders: THREE.ShaderMaterial[] = [];
   animatedGroup.traverse((obj) => {
     if (obj instanceof THREE.Mesh && obj.userData?.isAnimatedWater) {
@@ -4010,13 +3948,19 @@ export function buildCentralBotanicalPark3D(
     CENTRAL_PARK_CANOPY_TREES.some(
       (t) => Math.hypot(x - t.x, z - t.z) <= 1.24,
     );
+  const isNearPergolaWell = (x: number, z: number) =>
+    Math.hypot(x - mp.pergolaPond.centerX, z - mp.pergolaPond.centerZ) <= 6.5;
 
   for (const bed of CENTRAL_PARK_BOTANICAL_BEDS) {
     let bedY = 0.04;
     if (isNearPromenadeTreePlanter(bed.x, bed.z)) {
       bedY = 0.12;
+    } else if (isNearPergolaWell(bed.x, bed.z)) {
+      // Flowers surrounding the Wisteria Pergola Pond ("well") sit directly on the grass ground
+      // without the circular stone ring or dark soil disc underneath
+      bedY = 0.0;
     } else {
-      // Ground Pergola / Boutique / Cafe border flowers in sleek limestone-edged mulch beds
+      // Ground Boutique / Cafe border flowers in sleek limestone-edged mulch beds
       bedY = 0.10;
       addPart(staticGroup, scaleGeometryUvs(new THREE.TorusGeometry(0.56, 0.065, 5, 14), 3.0, 1.0), '#ffffff', [bed.x, 0.075, bed.z], [Math.PI / 2, 0, 0], {
         map: stoneTex,
@@ -4090,6 +4034,48 @@ export function buildCentralBotanicalPark3D(
     0.085,
     0.03,
   );
+  // Populate City Oasis Lake ("Danau Kota" around (-31.0, 0.0)) shoreline with the same Cattail Reeds
+  const oasisLakeReedAngles: readonly number[] = [
+    0.12, 0.22, 0.32,
+    0.68, 0.78, 0.88,
+    1.18, 1.30, 1.42,
+    1.76, 1.88, 2.00,
+    2.36, 2.48, 2.60,
+    2.94, 3.06,
+    3.42, 3.54, 3.66,
+    4.02, 4.14, 4.26,
+    4.62, 4.74, 4.86,
+    5.24, 5.36, 5.48,
+    5.78, 5.90,
+  ];
+  oasisLakeReedAngles.forEach((ang, idx) => {
+    const ux = Math.cos(ang);
+    const uz = Math.sin(ang);
+    const targetSdf = idx % 2 === 0 ? -0.26 : -0.40;
+    let lo = 4.5;
+    let hi = 16.5;
+    for (let iter = 0; iter < 14; iter++) {
+      const mid = 0.5 * (lo + hi);
+      const sdf = evaluateNwLakeSdf(-31.0 + ux * mid, uz * mid);
+      if (sdf < targetSdf) lo = mid;
+      else hi = mid;
+    }
+    const r = 0.5 * (lo + hi);
+    const rx = -31.0 + ux * r;
+    const rz = uz * r;
+    const ry = Math.max(-0.36, getBaseProceduralGroundElevation(rx, rz) - 0.02);
+    const sc = 1.06 + (idx % 3) * 0.12;
+    const qReed = new THREE.Quaternion().setFromAxisAngle(upVec, ang + idx * 0.7);
+    pondReedCollectors.matrices.push(
+      new THREE.Matrix4().compose(
+        new THREE.Vector3(rx, ry, rz),
+        qReed,
+        new THREE.Vector3(sc, sc, sc),
+      ),
+    );
+    pondReedCollectors.colors.push(new THREE.Color('#ffffff'));
+  });
+
   spawnAlphaCutoutFloraBatch(
     'CentralParkPondReedsInstanced',
     buildCattailReedGeometry(),
@@ -4228,23 +4214,11 @@ export function buildCentralBotanicalPark3D(
         birchProto.barkMaterial.emissiveIntensity = clampedNight * 0.22;
       }
 
-      // Scroll Fountain Water Cascades & Frothy Splash Ripple Rings
-      fountainCascadeTex.offset.y = -((safeTime * 1.15) % 1.0);
-      fountainBasinTex.offset.x = (safeTime * 0.042) % 1.0;
-      fountainBasinTex.offset.y = (safeTime * 0.031) % 1.0;
-
-      // Subtle vertical breathing on the central frothy water jet plume & ripple pulse
-      centralPlumeMesh.scale.set(
-        1.0 + Math.sin(safeTime * 6.5) * 0.04,
-        1.0 + Math.sin(safeTime * 4.8) * 0.055,
-        1.0 + Math.cos(safeTime * 6.5) * 0.04,
-      );
-      fountainRippleMesh.rotation.y = safeTime * 0.14;
-      frothRingMat.opacity = 0.46 + 0.12 * Math.sin(safeTime * 3.4);
+      // Animate custom GLSL Fountain Cascade Streams, Crown Plume, Splash Boils & Droplets
+      fountainWaterFx.update(safeTime, clampedNight);
 
       // Animate all `isAnimatedWater` textures & shaders (including Timber Pergola Lily Pond water!)
       for (const tex of animatedWaterTextures) {
-        if (tex === fountainBasinTex) continue;
         tex.offset.x = (safeTime * 0.022) % 1.0;
         tex.offset.y = (safeTime * 0.014 + Math.sin(safeTime * 0.42) * 0.025) % 1.0;
       }
@@ -4277,6 +4251,7 @@ export function buildCentralBotanicalPark3D(
       }
     },
     dispose() {
+      fountainWaterFx.dispose();
       root.traverse((obj) => {
         if (obj instanceof THREE.Mesh && obj.geometry) {
           obj.geometry.dispose();

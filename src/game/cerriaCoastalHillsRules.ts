@@ -18,6 +18,89 @@ export const COASTAL_HILL_CUT_OUTER_M = 7.15;
 export const COASTAL_HILL_CUT_MARGIN_M = COASTAL_HILL_CUT_OUTER_M - COASTAL_HILL_ROAD_HALF_WIDTH;
 export const COASTAL_HILL_WALKABLE_HALF_WIDTH = 4.15;
 
+export const SW_HILL_DIRT_TRAIL_VISUAL_HALF_WIDTH = 2.05;
+export const SW_HILL_DIRT_TRAIL_WALKABLE_HALF_WIDTH = 2.75;
+export const SW_HILL_DIRT_TRAIL_CUT_INNER_M = 2.65;
+export const SW_HILL_DIRT_TRAIL_CUT_OUTER_M = 5.85;
+
+export interface SwDirtTrailPoint {
+  x: number;
+  z: number;
+  y: number;
+}
+
+/**
+ * Y-shaped compacted dirt footpath ("jalan setapak tanah", non-asphalt) climbing
+ * the South-West outer hill embankment from the lower grass lawn near block-sw
+ * up to a plateau Y-junction branching smoothly into two inner-shoulder junctions
+ * along the +8.50m SW Scenic Ridge asphalt road (leaving the asphalt 100% intact).
+ */
+export const SW_HILL_DIRT_TRAIL_STEM_POINTS: readonly SwDirtTrailPoint[] = [
+  { x: -68.2, z: 101.2, y: 0.0 },
+  { x: -68.1, z: 103.0, y: 0.0 },
+  { x: -68.8, z: 104.6, y: 0.0 },
+  { x: -70.4, z: 105.8, y: 0.0 },
+  { x: -74.0, z: 107.2, y: 1.35 },
+  { x: -78.2, z: 108.6, y: 2.95 },
+  { x: -84.5, z: 110.8, y: 5.3 },
+  { x: -90.2, z: 114.8, y: 7.55 },
+  { x: -94.5, z: 120.5, y: 9.45 },
+];
+
+export const SW_HILL_DIRT_TRAIL_LEFT_BRANCH_POINTS: readonly SwDirtTrailPoint[] = [
+  { x: -94.5, z: 120.5, y: 9.45 },
+  { x: -86.0, z: 125.0, y: 9.35 },
+  { x: -77.0, z: 130.5, y: 8.95 },
+  { x: -67.2, z: 136.8, y: 8.5 },
+  { x: -61.8, z: 140.4, y: 8.5 },
+];
+
+export const SW_HILL_DIRT_TRAIL_RIGHT_BRANCH_POINTS: readonly SwDirtTrailPoint[] = [
+  { x: -94.5, z: 120.5, y: 9.45 },
+  { x: -102.5, z: 116.8, y: 9.35 },
+  { x: -110.0, z: 112.5, y: 8.95 },
+  { x: -116.2, z: 108.0, y: 8.5 },
+  { x: -120.6, z: 104.7, y: 8.5 },
+];
+
+/**
+ * Gentle-grade compacted dirt footpath ("jalan setapak tanah", non-asphalt) climbing
+ * the North-West cliff beside Grand Casino from the flat lower grass lawn near (-68.5, -108.5),
+ * traversing diagonally east along the cliff wall to keep slope <= 17 deg, then turning north
+ * across the western +8.50m North Villa Plateau to meet the inner edge of North Ridge Road.
+ */
+export const NW_HILL_DIRT_TRAIL_POINTS: readonly SwDirtTrailPoint[] = [
+  { x: -68.5, z: -108.5, y: 0.0 },
+  { x: -66.5, z: -114.5, y: 1.15 },
+  { x: -61.0, z: -116.8, y: 2.65 },
+  { x: -54.8, z: -118.0, y: 4.3 },
+  { x: -48.8, z: -118.8, y: 5.95 },
+  { x: -45.2, z: -120.6, y: 7.1 },
+  { x: -45.0, z: -125.6, y: 8.5 },
+  { x: -45.0, z: -133.2, y: 8.5 },
+  { x: -45.0, z: -140.8, y: 8.5 },
+];
+
+export interface SwDirtTrailSegment {
+  a: SwDirtTrailPoint;
+  b: SwDirtTrailPoint;
+}
+
+export const SW_HILL_DIRT_TRAIL_SEGMENTS: readonly SwDirtTrailSegment[] = (() => {
+  const segs: SwDirtTrailSegment[] = [];
+  for (const chain of [
+    SW_HILL_DIRT_TRAIL_STEM_POINTS,
+    SW_HILL_DIRT_TRAIL_LEFT_BRANCH_POINTS,
+    SW_HILL_DIRT_TRAIL_RIGHT_BRANCH_POINTS,
+    NW_HILL_DIRT_TRAIL_POINTS,
+  ]) {
+    for (let i = 0; i < chain.length - 1; i++) {
+      segs.push({ a: chain[i], b: chain[i + 1] });
+    }
+  }
+  return segs;
+})();
+
 export interface CoastalHillWaypoint {
   x: number;
   az: number;
@@ -99,10 +182,10 @@ export const HILL_VILLA_PLATEAUS: readonly HillVillaPlateauSpec[] = [
 ];
 
 export const COASTAL_HILL_DRIVEWAY_SPANS = {
-  northSouthXMin: -35.0,
-  northSouthXMax: 5.0,
-  westZMin: -26.0,
-  westZMax: 26.0,
+  northSouthXMin: -54.0,
+  northSouthXMax: 24.0,
+  westZMin: -48.0,
+  westZMax: 48.0,
 } as const;
 
 function smoothstep01(t: number): number {
@@ -150,6 +233,9 @@ function centripetalCatmullRom2D(
 function buildSampledHalfSwitchbackPolyline(
   curvedSubdiv: number,
   flatSubdiv: number,
+  entryArcSteps = 11,
+  hairpinArcSteps = 16,
+  lineSubdiv = 6,
 ): Array<CoastalHillWaypoint & { segIdx: number }> {
   const raw: Array<{ x: number; az: number; segIdx: number }> = [];
 
@@ -184,24 +270,24 @@ function buildSampledHalfSwitchbackPolyline(
   };
 
   // 1) Entrance curve from (96.0, 108.0) -> (90.04, 117.92) around R = 6.75m
-  pushArc(90.04, 111.169, 6.75, -28.0, 90.0, 11, 0, false);
+  pushArc(90.04, 111.169, 6.75, -28.0, 90.0, entryArcSteps, 0, false);
   raw[0].x = 96.0;
   raw[0].az = 108.0;
 
   // 2) Pass 1 West: (90.04, 117.92) -> (50.0, 117.92)
-  pushLine(90.04, 117.919, 50.0, 117.919, 7, 1);
+  pushLine(90.04, 117.919, 50.0, 117.919, Math.max(4, lineSubdiv + 1), 1);
 
   // 3) Hairpin 1 West U-bend (constant R = 7.45m, 14.90m pass separation): (50.0, 117.92) -> (50.0, 132.82)
-  pushArc(50.0, 125.369, 7.45, -90.0, -270.0, 16, 2, true);
+  pushArc(50.0, 125.369, 7.45, -90.0, -270.0, hairpinArcSteps, 2, true);
 
   // 4) Pass 2 East: (50.0, 132.82) -> (82.0, 132.82)
-  pushLine(50.0, 132.819, 82.0, 132.819, 5, 3);
+  pushLine(50.0, 132.819, 82.0, 132.819, lineSubdiv, 3);
 
   // 5) Hairpin 2 East U-bend (constant R = 7.45m, 14.90m pass separation): (82.0, 132.82) -> (82.0, 147.72)
-  pushArc(82.0, 140.269, 7.45, -90.0, 90.0, 16, 4, true);
+  pushArc(82.0, 140.269, 7.45, -90.0, 90.0, hairpinArcSteps, 4, true);
 
   // 6) Pass 3 West Summit Approach: (82.0, 147.72) -> (42.0, 147.72)
-  pushLine(82.0, 147.719, 42.0, 147.719, 6, 5);
+  pushLine(82.0, 147.719, 42.0, 147.719, lineSubdiv, 5);
 
   // 7) Flat Ridge Loop from (42.0, 147.72) -> North/South Villa Ridge -> West Crest (-126.5, 0.0)
   const ridgePts = COASTAL_HILL_HALF_CONTROL_POINTS;
@@ -213,7 +299,8 @@ function buildSampledHalfSwitchbackPolyline(
       i + 2 < ridgePts.length
         ? ridgePts[i + 2]
         : { x: ridgePts[ridgePts.length - 2].x, az: -ridgePts[ridgePts.length - 2].az };
-    const isStraightFlatSpan = i <= SUMMIT_CTRL_IDX + 3 || i >= ridgePts.length - 3;
+    // Only indices 12 (-4.. -32 along az=144.5) and 18 (54..0 along x=-126.5) have collinear p0..p3
+    const isStraightFlatSpan = i === 12 || i === 18;
     const steps = isStraightFlatSpan ? flatSubdiv : curvedSubdiv;
     for (let s = 1; s <= steps; s++) {
       const t = s / steps;
@@ -257,26 +344,27 @@ function buildSampledHalfSwitchbackPolyline(
   }));
 }
 
-const HIGH_RES_SOUTH_HALF_POLYLINE = buildSampledHalfSwitchbackPolyline(6, 4);
+const EVAL_SOUTH_HALF_POLYLINE = buildSampledHalfSwitchbackPolyline(12, 4, 16, 24, 6);
+const HIGH_RES_SOUTH_HALF_POLYLINE = buildSampledHalfSwitchbackPolyline(32, 10, 32, 48, 12);
 
 /**
  * Compact piecewise path representing the half-loop cleanly in both TypeScript
- * physics and the GLSL terrain shader (decimated directly from the high-res polyline
+ * physics and the GLSL terrain shader (decimated directly from the sampled polyline
  * so elevation matches 1:1 across every curve and ramp).
  */
 export const COASTAL_HILL_EVAL_SEGMENTS: readonly CoastalHillWaypoint[] = (() => {
   const out: CoastalHillWaypoint[] = [];
-  for (let i = 0; i < HIGH_RES_SOUTH_HALF_POLYLINE.length; i++) {
-    const p = HIGH_RES_SOUTH_HALF_POLYLINE[i];
-    const isLast = i === HIGH_RES_SOUTH_HALF_POLYLINE.length - 1;
-    // Keep full spline resolution (stride 1) around the sweeping NW/SW ridge turns (segIdx 14..17)
-    // and stride 2 on switchbacks & ridge spans so evalCoastalHillRoad tracks the 3D road ribbon tightly
-    const stride = p.segIdx >= 14 && p.segIdx <= 17 ? 1 : 2;
+  for (let i = 0; i < EVAL_SOUTH_HALF_POLYLINE.length; i++) {
+    const p = EVAL_SOUTH_HALF_POLYLINE[i];
+    const isLast = i === EVAL_SOUTH_HALF_POLYLINE.length - 1;
+    // Keep full spline resolution (stride 1) around the sweeping NW/SW ridge turns (segIdx 13..17)
+    // and stride 2 on switchbacks & straight ridge spans so evalCoastalHillRoad tracks the 3D road ribbon tightly
+    const stride = p.segIdx >= 13 && p.segIdx <= 17 ? 1 : 2;
     if (
       isLast ||
       i === 0 ||
       i % stride === 0 ||
-      (p.segIdx === SUMMIT_CTRL_IDX && HIGH_RES_SOUTH_HALF_POLYLINE[i - 1]?.segIdx < SUMMIT_CTRL_IDX)
+      (p.segIdx === SUMMIT_CTRL_IDX && EVAL_SOUTH_HALF_POLYLINE[i - 1]?.segIdx < SUMMIT_CTRL_IDX)
     ) {
       out.push({ x: p.x, az: p.az, y: p.y });
     }
@@ -358,20 +446,20 @@ export function evaluateHillVillaPlateauSdf(worldX: number, worldZ: number): num
  */
 export function evaluateHillVillaDrivewayApronSdf(worldX: number, worldZ: number): number {
   const az = Math.abs(worldZ);
-  // N/S driveway bridge across |z| in [138.5..145.5], x in [-35.0..+5.0]
-  const nsDriveway = sdRoundedBox2(worldX, az, -15.0, 142.0, 20.0, 3.5, 1.5);
-  // West driveway bridge across x in [-132.5..-125.5], z in [-26.0..+26.0]
-  const westDriveway = sdRoundedBox2(worldX, az, -129.0, 0.0, 3.5, 26.0, 1.5);
+  // N/S driveway bridge across |z| in [138.5..145.5], x in [-54.0..+24.0] (full plateau frontage)
+  const nsDriveway = sdRoundedBox2(worldX, az, -15.0, 142.0, 39.0, 3.5, 1.5);
+  // West driveway bridge across x in [-132.5..-125.5], z in [-48.0..+48.0] (full lodge & scooter entry opening)
+  const westDriveway = sdRoundedBox2(worldX, az, -129.0, 0.0, 3.5, 48.0, 1.5);
   return Math.min(nsDriveway, westDriveway);
 }
 
 /**
- * Returns true if a curb/guardrail edge point `(edgeX, edgeZ)` lies inside one of the 3 open
- * driveway gaps connecting the Ridge Highway directly onto the flat Villa Plateaus.
+ * Returns true if a curb/guardrail edge point `(edgeX, edgeZ)` lies inside one of the open
+ * driveway/footpath gaps connecting the Ridge Highway directly onto the flat Villa Plateaus.
  */
 export function isPointInCoastalHillDrivewayGap(edgeX: number, edgeZ: number): boolean {
   const az = Math.abs(edgeZ);
-  // North/South Villa Driveway: on city-facing edge (|z| ~ 140.85, x in [-35, +5]) vs outer rim (148.15)
+  // North/South Villa Driveway: full city-facing plateau edge (|z| ~ 140.85, x in [-54, +24]) vs outer rim (148.15)
   if (
     az >= 139.0 &&
     az <= 143.0 &&
@@ -380,15 +468,168 @@ export function isPointInCoastalHillDrivewayGap(edgeX: number, edgeZ: number): b
   ) {
     return true;
   }
-  // West Villa Driveway: on West-facing edge (x ~ -130.15, z in [-26, +26]) vs East overlook rim (-122.85)
+  // West Villa Driveway: on West-facing edge (x ~ -130.15, z in [-48, +48]) vs East overlook rim (-122.85)
   if (
     edgeX <= -128.5 &&
     edgeX >= -132.0 &&
-    az <= COASTAL_HILL_DRIVEWAY_SPANS.westZMax
+    edgeZ >= COASTAL_HILL_DRIVEWAY_SPANS.westZMin &&
+    edgeZ <= COASTAL_HILL_DRIVEWAY_SPANS.westZMax
   ) {
     return true;
   }
+  // SW Compacted Dirt Footpath Left Branch inner (city-facing) entry around (-61.8, 140.4)
+  if (edgeZ >= 138.0 && edgeZ <= 142.2 && edgeX >= -65.8 && edgeX <= -58.2) {
+    return true;
+  }
+  // SW Compacted Dirt Footpath Right Branch inner (city-facing) entry around (-120.6, 104.7)
+  if (edgeX >= -122.6 && edgeX <= -118.2 && edgeZ >= 100.8 && edgeZ <= 108.4) {
+    return true;
+  }
+  // NW Casino Compacted Dirt Footpath inner (city-facing) entry around (-45.0, -140.8)
+  if (edgeZ >= -142.2 && edgeZ <= -138.0 && edgeX >= -48.8 && edgeX <= -41.2) {
+    return true;
+  }
   return false;
+}
+
+/**
+ * Trims the razor-sharp knife-edge terrain fins between parallel East Coastal Switchback lanes
+ * (Upper/Middle median around |z|=140.27 and Middle/Lower median around |z|=125.37) down to
+ * clean, gently graded, flat-topped grassy terraces bridging the adjacent switchback lanes.
+ * Mirrored seamlessly across North (z < 0) and South (z > 0), matching GLSL 1:1.
+ */
+export function applyCoastalSwitchbackMedianTrim(
+  worldX: number,
+  worldZ: number,
+  rawElevY: number,
+): number {
+  const az = Math.abs(worldZ);
+  if (worldX < 22.0 || worldX > 104.0 || az < 110.0 || az > 153.5) {
+    return rawElevY;
+  }
+
+  // 1) Cap the inner switchback basin smoothly from 11.6m down to Ridge Highway height (8.50m)
+  const shelfX =
+    smoothstep01((worldX - 24.0) / 10.0) * (1.0 - smoothstep01((worldX - 96.0) / 8.0));
+  const shelfZ =
+    smoothstep01((az - 110.5) / 5.0) * (1.0 - smoothstep01((az - 147.2) / 5.5));
+  const shelfMask = shelfX * shelfZ;
+  let elev = rawElevY + (Math.min(rawElevY, COASTAL_HILL_RIDGE_ELEV_Y) - rawElevY) * shelfMask;
+
+  // Exact arc-length-parameterized switchback lane elevations along X
+  const txLow = Math.max(0.0, Math.min(1.0, (worldX - 50.0) / 38.0));
+  const yLow = 2.52 + (0.62 - 2.52) * txLow;
+  const txMid = Math.max(0.0, Math.min(1.0, (worldX - 50.0) / 32.0));
+  const yMid = 3.70 + (5.30 - 3.70) * txMid;
+  const txUp = Math.max(0.0, Math.min(1.0, (worldX - 42.0) / 40.0));
+  const yUp = 8.40 + (6.47 - 8.40) * txUp;
+
+  // 2) Trim Upper-to-Middle median fin (|z| in [132.82 .. 147.72]) flatly between yMid and yUp
+  const tMU = smoothstep01((az - 133.2) / (147.2 - 133.2));
+  const capMU = yMid + (yUp - yMid) * tMU;
+  const maskMU =
+    smoothstep01((worldX - 34.0) / 10.0) *
+    (1.0 - smoothstep01((worldX - 83.0) / 8.5)) *
+    smoothstep01((az - 129.5) / 4.5) *
+    (1.0 - smoothstep01((az - 146.5) / 4.5));
+  elev = elev + (Math.min(elev, capMU) - elev) * maskMU;
+
+  // 3) Trim Middle-to-Lower median fin (|z| in [117.92 .. 132.82]) flatly between yLow and yMid
+  const tLM = smoothstep01((az - 118.4) / (132.4 - 118.4));
+  const capLM = yLow + (yMid - yLow) * tLM;
+  const maskLM =
+    smoothstep01((worldX - 38.0) / 10.0) *
+    (1.0 - smoothstep01((worldX - 91.5) / 8.0)) *
+    smoothstep01((az - 112.5) / 5.0) *
+    (1.0 - smoothstep01((az - 132.0) / 4.5));
+  elev = elev + (Math.min(elev, capLM) - elev) * maskLM;
+
+  return elev;
+}
+
+export interface SwHillDirtTrailSample {
+  distToCenterM: number;
+  trailElevY: number;
+  cutAlpha: number;
+  walkableSdf: number;
+}
+
+/**
+ * Signed distance (< 0 inside) to the inner-side shoulder aprons where the SW & NW dirt footpaths
+ * meet the +8.50m Scenic Ridge asphalt road. Keeps the terrain transition flush right up to
+ * the inner asphalt edge without ever crossing beneath the outer cliff guardrail or raising the asphalt.
+ */
+export function evaluateSwHillDirtTrailApronSdf(worldX: number, worldZ: number): number {
+  const inSwBox = worldX <= -55.0 && worldX >= -128.0 && worldZ >= 97.0 && worldZ <= 147.0;
+  const inNwBox = worldX <= -36.0 && worldX >= -76.0 && worldZ <= -100.0 && worldZ >= -147.0;
+  if (!inSwBox && !inNwBox) {
+    return 999.0;
+  }
+  if (inNwBox) {
+    return Math.hypot(worldX - -45.0, worldZ - -139.6) - 3.4;
+  }
+  const leftApron = Math.hypot(worldX - -62.4, worldZ - 139.2) - 3.4;
+  const rightApron = Math.hypot(worldX - -119.4, worldZ - 105.6) - 3.4;
+  return Math.min(leftApron, rightApron);
+}
+
+/**
+ * Evaluates closest distance, smoothly interpolated elevation, cut-and-fill blend alpha,
+ * and scooter-walkable SDF along both the SW Y-shaped and NW Casino compacted dirt footpaths.
+ * Matches GLSL `evalSwHillDirtTrail(vec2 p)` 1:1.
+ */
+export function evaluateSwHillDirtTrailSample(
+  worldX: number,
+  worldZ: number,
+): SwHillDirtTrailSample {
+  const inSwBox = worldX <= -55.0 && worldX >= -128.0 && worldZ >= 97.0 && worldZ <= 147.0;
+  const inNwBox = worldX <= -36.0 && worldX >= -76.0 && worldZ <= -100.0 && worldZ >= -147.0;
+  if (!inSwBox && !inNwBox) {
+    return {
+      distToCenterM: 999.0,
+      trailElevY: 0.0,
+      cutAlpha: 0.0,
+      walkableSdf: 999.0 - SW_HILL_DIRT_TRAIL_WALKABLE_HALF_WIDTH,
+    };
+  }
+  let minDistSq = 1e9;
+  let bestY = 0.0;
+  for (let i = 0; i < SW_HILL_DIRT_TRAIL_SEGMENTS.length; i++) {
+    const { a, b } = SW_HILL_DIRT_TRAIL_SEGMENTS[i];
+    const pax = worldX - a.x;
+    const paz = worldZ - a.z;
+    const bax = b.x - a.x;
+    const baz = b.z - a.z;
+    const denom = bax * bax + baz * baz + 1e-6;
+    const h = Math.max(0.0, Math.min(1.0, (pax * bax + paz * baz) / denom));
+    const dx = pax - bax * h;
+    const dz = paz - baz * h;
+    const dSq = dx * dx + dz * dz;
+    if (dSq < minDistSq) {
+      minDistSq = dSq;
+      bestY = a.y + (b.y - a.y) * h;
+    }
+  }
+  const dist = Math.sqrt(minDistSq);
+  // Protect the flat lower NW asphalt road (z = -108 ± 3.9, x >= -65.2) from any cut-and-fill lift
+  const nwLowerRoadGuard =
+    worldZ < 0.0
+      ? 1.0 -
+        smoothstep01((worldX - -67.2) / 2.0) * smoothstep01((worldZ - -114.6) / 2.2)
+      : 1.0;
+  const cutAlpha =
+    (1.0 -
+      smoothstep01(
+        (dist - SW_HILL_DIRT_TRAIL_CUT_INNER_M) /
+          (SW_HILL_DIRT_TRAIL_CUT_OUTER_M - SW_HILL_DIRT_TRAIL_CUT_INNER_M),
+      )) *
+    nwLowerRoadGuard;
+  return {
+    distToCenterM: dist,
+    trailElevY: bestY,
+    cutAlpha,
+    walkableSdf: dist - SW_HILL_DIRT_TRAIL_WALKABLE_HALF_WIDTH,
+  };
 }
 
 export interface CoastalHillRoadSample {
@@ -447,7 +688,7 @@ export function evaluateCoastalHillRoadSample(
     1.0 -
     smoothstep01((worldX - 35.0) / 5.0) *
       (1.0 - smoothstep01((worldX - 91.5) / 2.5)) *
-      (1.0 - smoothstep01((az - 112.1) / 1.4));
+      (1.0 - smoothstep01((az - 113.3) / 1.0));
   const cutAlpha =
     (1.0 -
       smoothstep01(
@@ -474,10 +715,26 @@ export function buildCoastalHillGlslSnippet(): string {
     .map((p) => `vec3(${p.x.toFixed(4)}, ${p.az.toFixed(4)}, ${p.y.toFixed(4)})`)
     .join(',\n      ');
 
+  const trailSegs = SW_HILL_DIRT_TRAIL_SEGMENTS;
+  const trailAEntries = trailSegs
+    .map((s) => `vec3(${s.a.x.toFixed(4)}, ${s.a.z.toFixed(4)}, ${s.a.y.toFixed(4)})`)
+    .join(',\n      ');
+  const trailBEntries = trailSegs
+    .map((s) => `vec3(${s.b.x.toFixed(4)}, ${s.b.z.toFixed(4)}, ${s.b.y.toFixed(4)})`)
+    .join(',\n      ');
+
   return /* glsl */ `
   const int COASTAL_HILL_PT_COUNT = ${segs.length};
   const vec3 COASTAL_HILL_PTS[${segs.length}] = vec3[${segs.length}](
       ${vec3Entries}
+  );
+
+  const int SW_DIRT_TRAIL_SEG_COUNT = ${trailSegs.length};
+  const vec3 SW_DIRT_TRAIL_A[${trailSegs.length}] = vec3[${trailSegs.length}](
+      ${trailAEntries}
+  );
+  const vec3 SW_DIRT_TRAIL_B[${trailSegs.length}] = vec3[${trailSegs.length}](
+      ${trailBEntries}
   );
 
   float evaluateHillVillaPlateauSdf(vec2 p) {
@@ -489,9 +746,53 @@ export function buildCoastalHillGlslSnippet(): string {
 
   float evaluateHillVillaDrivewayApronSdf(vec2 p) {
     vec2 q = vec2(p.x, abs(p.y));
-    float nsDriveway = sdRoundedBox2D(q, vec2(-15.0, 142.0), vec2(20.0, 3.5), 1.5);
-    float westDriveway = sdRoundedBox2D(q, vec2(-129.0, 0.0), vec2(3.5, 26.0), 1.5);
+    float nsDriveway = sdRoundedBox2D(q, vec2(-15.0, 142.0), vec2(39.0, 3.5), 1.5);
+    float westDriveway = sdRoundedBox2D(q, vec2(-129.0, 0.0), vec2(3.5, 48.0), 1.5);
     return min(nsDriveway, westDriveway);
+  }
+
+  float evaluateSwHillDirtTrailApronSdf(vec2 p) {
+    bool inSwBox = p.x <= -55.0 && p.x >= -128.0 && p.y >= 97.0 && p.y <= 147.0;
+    bool inNwBox = p.x <= -36.0 && p.x >= -76.0 && p.y <= -100.0 && p.y >= -147.0;
+    if (!inSwBox && !inNwBox) {
+      return 999.0;
+    }
+    if (inNwBox) {
+      return length(p - vec2(-45.0, -139.6)) - 3.4;
+    }
+    float leftApron = length(p - vec2(-62.4, 139.2)) - 3.4;
+    float rightApron = length(p - vec2(-119.4, 105.6)) - 3.4;
+    return min(leftApron, rightApron);
+  }
+
+  // Returns vec3(distToCenterM, trailElevY, cutAlpha) matching TS evaluateSwHillDirtTrailSample 1:1
+  vec3 evalSwHillDirtTrail(vec2 p) {
+    bool inSwBox = p.x <= -55.0 && p.x >= -128.0 && p.y >= 97.0 && p.y <= 147.0;
+    bool inNwBox = p.x <= -36.0 && p.x >= -76.0 && p.y <= -100.0 && p.y >= -147.0;
+    if (!inSwBox && !inNwBox) {
+      return vec3(999.0, 0.0, 0.0);
+    }
+    float minDistSq = 1e9;
+    float bestY = 0.0;
+    for (int i = 0; i < SW_DIRT_TRAIL_SEG_COUNT; i++) {
+      vec3 a = SW_DIRT_TRAIL_A[i];
+      vec3 b = SW_DIRT_TRAIL_B[i];
+      vec2 pa = p - a.xy;
+      vec2 ba = b.xy - a.xy;
+      float h = clamp(dot(pa, ba) / (dot(ba, ba) + 1e-6), 0.0, 1.0);
+      vec2 d = pa - ba * h;
+      float dSq = dot(d, d);
+      if (dSq < minDistSq) {
+        minDistSq = dSq;
+        bestY = mix(a.z, b.z, h);
+      }
+    }
+    float dist = sqrt(minDistSq);
+    float nwLowerRoadGuard = p.y < 0.0
+      ? (1.0 - smoothstep(-67.2, -65.2, p.x) * smoothstep(-114.6, -112.4, p.y))
+      : 1.0;
+    float cutAlpha = (1.0 - smoothstep(${SW_HILL_DIRT_TRAIL_CUT_INNER_M.toFixed(2)}, ${SW_HILL_DIRT_TRAIL_CUT_OUTER_M.toFixed(2)}, dist)) * nwLowerRoadGuard;
+    return vec3(dist, bestY, cutAlpha);
   }
 
   // Returns vec3(distToCenterM, roadElevY, cutAlpha) matching TS evaluateCoastalHillRoadSample 1:1
@@ -517,9 +818,48 @@ export function buildCoastalHillGlslSnippet(): string {
     }
     float dist = sqrt(minDistSq);
     float seawallFade = 1.0 - smoothstep(99.6, 101.8, p.x);
-    float rearFlatRoadGuard = 1.0 - smoothstep(35.0, 40.0, p.x) * (1.0 - smoothstep(91.5, 94.0, p.x)) * (1.0 - smoothstep(112.1, 113.5, az));
+    float rearFlatRoadGuard = 1.0 - smoothstep(35.0, 40.0, p.x) * (1.0 - smoothstep(91.5, 94.0, p.x)) * (1.0 - smoothstep(113.3, 114.3, az));
     float cutAlpha = (1.0 - smoothstep(${COASTAL_HILL_CUT_INNER_M.toFixed(2)}, ${COASTAL_HILL_CUT_OUTER_M.toFixed(2)}, dist)) * seawallFade * rearFlatRoadGuard;
     return vec3(dist, bestY, cutAlpha);
+  }
+
+  // Matches TS applyCoastalSwitchbackMedianTrim 1:1 — trims sharp knife-edge fins between switchback lanes
+  float applyCoastalSwitchbackMedianTrim(vec2 p, float rawElevY) {
+    float az = abs(p.y);
+    if (p.x < 22.0 || p.x > 104.0 || az < 110.0 || az > 153.5) {
+      return rawElevY;
+    }
+    float shelfX = smoothstep(24.0, 34.0, p.x) * (1.0 - smoothstep(96.0, 104.0, p.x));
+    float shelfZ = smoothstep(110.5, 115.5, az) * (1.0 - smoothstep(147.2, 152.7, az));
+    float shelfMask = shelfX * shelfZ;
+    float elev = mix(rawElevY, min(rawElevY, ${COASTAL_HILL_RIDGE_ELEV_Y.toFixed(2)}), shelfMask);
+
+    float txLow = clamp((p.x - 50.0) / 38.0, 0.0, 1.0);
+    float yLow = mix(2.52, 0.62, txLow);
+    float txMid = clamp((p.x - 50.0) / 32.0, 0.0, 1.0);
+    float yMid = mix(3.70, 5.30, txMid);
+    float txUp = clamp((p.x - 42.0) / 40.0, 0.0, 1.0);
+    float yUp = mix(8.40, 6.47, txUp);
+
+    float tMU = smoothstep(133.2, 147.2, az);
+    float capMU = mix(yMid, yUp, tMU);
+    float maskMU =
+      smoothstep(34.0, 44.0, p.x) *
+      (1.0 - smoothstep(83.0, 91.5, p.x)) *
+      smoothstep(129.5, 134.0, az) *
+      (1.0 - smoothstep(146.5, 151.0, az));
+    elev = mix(elev, min(elev, capMU), maskMU);
+
+    float tLM = smoothstep(118.4, 132.4, az);
+    float capLM = mix(yLow, yMid, tLM);
+    float maskLM =
+      smoothstep(38.0, 48.0, p.x) *
+      (1.0 - smoothstep(91.5, 99.5, p.x)) *
+      smoothstep(112.5, 117.5, az) *
+      (1.0 - smoothstep(132.0, 136.5, az));
+    elev = mix(elev, min(elev, capLM), maskLM);
+
+    return elev;
   }
 `;
 }

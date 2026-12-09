@@ -48,37 +48,178 @@ function easeInOut(t: number): number {
   return t * t * (3 - 2 * t);
 }
 
-/** World units travelled per full push cycle; grows with speed. */
+/**
+ * Calibrated urban mobility speed hierarchy (world units/sec) anchored to on-foot locomotion
+ * (Walk ~3.04 m/s, Sprint ~5.43 m/s off-road / ~6.51 m/s on asphalt road):
+ * - Push Kick Scooter: 7.2 m/s cruise / 8.8 m/s boost (+10% on smooth asphalt -> 7.92 / 9.68 m/s)
+ * - Electric Scooter Bike: 9.6 m/s cruise / 12.0 m/s boost (+10% on smooth asphalt -> 10.56 / 13.20 m/s)
+ */
+export const SCOOTER_SPEED_CONFIG = {
+  push_kick_scooter: {
+    cruiseMaxMps: 7.2,
+    boostMaxMps: 8.8,
+    roadBonusMultiplier: 1.10,
+    coastDecelMps2: 2.8,
+    turnDecelMps2: 14.0,
+    cruiseLockRatio: 0.94,
+    repushDeficitMps: 0.90,
+    repushDropRatio: 0.84,
+    minCruiseLockMps: 4.5,
+  },
+  electric_scooter_bike: {
+    cruiseMaxMps: 9.6,
+    boostMaxMps: 12.0,
+    roadBonusMultiplier: 1.10,
+    accelMps2: 8.8,
+    decelMps2: 16.5,
+  },
+} as const;
+
+export function computeScooterRideMaxSpeedMps(params: {
+  kind: 'electric_scooter_bike' | 'push_kick_scooter';
+  isBoosting: boolean;
+  onRoadOrZebra?: boolean;
+}): number {
+  const cfg = SCOOTER_SPEED_CONFIG[params.kind];
+  const base = params.isBoosting ? cfg.boostMaxMps : cfg.cruiseMaxMps;
+  return params.onRoadOrZebra ? base * cfg.roadBonusMultiplier : base;
+}
+
+/** World units travelled per full push cycle; scales smoothly with speed so high-speed kick cadence stays realistic. */
 export function kickScooterStrideLengthM(speedMps: number): number {
-  return Math.max(2.4, Math.min(4.6, 1.7 + speedMps * 0.38));
+  return Math.max(2.4, Math.min(7.6, 1.7 + speedMps * 0.38));
 }
 
 /**
- * Progressive multi-kick acceleration rate (world units / s^2) for the push kick scooter.
- * Builds speed across ~2.5-3.2s (3-4 visible kick strokes) from standstill through low
- * and medium speeds before the rider tucks both feet onto the deck at high speed.
+ * Monotonically integrates the push-kick cycle phase (`cycles`, fractional part in `[0, 1)`).
+ * Integrating `dPhase = dDistance / stride(speed)` guarantees phase ALWAYS moves strictly forward
+ * (`0 -> 0.44` front-to-back ground push, `0.44 -> 1.0` aerial recovery) even while accelerating
+ * over large accumulated distances (avoiding the `(totalDistance / stride(speed)) % 1` phase reversal bug).
+ */
+export function advancePushKickCyclePhase(params: {
+  currentPhase: number;
+  speedMps: number;
+  dtSec: number;
+  isActivelyPushing: boolean;
+}): number {
+  const safeDt = Math.max(0, params.dtSec);
+  const absSpeed = Math.max(0, Math.abs(params.speedMps));
+  const stride = kickScooterStrideLengthM(Math.max(1.0, absSpeed));
+  const effectiveTravelM = params.isActivelyPushing
+    ? Math.max(absSpeed * safeDt, safeDt * 1.15)
+    : absSpeed * safeDt;
+  return params.currentPhase + effectiveTravelM / stride;
+}
+
+export interface PushKickScooterCruiseStateResult {
+  isCruisingCoast: boolean;
+  targetPushActivity: number;
+  shouldAlignFreshKickPhase: boolean;
+}
+
+/**
+ * Industry-standard kick-scooter locomotion state machine:
+ * - Accelerating from rest or stepping up to a higher target speed (Shift boost, asphalt road bonus,
+ *   or recovering speed after a corner) engages rhythmic ground kick-pushes.
+ * - Reaching constant cruising speed (>= 94% of target speed) after completing the current ground push
+ *   stroke tucks the pushing foot smoothly onto the rear deck for high-speed gliding.
+ * - Releasing throttle keeps both feet tucked on the deck during low-friction coasting until near-stop.
+ */
+export function resolvePushKickScooterCruiseState(params: {
+  speedMps: number;
+  rideTargetMps: number;
+  pushDistanceM: number;
+  pushPhase?: number;
+  pushActivity: number;
+  wasCruisingCoast: boolean;
+  isThrottleActive: boolean;
+  isBraking: boolean;
+}): PushKickScooterCruiseStateResult {
+  const cfg = SCOOTER_SPEED_CONFIG.push_kick_scooter;
+  if (params.isBraking || !params.isThrottleActive) {
+    return {
+      isCruisingCoast: params.speedMps > 0.65,
+      targetPushActivity: 0,
+      shouldAlignFreshKickPhase: false,
+    };
+  }
+
+  const stride = kickScooterStrideLengthM(Math.max(1.0, Math.abs(params.speedMps)));
+  const pushPhase =
+    params.pushPhase !== undefined
+      ? ((params.pushPhase % 1) + 1) % 1
+      : (((params.pushDistanceM % stride) + stride) % stride) / stride;
+  const cruiseEnterSpeed = Math.max(
+    cfg.minCruiseLockMps,
+    params.rideTargetMps * cfg.cruiseLockRatio,
+  );
+  const speedDeficit = params.rideTargetMps - params.speedMps;
+
+  let isCruisingCoast = params.wasCruisingCoast;
+  let shouldAlignFreshKickPhase = false;
+
+  if (
+    !isCruisingCoast &&
+    params.speedMps >= cruiseEnterSpeed &&
+    (params.pushActivity < 0.1 || pushPhase >= 0.42)
+  ) {
+    isCruisingCoast = true;
+  } else if (
+    isCruisingCoast &&
+    params.rideTargetMps >= 2.0 &&
+    (speedDeficit >= cfg.repushDeficitMps ||
+      params.speedMps < params.rideTargetMps * cfg.repushDropRatio)
+  ) {
+    isCruisingCoast = false;
+    shouldAlignFreshKickPhase = params.pushActivity < 0.18;
+  } else if (!isCruisingCoast && params.speedMps < 0.12 && params.pushActivity < 0.1) {
+    shouldAlignFreshKickPhase = true;
+  }
+
+  return {
+    isCruisingCoast,
+    targetPushActivity:
+      !isCruisingCoast && (params.speedMps > 0.08 || params.rideTargetMps > 0.5) ? 1 : 0,
+    shouldAlignFreshKickPhase,
+  };
+}
+
+/**
+ * Progressive kick-impulse acceleration rate (world units / s^2) for the push kick scooter.
+ * Delivers distinct forward propulsion during the foot-ground contact stroke (phase < 0.44)
+ * and smooth momentum carry during leg recovery, ramping across ~2.5-3.4s (3-5 visible kicks)
+ * before tucking both feet onto the deck at constant high-speed cruise.
  */
 export function computePushKickScooterAccelRate(params: {
   speedMps: number;
   rideTargetMps: number;
   rideMaxSpeedMps: number;
   pushDistanceM: number;
+  pushPhase?: number;
   isCruisingCoast: boolean;
   isBoosting: boolean;
   hasDirectionalInput: boolean;
 }): number {
+  const cfg = SCOOTER_SPEED_CONFIG.push_kick_scooter;
   if (params.rideTargetMps <= params.speedMps) {
-    return params.hasDirectionalInput ? 16 : 6.2;
+    return params.hasDirectionalInput && params.rideTargetMps < 0.5
+      ? cfg.turnDecelMps2
+      : cfg.coastDecelMps2;
+  }
+  if (params.isCruisingCoast) {
+    return 1.9;
   }
   const stride = kickScooterStrideLengthM(Math.max(1.0, Math.abs(params.speedMps)));
-  const kickPhase = (((params.pushDistanceM % stride) + stride) % stride) / stride;
+  const kickPhase =
+    params.pushPhase !== undefined
+      ? ((params.pushPhase % 1) + 1) % 1
+      : (((params.pushDistanceM % stride) + stride) % stride) / stride;
   const kickContactSurge =
-    !params.isCruisingCoast && kickPhase < 0.44
-      ? 0.84 + 0.46 * Math.sin((kickPhase / 0.44) * Math.PI)
-      : 0.72;
+    kickPhase < 0.44 ? 0.95 + 0.70 * Math.sin((kickPhase / 0.44) * Math.PI) : 0.28;
   const speedRatio = clamp01(params.speedMps / Math.max(0.5, params.rideMaxSpeedMps));
-  const basePushAccel = (params.isBoosting ? 2.85 : 2.15) - speedRatio * 0.45;
-  return Math.max(1.35, basePushAccel * kickContactSurge);
+  const basePushAccel = (params.isBoosting ? 4.0 : 3.2) - speedRatio * 0.8;
+  const launchFloor = params.speedMps < 1.0 ? 2.4 : 0.7;
+  return Math.max(launchFloor, basePushAccel * kickContactSurge);
 }
 
 const CONTACT_FRACTION = 0.42;
@@ -154,12 +295,15 @@ export interface ScooterRiderSpecInput {
 export interface ComputeScooterRiderPoseParams {
   kind: 'electric_scooter_bike' | 'push_kick_scooter';
   distanceM: number;
+  /** Monotonic push cycle count (fractional part 0..1 drives front-to-back ground push without phase reversal). */
+  pushPhase?: number;
   speedMps: number;
   mountBlend: number;
   steerAngleRad?: number;
   isThrottleActive?: boolean;
   isBraking?: boolean;
   pushActivity?: number;
+  cruiseSpeedThresholdMps?: number;
   spec?: ScooterRiderSpecInput;
 }
 
@@ -297,7 +441,11 @@ export function computeScooterRiderRigPose(
   if (kind === 'electric_scooter_bike') {
     const seatLiftY = spec.seatLiftY;
     const seatBackOffsetZ = spec.seatBackOffsetZ;
-    const speedNorm = clampNumber(absSpeed / 9.5, 0, 1);
+    const speedNorm = clampNumber(
+      absSpeed / SCOOTER_SPEED_CONFIG.electric_scooter_bike.cruiseMaxMps,
+      0,
+      1,
+    );
     const leanFactor = 0.22 + 0.16 * speedNorm;
     const leanRollZ = clampNumber(-steerAngleRad * leanFactor, -0.14, 0.14) * blend;
     const torsoPitchRad = 0.20 + 0.06 * speedNorm;
@@ -357,12 +505,18 @@ export function computeScooterRiderRigPose(
 
   // Push kick scooter: seamless blend between stopped-ready / coast-tuck / brake / active push cycle
   const stride = kickScooterStrideLengthM(Math.max(1.0, absSpeed));
-  const rawPhase = ((distanceM % stride) + stride) % stride;
-  const pushPhase = rawPhase / stride;
+  const pushPhase =
+    params.pushPhase !== undefined
+      ? ((params.pushPhase % 1) + 1) % 1
+      : (((distanceM % stride) + stride) % stride) / stride;
 
   const isBraking = Boolean(params.isBraking && absSpeed > 0.35);
+  const cruiseThreshold =
+    params.cruiseSpeedThresholdMps ??
+    SCOOTER_SPEED_CONFIG.push_kick_scooter.cruiseMaxMps *
+      SCOOTER_SPEED_CONFIG.push_kick_scooter.cruiseLockRatio;
   const defaultPushActivity =
-    isBraking || absSpeed < 0.22 || absSpeed >= 5.3
+    isBraking || absSpeed < 0.22 || absSpeed >= cruiseThreshold
       ? 0
       : params.isThrottleActive === false && absSpeed > 0.35
         ? 0
@@ -389,52 +543,73 @@ export function computeScooterRiderRigPose(
     idleRightPitch = -0.24;
   }
 
-  // Active biomechanical push cycle
-  let pushDipY = 0.14;
+  // Active biomechanical push cycle:
+  // Sweep widens proportionally with speed (+Z = front plant -> -Z = strong rearward toe-off),
+  // and all curves (dipY, torsoPitch, foot Z/Y/pitch, grounding weight) are C1-continuous at
+  // both phase=0.0 and phase=0.44 to eliminate any vertical jolt or leg jitter.
+  const pushSpeedNorm = clampNumber(
+    absSpeed / SCOOTER_SPEED_CONFIG.push_kick_scooter.boostMaxMps,
+    0,
+    1,
+  );
+  const frontPlantZ = lerpNumber(0.30, 0.46, pushSpeedNorm);
+  const backToeOffZ = lerpNumber(-0.56, -0.84, pushSpeedNorm);
+  const recoveryLiftY = lerpNumber(0.24, 0.36, pushSpeedNorm);
+  const contactPulse = pushPhase < 0.44 ? Math.sin((pushPhase / 0.44) * Math.PI) : 0;
+
+  let pushDipY = 0.16;
   let pushRightZ = 0;
   let pushRightY = 0;
   let pushRightPitch = 0;
   let legHipX = 0;
   let legKneeX = 0.22;
   const isPushing = pushActivity > 0.05 && pushPhase < 0.44;
+  let rightGroundedWeight = 0;
 
   if (pushPhase < 0.44) {
     const t = pushPhase / 0.44;
-    // Knee dips down on support leg so push shoe sole sweeps squarely across ground y=0
-    pushDipY = 0.16 + 0.14 * Math.sin(Math.PI * clampNumber(t * 0.9 + 0.08, 0, 1));
-    pushRightZ = lerpNumber(0.22, -0.42, t);
+    // Smooth sine dip peaking at mid-push (0.16 at t=0 and t=1 -> zero boundary jolt)
+    pushDipY = 0.16 + 0.13 * contactPulse;
+    // Plant ahead (+Z) and sweep cleanly rearward (-Z) flat across asphalt y=0
+    pushRightZ = lerpNumber(frontPlantZ, backToeOffZ, t);
     pushRightY = 0.0;
-    // Heel-strike -> flat plant -> athletic ball/toe push-off
+    // Heel-strike (+0.14) -> flat mid-stance (0) -> athletic ball/toe push-off (-0.46)
     if (t < 0.22) {
-      pushRightPitch = lerpNumber(0.15, 0, t / 0.22);
+      pushRightPitch = lerpNumber(0.14, 0, t / 0.22);
     } else if (t < 0.62) {
       pushRightPitch = 0;
     } else {
-      pushRightPitch = lerpNumber(0, -0.42, (t - 0.62) / 0.38);
+      pushRightPitch = lerpNumber(0, -0.46, (t - 0.62) / 0.38);
     }
-    legHipX = lerpNumber(-0.34, 0.42, t);
-    legKneeX = lerpNumber(0.24, 0.14, t);
+    legHipX = lerpNumber(-0.38, 0.48, t);
+    legKneeX = lerpNumber(0.26, 0.12, t);
+    rightGroundedWeight =
+      pushActivity * smoothstep(0.0, 0.08, t) * (1 - smoothstep(0.92, 1.0, t));
   } else {
     const r = (pushPhase - 0.44) / 0.56;
     const arc = Math.sin(Math.PI * r);
     const swing = 0.5 - 0.5 * Math.cos(Math.PI * r);
-    pushDipY = 0.17 - 0.06 * arc;
-    pushRightZ = lerpNumber(-0.42, 0.22, swing);
-    pushRightY = 0.26 * arc;
+    pushDipY = 0.16 - 0.05 * arc;
+    // Lift off from rear toe-off (-Z) and swing forward in the air to front plant (+Z)
+    pushRightZ = lerpNumber(backToeOffZ, frontPlantZ, swing);
+    pushRightY = recoveryLiftY * arc;
     if (r < 0.5) {
-      pushRightPitch = lerpNumber(-0.42, -0.06, r / 0.5);
+      pushRightPitch = lerpNumber(-0.46, -0.06, r / 0.5);
     } else {
-      pushRightPitch = lerpNumber(-0.06, 0.15, (r - 0.5) / 0.5);
+      pushRightPitch = lerpNumber(-0.06, 0.14, (r - 0.5) / 0.5);
     }
-    legHipX = lerpNumber(0.42, -0.34, swing);
-    legKneeX = 0.22 + 0.68 * arc;
+    legHipX = lerpNumber(0.48, -0.38, swing);
+    legKneeX = 0.22 + 0.70 * arc;
+    rightGroundedWeight = 0;
   }
 
   const dipY = lerpNumber(idleDipY, pushDipY, pushActivity);
   const seatLiftY = spec.seatLiftY - dipY;
-  const leanFactor = (0.18 + 0.12 * clampNumber(absSpeed / 6.0, 0, 1)) * (1 - 0.35 * (isPushing ? pushActivity : 0));
+  const leanFactor =
+    (0.18 + 0.12 * clampNumber(absSpeed / SCOOTER_SPEED_CONFIG.push_kick_scooter.cruiseMaxMps, 0, 1)) *
+    (1 - 0.35 * contactPulse * pushActivity);
   const leanRollZ = clampNumber(-steerAngleRad * leanFactor, -0.10, 0.10) * blend;
-  const torsoPitchRad = lerpNumber(0.06, 0.12, pushActivity) + (isPushing ? 0.03 : 0);
+  const torsoPitchRad = lerpNumber(0.06, 0.12, pushActivity) + 0.035 * contactPulse * pushActivity;
 
   const leftSoleScooter: ScooterPoseVec3 = { x: 0.032, y: deckTopY, z: 0.09 };
   const rightSoleScooter: ScooterPoseVec3 = lerpVec3(
@@ -447,7 +622,6 @@ export function computeScooterRiderRigPose(
   // Convert ground-anchored foot coordinate when pushing near asphalt into rolled bodyGroup space
   const cosR = Math.cos(leanRollZ);
   const sinR = Math.sin(leanRollZ);
-  const rightGroundedWeight = pushActivity * (pushPhase < 0.44 ? 1 : 0);
   let rightSoleX = rightSoleScooter.x;
   let rightSoleY = rightSoleScooter.y;
   if (rightGroundedWeight > 0.01) {

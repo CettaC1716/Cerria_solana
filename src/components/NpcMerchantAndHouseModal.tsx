@@ -821,11 +821,11 @@ export const NpcMerchantAndHouseModal: React.FC<NpcMerchantAndHouseModalProps> =
     if (merchantLocation === 'lobby_cafe' && !hanaWelcomeNearClaimed) {
       const timeIntro =
         daytimePhase === 'night'
-          ? `Good evening and welcome to Cerria, ${displayCitizen}!`
+          ? `Glad you made it over this evening, ${displayCitizen}!`
           : daytimePhase === 'evening'
-            ? `Lovely evening—welcome to Cerria, ${displayCitizen}!`
-            : `Welcome to Cerria, ${displayCitizen}!`;
-      return `${timeIntro} I'm Hana, your West Plaza Host. Whenever you're looking for an Apartment, Electric Scooter, Outfits, or Furniture, just ask me anytime!`;
+            ? `Glad you stopped by this evening, ${displayCitizen}!`
+            : `You made it over, ${displayCitizen}!`;
+      return `${timeIntro} This is my West Plaza Studio—whenever you're looking for an Apartment, Electric Scooter, Outfits, or Furniture, you can come chat with me here anytime.`;
     }
     const closenessStore = npcClosenessStore ?? createEmptyNpcClosenessStore();
     const band = getNpcClosenessBand(closenessStore, activeMerchantNpcId);
@@ -1146,7 +1146,7 @@ export const NpcMerchantAndHouseModal: React.FC<NpcMerchantAndHouseModalProps> =
         const t2 = window.setTimeout(() => {
           setIsNpcThinking(false);
           const giftLine =
-            "Oh—before you explore the city, here's a little welcome gift from me for testing Cerria:";
+            "As promised, here's your welcome gift from me to help you get started in Cerria:";
           setNpcFullText(giftLine);
           setNpcTypedText('');
           setHanaWelcomeBeat('gift_typing');
@@ -3447,7 +3447,7 @@ export const NpcMerchantAndHouseModal: React.FC<NpcMerchantAndHouseModalProps> =
                     const tClaim = window.setTimeout(() => {
                       setIsNpcThinking(false);
                       const followUp =
-                        'Claimed! Your +500 CerBucks & +150 CerCoins welcome gift is ready to spend! Open my West Plaza Catalog to browse outfits & items, or open Cerria OS Wallet → Deposit to receive SOL or grab free Devnet test SOL.';
+                        'All set! Your +500 CerBucks & +150 CerCoins welcome gift is now in your Wallet—feel free to browse my West Plaza Catalog or head out and explore the city!';
                       setNpcFullText(followUp);
                       setNpcTypedText('');
                       chatScrollEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
