@@ -13,4 +13,5 @@ coverage/
 *.bak
 .antigravity/
 .aistudio/
+.vscode/
 .vercel/
