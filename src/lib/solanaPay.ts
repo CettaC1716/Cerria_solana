@@ -24,12 +24,28 @@ export interface SolanaPayTransferRequestParams {
 
 export interface ParsedSolanaPayUrl {
   recipient: string;
+  /** Present when the URI is a Solana Pay Transaction Request (`solana:https%3A%2F%2F...`). */
+  link?: string;
+  isTransactionRequest?: boolean;
   amount?: string;
   splToken?: string;
   references: string[];
   label?: string;
   message?: string;
   memo?: string;
+}
+
+/**
+ * Builds an official Solana Pay Transaction Request URI (`solana:<percent-encoded-https-url>`).
+ * Per the Solana Pay specification, Transaction Requests allow mobile wallets (Phantom, Solflare,
+ * Backpack) to fetch a server-built transaction via GET/POST with guaranteed `reference` & `memo`.
+ */
+export function buildSolanaPayTransactionRequestUrl(httpsUrl: string): string {
+  const trimmed = httpsUrl.trim();
+  if (!/^https:\/\/[^/\s]+/i.test(trimmed)) {
+    throw new Error('Solana Pay Transaction Request link must be an absolute https:// URL.');
+  }
+  return `solana:${encodeURIComponent(trimmed)}`;
 }
 
 /**
@@ -141,7 +157,8 @@ export function buildSolanaPaySolUrl(params: {
 }
 
 /**
- * Parses a Solana Pay transfer request URI back into structured fields.
+ * Parses a Solana Pay Transfer Request (`solana:<recipient>?...`) or
+ * Transaction Request (`solana:https%3A%2F%2F...`) URI back into structured fields.
  */
 export function parseSolanaPayUrl(uri: string): ParsedSolanaPayUrl {
   const trimmed = uri.trim();
@@ -150,6 +167,38 @@ export function parseSolanaPayUrl(uri: string): ParsedSolanaPayUrl {
   }
 
   const body = trimmed.slice('solana:'.length);
+
+  // Detect Solana Pay Transaction Request (`solana:https%3A%2F%2F...` or `solana:https://...`)
+  if (/^https?(%3a|:)/i.test(body)) {
+    let decodedLink = body;
+    try {
+      decodedLink = decodeURIComponent(body);
+    } catch {
+      throw new Error('Malformed percent-encoding in Solana Pay Transaction Request URI.');
+    }
+    if (!/^https:\/\/[^/\s]+/i.test(decodedLink)) {
+      throw new Error('Solana Pay Transaction Request link must be an https:// URL.');
+    }
+    const parsedUrl = new URL(decodedLink);
+    const refs = parsedUrl.searchParams
+      .getAll('reference')
+      .map((r) => normalizeSolanaAddress(r))
+      .filter((r) => isValidSolanaAddress(r));
+    const recipientParam = normalizeSolanaAddress(parsedUrl.searchParams.get('recipient'));
+    const amountParam = parsedUrl.searchParams.get('amount');
+    const memoParam = parsedUrl.searchParams.get('memo');
+    const labelParam = parsedUrl.searchParams.get('label');
+    return {
+      recipient: isValidSolanaAddress(recipientParam) ? recipientParam : '',
+      link: decodedLink,
+      isTransactionRequest: true,
+      amount: amountParam ? formatSolanaPayAmount(amountParam) : undefined,
+      references: refs,
+      label: labelParam ?? undefined,
+      memo: memoParam ?? undefined,
+    };
+  }
+
   const queryIndex = body.indexOf('?');
   const recipient = normalizeSolanaAddress(queryIndex >= 0 ? body.slice(0, queryIndex) : body);
   if (!isValidSolanaAddress(recipient)) {
@@ -251,8 +300,8 @@ export function buildCerriaBlinkShareUrl(params: {
 }
 
 // ============================================================================
-// Pure TypeScript QR Code Encoder (Byte mode, ECC Level L, Versions 1..10)
-// Supports payloads up to 271 UTF-8 bytes — covers all Solana Pay & Blink URIs.
+// Pure TypeScript QR Code Encoder (Byte mode, ECC Level L, Versions 1..12)
+// Supports payloads up to 367 UTF-8 bytes — covers all Solana Pay & Blink URIs.
 // ============================================================================
 
 interface QrVersionSpec {
@@ -264,7 +313,7 @@ interface QrVersionSpec {
   alignmentCenters: readonly number[];
 }
 
-// ISO/IEC 18004 Table 9 — ECC Level L specs for Versions 1 through 10
+// ISO/IEC 18004 Table 9 — ECC Level L specs for Versions 1 through 12
 const QR_VERSION_SPECS_L: readonly QrVersionSpec[] = [
   { version: 1, size: 21, totalDataCodewords: 19, ecCodewordsPerBlock: 7, blocks: [{ count: 1, dataCodewords: 19 }], alignmentCenters: [] },
   { version: 2, size: 25, totalDataCodewords: 34, ecCodewordsPerBlock: 10, blocks: [{ count: 1, dataCodewords: 34 }], alignmentCenters: [6, 18] },
@@ -276,14 +325,18 @@ const QR_VERSION_SPECS_L: readonly QrVersionSpec[] = [
   { version: 8, size: 49, totalDataCodewords: 194, ecCodewordsPerBlock: 24, blocks: [{ count: 2, dataCodewords: 97 }], alignmentCenters: [6, 24, 42] },
   { version: 9, size: 53, totalDataCodewords: 232, ecCodewordsPerBlock: 30, blocks: [{ count: 2, dataCodewords: 116 }], alignmentCenters: [6, 26, 46] },
   { version: 10, size: 57, totalDataCodewords: 274, ecCodewordsPerBlock: 18, blocks: [{ count: 2, dataCodewords: 68 }, { count: 2, dataCodewords: 69 }], alignmentCenters: [6, 28, 50] },
+  { version: 11, size: 61, totalDataCodewords: 324, ecCodewordsPerBlock: 20, blocks: [{ count: 4, dataCodewords: 81 }], alignmentCenters: [6, 30, 54] },
+  { version: 12, size: 65, totalDataCodewords: 370, ecCodewordsPerBlock: 24, blocks: [{ count: 2, dataCodewords: 92 }, { count: 2, dataCodewords: 93 }], alignmentCenters: [6, 32, 58] },
 ];
 
-// Version information bitstrings for versions 7..10 (18-bit BCH(18,6))
+// Version information bitstrings for versions 7..12 (18-bit BCH(18,6))
 const QR_VERSION_INFO_BITS: Readonly<Record<number, number>> = {
   7: 0x07c94,
   8: 0x085bc,
   9: 0x09a99,
   10: 0x0a4d3,
+  11: 0x0b742,
+  12: 0x0c60f,
 };
 
 // Format information bitstring for ECC Level L (01) + Mask 0 (000) after XOR 0x5412
@@ -426,7 +479,7 @@ export function encodeQrMatrix(payload: string): QrCodeMatrix {
   });
 
   if (!spec) {
-    throw new Error(`QR payload exceeds supported length (${bytes.length} bytes > 271 bytes).`);
+    throw new Error(`QR payload exceeds supported length (${bytes.length} bytes > 367 bytes).`);
   }
 
   const size = spec.size;

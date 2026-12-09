@@ -28,7 +28,6 @@ import {
   PASSPORT_CURRENCY_CONFIG,
   buildCitizenPassportSerial,
   computeCitizenPortfolioNetWorthUsd,
-  formatPassportCurrency,
   type CitizenPassportRecord,
   type CitizenPassportTheme,
   type PassportDisplayCurrency,
@@ -39,6 +38,8 @@ import {
   CitizenPassportCardArtwork,
   VerifiedCitizenBadge,
 } from './CitizenPassportCardArtwork';
+import { SolanaPayCheckoutModal, SolanaPayWordmark } from './SolanaPayCheckoutModal';
+import type { CheckoutCurrency } from '../lib/solanaPayCheckout';
 
 const ACHIEVEMENT_TITLES = [
   'Genesis Collector',
@@ -79,6 +80,10 @@ export interface SolanaFlagshipStoreModalProps {
   onMintOrUpdatePassport?: (
     record: CitizenPassportRecord,
     isFirstMint: boolean,
+    paymentOptions?: {
+      currency: CheckoutCurrency;
+      qrReceipt?: { txHash: string; explorerUrl: string; payer?: string };
+    },
   ) => Promise<PassportSubmitResult | void> | PassportSubmitResult | void;
   onOpenPassportInMyThings?: () => void;
   onOpenCerriaMarketplace?: () => void;
@@ -134,6 +139,8 @@ export const SolanaFlagshipStoreModal: React.FC<SolanaFlagshipStoreModalProps> =
   const [statusNote, setStatusNote] = useState<string | null>(null);
   const [errorNote, setErrorNote] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
+  const [isCheckoutOpen, setIsCheckoutOpen] = useState<boolean>(false);
+  const [checkoutInitialMode, setCheckoutInitialMode] = useState<'direct' | 'qr'>('direct');
 
   useEffect(() => {
     if (!isOpen) return;
@@ -222,26 +229,24 @@ export const SolanaFlagshipStoreModal: React.FC<SolanaFlagshipStoreModalProps> =
         accountKey && accountKey.length >= 32 && !accountKey.includes('guest')
           ? accountKey
           : SOLANA_CONFIG.treasuryWallet;
+      // Keep URI concise (< 180 bytes) so the Collection Pass QR stays crisp & well under the 271-byte cap
+      const shortName = cleanName.slice(0, 16);
       return buildSolanaPayTransferUrl({
         recipient: validRecipient,
         amount: 0.05,
-        label: `Solana × CoinGecko Collection Pass · ${cleanName}`,
-        message: `Verified Collector Tip for ${cleanName} (${serialId}) · Valuation ${formatPassportCurrency(
-          netWorthUsd,
-          fxRates[displayCurrency],
-          displayCurrency,
-        )}`,
-        memo: `cerria-collection-pass:${serialId}`,
+        label: 'Cerria Pass',
+        message: `Tip ${shortName} (${serialId})`,
+        memo: `pass:${serialId}`,
       });
     } catch {
       return '';
     }
-  }, [accountKey, cleanName, displayCurrency, fxRates, netWorthUsd, serialId]);
+  }, [accountKey, cleanName, serialId]);
 
   const qrDataUri = useMemo(() => {
     if (!solanaPayUri) return '';
     try {
-      return buildSolanaPayQrDataUri(solanaPayUri, { sizePx: 148, quietZone: 2 });
+      return buildSolanaPayQrDataUri(solanaPayUri, { sizePx: 148, quietZone: 4 });
     } catch {
       return '';
     }
@@ -259,71 +264,30 @@ export const SolanaFlagshipStoreModal: React.FC<SolanaFlagshipStoreModalProps> =
     }
   };
 
-  const handleSubmitPassport = async () => {
-    if (isSubmitting) return;
-    if (isPassLocked) {
-      soundEngine.playUiClick();
-      setErrorNote(
-        hasActivePassListing
-          ? '1 Pass per Wallet: your Collection Pass is currently listed in Cerria Marketplace.'
-          : 'This Collection Pass is immutable on-chain (cannot be edited after minting, max 1 per wallet).',
-      );
-      return;
-    }
+  const buildDraftRecord = (): CitizenPassportRecord => ({
+    serialId,
+    mintedAtIso: passportRecord?.mintedAtIso || new Date().toISOString(),
+    accountKey,
+    displayName: cleanName,
+    theme,
+    displayCurrency,
+    showAchievementBadge,
+    achievementTitle,
+    blinkUrl: blinkShareUrl,
+    solanaPayUrl: solanaPayUri,
+    mintPriceRespite: mintFeeRespite,
+  });
 
+  const handleOpenCheckout = (preferredMode: 'direct' | 'qr' = 'direct') => {
     setErrorNote(null);
     setStatusNote(null);
-
-    if (!walletConnected) {
-      soundEngine.playUiClick();
-      setErrorNote('Connect a Solana wallet first to mint your Solana × CoinGecko Collection Pass.');
+    if (isPassLocked) {
+      setErrorNote('Your Collection Pass is already minted and permanently locked (1 per wallet).');
       return;
     }
-    if (respiteBalance < mintFeeRespite) {
-      soundEngine.playUiClick();
-      setErrorNote(
-        `Insufficient RESPITE (${respiteBalance.toLocaleString()} / ${mintFeeRespite} RESPITE required).`,
-      );
-      return;
-    }
-
-    const record: CitizenPassportRecord = {
-      serialId,
-      mintedAtIso: new Date().toISOString(),
-      accountKey,
-      displayName: cleanName,
-      theme,
-      displayCurrency,
-      showAchievementBadge,
-      achievementTitle,
-      blinkUrl: blinkShareUrl,
-      solanaPayUrl: solanaPayUri,
-      mintPriceRespite: mintFeeRespite,
-    };
-
     soundEngine.playUiClick();
-    setIsSubmitting(true);
-    try {
-      const result = await onMintOrUpdatePassport?.(record, true);
-      if (result && result.ok === false) {
-        setErrorNote(
-          result.error ||
-            'Collection Pass mint transaction was cancelled. Your RESPITE was not charged.',
-        );
-        return;
-      }
-
-      soundEngine.playUiConfirm();
-      setStatusNote(
-        `Solana × CoinGecko Collection Pass minted for ${mintFeeRespite} RESPITE! Pass metadata is now permanently locked on-chain (1 per wallet).`,
-      );
-    } catch (err) {
-      setErrorNote(
-        err instanceof Error ? err.message : 'Unable to complete Collection Pass transaction.',
-      );
-    } finally {
-      setIsSubmitting(false);
-    }
+    setCheckoutInitialMode(preferredMode);
+    setIsCheckoutOpen(true);
   };
 
   if (!isOpen) return null;
@@ -713,39 +677,32 @@ export const SolanaFlagshipStoreModal: React.FC<SolanaFlagshipStoreModalProps> =
 
             {/* Primary Mint / Marketplace Actions */}
             <div className="space-y-2 pt-1">
-              {!isPassLocked && !walletConnected && onConnectWallet ? (
-                <button
-                  type="button"
-                  onClick={onConnectWallet}
-                  className="w-full min-h-[44px] inline-flex items-center justify-center gap-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-bold text-sm transition-colors cursor-pointer"
-                >
-                  <Wallet className="w-4 h-4 text-[#14F195]" />
-                  <span>Connect Wallet to Mint ({mintFeeRespite} RESPITE)</span>
-                </button>
-              ) : !isPassLocked && respiteBalance < mintFeeRespite && onOpenWalletTopUp ? (
-                <button
-                  type="button"
-                  onClick={onOpenWalletTopUp}
-                  className="w-full min-h-[44px] inline-flex items-center justify-center gap-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-extrabold text-sm transition-colors cursor-pointer"
-                >
-                  <Coins className="w-4 h-4" />
-                  <span>Need {mintFeeRespite} RESPITE · Top Up in Wallet</span>
-                </button>
-              ) : !isPassLocked ? (
-                <button
-                  type="button"
-                  disabled={isSubmitting}
-                  onClick={() => void handleSubmitPassport()}
-                  className="w-full min-h-[44px] inline-flex items-center justify-center gap-2 rounded-xl bg-[linear-gradient(95deg,#14F195_0%,#38BDF8_48%,#9945FF_100%)] hover:brightness-105 text-slate-950 font-extrabold text-sm shadow-sm transition-all active:scale-[0.99] cursor-pointer disabled:opacity-65"
-                >
-                  {isSubmitting && <Loader2 className="w-4 h-4 animate-spin" />}
-                  <span>
-                    {isSubmitting
-                      ? 'Confirming in Wallet...'
-                      : `Mint Collection Pass (${mintFeeRespite} RESPITE)`}
-                  </span>
-                </button>
-              ) : null}
+              {!isPassLocked && (
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    disabled={isSubmitting}
+                    onClick={() => handleOpenCheckout('direct')}
+                    className="flex-1 min-h-[44px] inline-flex items-center justify-center gap-2 rounded-xl bg-[linear-gradient(95deg,#14F195_0%,#38BDF8_48%,#9945FF_100%)] hover:brightness-105 text-slate-950 font-extrabold text-sm shadow-sm transition-all active:scale-[0.99] cursor-pointer disabled:opacity-65 px-3"
+                  >
+                    {isSubmitting && <Loader2 className="w-4 h-4 animate-spin" />}
+                    <span>
+                      {isSubmitting
+                        ? 'Confirming...'
+                        : `Mint Pass · ${mintFeeRespite} RESPITE / SOL / USDC`}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={isSubmitting}
+                    onClick={() => handleOpenCheckout('qr')}
+                    title="Pay via Solana Pay QR from another wallet"
+                    className="min-h-[44px] px-3.5 inline-flex items-center justify-center rounded-xl bg-[#0B0F17] hover:bg-slate-800 text-white border border-white/10 transition-colors cursor-pointer shrink-0 shadow-xs"
+                  >
+                    <SolanaPayWordmark className="text-xs text-white" />
+                  </button>
+                </div>
+              )}
 
               {onOpenCerriaMarketplace && (
                 <button
@@ -812,6 +769,68 @@ export const SolanaFlagshipStoreModal: React.FC<SolanaFlagshipStoreModalProps> =
           </div>
         </footer>
       </div>
+
+      {/* Unified Cerria Pay / Solana Pay Checkout Pop-up */}
+      <SolanaPayCheckoutModal
+        isOpen={isCheckoutOpen}
+        onClose={() => setIsCheckoutOpen(false)}
+        title="Collection Pass Checkout"
+        actionLabel={`Mint Solana × CoinGecko Pass #${serialId}`}
+        deliveryLabel={`Backpack · ${cleanName} (1.95x Boost)`}
+        badgeNote="Immutable NFT · 1/Wallet · Tradable"
+        priceRespite={mintFeeRespite}
+        allowRespite={true}
+        defaultMode={checkoutInitialMode}
+        defaultCurrency={checkoutInitialMode === 'qr' ? 'SOL' : undefined}
+        recipientLabel="Cerria Treasury"
+        accountDisplayName={cleanName}
+        accountWalletAddress={accountKey}
+        walletConnected={walletConnected}
+        onConnectWallet={() => {
+          setIsCheckoutOpen(false);
+          onConnectWallet?.();
+        }}
+        onOpenWalletTopUp={() => {
+          setIsCheckoutOpen(false);
+          onOpenWalletTopUp?.();
+        }}
+        respiteBalance={respiteBalance}
+        solBalance={solBalance}
+        usdcBalance={usdcBalance}
+        solUsdPrice={liveSolUsd}
+        memoPayload={`pass:${serialId}`}
+        onConfirmDirect={async (selectedCurrency) => {
+          const record = buildDraftRecord();
+          const res = await onMintOrUpdatePassport?.(record, true, { currency: selectedCurrency });
+          if (res && res.ok === false) {
+            return { ok: false, error: res.error || 'Mint transaction was cancelled.' };
+          }
+          soundEngine.playUiConfirm();
+          setStatusNote(
+            `Solana × CoinGecko Collection Pass minted with ${selectedCurrency}! Pass metadata is now permanently locked on-chain (1 per wallet).`,
+          );
+          return {
+            ok: true,
+            txHash: res?.txHash,
+            explorerUrl: res?.explorerUrl,
+          };
+        }}
+        onQrPaymentConfirmed={async (qr) => {
+          const record = buildDraftRecord();
+          const res = await onMintOrUpdatePassport?.(record, true, {
+            currency: qr.currency,
+            qrReceipt: { txHash: qr.txHash, explorerUrl: qr.explorerUrl, payer: qr.payer },
+          });
+          if (res && res.ok === false) {
+            return { ok: false, error: res.error || 'Delivery failed after QR payment.' };
+          }
+          soundEngine.playUiConfirm();
+          setStatusNote(
+            `Solana × CoinGecko Collection Pass minted via Solana Pay QR (${qr.currency}) and delivered to ${cleanName}!`,
+          );
+          return { ok: true, txHash: qr.txHash, explorerUrl: qr.explorerUrl };
+        }}
+      />
     </div>
   );
 };

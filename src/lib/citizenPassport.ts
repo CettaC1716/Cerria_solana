@@ -1,5 +1,6 @@
 import { evaluateTokenSafety } from './tokenSafetyScore';
 import type { CoinGeckoFullTokenCheck, CoinGeckoPoolSummary } from './coingecko';
+import { isValidSolanaAddress } from './solanaConfig';
 
 export const SOLANA_CITIZEN_PASSPORT_ITEM_ID = 'solana_citizen_onchain_passport';
 export const CITIZEN_PASSPORT_UPDATED_EVENT = 'cerria-citizen-passport-updated';
@@ -23,6 +24,9 @@ export interface CitizenPassportRecord {
   mintTxHash?: string;
   mintExplorerUrl?: string;
   mintPriceRespite?: number;
+  lastTransferTxHash?: string;
+  lastTransferExplorerUrl?: string;
+  assetMintAddress?: string;
 }
 
 export interface CollectionPassMarketListing {
@@ -42,6 +46,7 @@ export interface CollectionPassMarketListing {
   txSignature?: string;
   mintTxHash?: string;
   mintExplorerUrl?: string;
+  assetMintAddress?: string;
 }
 
 export interface MarketPulseStats {
@@ -109,9 +114,19 @@ export const PASSPORT_CURRENCY_CONFIG: Record<
   eur: { label: 'EUR', symbol: '€', decimals: 2 },
 };
 
+/**
+ * Normalizes a passport account key while strictly PRESERVING CASE for Solana
+ * Base58 public keys (Base58 is case-sensitive; lowercasing corrupts addresses).
+ * Domain/email handles (e.g. `Alice.Sol`, `user@example.com`) are lowercased.
+ */
 export function normalizePassportAccountKey(rawAccount?: string | null): string {
-  const clean = (rawAccount || '').trim().toLowerCase();
-  return clean || 'guest_citizen';
+  const clean = (rawAccount || '').trim();
+  if (!clean) return 'guest_citizen';
+  if (isValidSolanaAddress(clean)) return clean;
+  if (clean.includes('.') || clean.includes('@')) {
+    return clean.toLowerCase();
+  }
+  return clean;
 }
 
 export function buildCitizenPassportSerial(accountKey: string): string {
@@ -127,9 +142,13 @@ export function buildCitizenPassportSerial(accountKey: string): string {
 
 export function readCitizenPassportRecord(accountKey?: string | null): CitizenPassportRecord | null {
   if (typeof window === 'undefined') return null;
-  const key = `${PASSPORT_STORAGE_PREFIX}${normalizePassportAccountKey(accountKey)}`;
+  const normalizedKey = normalizePassportAccountKey(accountKey);
+  const exactStorageKey = `${PASSPORT_STORAGE_PREFIX}${normalizedKey}`;
+  const legacyLowerKey = `${PASSPORT_STORAGE_PREFIX}${normalizedKey.toLowerCase()}`;
   try {
-    const raw = window.localStorage.getItem(key);
+    const raw =
+      window.localStorage.getItem(exactStorageKey) ??
+      (legacyLowerKey !== exactStorageKey ? window.localStorage.getItem(legacyLowerKey) : null);
     if (!raw) return null;
     const parsed = JSON.parse(raw) as Partial<CitizenPassportRecord>;
     if (!parsed || typeof parsed.serialId !== 'string' || !parsed.serialId) return null;
@@ -139,7 +158,7 @@ export function readCitizenPassportRecord(accountKey?: string | null): CitizenPa
         typeof parsed.mintedAtIso === 'string' && parsed.mintedAtIso
           ? parsed.mintedAtIso
           : new Date().toISOString(),
-      accountKey: normalizePassportAccountKey(parsed.accountKey ?? accountKey),
+      accountKey: normalizedKey,
       displayName:
         typeof parsed.displayName === 'string' && parsed.displayName.trim()
           ? parsed.displayName.trim()
@@ -169,6 +188,14 @@ export function readCitizenPassportRecord(accountKey?: string | null): CitizenPa
         typeof parsed.mintPriceRespite === 'number' && parsed.mintPriceRespite > 0
           ? parsed.mintPriceRespite
           : undefined,
+      lastTransferTxHash:
+        typeof parsed.lastTransferTxHash === 'string' ? parsed.lastTransferTxHash : undefined,
+      lastTransferExplorerUrl:
+        typeof parsed.lastTransferExplorerUrl === 'string'
+          ? parsed.lastTransferExplorerUrl
+          : undefined,
+      assetMintAddress:
+        typeof parsed.assetMintAddress === 'string' ? parsed.assetMintAddress : undefined,
     };
   } catch {
     return null;
@@ -198,8 +225,12 @@ export function saveCitizenPassportRecord(record: CitizenPassportRecord): void {
 export function clearCitizenPassportRecord(accountKey?: string | null): void {
   if (typeof window === 'undefined') return;
   const normalizedKey = normalizePassportAccountKey(accountKey);
+  const legacyLowerKey = normalizedKey.toLowerCase();
   try {
     window.localStorage.removeItem(`${PASSPORT_STORAGE_PREFIX}${normalizedKey}`);
+    if (legacyLowerKey !== normalizedKey) {
+      window.localStorage.removeItem(`${PASSPORT_STORAGE_PREFIX}${legacyLowerKey}`);
+    }
     window.dispatchEvent(
       new CustomEvent(CITIZEN_PASSPORT_UPDATED_EVENT, { detail: null }),
     );
@@ -343,10 +374,112 @@ export function buildPassportRecordFromMarketListing(params: {
     achievementTitle: params.listing.achievementTitle,
     blinkUrl: '',
     solanaPayUrl: '',
-    mintTxHash: params.txHash ?? params.listing.mintTxHash,
-    mintExplorerUrl: params.explorerUrl ?? params.listing.mintExplorerUrl,
+    // Preserve original mint provenance; track secondary sale separately.
+    mintTxHash: params.listing.mintTxHash ?? params.txHash,
+    mintExplorerUrl: params.listing.mintExplorerUrl ?? params.explorerUrl,
     mintPriceRespite: params.listing.priceRespite,
+    lastTransferTxHash: params.txHash,
+    lastTransferExplorerUrl: params.explorerUrl,
+    assetMintAddress: params.listing.assetMintAddress,
   };
+}
+
+/**
+ * Concurrency-safe orderbook merge for Collection Pass Marketplace listings.
+ * Applies explicit delta operations (`upsertListing` / `removedListingId`) on top of
+ * authoritative `remoteListings` so concurrent buyers/sellers never overwrite each other.
+ */
+export function mergeCollectionPassMarketListings(params: {
+  remoteListings: readonly CollectionPassMarketListing[];
+  localListings?: readonly CollectionPassMarketListing[];
+  upsertListing?: CollectionPassMarketListing | null;
+  removedListingId?: string | null;
+  maxItems?: number;
+}): CollectionPassMarketListing[] {
+  const maxItems = Math.max(1, params.maxItems ?? 60);
+  const byId = new Map<string, CollectionPassMarketListing>();
+
+  const isValidListing = (item: CollectionPassMarketListing | null | undefined): item is CollectionPassMarketListing =>
+    Boolean(item) &&
+    typeof item!.listingId === 'string' &&
+    item!.listingId.trim().length > 0 &&
+    typeof item!.serialId === 'string' &&
+    item!.serialId.trim().length > 0 &&
+    typeof item!.sellerWallet === 'string' &&
+    item!.sellerWallet.trim().length > 0 &&
+    typeof item!.priceRespite === 'number' &&
+    Number.isFinite(item!.priceRespite) &&
+    item!.priceRespite > 0;
+
+  for (const item of params.remoteListings) {
+    if (isValidListing(item)) {
+      byId.set(item.listingId, {
+        ...item,
+        sellerWallet: normalizePassportAccountKey(item.sellerWallet),
+      });
+    }
+  }
+
+  const hasExplicitDelta = Boolean(params.upsertListing) || Boolean(params.removedListingId);
+  if (hasExplicitDelta) {
+    if (params.removedListingId) {
+      byId.delete(params.removedListingId);
+    }
+    if (params.upsertListing && isValidListing(params.upsertListing)) {
+      const normalizedSeller = normalizePassportAccountKey(params.upsertListing.sellerWallet);
+      // Enforce 1 active listing per seller wallet and per serialId
+      for (const [existingId, existing] of byId.entries()) {
+        if (
+          normalizePassportAccountKey(existing.sellerWallet) === normalizedSeller ||
+          existing.serialId === params.upsertListing.serialId
+        ) {
+          byId.delete(existingId);
+        }
+      }
+      byId.set(params.upsertListing.listingId, {
+        ...params.upsertListing,
+        sellerWallet: normalizedSeller,
+      });
+    }
+  } else if (params.localListings) {
+    // Legacy full-array fallback: merge additions from localListings without dropping remote entries
+    // unless remote was empty.
+    if (byId.size === 0) {
+      for (const item of params.localListings) {
+        if (isValidListing(item)) {
+          byId.set(item.listingId, {
+            ...item,
+            sellerWallet: normalizePassportAccountKey(item.sellerWallet),
+          });
+        }
+      }
+    } else {
+      for (const item of params.localListings) {
+        if (isValidListing(item) && !byId.has(item.listingId)) {
+          const normalizedSeller = normalizePassportAccountKey(item.sellerWallet);
+          const duplicateSeller = Array.from(byId.values()).some(
+            (existing) =>
+              normalizePassportAccountKey(existing.sellerWallet) === normalizedSeller ||
+              existing.serialId === item.serialId,
+          );
+          if (!duplicateSeller) {
+            byId.set(item.listingId, {
+              ...item,
+              sellerWallet: normalizedSeller,
+            });
+          }
+        }
+      }
+    }
+  }
+
+  return Array.from(byId.values())
+    .sort((a, b) => {
+      const ta = Date.parse(a.listedAtIso || '');
+      const tb = Date.parse(b.listedAtIso || '');
+      return (Number.isFinite(tb) ? tb : 0) - (Number.isFinite(ta) ? ta : 0);
+    })
+    .slice(0, maxItems);
 }
 
 export function computeCitizenPortfolioNetWorthUsd(params: {

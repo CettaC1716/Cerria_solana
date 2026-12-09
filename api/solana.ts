@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import bs58 from 'bs58';
 import {
+  AccountRole,
   address,
   appendTransactionMessageInstructions,
   blockhash,
@@ -12,7 +13,9 @@ import {
   pipe,
   setTransactionMessageFeePayerSigner,
   setTransactionMessageLifetimeUsingBlockhash,
+  type Instruction,
 } from '@solana/kit';
+import { getAddMemoInstruction } from '@solana-program/memo';
 import { getTransferSolInstruction } from '@solana-program/system';
 import { loadEd25519SignerKey } from './_attester.js';
 
@@ -70,14 +73,143 @@ let ephemeralDevSecret: string | null = null;
 function getSessionSigningSecret(): string {
   const configured = (process.env.SESSION_SIGNING_SECRET || '').trim();
   if (configured) return configured;
+  const isProd = process.env.VERCEL === '1' || process.env.NODE_ENV === 'production';
+  if (isProd) {
+    throw new Error(
+      'SESSION_SIGNING_SECRET environment variable is required in production.',
+    );
+  }
   if (!ephemeralDevSecret) {
-    // Stable within process for local dev / unit tests when SESSION_SIGNING_SECRET is unset
-    ephemeralDevSecret = crypto
-      .createHash('sha256')
-      .update(`cerria-dev-session:${process.env.SUPABASE_URL || 'local'}:${process.pid}`)
-      .digest('hex');
+    // Cryptographically random per-process secret for local dev / unit tests only
+    ephemeralDevSecret = crypto.randomBytes(32).toString('hex');
   }
   return ephemeralDevSecret;
+}
+
+const SPL_TOKEN_PROGRAM_ID = 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA';
+const SPL_TOKEN_2022_PROGRAM_ID = 'TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb';
+const MAX_JSON_BODY_BYTES = 512 * 1024; // 512 KB
+const MAX_VERIFIED_TX_GUARD_ENTRIES = 5000;
+
+export const ALLOWED_RPC_PROXY_METHODS = new Set<string>([
+  'getLatestBlockhash',
+  'getBalance',
+  'getTokenAccountsByOwner',
+  'getSignatureStatuses',
+  'sendTransaction',
+  'getRecentPrioritizationFees',
+  'getAccountInfo',
+  'getMinimumBalanceForRentExemption',
+  'getBlockHeight',
+]);
+
+function recordVerifiedTxSignature(txSignature: string): void {
+  verifiedTxReplayGuard.add(txSignature);
+  if (verifiedTxReplayGuard.size > MAX_VERIFIED_TX_GUARD_ENTRIES) {
+    const oldest = verifiedTxReplayGuard.values().next().value;
+    if (oldest) verifiedTxReplayGuard.delete(oldest);
+  }
+}
+
+function getSolanaRpcCandidates(cluster?: string): string[] {
+  const resolvedCluster = resolveServerSolanaCluster(cluster);
+  const primary = getSolanaRpcUrl(resolvedCluster);
+  const extraFallbacks = (process.env.SOLANA_RPC_FALLBACK_URLS || '')
+    .split(',')
+    .map((u) => u.trim())
+    .filter((u) => /^https?:\/\//i.test(u));
+  const defaults =
+    resolvedCluster === 'devnet'
+      ? ['https://api.devnet.solana.com', 'https://solana-devnet.api.onfinality.io/public']
+      : ['https://api.mainnet-beta.solana.com'];
+  return Array.from(new Set([primary, ...extraFallbacks, ...defaults]));
+}
+
+async function callServerSolanaRpc<T>(
+  method: string,
+  params: unknown[],
+  options?: {
+    cluster?: string;
+    fetchImpl?: typeof fetch;
+    timeoutMs?: number;
+    maxAttempts?: number;
+  },
+): Promise<{ ok: true; result: T; rpcUrl: string } | { ok: false; status: number; error: string; rpcError?: unknown }> {
+  const doFetch = options?.fetchImpl ?? fetch;
+  const timeoutMs = options?.timeoutMs ?? 10_000;
+  const candidates = getSolanaRpcCandidates(options?.cluster);
+  const maxAttempts = Math.max(1, options?.maxAttempts ?? Math.max(2, candidates.length));
+
+  let lastStatus = 502;
+  let lastError = `Solana RPC ${method} failed.`;
+  let lastRpcError: unknown;
+
+  for (let attempt = 0; attempt < maxAttempts; attempt++) {
+    const rpcUrl = candidates[attempt % candidates.length];
+    try {
+      const resp = await doFetch(rpcUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          jsonrpc: '2.0',
+          id: attempt + 1,
+          method,
+          params,
+        }),
+        signal: AbortSignal.timeout(timeoutMs),
+      });
+
+      if (!resp.ok) {
+        lastStatus = resp.status === 429 ? 429 : 502;
+        lastError = `Solana RPC ${method} HTTP ${resp.status}`;
+        if ((resp.status === 429 || resp.status >= 500) && attempt + 1 < maxAttempts) {
+          const retryAfterSec = Number(resp.headers.get('retry-after') || '0');
+          const delayMs =
+            Number.isFinite(retryAfterSec) && retryAfterSec > 0
+              ? Math.min(retryAfterSec * 1000, 3000)
+              : Math.min(250 * 2 ** attempt, 2000);
+          await sleepMs(delayMs);
+          continue;
+        }
+        return { ok: false, status: lastStatus, error: lastError };
+      }
+
+      const json = (await resp.json().catch(() => null)) as {
+        result?: T;
+        error?: { code?: number; message?: string; data?: unknown };
+      } | null;
+
+      if (!json) {
+        lastError = `Solana RPC ${method} returned invalid JSON.`;
+        if (attempt + 1 < maxAttempts) {
+          await sleepMs(200 * (attempt + 1));
+          continue;
+        }
+        return { ok: false, status: 502, error: lastError };
+      }
+
+      if (json.error) {
+        lastError = json.error.message || `Solana RPC ${method} returned an error.`;
+        lastRpcError = json.error;
+        if (json.error.code === 429 && attempt + 1 < maxAttempts) {
+          await sleepMs(300 * (attempt + 1));
+          continue;
+        }
+        // Surface definitive JSON-RPC errors (e.g. SimulationFailed / InvalidParams) without futile retries
+        return { ok: false, status: 502, error: lastError, rpcError: json.error };
+      }
+
+      return { ok: true, result: json.result as T, rpcUrl };
+    } catch (err) {
+      lastError = err instanceof Error ? err.message : `Failed to reach Solana RPC for ${method}.`;
+      if (attempt + 1 < maxAttempts) {
+        await sleepMs(200 * (attempt + 1));
+        continue;
+      }
+    }
+  }
+
+  return { ok: false, status: lastStatus, error: lastError, rpcError: lastRpcError };
 }
 
 function resolveServerSolanaCluster(cluster?: string): 'devnet' | 'mainnet-beta' {
@@ -390,45 +522,35 @@ async function persistNonceToSupabase(challenge: SolanaAuthChallenge): Promise<v
 async function consumeNonceInSupabase(
   nonce: string,
   walletAddress: string,
-): Promise<'consumed' | 'replayed' | 'unavailable'> {
+): Promise<'consumed' | 'replayed' | 'unavailable' | 'unconfigured'> {
   const cfg = getSupabaseServerConfig();
-  if (!cfg) return 'unavailable';
+  if (!cfg) return 'unconfigured';
   try {
-    const query =
+    const nowIso = new Date().toISOString();
+    // Atomic single-use claim: only updates if unused AND not expired
+    const claimUrl =
       `${cfg.url}/rest/v1/cerria_auth_nonces` +
       `?nonce=eq.${encodeURIComponent(nonce)}` +
       `&wallet_address=eq.${encodeURIComponent(walletAddress)}` +
-      `&select=nonce,used_at,expires_at&limit=1`;
-    const lookup = await fetch(query, {
+      `&used_at=is.null` +
+      `&expires_at=gt.${encodeURIComponent(nowIso)}`;
+    const claimResp = await fetch(claimUrl, {
+      method: 'PATCH',
       headers: {
+        'Content-Type': 'application/json',
         apikey: cfg.serviceKey,
         Authorization: `Bearer ${cfg.serviceKey}`,
+        Prefer: 'return=representation',
       },
+      body: JSON.stringify({ used_at: nowIso }),
+      signal: AbortSignal.timeout(6000),
     });
-    if (!lookup.ok) return 'unavailable';
-    const rows = (await lookup.json()) as Array<{
-      nonce: string;
-      used_at: string | null;
-      expires_at: string;
-    }>;
-    if (!rows.length) return 'unavailable';
-    if (rows[0].used_at) return 'replayed';
-    if (Date.parse(rows[0].expires_at) <= Date.now()) return 'replayed';
-
-    await fetch(
-      `${cfg.url}/rest/v1/cerria_auth_nonces?nonce=eq.${encodeURIComponent(nonce)}`,
-      {
-        method: 'PATCH',
-        headers: {
-          'Content-Type': 'application/json',
-          apikey: cfg.serviceKey,
-          Authorization: `Bearer ${cfg.serviceKey}`,
-          Prefer: 'return=minimal',
-        },
-        body: JSON.stringify({ used_at: new Date().toISOString() }),
-      },
-    );
-    return 'consumed';
+    if (!claimResp.ok) return 'unavailable';
+    const updated = (await claimResp.json().catch(() => [])) as Array<{ nonce?: string }>;
+    if (Array.isArray(updated) && updated.length > 0) {
+      return 'consumed';
+    }
+    return 'replayed';
   } catch {
     return 'unavailable';
   }
@@ -527,6 +649,14 @@ export async function verifySolanaAuthChallengeResponse(params: {
   }
   if (supabaseNonceState === 'consumed') {
     nonceVerified = true;
+  } else if (supabaseNonceState === 'unavailable' && !localRecord) {
+    // When Supabase is configured but unreachable and this lambda did not mint the nonce,
+    // fail closed rather than allowing stateless challengeToken replay across instances.
+    return {
+      ok: false,
+      status: 503,
+      error: 'Authentication nonce store is temporarily unavailable. Please retry.',
+    };
   }
 
   if (!nonceVerified) {
@@ -650,10 +780,29 @@ export async function handleVerifyTx(
       : typeof body.expectedSender === 'string'
         ? body.expectedSender.trim()
         : '';
-  const expectedRecipient =
-    (typeof body.expectedRecipient === 'string' ? body.expectedRecipient.trim() : '') ||
-    (process.env.SOLANA_TREASURY_WALLET || process.env.VITE_SOLANA_TREASURY_WALLET || '').trim();
+  const serverTreasury = (
+    process.env.SOLANA_TREASURY_WALLET ||
+    process.env.VITE_SOLANA_TREASURY_WALLET ||
+    ''
+  ).trim();
+  const requestedRecipient =
+    typeof body.expectedRecipient === 'string' ? body.expectedRecipient.trim() : '';
+  const expectedRecipient = requestedRecipient || serverTreasury;
   const expectedMint = typeof body.expectedMint === 'string' ? body.expectedMint.trim() : '';
+  const rawCommitment =
+    typeof body.commitment === 'string' ? body.commitment.trim().toLowerCase() : 'confirmed';
+  if (rawCommitment !== 'confirmed' && rawCommitment !== 'finalized') {
+    return {
+      status: 400,
+      payload: {
+        ok: false,
+        error: `Unsupported commitment "${rawCommitment}". Only "confirmed" or "finalized" is allowed for transaction verification.`,
+      },
+    };
+  }
+  const verifyCommitment: 'confirmed' | 'finalized' = rawCommitment;
+  const hasExplicitZeroMinLamports =
+    body.minLamports === 0 || (typeof body.minLamports === 'string' && body.minLamports.trim() === '0');
   const rawMinLamports =
     typeof body.minLamports === 'number' && Number.isFinite(body.minLamports)
       ? body.minLamports
@@ -666,6 +815,12 @@ export async function handleVerifyTx(
       : rawMinLamports > 0
         ? rawMinLamports / LAMPORTS_PER_SOL
         : 0;
+  const requiredLamportsBigInt =
+    rawMinLamports > 0
+      ? BigInt(Math.round(rawMinLamports))
+      : minAmount > 0
+        ? BigInt(Math.round(minAmount * LAMPORTS_PER_SOL))
+        : 0n;
 
   if (!isValidSolanaSignature(txSignature)) {
     return {
@@ -722,12 +877,21 @@ export async function handleVerifyTx(
     }
   }
 
-  const rpcUrl = getSolanaRpcUrl(resolvedCluster);
-  const maxAttempts = Math.max(1, Math.min(6, options?.maxAttempts ?? 4));
-  const retryDelayMs = Math.max(0, options?.retryDelayMs ?? 800);
+  const rpcUrlCandidates = getSolanaRpcCandidates(resolvedCluster);
+  const maxAttempts = Math.max(1, Math.min(15, options?.maxAttempts ?? 10));
+  const retryDelayMs = Math.max(0, options?.retryDelayMs ?? 1300);
   let rpcResult: SolanaRpcTransactionResult | null = null;
+  let rpcIndex = 0;
+
+  const logVerifyFailure = (status: number, error: string, extra?: Record<string, unknown>) => {
+    console.warn(
+      `[verify_tx] ${status} (${resolvedCluster}) sig=${txSignature.slice(0, 12)}…: ${error}`,
+      extra ?? '',
+    );
+  };
 
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    const rpcUrl = rpcUrlCandidates[rpcIndex % rpcUrlCandidates.length];
     try {
       const rpcResp = await doFetch(rpcUrl, {
         method: 'POST',
@@ -741,19 +905,24 @@ export async function handleVerifyTx(
             {
               encoding: 'jsonParsed',
               maxSupportedTransactionVersion: 0,
-              commitment: 'confirmed',
+              commitment: verifyCommitment,
             },
           ],
         }),
+        signal: AbortSignal.timeout(10_000),
       });
       if (!rpcResp.ok) {
+        // Rotate to fallback RPC only on HTTP error (429 / 5xx / etc.)
+        rpcIndex = (rpcIndex + 1) % rpcUrlCandidates.length;
         if (attempt < maxAttempts) {
-          await sleepMs(retryDelayMs * attempt);
+          await sleepMs(Math.min(retryDelayMs, 1500));
           continue;
         }
+        const errMsg = `Solana RPC error (${rpcResp.status}).`;
+        logVerifyFailure(502, errMsg, { attempt });
         return {
           status: 502,
-          payload: { ok: false, error: `Solana RPC error (${rpcResp.status}).` },
+          payload: { ok: false, error: errMsg },
         };
       }
       const json = (await rpcResp.json()) as {
@@ -761,50 +930,64 @@ export async function handleVerifyTx(
         error?: { message?: string };
       };
       if (json.error) {
+        // Rotate to fallback RPC on JSON-RPC error
+        rpcIndex = (rpcIndex + 1) % rpcUrlCandidates.length;
         if (attempt < maxAttempts) {
-          await sleepMs(retryDelayMs * attempt);
+          await sleepMs(Math.min(retryDelayMs, 1500));
           continue;
         }
+        const errMsg = json.error.message || 'Solana RPC returned an error.';
+        logVerifyFailure(502, errMsg, { attempt });
         return {
           status: 502,
-          payload: { ok: false, error: json.error.message || 'Solana RPC returned an error.' },
+          payload: { ok: false, error: errMsg },
         };
       }
       rpcResult = json.result ?? null;
       if (rpcResult) break;
+      // HTTP 200 with result: null means tx is still confirming/indexing —
+      // stay pinned on the primary RPC (do NOT rotate onto rate-limited public RPCs).
     } catch (err) {
+      // Rotate to fallback RPC on network / timeout error
+      rpcIndex = (rpcIndex + 1) % rpcUrlCandidates.length;
       if (attempt < maxAttempts) {
-        await sleepMs(retryDelayMs * attempt);
+        await sleepMs(Math.min(retryDelayMs, 1500));
         continue;
       }
+      const errMsg = err instanceof Error ? err.message : 'Failed to reach Solana RPC.';
+      logVerifyFailure(502, errMsg, { attempt });
       return {
         status: 502,
         payload: {
           ok: false,
-          error: err instanceof Error ? err.message : 'Failed to reach Solana RPC.',
+          error: errMsg,
         },
       };
     }
 
     if (attempt < maxAttempts) {
-      await sleepMs(retryDelayMs * attempt);
+      await sleepMs(Math.min(retryDelayMs, 1500));
     }
   }
 
   if (!rpcResult) {
+    const errMsg = `Transaction not found or not yet confirmed on Solana ${resolvedCluster} RPC after ${maxAttempts} checks.`;
+    logVerifyFailure(404, errMsg);
     return {
       status: 404,
       payload: {
         ok: false,
-        error: `Transaction not found or not yet confirmed on Solana ${resolvedCluster} RPC after ${maxAttempts} checks.`,
+        error: errMsg,
       },
     };
   }
 
   if (rpcResult.meta?.err !== null && rpcResult.meta?.err !== undefined) {
+    const errMsg = 'Solana transaction failed on-chain.';
+    logVerifyFailure(400, errMsg, { metaErr: rpcResult.meta.err });
     return {
       status: 400,
-      payload: { ok: false, error: 'Solana transaction failed on-chain.', metaErr: rpcResult.meta.err },
+      payload: { ok: false, error: errMsg, metaErr: rpcResult.meta.err },
     };
   }
 
@@ -815,9 +998,11 @@ export async function handleVerifyTx(
   const primarySigner = signers[0] || accountKeys[0]?.pubkey || '';
 
   if (expectedWallet && !signers.includes(expectedWallet) && primarySigner !== expectedWallet) {
+    const errMsg = 'Transaction signer does not match expected walletAddress.';
+    logVerifyFailure(403, errMsg, { expectedWallet, primarySigner });
     return {
       status: 403,
-      payload: { ok: false, error: 'Transaction signer does not match expected walletAddress.' },
+      payload: { ok: false, error: errMsg },
     };
   }
 
@@ -858,38 +1043,77 @@ export async function handleVerifyTx(
     };
   }
 
-  // Inspect SOL native transfer delta and SPL token transfer delta
+  // Inspect SOL native transfer delta and SPL / Token-2022 token transfer delta (BigInt precision)
   let detectedCurrency: 'SOL' | 'USDC' | 'SPL' = expectedMint ? 'SPL' : 'SOL';
   let detectedAmountUi = 0;
+  let detectedLamports = 0n;
   let detectedRecipient = expectedRecipient || primarySigner;
   let isSelfTransfer = false;
 
   if (expectedMint) {
     const preTokens = rpcResult.meta?.preTokenBalances || [];
     const postTokens = rpcResult.meta?.postTokenBalances || [];
-    for (const post of postTokens) {
-      if (post.mint !== expectedMint) continue;
-      if (expectedRecipient && post.owner !== expectedRecipient) continue;
-      const pre = preTokens.find(
-        (p) => p.accountIndex === post.accountIndex && p.mint === post.mint,
-      );
-      const postAmt = Number(post.uiTokenAmount?.uiAmount || 0);
-      const preAmt = Number(pre?.uiTokenAmount?.uiAmount || 0);
-      const delta = postAmt - preAmt;
-      if (delta > detectedAmountUi) {
-        detectedAmountUi = delta;
-        detectedRecipient = post.owner || expectedRecipient;
-        detectedCurrency =
-          expectedMint === 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v' ||
-          expectedMint === '4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU'
-            ? 'USDC'
-            : 'SPL';
+    let resolvedDecimals =
+      expectedMint === 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v' ||
+      expectedMint === '4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU'
+        ? 6
+        : 9;
+
+    const parseRawUnits = (entry?: { uiTokenAmount?: { amount?: string; uiAmount?: number | null; decimals?: number } }): bigint => {
+      const rawStr = entry?.uiTokenAmount?.amount?.trim();
+      if (rawStr && /^\d+$/.test(rawStr)) return BigInt(rawStr);
+      const dec = entry?.uiTokenAmount?.decimals ?? resolvedDecimals;
+      const ui = Number(entry?.uiTokenAmount?.uiAmount ?? 0);
+      if (Number.isFinite(ui) && ui > 0) return BigInt(Math.round(ui * 10 ** dec));
+      return 0n;
+    };
+
+    // Sum net balance delta across ALL token accounts matching (mint, owner) to prevent ATA-drain tricks
+    const deltaByOwner = new Map<string, bigint>();
+    const allIndices = new Set<number>();
+    for (const p of preTokens) {
+      if (p.mint === expectedMint) allIndices.add(p.accountIndex);
+    }
+    for (const p of postTokens) {
+      if (p.mint === expectedMint) allIndices.add(p.accountIndex);
+    }
+
+    for (const idx of allIndices) {
+      const pre = preTokens.find((p) => p.accountIndex === idx && p.mint === expectedMint);
+      const post = postTokens.find((p) => p.accountIndex === idx && p.mint === expectedMint);
+      const owner = (post?.owner || pre?.owner || '').trim();
+      if (expectedRecipient && owner !== expectedRecipient) continue;
+      if (typeof post?.uiTokenAmount?.decimals === 'number') {
+        resolvedDecimals = post.uiTokenAmount.decimals;
+      } else if (typeof pre?.uiTokenAmount?.decimals === 'number') {
+        resolvedDecimals = pre.uiTokenAmount.decimals;
       }
+      const delta = parseRawUnits(post) - parseRawUnits(pre);
+      const key = owner || expectedRecipient;
+      deltaByOwner.set(key, (deltaByOwner.get(key) ?? 0n) + delta);
+    }
+
+    let bestNetUnits = 0n;
+    for (const [owner, netUnits] of deltaByOwner.entries()) {
+      if (netUnits > bestNetUnits) {
+        bestNetUnits = netUnits;
+        detectedRecipient = owner;
+      }
+    }
+
+    if (bestNetUnits > 0n) {
+      detectedAmountUi = Number(bestNetUnits) / 10 ** resolvedDecimals;
+      detectedCurrency =
+        expectedMint === 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v' ||
+        expectedMint === '4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU'
+          ? 'USDC'
+          : 'SPL';
     }
   } else {
     // Check explicit system transfer instructions first.
     // Explicitly supports Devnet self-transfers (`source === destination === treasury`)
     // where net balance delta is `-fee` even though the instruction transferred `lamports`.
+    let instructionLamports = 0n;
     for (const ix of allInstructions) {
       const isSystem =
         ix.program === 'system' || ix.programId === '11111111111111111111111111111111';
@@ -897,16 +1121,16 @@ export async function handleVerifyTx(
         if (ix.parsed.type === 'transfer' && ix.parsed.info) {
           const source = String(ix.parsed.info.source || '');
           const dest = String(ix.parsed.info.destination || '');
-          const lamports = Number(ix.parsed.info.lamports || 0);
+          const rawLamports = Number(ix.parsed.info.lamports || 0);
           if (!expectedRecipient || dest === expectedRecipient) {
-            if (lamports > 0) {
+            if (Number.isFinite(rawLamports) && rawLamports > 0) {
               const isSelf = Boolean(source && dest && source === dest);
               // Self-transfers are permitted only on Devnet (treasury owner self-testing);
               // reject them on Mainnet to prevent free-item self-transfer bypasses.
               if (isSelf && resolvedCluster === 'mainnet-beta') {
                 continue;
               }
-              detectedAmountUi += lamports / LAMPORTS_PER_SOL;
+              instructionLamports += BigInt(Math.round(rawLamports));
               detectedRecipient = dest;
               detectedCurrency = 'SOL';
               if (isSelf) {
@@ -917,31 +1141,88 @@ export async function handleVerifyTx(
         }
       }
     }
+
+    // Cross-check net recipient lamport balance delta (postBalances - preBalances)
+    // for non-self-transfers to prevent CPI round-trip / flash-transfer inflation.
+    if (instructionLamports > 0n && !isSelfTransfer && detectedRecipient) {
+      const idx = accountKeys.findIndex((k) => k.pubkey === detectedRecipient);
+      const preBalances = rpcResult.meta?.preBalances;
+      const postBalances = rpcResult.meta?.postBalances;
+      if (
+        idx >= 0 &&
+        Array.isArray(preBalances) &&
+        Array.isArray(postBalances) &&
+        preBalances[idx] !== undefined &&
+        postBalances[idx] !== undefined
+      ) {
+        const netDelta = BigInt(postBalances[idx]) - BigInt(preBalances[idx]);
+        if (netDelta < instructionLamports) {
+          instructionLamports = netDelta > 0n ? netDelta : 0n;
+        }
+      }
+    }
+
     // Fallback to balance delta if recipient matched an account key (non-self-transfer)
-    if (detectedAmountUi <= 0 && expectedRecipient) {
+    if (instructionLamports <= 0n && expectedRecipient) {
       const idx = accountKeys.findIndex((k) => k.pubkey === expectedRecipient);
       if (idx >= 0) {
         const pre = rpcResult.meta?.preBalances?.[idx] ?? 0;
         const post = rpcResult.meta?.postBalances?.[idx] ?? 0;
         if (post > pre) {
-          detectedAmountUi = (post - pre) / LAMPORTS_PER_SOL;
+          instructionLamports = BigInt(post) - BigInt(pre);
+          detectedRecipient = expectedRecipient;
           detectedCurrency = 'SOL';
         }
       }
     }
+
+    detectedLamports = instructionLamports;
+    detectedAmountUi = Number(instructionLamports) / LAMPORTS_PER_SOL;
   }
 
-  if (minAmount > 0 && detectedAmountUi + 1e-9 < minAmount) {
+  // Reject 0-transfer bypass: require a positive verified transfer UNLESS the caller
+  // explicitly requested a 0-lamport memo-only receipt (`minLamports: 0` + verified `orderId`/`expectedMemo`).
+  const isExplicitMemoReceipt =
+    !expectedMint && hasExplicitZeroMinLamports && Boolean(orderId) && Boolean(memo);
+  if (!isExplicitMemoReceipt && detectedAmountUi <= 0) {
+    const errMsg = expectedMint
+      ? 'Transaction does not contain a verified SPL token transfer to the expected recipient.'
+      : 'Transaction does not contain a verified SOL transfer to the expected recipient.';
+    logVerifyFailure(400, errMsg, { orderId: orderId || undefined, hasMemo: Boolean(memo) });
     return {
       status: 400,
       payload: {
         ok: false,
-        error: `Verified transfer amount (${detectedAmountUi}) is below required minimum (${minAmount}).`,
+        error: errMsg,
       },
     };
   }
 
-  verifiedTxReplayGuard.add(txSignature);
+  if (expectedMint) {
+    if (minAmount > 0 && detectedAmountUi + 1e-9 < minAmount) {
+      const errMsg = `Verified transfer amount (${detectedAmountUi}) is below required minimum (${minAmount}).`;
+      logVerifyFailure(400, errMsg);
+      return {
+        status: 400,
+        payload: {
+          ok: false,
+          error: errMsg,
+        },
+      };
+    }
+  } else if (requiredLamportsBigInt > 0n && detectedLamports < requiredLamportsBigInt) {
+    const errMsg = `Verified transfer amount (${detectedAmountUi}) is below required minimum (${minAmount}).`;
+    logVerifyFailure(400, errMsg);
+    return {
+      status: 400,
+      payload: {
+        ok: false,
+        error: errMsg,
+      },
+    };
+  }
+
+  recordVerifiedTxSignature(txSignature);
 
   return {
     status: 200,
@@ -950,16 +1231,312 @@ export async function handleVerifyTx(
       verified: true,
       txSignature,
       cluster: resolvedCluster,
+      commitment: verifyCommitment,
       signer: primarySigner,
       recipient: detectedRecipient,
       selfTransfer: isSelfTransfer,
       amountUi: Number(detectedAmountUi.toFixed(9)),
-      lamports: Math.round(detectedAmountUi * LAMPORTS_PER_SOL),
+      lamports: expectedMint ? Math.round(detectedAmountUi * LAMPORTS_PER_SOL) : Number(detectedLamports),
       currency: detectedCurrency,
       memo: memo || undefined,
       slot: rpcResult.slot ?? null,
       blockTime: rpcResult.blockTime ?? null,
       explorerUrl: getSolscanTxUrl(txSignature, resolvedCluster),
+    },
+  };
+}
+
+/**
+ * Safe allowlisted JSON-RPC proxy (`POST /api/solana` `{ action: 'rpc_proxy', method, params, cluster }`).
+ * Routes browser RPC reads/broadcasts through server-side ZAN / dedicated RPC with automatic failover,
+ * keeping private RPC credentials strictly off the client bundle.
+ */
+export async function handleRpcProxy(
+  body: Record<string, unknown>,
+  options?: { fetchImpl?: typeof fetch },
+): Promise<{ status: number; payload: Record<string, unknown> }> {
+  const method = typeof body.method === 'string' ? body.method.trim() : '';
+  if (!method || !ALLOWED_RPC_PROXY_METHODS.has(method)) {
+    return {
+      status: 403,
+      payload: {
+        ok: false,
+        code: 'RPC_METHOD_NOT_ALLOWED',
+        error: `Solana RPC method "${method || '(empty)'}" is not allowlisted.`,
+      },
+    };
+  }
+
+  const params = body.params === undefined ? [] : body.params;
+  if (!Array.isArray(params)) {
+    return {
+      status: 400,
+      payload: { ok: false, error: 'RPC "params" must be an array.' },
+    };
+  }
+
+  const envCluster = (process.env.SOLANA_CLUSTER || process.env.VITE_SOLANA_CLUSTER || '').trim();
+  const requestedCluster = typeof body.cluster === 'string' ? body.cluster.trim() : undefined;
+  const resolvedCluster = resolveServerSolanaCluster(requestedCluster || envCluster || 'mainnet-beta');
+
+  const rpcOut = await callServerSolanaRpc<unknown>(method, params, {
+    cluster: resolvedCluster,
+    fetchImpl: options?.fetchImpl,
+    timeoutMs: method === 'sendTransaction' ? 12_000 : 8_000,
+  });
+
+  if (!rpcOut.ok) {
+    return {
+      status: rpcOut.status,
+      payload: {
+        ok: false,
+        cluster: resolvedCluster,
+        error: rpcOut.error,
+        ...(rpcOut.rpcError !== undefined ? { rpcError: rpcOut.rpcError } : {}),
+      },
+    };
+  }
+
+  return {
+    status: 200,
+    payload: {
+      ok: true,
+      cluster: resolvedCluster,
+      result: rpcOut.result,
+    },
+  };
+}
+
+/**
+ * Solana Pay Transaction Request endpoint (`GET/POST /api/solana?action=pay_tx_request&...`).
+ * - GET returns `{ label, icon }` per Solana Pay spec.
+ * - POST accepts `{ account }` and returns `{ transaction, message, lastValidBlockHeight, cluster }`
+ *   with explicit read-only `reference` pubkey(s) on the SystemProgram.transfer instruction + Memo v2.
+ */
+export async function handlePayTxRequest(
+  method: string,
+  req: IncomingMessage,
+  queryParams: Record<string, string>,
+  body: Record<string, unknown>,
+  options?: { fetchImpl?: typeof fetch },
+): Promise<{ status: number; payload: Record<string, unknown> }> {
+  const host = String(
+    req.headers['x-forwarded-host'] || req.headers.host || 'cerria-social-games.vercel.app',
+  );
+  const proto = String(
+    req.headers['x-forwarded-proto'] ||
+      (host.startsWith('localhost') || host.startsWith('127.0.0.1') ? 'http' : 'https'),
+  );
+  const origin = (process.env.APP_URL || '').trim().replace(/\/+$/, '') || `${proto}://${host}`;
+  const label = (queryParams.label || (typeof body.label === 'string' ? body.label : '') || 'Cerria 3D Social City')
+    .replace(/[\r\n\t]+/g, ' ')
+    .trim()
+    .slice(0, 64);
+  const icon = `${origin}/assets/branding/cerria-logo.png`;
+
+  if (method === 'GET') {
+    return {
+      status: 200,
+      payload: { label, icon },
+    };
+  }
+
+  const account = typeof body.account === 'string' ? body.account.trim() : '';
+  if (!isValidSolanaAddress(account)) {
+    return {
+      status: 400,
+      payload: {
+        ok: false,
+        error: 'Invalid or missing "account" Solana Base58 public key in request body.',
+        message: 'Invalid or missing "account" Solana Base58 public key.',
+      },
+    };
+  }
+
+  const envCluster = (process.env.SOLANA_CLUSTER || process.env.VITE_SOLANA_CLUSTER || '').trim();
+  const requestedCluster =
+    queryParams.cluster || (typeof body.cluster === 'string' ? body.cluster.trim() : undefined);
+  const resolvedCluster = resolveServerSolanaCluster(envCluster ? envCluster : requestedCluster);
+
+  const serverTreasury = (
+    process.env.SOLANA_TREASURY_WALLET ||
+    process.env.VITE_SOLANA_TREASURY_WALLET ||
+    ''
+  ).trim();
+  const requestedRecipient = (
+    queryParams.recipient ||
+    (typeof body.recipient === 'string' ? body.recipient : '')
+  ).trim();
+
+  // Security: if server treasury is configured, prevent untrusted redirect unless recipient matches treasury
+  const recipient = serverTreasury || requestedRecipient;
+  if (!isValidSolanaAddress(recipient)) {
+    return {
+      status: 400,
+      payload: {
+        ok: false,
+        error: 'Merchant recipient wallet is not configured.',
+        message: 'Merchant recipient wallet is not configured.',
+      },
+    };
+  }
+  if (serverTreasury && requestedRecipient && requestedRecipient !== serverTreasury) {
+    return {
+      status: 400,
+      payload: {
+        ok: false,
+        error: 'Recipient does not match authorized Cerria treasury wallet.',
+        message: 'Recipient does not match authorized Cerria treasury wallet.',
+      },
+    };
+  }
+
+  const rawLamportsStr = (
+    queryParams.lamports ||
+    (body.lamports !== undefined ? String(body.lamports) : '')
+  ).trim();
+  const rawAmountSol = Number(
+    queryParams.amount || queryParams.amountSol || body.amount || body.amountSol || 0,
+  );
+  let lamports = 0n;
+  if (/^\d+$/.test(rawLamportsStr) && BigInt(rawLamportsStr) > 0n) {
+    lamports = BigInt(rawLamportsStr);
+  } else if (Number.isFinite(rawAmountSol) && rawAmountSol > 0) {
+    const clampedSol = Math.max(0.000001, Math.min(1000, Number(rawAmountSol.toFixed(9))));
+    lamports = BigInt(Math.round(clampedSol * LAMPORTS_PER_SOL));
+  }
+
+  if (lamports <= 0n || lamports > BigInt(1000 * LAMPORTS_PER_SOL)) {
+    return {
+      status: 400,
+      payload: {
+        ok: false,
+        error: 'Invalid payment amount (must be > 0 and <= 1000 SOL).',
+        message: 'Invalid payment amount.',
+      },
+    };
+  }
+
+  // Optional Solana Pay reference pubkey(s) attached as read-only non-signer accounts on transfer ix
+  const rawRefs: string[] = [];
+  if (queryParams.reference) {
+    rawRefs.push(...queryParams.reference.split(',').map((r) => r.trim()).filter(Boolean));
+  }
+  if (typeof body.reference === 'string' && body.reference.trim()) {
+    rawRefs.push(body.reference.trim());
+  } else if (Array.isArray(body.reference)) {
+    for (const r of body.reference) {
+      if (typeof r === 'string' && r.trim()) rawRefs.push(r.trim());
+    }
+  }
+  const uniqueRefs = Array.from(new Set(rawRefs));
+  for (const ref of uniqueRefs) {
+    if (!isValidSolanaAddress(ref)) {
+      return {
+        status: 400,
+        payload: {
+          ok: false,
+          error: `Invalid Solana Pay reference public key "${ref}".`,
+          message: 'Invalid Solana Pay reference public key.',
+        },
+      };
+    }
+  }
+
+  const memoText = (
+    queryParams.memo ||
+    (typeof body.memo === 'string' ? body.memo : '')
+  )
+    .replace(/[\r\n\t]+/g, ' ')
+    .trim()
+    .slice(0, 128);
+
+  const bhResp = await callServerSolanaRpc<{
+    value?: { blockhash?: string; lastValidBlockHeight?: number | string };
+  }>('getLatestBlockhash', [{ commitment: 'confirmed' }], {
+    cluster: resolvedCluster,
+    fetchImpl: options?.fetchImpl,
+    timeoutMs: 8_000,
+  });
+
+  if (!bhResp.ok || !bhResp.result?.value?.blockhash) {
+    return {
+      status: 502,
+      payload: {
+        ok: false,
+        error: bhResp.ok ? 'Empty blockhash from Solana RPC.' : bhResp.error,
+        message: 'Unable to fetch recent Solana blockhash.',
+      },
+    };
+  }
+
+  const recentBlockhash = bhResp.result.value.blockhash;
+  const lastValidBlockHeight = BigInt(bhResp.result.value.lastValidBlockHeight ?? 0);
+
+  const payerSigner = createNoopSigner(address(account));
+  const baseTransferIx = getTransferSolInstruction({
+    source: payerSigner,
+    destination: address(recipient),
+    amount: lamports,
+  });
+
+  const transferIx: Instruction =
+    uniqueRefs.length > 0
+      ? {
+          ...baseTransferIx,
+          accounts: [
+            ...(baseTransferIx.accounts ?? []),
+            ...uniqueRefs.map((ref) => ({
+              address: address(ref),
+              role: AccountRole.READONLY,
+            })),
+          ],
+        }
+      : baseTransferIx;
+
+  const instructions: Instruction[] = [transferIx];
+  if (memoText) {
+    instructions.push(
+      getAddMemoInstruction({
+        memo: memoText,
+        signers: [payerSigner],
+      }),
+    );
+  }
+
+  const txMessage = pipe(
+    createTransactionMessage({ version: 0 }),
+    (m) => setTransactionMessageFeePayerSigner(payerSigner, m),
+    (m) =>
+      setTransactionMessageLifetimeUsingBlockhash(
+        {
+          blockhash: blockhash(recentBlockhash),
+          lastValidBlockHeight,
+        },
+        m,
+      ),
+    (m) => appendTransactionMessageInstructions(instructions, m),
+  );
+
+  const compiled = compileTransaction(txMessage);
+  const txBase64 = getBase64EncodedWireTransaction(compiled);
+  const uiSol = Number(lamports) / LAMPORTS_PER_SOL;
+  const responseMessage = (
+    queryParams.message ||
+    (typeof body.message === 'string' ? body.message : '') ||
+    `Confirm ${uiSol} SOL payment for ${label}`
+  )
+    .replace(/[\r\n\t]+/g, ' ')
+    .trim()
+    .slice(0, 128);
+
+  return {
+    status: 200,
+    payload: {
+      transaction: txBase64,
+      message: responseMessage,
+      lastValidBlockHeight: lastValidBlockHeight.toString(),
+      cluster: resolvedCluster,
     },
   };
 }
@@ -995,7 +1572,7 @@ function resolveJupiterReferralFeeAccount(
   return JUPITER_REFERRAL_FEE_ACCOUNTS[feeMint] ?? null;
 }
 
-async function handleJupiterQuote(params: Record<string, unknown>): Promise<{
+export async function handleJupiterQuote(params: Record<string, unknown>): Promise<{
   status: number;
   payload: Record<string, unknown>;
 }> {
@@ -1014,6 +1591,16 @@ async function handleJupiterQuote(params: Record<string, unknown>): Promise<{
   const cluster = resolveServerSolanaCluster(
     typeof params.cluster === 'string' ? params.cluster : undefined,
   );
+  if (cluster === 'devnet') {
+    return {
+      status: 400,
+      payload: {
+        ok: false,
+        error: 'Jupiter swap requires Mainnet-beta',
+        code: 'DEVNET_UNSUPPORTED',
+      },
+    };
+  }
 
   if (!isValidSolanaAddress(inputMint) || !isValidSolanaAddress(outputMint)) {
     return {
@@ -1048,7 +1635,10 @@ async function handleJupiterQuote(params: Record<string, unknown>): Promise<{
   }
 
   try {
-    const resp = await fetch(`${baseUrl}/swap/v1/quote?${qs.toString()}`, { headers });
+    const resp = await fetch(`${baseUrl}/swap/v1/quote?${qs.toString()}`, {
+      headers,
+      signal: AbortSignal.timeout(10_000),
+    });
     const data = (await resp.json().catch(() => null)) as Record<string, unknown> | null;
     if (!resp.ok || !data) {
       return {
@@ -1081,10 +1671,23 @@ async function handleJupiterQuote(params: Record<string, unknown>): Promise<{
   }
 }
 
-async function handleJupiterSwap(body: Record<string, unknown>): Promise<{
+export async function handleJupiterSwap(body: Record<string, unknown>): Promise<{
   status: number;
   payload: Record<string, unknown>;
 }> {
+  const cluster = resolveServerSolanaCluster(
+    typeof body.cluster === 'string' ? body.cluster : undefined,
+  );
+  if (cluster === 'devnet') {
+    return {
+      status: 400,
+      payload: {
+        ok: false,
+        error: 'Jupiter swap requires Mainnet-beta',
+        code: 'DEVNET_UNSUPPORTED',
+      },
+    };
+  }
   const userPublicKey = typeof body.userPublicKey === 'string' ? body.userPublicKey.trim() : '';
   const quoteResponse = body.quoteResponse;
   if (!isValidSolanaAddress(userPublicKey)) {
@@ -1093,10 +1696,6 @@ async function handleJupiterSwap(body: Record<string, unknown>): Promise<{
   if (!quoteResponse || typeof quoteResponse !== 'object') {
     return { status: 400, payload: { ok: false, error: 'Missing quoteResponse object.' } };
   }
-
-  const cluster = resolveServerSolanaCluster(
-    typeof body.cluster === 'string' ? body.cluster : undefined,
-  );
   const quoteObj = quoteResponse as Record<string, unknown>;
   const quoteInputMint = typeof quoteObj.inputMint === 'string' ? quoteObj.inputMint : '';
   const quoteOutputMint = typeof quoteObj.outputMint === 'string' ? quoteObj.outputMint : '';
@@ -1115,6 +1714,7 @@ async function handleJupiterSwap(body: Record<string, unknown>): Promise<{
     const resp = await fetch(`${baseUrl}/swap/v1/swap`, {
       method: 'POST',
       headers,
+      signal: AbortSignal.timeout(10_000),
       body: JSON.stringify({
         quoteResponse,
         userPublicKey,
@@ -1181,6 +1781,7 @@ async function handleJupiterExecute(body: Record<string, unknown>): Promise<{
       const resp = await fetch(`${baseUrl}/ultra/v1/execute`, {
         method: 'POST',
         headers,
+        signal: AbortSignal.timeout(12_000),
         body: JSON.stringify({ signedTransaction, requestId }),
       });
       const data = (await resp.json().catch(() => null)) as Record<string, unknown> | null;
@@ -1218,57 +1819,37 @@ async function handleJupiterExecute(body: Record<string, unknown>): Promise<{
   }
 
   // Otherwise broadcast directly via Solana RPC `sendTransaction`
-  const rpcUrl = getSolanaRpcUrl(cluster);
-  try {
-    const resp = await fetch(rpcUrl, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        jsonrpc: '2.0',
-        id: 1,
-        method: 'sendTransaction',
-        params: [
-          signedTransaction,
-          {
-            encoding: 'base64',
-            skipPreflight: false,
-            preflightCommitment: 'confirmed',
-            maxRetries: 3,
-          },
-        ],
-      }),
-    });
-    const json = (await resp.json().catch(() => null)) as {
-      result?: string;
-      error?: { message?: string };
-    } | null;
-    if (!resp.ok || !json || json.error || !json.result) {
-      return {
-        status: 502,
-        payload: {
-          ok: false,
-          error: json?.error?.message || `Solana RPC sendTransaction failed (${resp.status}).`,
-        },
-      };
-    }
-    return {
-      status: 200,
-      payload: {
-        ok: true,
-        source: 'solana_rpc',
-        txSignature: json.result,
-        explorerUrl: getSolscanTxUrl(json.result, cluster),
+  const rpcOut = await callServerSolanaRpc<string>(
+    'sendTransaction',
+    [
+      signedTransaction,
+      {
+        encoding: 'base64',
+        skipPreflight: false,
+        preflightCommitment: 'confirmed',
+        maxRetries: 3,
       },
-    };
-  } catch (err) {
+    ],
+    { cluster, timeoutMs: 12_000 },
+  );
+  if (!rpcOut.ok || !rpcOut.result) {
     return {
-      status: 502,
+      status: rpcOut.ok ? 502 : rpcOut.status,
       payload: {
         ok: false,
-        error: err instanceof Error ? err.message : 'Failed to broadcast signed transaction.',
+        error: rpcOut.ok ? 'Solana RPC sendTransaction returned empty signature.' : rpcOut.error,
       },
     };
   }
+  return {
+    status: 200,
+    payload: {
+      ok: true,
+      source: 'solana_rpc',
+      txSignature: rpcOut.result,
+      explorerUrl: getSolscanTxUrl(rpcOut.result, cluster),
+    },
+  };
 }
 
 function extractBearerToken(req: IncomingMessage, body: Record<string, unknown>): string {
@@ -1590,9 +2171,17 @@ async function readJsonBody(req: IncomingMessage): Promise<Record<string, unknow
   }
   return new Promise((resolve, reject) => {
     let raw = '';
+    let byteLen = 0;
     req.on('error', reject);
     req.on('data', (chunk) => {
-      raw += String(chunk);
+      const piece = typeof chunk === 'string' ? chunk : Buffer.from(chunk).toString('utf8');
+      byteLen += Buffer.byteLength(piece, 'utf8');
+      if (byteLen > MAX_JSON_BODY_BYTES) {
+        reject(new Error('Request body exceeds maximum allowed size (512 KB).'));
+        req.destroy();
+        return;
+      }
+      raw += piece;
     });
     req.on('end', () => {
       if (!raw.trim()) {
@@ -2005,7 +2594,7 @@ async function handleDevnetAirdrop(
           jsonrpc: '2.0',
           id: 1,
           method: 'getLatestBlockhash',
-          params: [{ commitment: 'finalized' }],
+          params: [{ commitment: 'confirmed' }],
         }),
         signal: AbortSignal.timeout(10_000),
       });
@@ -2160,12 +2749,21 @@ export async function handleSolanaRequest(
   req: IncomingMessage,
   res: ServerResponse,
 ): Promise<void> {
+  const parsedUrl = new URL(req.url || '/', 'http://localhost');
+  const queryParams: Record<string, string> = {};
+  parsedUrl.searchParams.forEach((value, key) => {
+    queryParams[key] = value;
+  });
+
+  const isPayTxRequest = queryParams.action?.trim() === 'pay_tx_request';
   const origin = String(req.headers.origin || '');
-  if (ALLOWED_ORIGINS.has(origin)) {
+  if (isPayTxRequest) {
+    res.setHeader('Access-Control-Allow-Origin', '*');
+  } else if (ALLOWED_ORIGINS.has(origin)) {
     res.setHeader('Access-Control-Allow-Origin', origin);
   }
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, Accept-Encoding');
   res.setHeader('Cache-Control', 'no-store');
 
   if (req.method === 'OPTIONS') {
@@ -2174,14 +2772,14 @@ export async function handleSolanaRequest(
     return;
   }
 
-  const parsedUrl = new URL(req.url || '/', 'http://localhost');
-  const queryParams: Record<string, string> = {};
-  parsedUrl.searchParams.forEach((value, key) => {
-    queryParams[key] = value;
-  });
-
   if (req.method === 'GET') {
     const action = (queryParams.action || '').trim();
+    if (action === 'pay_tx_request') {
+      const out = await handlePayTxRequest('GET', req, queryParams, {});
+      sendJson(res, out.status, out.payload);
+      return;
+    }
+
     if (action === 'auth_nonce') {
       const wallet = (queryParams.wallet || queryParams.walletAddress || '').trim();
       if (!isValidSolanaAddress(wallet)) {
@@ -2203,9 +2801,169 @@ export async function handleSolanaRequest(
       return;
     }
 
+    if (action === 'balances') {
+      const wallet = (queryParams.wallet || queryParams.walletAddress || '').trim();
+      if (!isValidSolanaAddress(wallet)) {
+        sendJson(res, 400, {
+          ok: false,
+          error: 'Invalid or missing Solana wallet query parameter (Base58 required).',
+        });
+        return;
+      }
+      const cluster = resolveServerSolanaCluster(queryParams.cluster);
+      const rpcCandidates = getSolanaRpcCandidates(cluster);
+      const usdcMint =
+        cluster === 'mainnet-beta'
+          ? 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v'
+          : '4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU';
+
+      let lastErr = 'Unable to reach Solana RPC.';
+      for (const rpcUrl of rpcCandidates) {
+        try {
+          const [balRes, tokRes, tok2022Res] = await Promise.all([
+            fetch(rpcUrl, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                jsonrpc: '2.0',
+                id: 1,
+                method: 'getBalance',
+                params: [wallet, { commitment: 'confirmed' }],
+              }),
+              signal: AbortSignal.timeout(8_000),
+            }),
+            fetch(rpcUrl, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                jsonrpc: '2.0',
+                id: 2,
+                method: 'getTokenAccountsByOwner',
+                params: [
+                  wallet,
+                  { programId: SPL_TOKEN_PROGRAM_ID },
+                  { encoding: 'jsonParsed', commitment: 'confirmed' },
+                ],
+              }),
+              signal: AbortSignal.timeout(8_000),
+            }).catch(() => null),
+            fetch(rpcUrl, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                jsonrpc: '2.0',
+                id: 3,
+                method: 'getTokenAccountsByOwner',
+                params: [
+                  wallet,
+                  { programId: SPL_TOKEN_2022_PROGRAM_ID },
+                  { encoding: 'jsonParsed', commitment: 'confirmed' },
+                ],
+              }),
+              signal: AbortSignal.timeout(8_000),
+            }).catch(() => null),
+          ]);
+          if (!balRes.ok) {
+            lastErr = `Solana RPC getBalance HTTP ${balRes.status}`;
+            continue;
+          }
+          const balJson = (await balRes.json()) as {
+            result?: { value?: number };
+            error?: { message?: string };
+          };
+          if (balJson.error) {
+            lastErr = balJson.error.message || 'Solana RPC getBalance error';
+            continue;
+          }
+          const rawLamports =
+            typeof balJson?.result?.value === 'number' &&
+            Number.isFinite(balJson.result.value) &&
+            balJson.result.value >= 0
+              ? Math.trunc(balJson.result.value)
+              : 0;
+          let usdc = 0;
+          let usdcMicro = '0';
+          const splBalances: Record<string, number> = {};
+          type TokenEntry = {
+            account?: {
+              data?: {
+                parsed?: {
+                  info?: {
+                    mint?: string;
+                    tokenAmount?: {
+                      uiAmount?: number | null;
+                      uiAmountString?: string;
+                      amount?: string;
+                      decimals?: number;
+                    };
+                  };
+                };
+              };
+            };
+          };
+          const mergedList: TokenEntry[] = [];
+          for (const resp of [tokRes, tok2022Res]) {
+            if (resp && resp.ok) {
+              const tokJson = (await resp.json().catch(() => null)) as {
+                result?: { value?: TokenEntry[] };
+              } | null;
+              if (Array.isArray(tokJson?.result?.value)) {
+                mergedList.push(...tokJson.result.value);
+              }
+            }
+          }
+          let usdcMicroSum = 0n;
+          for (const entry of mergedList) {
+            const info = entry?.account?.data?.parsed?.info;
+            const mint = typeof info?.mint === 'string' ? info.mint : '';
+            const ta = info?.tokenAmount;
+            let uiAmt = 0;
+            if (typeof ta?.uiAmountString === 'string' && ta.uiAmountString.trim()) {
+              const parsed = Number(ta.uiAmountString);
+              if (Number.isFinite(parsed)) uiAmt = parsed;
+            } else if (typeof ta?.uiAmount === 'number' && Number.isFinite(ta.uiAmount)) {
+              uiAmt = ta.uiAmount;
+            } else if (typeof ta?.amount === 'string' && /^\d+$/.test(ta.amount)) {
+              uiAmt = Number(ta.amount) / 10 ** (ta.decimals ?? 0);
+            }
+            if (mint && uiAmt > 0) {
+              splBalances[mint] = (splBalances[mint] ?? 0) + uiAmt;
+            }
+            if (mint === usdcMint) {
+              if (typeof ta?.amount === 'string' && /^\d+$/.test(ta.amount)) {
+                usdcMicroSum += BigInt(ta.amount);
+              } else {
+                usdc += uiAmt;
+              }
+            }
+          }
+          if (usdcMicroSum > 0n) {
+            usdc = Number(usdcMicroSum) / 1_000_000;
+            usdcMicro = usdcMicroSum.toString();
+          }
+          sendJson(res, 200, {
+            ok: true,
+            wallet,
+            cluster,
+            sol: rawLamports / LAMPORTS_PER_SOL,
+            lamports: String(rawLamports),
+            usdc,
+            usdcMicro,
+            splBalances,
+            updatedAtMs: Date.now(),
+          });
+          return;
+        } catch (err) {
+          lastErr = err instanceof Error ? err.message : 'Solana RPC fetch failed';
+        }
+      }
+      sendJson(res, 502, { ok: false, error: lastErr });
+      return;
+    }
+
     sendJson(res, 400, {
       ok: false,
-      error: `Unsupported GET action "${action}". Supported: auth_nonce, jupiter_quote.`,
+      error: `Unsupported GET action "${action}". Supported: auth_nonce, jupiter_quote, balances, pay_tx_request.`,
     });
     return;
   }
@@ -2218,12 +2976,26 @@ export async function handleSolanaRequest(
   let body: Record<string, unknown>;
   try {
     body = await readJsonBody(req);
-  } catch {
-    sendJson(res, 400, { ok: false, error: 'Invalid JSON request body.' });
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : 'Invalid JSON request body.';
+    sendJson(res, msg.includes('maximum allowed size') ? 413 : 400, { ok: false, error: msg });
     return;
   }
 
   const action = String(body.action || queryParams.action || '').trim();
+
+  if (action === 'rpc_proxy') {
+    const out = await handleRpcProxy(body);
+    sendJson(res, out.status, out.payload);
+    return;
+  }
+
+  if (action === 'pay_tx_request') {
+    res.setHeader('Access-Control-Allow-Origin', '*');
+    const out = await handlePayTxRequest('POST', req, queryParams, body);
+    sendJson(res, out.status, out.payload);
+    return;
+  }
 
   if (action === 'auth_nonce') {
     const wallet = String(body.walletAddress || body.wallet || '').trim();
@@ -2267,6 +3039,7 @@ export async function handleSolanaRequest(
       amount: String(body.amount || ''),
       slippageBps: String(body.slippageBps ?? '50'),
       swapMode: String(body.swapMode || 'ExactIn'),
+      ...(typeof body.cluster === 'string' ? { cluster: body.cluster } : {}),
     });
     sendJson(res, out.status, out.payload);
     return;

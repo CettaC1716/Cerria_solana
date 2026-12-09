@@ -33,6 +33,7 @@ import {
   MAX_CERRIA_MEMO_BYTES,
   buildCerriaOnChainMemo,
   buildSolanaTransferAndMemoTx,
+  callSolanaRpcProxyFirst,
   compileSolanaTransferAndMemoTx,
   fetchSolanaLatestBlockhash,
   type BuildSolanaTransferAndMemoTxParams,
@@ -61,6 +62,7 @@ export {
   USDC_DECIMALS,
   buildCerriaOnChainMemo,
   buildSolanaTransferAndMemoTx,
+  callSolanaRpcProxyFirst,
   compileSolanaTransferAndMemoTx,
   computeRespitePerSol,
   fetchSolanaLatestBlockhash,
@@ -181,30 +183,13 @@ async function callSolanaJsonRpc<T>(
   method: string,
   params: unknown[],
   signal?: AbortSignal,
+  options?: { cluster?: SolanaCluster; bypassProxy?: boolean },
 ): Promise<T> {
-  const res = await fetch(rpcUrl, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      jsonrpc: '2.0',
-      id: Date.now(),
-      method,
-      params,
-    }),
+  return callSolanaRpcProxyFirst<T>(method, params, {
+    cluster: options?.cluster,
+    rpcUrl: options?.bypassProxy ? rpcUrl : undefined,
     signal,
   });
-
-  if (!res.ok) {
-    throw new Error(`Solana RPC ${method} HTTP error (${res.status}).`);
-  }
-  const json = (await res.json()) as {
-    result?: T;
-    error?: { code?: number; message?: string };
-  };
-  if (json.error) {
-    throw new Error(json.error.message || `Solana RPC ${method} failed.`);
-  }
-  return json.result as T;
 }
 
 /**
@@ -226,27 +211,61 @@ export async function fetchSolanaBalances(
   }
 
   const cluster = options?.cluster ?? SOLANA_CONFIG.cluster;
-  const rpcUrl = options?.rpcUrl || resolveSolanaRpcUrl(cluster);
   const usdcMint = options?.usdcMint || getUsdcMintForCluster(cluster);
 
+  // Industry standard: in browser sessions, prefer server-side `/api/solana?action=balances`
+  // proxy first to avoid browser CORS / public RPC throttling, then fall back to direct RPC.
+  if (typeof window !== 'undefined' && !options?.rpcUrl && !options?.usdcMint) {
+    try {
+      const proxyUrl = resolveApiUrl(
+        `/api/solana?action=balances&wallet=${encodeURIComponent(cleanAddress)}&cluster=${encodeURIComponent(cluster)}`,
+      );
+      const proxyRes = await fetch(proxyUrl, { method: 'GET', signal: options?.signal });
+      if (proxyRes.ok) {
+        const proxyJson = (await proxyRes.json()) as {
+          ok?: boolean;
+          sol?: number;
+          usdc?: number;
+          lamports?: string;
+          usdcMicro?: string;
+          splBalances?: Record<string, number>;
+          updatedAtMs?: number;
+        };
+        if (proxyJson?.ok && typeof proxyJson.sol === 'number' && Number.isFinite(proxyJson.sol)) {
+          return {
+            sol: proxyJson.sol,
+            usdc: typeof proxyJson.usdc === 'number' && Number.isFinite(proxyJson.usdc) ? proxyJson.usdc : 0,
+            lamports: BigInt(proxyJson.lamports && /^\d+$/.test(proxyJson.lamports) ? proxyJson.lamports : '0'),
+            usdcMicro: BigInt(proxyJson.usdcMicro && /^\d+$/.test(proxyJson.usdcMicro) ? proxyJson.usdcMicro : '0'),
+            splBalances: proxyJson.splBalances && typeof proxyJson.splBalances === 'object' ? proxyJson.splBalances : {},
+            updatedAtMs: proxyJson.updatedAtMs ?? Date.now(),
+          };
+        }
+      }
+    } catch {
+      // Fall back to direct JSON-RPC below
+    }
+  }
+
   const [balanceRes, tokenAccountsRes] = await Promise.all([
-    callSolanaJsonRpc<{ value?: number }>(
-      rpcUrl,
+    callSolanaRpcProxyFirst<{ value?: number }>(
       'getBalance',
       [cleanAddress, { commitment: 'confirmed' }],
-      options?.signal,
+      { cluster, rpcUrl: options?.rpcUrl, signal: options?.signal },
     ),
-    callSolanaJsonRpc<{ value?: SolanaTokenAccountRpcEntry[] }>(
-      rpcUrl,
+    callSolanaRpcProxyFirst<{ value?: SolanaTokenAccountRpcEntry[] }>(
       'getTokenAccountsByOwner',
       [
         cleanAddress,
         { programId: SPL_TOKEN_PROGRAM_ID },
         { encoding: 'jsonParsed', commitment: 'confirmed' },
       ],
-      options?.signal,
+      { cluster, rpcUrl: options?.rpcUrl, signal: options?.signal },
     ).catch(() => ({ value: [] as SolanaTokenAccountRpcEntry[] })),
   ]);
+  if (!balanceRes) {
+    throw new Error('Solana RPC balance lookup failed.');
+  }
 
   const rawLamports =
     typeof balanceRes?.value === 'number' && Number.isFinite(balanceRes.value) && balanceRes.value >= 0
@@ -922,14 +941,20 @@ export async function signAndSendTransactionWithExternalSolanaWallet(
 
       if (signedBytes) {
         const rpcUrl = resolveSolanaRpcUrl(cluster);
-        const sig = await callSolanaJsonRpc<string>(rpcUrl, 'sendTransaction', [
-          bytesToBase64(signedBytes),
-          {
-            encoding: 'base64',
-            skipPreflight: Boolean(options?.skipPreflight),
-            preflightCommitment: 'confirmed',
-          },
-        ]);
+        const sig = await callSolanaJsonRpc<string>(
+          rpcUrl,
+          'sendTransaction',
+          [
+            bytesToBase64(signedBytes),
+            {
+              encoding: 'base64',
+              skipPreflight: Boolean(options?.skipPreflight),
+              preflightCommitment: 'confirmed',
+            },
+          ],
+          undefined,
+          { cluster },
+        );
         if (isValidSolanaSignature(sig)) {
           return {
             txSignature: sig,
@@ -1477,81 +1502,12 @@ export async function verifySolanaTxOnServer(params: {
     }
 
     serverError = data?.error || `Transaction verification failed (${res.status}).`;
-
-    // Reject definitive validation / replay / on-chain failure responses immediately.
-    const isServerTransportError =
-      res.status >= 500 ||
-      /fetch failed|network|ECONN|ETIMEDOUT|unable to get local issuer|certificate/i.test(
-        serverError,
-      );
-    if (!isServerTransportError) {
-      return {
-        ok: false,
-        txSignature,
-        explorerUrl,
-        error: serverError,
-      };
-    }
   } catch (err) {
     serverError = err instanceof Error ? err.message : 'Unable to reach /api/solana.';
   }
 
-  // Fallback when local Node dev middleware cannot reach Solana RPC (e.g. macOS Node TLS CA):
-  // verify real on-chain confirmation directly via browser Solana JSON-RPC `getSignatureStatuses`.
-  try {
-    const rpcUrl = resolveSolanaRpcUrl(cluster);
-    for (let attempt = 0; attempt < 8; attempt += 1) {
-      const rpcResp = await fetch(rpcUrl, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          jsonrpc: '2.0',
-          id: attempt + 1,
-          method: 'getSignatureStatuses',
-          params: [[txSignature], { searchTransactionHistory: true }],
-        }),
-      });
-      if (rpcResp.ok) {
-        const rpcJson = (await rpcResp.json().catch(() => null)) as {
-          result?: {
-            value?: Array<{
-              slot?: number;
-              err?: unknown;
-              confirmationStatus?: 'processed' | 'confirmed' | 'finalized' | null;
-            } | null>;
-          };
-        } | null;
-        const statusEntry = rpcJson?.result?.value?.[0];
-        if (statusEntry) {
-          if (statusEntry.err) {
-            return {
-              ok: false,
-              txSignature,
-              explorerUrl,
-              error: 'Solana transaction failed on-chain.',
-            };
-          }
-          if (
-            statusEntry.confirmationStatus === 'confirmed' ||
-            statusEntry.confirmationStatus === 'finalized' ||
-            statusEntry.confirmationStatus === 'processed'
-          ) {
-            return {
-              ok: true,
-              txSignature,
-              explorerUrl,
-            };
-          }
-        }
-      }
-      if (attempt < 7) {
-        await new Promise((r) => setTimeout(r, 800));
-      }
-    }
-  } catch {
-    // Fall through to original serverError below
-  }
-
+  // Fail closed: never trust unverified browser-side `getSignatureStatuses` (`processed`)
+  // fallback when server-side verification rejects or `/api/solana` is unreachable.
   return {
     ok: false,
     txSignature,

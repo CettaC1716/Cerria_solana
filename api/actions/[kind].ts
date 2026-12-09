@@ -24,12 +24,46 @@ import { getTransferSolInstruction } from '@solana-program/system';
  * - `kind = 'listing'` -> Cerria Marketplace Listing Blink (Atelier, Fish, Real Estate, Lot Rent)
  */
 
-export const SOLANA_ACTIONS_VERSION = '2.1.3';
+export const SOLANA_ACTIONS_VERSION = '2.4';
 export const SOLANA_MAINNET_CAIP2 = 'solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp';
 export const SOLANA_DEVNET_CAIP2 = 'solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1';
 
 const SOLANA_PUBKEY_RE = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
 const LAMPORTS_PER_SOL = 1_000_000_000;
+const MAX_ACTION_BODY_BYTES = 256 * 1024;
+const DEFAULT_RESPITE_USD_ANCHOR = 0.01;
+const DEFAULT_FALLBACK_SOL_USD = 150;
+
+/**
+ * Authoritative server-side catalog prices (in RESPITE, where 1 RESPITE = $0.01 USD).
+ * Prevents untrusted query-string price tampering on `POST /api/actions/listing`.
+ */
+const CANONICAL_LISTING_RESPITE_PRICE: Readonly<Record<string, number>> = {
+  private_house_deed: 100,
+  spring_courtyard_villa_deed: 180,
+  spring_courtyard_villa: 180,
+  electric_scooter_bike: 85,
+  shop_glass_corner_3story: 250,
+  shop_brick_rooftop_deck: 200,
+  shop_canopy_storefront_2story: 160,
+  nft_golden_poseidon_rod: 15,
+  nft_sonar_fishfinder_pro: 12,
+  atelier_noir_set: 65,
+  atelier_solaris_set: 70,
+};
+
+function getServerTreasuryWallet(): string {
+  return (
+    process.env.SOLANA_TREASURY_WALLET ||
+    process.env.VITE_SOLANA_TREASURY_WALLET ||
+    ''
+  ).trim();
+}
+
+function sendActionError(res: ServerResponse, status: number, message: string): void {
+  res.statusCode = status;
+  res.end(JSON.stringify({ message, error: message }));
+}
 
 let cachedSolPriceUsd: { price: number; ts: number } | null = null;
 
@@ -72,6 +106,7 @@ function applyActionsCorsHeaders(res: ServerResponse): void {
     'Access-Control-Allow-Headers',
     'Content-Type, Authorization, Content-Encoding, Accept-Encoding, X-Action-Version, X-Blockchain-Ids, X-Accept-Action-Version, X-Accept-Blockchain-Ids',
   );
+  res.setHeader('Access-Control-Expose-Headers', 'X-Action-Version, X-Blockchain-Ids');
   res.setHeader('X-Action-Version', SOLANA_ACTIONS_VERSION);
   res.setHeader('X-Blockchain-Ids', getBlockchainId());
   res.setHeader('Content-Type', 'application/json');
@@ -159,9 +194,17 @@ async function readJsonBody(req: IncomingMessage): Promise<Record<string, unknow
   }
   return new Promise((resolve, reject) => {
     let raw = '';
+    let byteLen = 0;
     req.on('error', reject);
     req.on('data', (chunk) => {
-      raw += String(chunk);
+      const piece = typeof chunk === 'string' ? chunk : Buffer.from(chunk).toString('utf8');
+      byteLen += Buffer.byteLength(piece, 'utf8');
+      if (byteLen > MAX_ACTION_BODY_BYTES) {
+        reject(new Error('Request body exceeds maximum allowed size (256 KB).'));
+        req.destroy();
+        return;
+      }
+      raw += piece;
     });
     req.on('end', () => {
       if (!raw.trim()) {
@@ -189,7 +232,7 @@ async function fetchLatestBlockhash(): Promise<{
       jsonrpc: '2.0',
       id: 1,
       method: 'getLatestBlockhash',
-      params: [{ commitment: 'finalized' }],
+      params: [{ commitment: 'confirmed' }],
     }),
     signal: AbortSignal.timeout(8000),
   });
@@ -226,7 +269,7 @@ function buildUnsignedSolTransferBase64(params: {
       amount: params.lamports,
     }),
     ...(params.memoText
-      ? [getAddMemoInstruction({ memo: params.memoText.slice(0, 128) })]
+      ? [getAddMemoInstruction({ memo: params.memoText.slice(0, 128), signers: [payerSigner] })]
       : []),
   ];
 
@@ -264,11 +307,10 @@ export async function handleSolanaActionRequest(
   const kind = resolveKind(req, parsedUrl);
 
   if (kind !== 'pay' && kind !== 'listing') {
-    res.statusCode = 404;
-    res.end(
-      JSON.stringify({
-        error: `Unknown Cerria Solana Action kind "${kind}". Expected "pay" or "listing".`,
-      }),
+    sendActionError(
+      res,
+      404,
+      `Unknown Cerria Solana Action kind "${kind}". Expected "pay" or "listing".`,
     );
     return;
   }
@@ -397,55 +439,83 @@ export async function handleSolanaActionRequest(
   }
 
   if (req.method !== 'POST') {
-    res.statusCode = 405;
-    res.end(JSON.stringify({ error: 'Method not allowed.' }));
+    sendActionError(res, 405, 'Method not allowed.');
     return;
   }
 
   let body: Record<string, unknown>;
   try {
     body = await readJsonBody(req);
-  } catch {
-    res.statusCode = 400;
-    res.end(JSON.stringify({ error: 'Invalid JSON request body.' }));
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : 'Invalid JSON request body.';
+    sendActionError(res, msg.includes('maximum allowed size') ? 413 : 400, msg);
     return;
   }
 
   const account = typeof body.account === 'string' ? body.account.trim() : '';
   if (!isValidSolanaAddress(account)) {
-    res.statusCode = 400;
-    res.end(
-      JSON.stringify({
-        error: 'Invalid or missing "account" Solana Base58 public key in request body.',
-      }),
+    sendActionError(
+      res,
+      400,
+      'Invalid or missing "account" Solana Base58 public key in request body.',
     );
     return;
   }
 
   const qs = parsedUrl.searchParams;
-  const candidateRecipient = (
-    qs.get('recipient') ||
-    qs.get('seller') ||
-    process.env.SOLANA_TREASURY_WALLET ||
-    process.env.VITE_SOLANA_TREASURY_WALLET ||
-    ''
-  ).trim();
+  const serverTreasury = getServerTreasuryWallet();
+  const untrustedRecipientParam = (qs.get('recipient') || qs.get('seller') || '').trim();
 
-  if (!isValidSolanaAddress(candidateRecipient)) {
-    res.statusCode = 400;
-    res.end(
-      JSON.stringify({
-        error:
-          'Merchant recipient wallet is not configured. Supply ?recipient=<Base58> or configure SOLANA_TREASURY_WALLET.',
-      }),
+  // Security: NEVER allow untrusted query-string recipient/seller overrides to hijack Blink payouts.
+  if (!isValidSolanaAddress(serverTreasury)) {
+    sendActionError(
+      res,
+      503,
+      'Cerria treasury wallet (SOLANA_TREASURY_WALLET) is not configured on the server.',
     );
     return;
   }
+  if (untrustedRecipientParam && untrustedRecipientParam !== serverTreasury) {
+    sendActionError(
+      res,
+      403,
+      'Untrusted recipient/seller query parameter is not permitted; payouts must route to the authorized Cerria treasury.',
+    );
+    return;
+  }
+  const candidateRecipient = serverTreasury;
 
-  const amountSol = clampSolAmount(
+  const listingIdRaw = (qs.get('id') || qs.get('itemId') || '').trim().toLowerCase();
+  const isTip = qs.get('tip') === '1';
+  let amountSol = clampSolAmount(
     qs.get('amount') || qs.get('amountSol') || qs.get('priceSol'),
     kind === 'listing' ? 0.1 : 0.05,
   );
+
+  // For `listing` purchases (non-tip), enforce authoritative server-side catalog pricing
+  // so untrusted query-string `amount` / `priceSol` cannot underpay or tamper with price.
+  if (kind === 'listing' && !isTip) {
+    const canonicalRespite = CANONICAL_LISTING_RESPITE_PRICE[listingIdRaw];
+    if (canonicalRespite && canonicalRespite > 0) {
+      const liveSolUsd = (await fetchLiveSolPriceUsd()) ?? DEFAULT_FALLBACK_SOL_USD;
+      const authoritativeSol = Number(
+        ((canonicalRespite * DEFAULT_RESPITE_USD_ANCHOR) / liveSolUsd).toFixed(6),
+      );
+      const requestedRaw = Number(qs.get('amount') || qs.get('amountSol') || qs.get('priceSol'));
+      if (Number.isFinite(requestedRaw) && requestedRaw > 0 && requestedRaw + 1e-6 < authoritativeSol * 0.98) {
+        sendActionError(
+          res,
+          400,
+          `Requested listing price (${requestedRaw} SOL) is below authoritative server price (${authoritativeSol} SOL).`,
+        );
+        return;
+      }
+      amountSol = clampSolAmount(String(authoritativeSol), authoritativeSol);
+    }
+  } else if (kind === 'listing' && isTip) {
+    amountSol = Math.min(5, amountSol);
+  }
+
   const lamports = BigInt(Math.round(amountSol * LAMPORTS_PER_SOL));
   const itemRef = sanitizeLabel(qs.get('id') || qs.get('item') || qs.get('title'), kind, 48);
   const memoText = sanitizeLabel(qs.get('memo'), `cerria:blink:${kind}:${itemRef}`, 120);
@@ -470,14 +540,12 @@ export async function handleSolanaActionRequest(
       }),
     );
   } catch (err) {
-    res.statusCode = 502;
-    res.end(
-      JSON.stringify({
-        error:
-          err instanceof Error
-            ? `Failed to build Solana Action transaction: ${err.message}`
-            : 'Failed to build Solana Action transaction.',
-      }),
+    sendActionError(
+      res,
+      502,
+      err instanceof Error
+        ? `Failed to build Solana Action transaction: ${err.message}`
+        : 'Failed to build Solana Action transaction.',
     );
   }
 }

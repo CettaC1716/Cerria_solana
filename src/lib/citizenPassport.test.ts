@@ -11,6 +11,8 @@ import {
   computeCitizenPortfolioNetWorthUsd,
   evaluateMarketPulsePrediction,
   formatPassportCurrency,
+  mergeCollectionPassMarketListings,
+  normalizePassportAccountKey,
   recordMarketPulseResult,
   walletHasOwnedOrListedCollectionPass,
   type CollectionPassMarketListing,
@@ -184,7 +186,7 @@ test('walletHasOwnedOrListedCollectionPass and canMintNewCollectionPass enforce 
   assert.match(ownedById.reason || '', /1 Pass per Wallet/i);
 
   const listedBySeller = canMintNewCollectionPass({
-    accountKey: SAMPLE_PASS_LISTING.sellerWallet.toLowerCase(),
+    accountKey: SAMPLE_PASS_LISTING.sellerWallet,
     passportRecord: null,
     ownedItemIds: [],
     activeListings: [SAMPLE_PASS_LISTING],
@@ -196,7 +198,7 @@ test('walletHasOwnedOrListedCollectionPass and canMintNewCollectionPass enforce 
 test('canBuyCollectionPassListing enforces 1 Pass per Wallet, own listing unlist, and RESPITE balance', () => {
   const ownListing = canBuyCollectionPassListing({
     listing: SAMPLE_PASS_LISTING,
-    buyerWallet: SAMPLE_PASS_LISTING.sellerWallet.toLowerCase(),
+    buyerWallet: SAMPLE_PASS_LISTING.sellerWallet,
     buyerHoldsOrListsPass: true,
     buyerRespiteBalance: 0,
   });
@@ -231,7 +233,7 @@ test('canBuyCollectionPassListing enforces 1 Pass per Wallet, own listing unlist
   assert.equal(allowedBuy.isOwnListing, false);
 });
 
-test('buildPassportRecordFromMarketListing transfers ownership while preserving immutable metadata', () => {
+test('buildPassportRecordFromMarketListing transfers ownership while preserving immutable metadata and mint provenance', () => {
   const transferred = buildPassportRecordFromMarketListing({
     listing: SAMPLE_PASS_LISTING,
     newOwnerWallet: 'BuyerWallet999',
@@ -244,7 +246,87 @@ test('buildPassportRecordFromMarketListing transfers ownership while preserving 
   assert.equal(transferred.theme, SAMPLE_PASS_LISTING.theme);
   assert.equal(transferred.displayCurrency, SAMPLE_PASS_LISTING.displayCurrency);
   assert.equal(transferred.achievementTitle, SAMPLE_PASS_LISTING.achievementTitle);
-  assert.equal(transferred.accountKey, 'buyerwallet999');
+  assert.equal(transferred.accountKey, 'BuyerWallet999');
   assert.equal(transferred.displayName, 'Raka');
   assert.equal(transferred.mintPriceRespite, 40);
+  // Original mint provenance is preserved; secondary transfer is tracked separately
+  assert.equal(transferred.mintTxHash, SAMPLE_PASS_LISTING.mintTxHash);
+  assert.equal(transferred.mintExplorerUrl, SAMPLE_PASS_LISTING.mintExplorerUrl);
+  assert.equal(transferred.lastTransferTxHash, '5buyTxHash');
+  assert.equal(transferred.lastTransferExplorerUrl, 'https://solscan.io/tx/5buyTxHash?cluster=devnet');
+});
+
+test('normalizePassportAccountKey strictly preserves Solana Base58 public key casing', () => {
+  const pubkeyA = 'AVodcdR1E2BAcoUaj4kWH8HhPoECHU9bgqyv6ajFhPoW';
+  const pubkeyB = 'avodcdR1E2BAcoUaj4kWH8HhPoECHU9bgqyv6ajFhPoW';
+  assert.equal(normalizePassportAccountKey(`  ${pubkeyA}  `), pubkeyA);
+  assert.notEqual(normalizePassportAccountKey(pubkeyA), normalizePassportAccountKey(pubkeyB));
+  // Domain handles (.sol) remain case-insensitive
+  assert.equal(normalizePassportAccountKey('  Alice.Sol '), 'alice.sol');
+  assert.equal(normalizePassportAccountKey(''), 'guest_citizen');
+});
+
+test('mergeCollectionPassMarketListings prevents concurrent list/buy clobbering and enforces 1 listing per seller', () => {
+  const listingA: CollectionPassMarketListing = {
+    ...SAMPLE_PASS_LISTING,
+    listingId: 'pass-listing-A',
+    serialId: 'CR-SOL-111111',
+    sellerWallet: 'AVodcdR1E2BAcoUaj4kWH8HhPoECHU9bgqyv6ajFhPoW',
+    listedAtIso: '2026-12-08T10:00:00.000Z',
+  };
+  const listingB: CollectionPassMarketListing = {
+    ...SAMPLE_PASS_LISTING,
+    listingId: 'pass-listing-B',
+    serialId: 'CR-SOL-222222',
+    sellerWallet: 'So11111111111111111111111111111111111111112',
+    listedAtIso: '2026-12-08T11:00:00.000Z',
+  };
+  const listingC: CollectionPassMarketListing = {
+    ...SAMPLE_PASS_LISTING,
+    listingId: 'pass-listing-C',
+    serialId: 'CR-SOL-333333',
+    sellerWallet: 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v',
+    listedAtIso: '2026-12-08T12:00:00.000Z',
+  };
+
+  // Seller C lists while remote already has A and B (even if Seller C's local view was stale)
+  const afterUpsertC = mergeCollectionPassMarketListings({
+    remoteListings: [listingA, listingB],
+    localListings: [listingC],
+    upsertListing: listingC,
+  });
+  assert.deepEqual(
+    afterUpsertC.map((l) => l.listingId),
+    ['pass-listing-C', 'pass-listing-B', 'pass-listing-A'],
+  );
+  // Base58 casing preserved on all merged seller wallets
+  assert.equal(afterUpsertC[0].sellerWallet, listingC.sellerWallet);
+  assert.equal(afterUpsertC[2].sellerWallet, listingA.sellerWallet);
+
+  // Buyer buys listing B concurrently while C was added on remote — only B is removed, C & A remain
+  const afterBuyB = mergeCollectionPassMarketListings({
+    remoteListings: afterUpsertC,
+    removedListingId: 'pass-listing-B',
+  });
+  assert.deepEqual(
+    afterBuyB.map((l) => l.listingId),
+    ['pass-listing-C', 'pass-listing-A'],
+  );
+
+  // Seller A re-lists at a new price -> replaces A's prior listing (1 active listing per seller)
+  const listingAUpdated: CollectionPassMarketListing = {
+    ...listingA,
+    listingId: 'pass-listing-A2',
+    priceRespite: 75,
+    listedAtIso: '2026-12-08T13:00:00.000Z',
+  };
+  const afterRepriceA = mergeCollectionPassMarketListings({
+    remoteListings: afterBuyB,
+    upsertListing: listingAUpdated,
+  });
+  assert.deepEqual(
+    afterRepriceA.map((l) => l.listingId),
+    ['pass-listing-A2', 'pass-listing-C'],
+  );
+  assert.equal(afterRepriceA[0].priceRespite, 75);
 });

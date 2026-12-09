@@ -576,7 +576,7 @@ export function getLushTreeArchetypeBlueprint(
           ? 0.42
           : 0.39;
   branchGeos.push(
-    buildOrganicTaperedBranchGeometry(trunkPts, trunkBaseR, 0.11, 18, 9, true, true, 1.0),
+    buildOrganicTaperedBranchGeometry(trunkPts, trunkBaseR, 0.11, 10, 7, true, true, 1.0),
   );
 
   // Twin-leader secondary main stem for `forked_grove` so it forms an unmistakable V-crotch silhouette!
@@ -588,7 +588,7 @@ export function getLushTreeArchetypeBlueprint(
       new THREE.Vector3(forkOrigin.x + 1.28, forkY + 2.05, forkOrigin.z - 0.92),
       new THREE.Vector3(forkOrigin.x + 1.58, forkY + 2.95, forkOrigin.z - 1.12),
     ];
-    branchGeos.push(buildOrganicTaperedBranchGeometry(twinPts, 0.25, 0.075, 11, 7, false, true, 7.3));
+    branchGeos.push(buildOrganicTaperedBranchGeometry(twinPts, 0.25, 0.075, 6, 5, false, true, 7.3));
     const twinTip = twinPts[twinPts.length - 1];
     clusters.push({
       x: twinTip.x,
@@ -612,7 +612,7 @@ export function getLushTreeArchetypeBlueprint(
       new THREE.Vector3(Math.cos(rAng) * rootLen, -0.20, Math.sin(rAng) * rootLen),
     ];
     branchGeos.push(
-      buildOrganicTaperedBranchGeometry(rootPts, 0.16, 0.045, 6, 5, true, true, 10 + rIdx),
+      buildOrganicTaperedBranchGeometry(rootPts, 0.16, 0.045, 4, 4, true, true, 10 + rIdx),
     );
   }
 
@@ -691,7 +691,7 @@ export function getLushTreeArchetypeBlueprint(
 
     const boughPts = [origin, mid1, mid2, tip];
     branchGeos.push(
-      buildOrganicTaperedBranchGeometry(boughPts, b.radius, 0.055, 11, 6, false, true, 30 + bi),
+      buildOrganicTaperedBranchGeometry(boughPts, b.radius, 0.055, 6, 5, false, true, 30 + bi),
     );
 
     // Distinct airy umbrella cloud at primary bough tip (leaving inner branch forks visible!)
@@ -742,8 +742,8 @@ export function getLushTreeArchetypeBlueprint(
           [fStart, fMid, fTip],
           b.radius * 0.56,
           0.032,
-          7,
-          5,
+          4,
+          4,
           false,
           true,
           80 + bi * 3 + (forkSide > 0 ? 1 : 0),
@@ -778,7 +778,7 @@ export function getLushTreeArchetypeBlueprint(
     const uMid = uStart.clone().lerp(uTip, 0.5);
     uMid.y += 0.26;
     branchGeos.push(
-      buildOrganicTaperedBranchGeometry([uStart, uMid, uTip], 0.11, 0.032, 7, 5, false, true, 160 + ui),
+      buildOrganicTaperedBranchGeometry([uStart, uMid, uTip], 0.11, 0.032, 4, 4, false, true, 160 + ui),
     );
     clusters.push({
       x: uTip.x,
@@ -913,8 +913,8 @@ function getSharedCanopyShadowProxy(): {
   material: THREE.MeshBasicMaterial;
 } {
   if (!sharedCanopyShadowProxyGeo) {
-    // 20-triangle opaque icosahedron proxy per cluster for full Early-Z shadow depth speed
-    sharedCanopyShadowProxyGeo = new THREE.IcosahedronGeometry(0.92, 0);
+    // 8-triangle opaque octahedron proxy per cluster for ultra-fast Early-Z shadow depth speed
+    sharedCanopyShadowProxyGeo = new THREE.OctahedronGeometry(0.92, 0);
   }
   if (!sharedCanopyShadowProxyMat) {
     sharedCanopyShadowProxyMat = new THREE.MeshBasicMaterial({

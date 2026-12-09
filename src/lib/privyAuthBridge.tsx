@@ -161,8 +161,45 @@ interface HeadlessPrivyControllerProps {
   onSyncBridgeValue: (value: Omit<PrivyBridgeContextValue, 'registerLoginCallbacks'>) => void;
 }
 
+function readPreferredActiveExternalWalletAddress(): string | null {
+  if (typeof window === 'undefined' || !window.localStorage) return null;
+  try {
+    const raw = window.localStorage.getItem('cerria_solana_active_wallet_v1');
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as { walletAddress?: string; providerKind?: string };
+    if (
+      parsed?.walletAddress &&
+      isValidSolanaAddress(parsed.walletAddress) &&
+      parsed.providerKind &&
+      parsed.providerKind !== 'privy_embedded' &&
+      parsed.providerKind !== 'read_only'
+    ) {
+      return parsed.walletAddress.trim();
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+function isWalletPrivyEmbedded(w: { standardWallet?: unknown }): boolean {
+  const std = w.standardWallet as { name?: string; isPrivyWallet?: boolean } | undefined;
+  return Boolean(std?.isPrivyWallet) || (std?.name || '').toLowerCase().includes('privy');
+}
+
 function extractSolanaAddressFromUser(user: SafePrivyUser | null): string | null {
   if (!user) return null;
+  const linked = Array.isArray(user.linkedAccounts) ? user.linkedAccounts : [];
+  // Prefer an external linked Solana wallet over Privy embedded wallet so Phantom/Solflare are never shadowed
+  const externalSol = linked.find(
+    (acc) =>
+      acc?.type === 'wallet' &&
+      acc?.chainType === 'solana' &&
+      acc?.walletClientType !== 'privy' &&
+      isValidSolanaAddress(acc?.address),
+  );
+  if (externalSol?.address) return externalSol.address.trim();
+
   if (
     user.wallet?.chainType === 'solana' &&
     user.wallet.address &&
@@ -170,7 +207,6 @@ function extractSolanaAddressFromUser(user: SafePrivyUser | null): string | null
   ) {
     return user.wallet.address.trim();
   }
-  const linked = Array.isArray(user.linkedAccounts) ? user.linkedAccounts : [];
   const embedded = linked.find(
     (acc) =>
       acc?.type === 'wallet' &&
@@ -254,9 +290,16 @@ function createHeadlessPrivyController(
     }, [connectedSolanaWallets]);
 
     const primarySolanaAddress = useMemo<string | null>(() => {
+      // Never shadow an explicitly connected external wallet (Phantom/Solflare/Backpack) with Privy's embedded wallet.
+      const preferredExternal = readPreferredActiveExternalWalletAddress();
+      if (preferredExternal) {
+        const matched = walletSummaries.find((w) => w.address === preferredExternal);
+        if (matched) return matched.address;
+      }
+      const external = walletSummaries.find((w) => !w.isPrivyEmbedded);
+      if (external) return external.address;
       const embedded = walletSummaries.find((w) => w.isPrivyEmbedded);
       if (embedded) return embedded.address;
-      if (walletSummaries[0]) return walletSummaries[0].address;
       return extractSolanaAddressFromUser(safeUser);
     }, [walletSummaries, safeUser]);
 
@@ -266,111 +309,37 @@ function createHeadlessPrivyController(
         const exact = connectedSolanaWallets.find((w) => w.address.trim() === clean);
         if (exact) return exact;
       }
-      const embedded = connectedSolanaWallets.find((w) => {
-        const std = w.standardWallet as { name?: string; isPrivyWallet?: boolean } | undefined;
-        return Boolean(std?.isPrivyWallet) || (std?.name || '').toLowerCase().includes('privy');
-      });
+      const preferredExternal = readPreferredActiveExternalWalletAddress();
+      if (preferredExternal) {
+        const matched = connectedSolanaWallets.find((w) => w.address.trim() === preferredExternal);
+        if (matched) return matched;
+      }
+      const external = connectedSolanaWallets.find((w) => !isWalletPrivyEmbedded(w));
+      if (external) return external;
+      const embedded = connectedSolanaWallets.find((w) => isWalletPrivyEmbedded(w));
       return embedded ?? connectedSolanaWallets[0] ?? null;
     };
 
-    const actionsRef = useRef({
-      logout: async () => {
-        await logout();
-      },
-      initGoogleOAuth: async () => {
-        await initOAuth({ provider: 'google' });
-      },
-      createSolanaWallet: async (): Promise<string> => {
-        const res = await createWallet();
-        const addr = res?.wallet?.address?.trim() ?? '';
-        if (!isValidSolanaAddress(addr)) {
-          throw new Error('Could not create Privy embedded Solana wallet.');
-        }
-        return addr;
-      },
-      signSolanaMessage: async (
+    const actionsRef = useRef<{
+      logout: () => Promise<void>;
+      initGoogleOAuth: () => Promise<void>;
+      createSolanaWallet: () => Promise<string>;
+      signSolanaMessage: (
         message: string | Uint8Array,
         address?: string,
-      ): Promise<SafePrivySignMessageResult> => {
-        const wallet = resolveConnectedWallet(address);
-        if (!wallet) {
-          throw new Error('No connected Solana wallet available to sign message.');
-        }
-        const messageBytes =
-          typeof message === 'string' ? new TextEncoder().encode(message) : message;
-        const { signature } = await signMessage({
-          message: messageBytes,
-          wallet,
-        });
-        return {
-          signature,
-          signatureBase58: bs58.encode(signature),
-          address: wallet.address.trim(),
-        };
-      },
-      signSolanaTransaction: async (
+      ) => Promise<SafePrivySignMessageResult>;
+      signSolanaTransaction: (
         transaction: Uint8Array,
         options?: { address?: string; chain?: SolanaPrivyChainId },
-      ): Promise<SafePrivySignTransactionResult> => {
-        const wallet = resolveConnectedWallet(options?.address);
-        if (!wallet) {
-          throw new Error('No connected Solana wallet available to sign transaction.');
-        }
-        const chain = options?.chain ?? SOLANA_CONFIG.privyChainId;
-        const { signedTransaction } = await signTransaction({
-          transaction,
-          wallet,
-          chain,
-        });
-        return {
-          signedTransaction,
-          address: wallet.address.trim(),
-        };
-      },
-      signAndSendSolanaTransaction: async (
+      ) => Promise<SafePrivySignTransactionResult>;
+      signAndSendSolanaTransaction: (
         transaction: Uint8Array,
         options?: { address?: string; chain?: SolanaPrivyChainId; sponsor?: boolean },
-      ): Promise<SafePrivySignAndSendTransactionResult> => {
-        const wallet = resolveConnectedWallet(options?.address);
-        if (!wallet) {
-          throw new Error('No connected Solana wallet available to send transaction.');
-        }
-        const chain = options?.chain ?? SOLANA_CONFIG.privyChainId;
-        const { signature } = await signAndSendTransaction({
-          transaction,
-          wallet,
-          chain,
-          options: options?.sponsor ? { sponsor: true } : undefined,
-        });
-        return {
-          signature,
-          signatureBase58: bs58.encode(signature),
-          address: wallet.address.trim(),
-        };
-      },
-      fundSolanaWallet: async (
-        address?: string,
-        options?: { amount?: string },
-      ): Promise<void> => {
-        const targetAddress = (address || primarySolanaAddress || '').trim();
-        if (!isValidSolanaAddress(targetAddress)) {
-          throw new Error('No valid Solana wallet address available for funding.');
-        }
-        await fundWallet({
-          address: targetAddress,
-          options: {
-            chain: SOLANA_CONFIG.privyChainId,
-            ...(options?.amount ? { amount: options.amount } : {}),
-          },
-        });
-      },
-      linkPrivyPasskey: async (): Promise<void> => {
-        await linkPasskey();
-      },
-      openPrivyMfaEnrollment: (): void => {
-        showMfaEnrollmentModal();
-      },
-    });
+      ) => Promise<SafePrivySignAndSendTransactionResult>;
+      fundSolanaWallet: (address?: string, options?: { amount?: string }) => Promise<void>;
+      linkPrivyPasskey: () => Promise<void>;
+      openPrivyMfaEnrollment: () => void;
+    }>(null!);
 
     actionsRef.current = {
       logout: async () => {

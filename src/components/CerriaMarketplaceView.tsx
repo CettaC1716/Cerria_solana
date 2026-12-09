@@ -56,6 +56,8 @@ export interface MarketplaceSwapReceipt {
   respiteAmount: number;
 }
 
+export type CollectionPassActionResult = boolean | { ok: boolean; error?: string };
+
 export interface CerriaMarketplaceViewProps {
   activeSection: CerriaMarketplaceSectionId;
   onChangeSection: (section: CerriaMarketplaceSectionId) => void;
@@ -76,9 +78,9 @@ export interface CerriaMarketplaceViewProps {
   passportAvatarUrl?: string;
   passportNetWorthUsd?: number;
   collectionPassListings?: CollectionPassMarketListing[];
-  onListCollectionPass?: (priceRespite: number) => Promise<boolean>;
-  onBuyCollectionPass?: (listing: CollectionPassMarketListing) => Promise<boolean>;
-  onUnlistCollectionPass?: (listing: CollectionPassMarketListing) => Promise<boolean>;
+  onListCollectionPass?: (priceRespite: number) => Promise<CollectionPassActionResult>;
+  onBuyCollectionPass?: (listing: CollectionPassMarketListing) => Promise<CollectionPassActionResult>;
+  onUnlistCollectionPass?: (listing: CollectionPassMarketListing) => Promise<CollectionPassActionResult>;
   onOpenCollectionPassMintModal?: () => void;
   caughtFishBucket: CaughtFishItem[];
   fishMarketListings: FishNftMarketplaceListing[];
@@ -742,7 +744,12 @@ export const CerriaMarketplaceView: React.FC<CerriaMarketplaceViewProps> = ({
                                 soundEngine.playUiClick();
                                 setPassBusyId(listing.listingId);
                                 try {
-                                  const ok = await onBuyCollectionPass(listing);
+                                  const res = await onBuyCollectionPass(listing);
+                                  const ok = typeof res === 'boolean' ? res : res.ok;
+                                  const errMsg =
+                                    typeof res === 'object' && res?.error
+                                      ? res.error
+                                      : 'Purchase cancelled or failed.';
                                   if (ok) {
                                     soundEngine.playPickup();
                                     setPassFeedback({
@@ -752,7 +759,7 @@ export const CerriaMarketplaceView: React.FC<CerriaMarketplaceViewProps> = ({
                                   } else {
                                     setPassFeedback({
                                       ok: false,
-                                      text: 'Purchase cancelled or failed.',
+                                      text: errMsg,
                                     });
                                   }
                                 } finally {
@@ -1590,7 +1597,12 @@ export const CerriaMarketplaceView: React.FC<CerriaMarketplaceViewProps> = ({
                       soundEngine.playUiClick();
                       setPassBusyId('self_list');
                       try {
-                        const ok = await onListCollectionPass(parsedPassPrice);
+                        const res = await onListCollectionPass(parsedPassPrice);
+                        const ok = typeof res === 'boolean' ? res : res.ok;
+                        const errMsg =
+                          typeof res === 'object' && res?.error
+                            ? res.error
+                            : 'Listing failed or was cancelled.';
                         if (ok) {
                           soundEngine.playPickup();
                           setPassFeedback({
@@ -1600,7 +1612,7 @@ export const CerriaMarketplaceView: React.FC<CerriaMarketplaceViewProps> = ({
                         } else {
                           setPassFeedback({
                             ok: false,
-                            text: 'Listing was cancelled.',
+                            text: errMsg,
                           });
                         }
                       } finally {
@@ -1649,11 +1661,21 @@ export const CerriaMarketplaceView: React.FC<CerriaMarketplaceViewProps> = ({
                     soundEngine.playUiClick();
                     setPassBusyId(myPassListing.listingId);
                     try {
-                      const ok = await onUnlistCollectionPass(myPassListing);
+                      const res = await onUnlistCollectionPass(myPassListing);
+                      const ok = typeof res === 'boolean' ? res : res.ok;
+                      const errMsg =
+                        typeof res === 'object' && res?.error
+                          ? res.error
+                          : 'Unlisting failed or was cancelled.';
                       if (ok) {
                         setPassFeedback({
                           ok: true,
                           text: `Reclaimed ${myPassListing.serialId} back into your Backpack.`,
+                        });
+                      } else {
+                        setPassFeedback({
+                          ok: false,
+                          text: errMsg,
                         });
                       }
                     } finally {

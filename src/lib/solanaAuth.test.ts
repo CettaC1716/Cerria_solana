@@ -4,7 +4,13 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { describe, it } from 'node:test';
 import bs58 from 'bs58';
 import {
+  ALLOWED_RPC_PROXY_METHODS,
   createSolanaAuthChallenge,
+  handleJupiterQuote,
+  handleJupiterSwap,
+  handlePayTxRequest,
+  handleRpcProxy,
+  handleVerifyTx,
   isValidSolanaAddress,
   issueSolanaSessionToken,
   verifySolanaAuthChallengeResponse,
@@ -15,6 +21,7 @@ import {
   handleSolanaActionRequest,
   SOLANA_ACTIONS_VERSION,
 } from '../../api/actions/[kind]';
+import { getTransactionDecoder } from '@solana/kit';
 
 /**
  * Generates a real Ed25519 Solana-compatible keypair using Node 22 `node:crypto`.
@@ -225,5 +232,388 @@ describe('Solana Actions / Blinks Endpoint (api/actions/[kind].ts)', () => {
 
     assert.equal(mock.getStatus(), 404);
     assert.equal(mock.getHeaders()['access-control-allow-origin'], '*');
+    assert.equal(
+      mock.getHeaders()['access-control-expose-headers'],
+      'X-Action-Version, X-Blockchain-Ids',
+    );
+    assert.ok(typeof mock.getJson().message === 'string');
+  });
+
+  it('rejects untrusted recipient/seller overrides and underpriced listing tampering on POST', async () => {
+    const buyer = generateTestSolanaKeypair();
+    const treasury = generateTestSolanaKeypair();
+    const attacker = generateTestSolanaKeypair();
+    const prevTreasury = process.env.SOLANA_TREASURY_WALLET;
+    process.env.SOLANA_TREASURY_WALLET = treasury.walletAddress;
+
+    try {
+      // 1. Attacker attempts to hijack recipient on /api/actions/pay
+      const hijackReq = {
+        method: 'POST',
+        url: `/api/actions/pay?recipient=${attacker.walletAddress}&amount=0.5`,
+        headers: { host: 'cerria-social-games.vercel.app' },
+        body: { account: buyer.walletAddress },
+      } as unknown as IncomingMessage;
+      const hijackRes = createMockRes();
+      await handleSolanaActionRequest(hijackReq, hijackRes.res);
+      assert.equal(hijackRes.getStatus(), 403);
+      assert.ok(String(hijackRes.getJson().message).includes('Untrusted recipient/seller'));
+
+      // 2. Attacker attempts to tamper price down on /api/actions/listing for a canonical SKU
+      const tamperReq = {
+        method: 'POST',
+        url: `/api/actions/listing?id=private_house_deed&amount=0.0001`,
+        headers: { host: 'cerria-social-games.vercel.app' },
+        body: { account: buyer.walletAddress },
+      } as unknown as IncomingMessage;
+      const tamperRes = createMockRes();
+      await handleSolanaActionRequest(tamperReq, tamperRes.res);
+      assert.equal(tamperRes.getStatus(), 400);
+      assert.ok(String(tamperRes.getJson().message).includes('below authoritative server price'));
+    } finally {
+      if (prevTreasury === undefined) delete process.env.SOLANA_TREASURY_WALLET;
+      else process.env.SOLANA_TREASURY_WALLET = prevTreasury;
+    }
+  });
+});
+
+describe('Solana Backend RPC Proxy, Pay Tx Request, VerifyTx & Devnet Guards (api/solana.ts)', () => {
+  it('rpc_proxy forwards allowlisted methods and blocks non-allowlisted methods with 403', async () => {
+    assert.ok(ALLOWED_RPC_PROXY_METHODS.has('getLatestBlockhash'));
+    assert.ok(ALLOWED_RPC_PROXY_METHODS.has('getTokenAccountsByOwner'));
+    assert.ok(ALLOWED_RPC_PROXY_METHODS.has('sendTransaction'));
+    assert.equal(ALLOWED_RPC_PROXY_METHODS.has('requestAirdrop'), false);
+
+    const blocked = await handleRpcProxy({
+      method: 'requestAirdrop',
+      params: [],
+      cluster: 'devnet',
+    });
+    assert.equal(blocked.status, 403);
+    assert.equal(blocked.payload.code, 'RPC_METHOD_NOT_ALLOWED');
+
+    const badParams = await handleRpcProxy({
+      method: 'getBalance',
+      params: 'not-an-array',
+      cluster: 'devnet',
+    });
+    assert.equal(badParams.status, 400);
+
+    let capturedMethod = '';
+    const mockFetch = (async (_url: string | URL | Request, init?: RequestInit) => {
+      const parsed = JSON.parse(String(init?.body || '{}')) as { method?: string };
+      capturedMethod = parsed.method || '';
+      return new Response(
+        JSON.stringify({
+          jsonrpc: '2.0',
+          id: 1,
+          result: { value: { blockhash: '11111111111111111111111111111111', lastValidBlockHeight: 12345 } },
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      );
+    }) as typeof fetch;
+
+    const okRes = await handleRpcProxy(
+      { method: 'getLatestBlockhash', params: [{ commitment: 'confirmed' }], cluster: 'devnet' },
+      { fetchImpl: mockFetch },
+    );
+    assert.equal(okRes.status, 200);
+    assert.equal(okRes.payload.ok, true);
+    assert.equal(capturedMethod, 'getLatestBlockhash');
+  });
+
+  it('pay_tx_request returns GET metadata and builds a valid POST wire tx with reference + memo', async () => {
+    const buyer = generateTestSolanaKeypair();
+    const treasury = generateTestSolanaKeypair();
+    const refKey = generateTestSolanaKeypair();
+    const attacker = generateTestSolanaKeypair();
+    const mockReq = {
+      headers: { host: 'cerria-social-games.vercel.app', 'x-forwarded-proto': 'https' },
+    } as unknown as IncomingMessage;
+
+    const getRes = await handlePayTxRequest('GET', mockReq, { label: 'Cerria Store' }, {});
+    assert.equal(getRes.status, 200);
+    assert.equal(getRes.payload.label, 'Cerria Store');
+    assert.ok(String(getRes.payload.icon).startsWith('https://'));
+
+    const mockFetch = (async () =>
+      new Response(
+        JSON.stringify({
+          jsonrpc: '2.0',
+          id: 1,
+          result: {
+            value: {
+              blockhash: bs58.encode(Uint8Array.from({ length: 32 }, (_, i) => i + 1)),
+              lastValidBlockHeight: 999_000,
+            },
+          },
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      )) as typeof fetch;
+
+    const prevTreasury = process.env.SOLANA_TREASURY_WALLET;
+    process.env.SOLANA_TREASURY_WALLET = treasury.walletAddress;
+    try {
+      // Untrusted recipient override MUST be rejected
+      const hijacked = await handlePayTxRequest(
+        'POST',
+        mockReq,
+        { recipient: attacker.walletAddress, amount: '0.05' },
+        { account: buyer.walletAddress },
+        { fetchImpl: mockFetch },
+      );
+      assert.equal(hijacked.status, 400);
+
+      // Valid request builds decodable wire tx
+      const postRes = await handlePayTxRequest(
+        'POST',
+        mockReq,
+        {
+          recipient: treasury.walletAddress,
+          amount: '0.05',
+          reference: refKey.walletAddress,
+          memo: 'cerria:v1|pay|order-42|50000000',
+          cluster: 'devnet',
+        },
+        { account: buyer.walletAddress },
+        { fetchImpl: mockFetch },
+      );
+      assert.equal(postRes.status, 200);
+      assert.equal(typeof postRes.payload.transaction, 'string');
+      assert.equal(postRes.payload.lastValidBlockHeight, '999000');
+
+      const txBytes = new Uint8Array(Buffer.from(String(postRes.payload.transaction), 'base64'));
+      const decoded = getTransactionDecoder().decode(txBytes);
+      assert.ok(decoded.messageBytes.length > 0);
+    } finally {
+      if (prevTreasury === undefined) delete process.env.SOLANA_TREASURY_WALLET;
+      else process.env.SOLANA_TREASURY_WALLET = prevTreasury;
+    }
+  });
+
+  it('handleVerifyTx rejects processed commitment, 0-transfer bypass, and CPI round-trip SOL inflation', async () => {
+    const buyer = generateTestSolanaKeypair();
+    const treasury = generateTestSolanaKeypair();
+    const sigProcessed = bs58.encode(Uint8Array.from({ length: 64 }, (_, i) => (i * 3 + 5) & 0xff));
+    const sigZeroTx = bs58.encode(Uint8Array.from({ length: 64 }, (_, i) => (i * 5 + 7) & 0xff));
+    const sigBounce = bs58.encode(Uint8Array.from({ length: 64 }, (_, i) => (i * 7 + 11) & 0xff));
+
+    // 1. Reject `processed` commitment
+    const procRes = await handleVerifyTx(
+      { txSignature: sigProcessed, commitment: 'processed', cluster: 'devnet' },
+      { skipSupabaseCheck: true },
+    );
+    assert.equal(procRes.status, 400);
+    assert.ok(String(procRes.payload.error).includes('processed'));
+
+    // 2. Reject 0-transfer bypass (no transfer and no memo receipt requested)
+    const emptyTxFetch = (async () =>
+      new Response(
+        JSON.stringify({
+          jsonrpc: '2.0',
+          id: 1,
+          result: {
+            slot: 400_000_001,
+            meta: { err: null, preBalances: [1_000_000_000], postBalances: [999_995_000] },
+            transaction: {
+              message: {
+                accountKeys: [{ pubkey: buyer.walletAddress, signer: true, writable: true }],
+                instructions: [],
+              },
+            },
+          },
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      )) as typeof fetch;
+
+    const zeroRes = await handleVerifyTx(
+      { txSignature: sigZeroTx, walletAddress: buyer.walletAddress, cluster: 'devnet' },
+      { fetchImpl: emptyTxFetch, maxAttempts: 1, retryDelayMs: 0, skipSupabaseCheck: true },
+    );
+    assert.equal(zeroRes.status, 400);
+    assert.equal(zeroRes.payload.ok, false);
+
+    // 3. Catch SOL CPI round-trip where instruction claims 1 SOL but net balance delta is 0
+    const bounceFetch = (async () =>
+      new Response(
+        JSON.stringify({
+          jsonrpc: '2.0',
+          id: 1,
+          result: {
+            slot: 400_000_002,
+            meta: {
+              err: null,
+              preBalances: [2_000_000_000, 5_000_000_000],
+              postBalances: [1_999_995_000, 5_000_000_000], // treasury net delta = 0!
+            },
+            transaction: {
+              message: {
+                accountKeys: [
+                  { pubkey: buyer.walletAddress, signer: true, writable: true },
+                  { pubkey: treasury.walletAddress, signer: false, writable: true },
+                ],
+                instructions: [
+                  {
+                    program: 'system',
+                    programId: '11111111111111111111111111111111',
+                    parsed: {
+                      type: 'transfer',
+                      info: {
+                        source: buyer.walletAddress,
+                        destination: treasury.walletAddress,
+                        lamports: 1_000_000_000,
+                      },
+                    },
+                  },
+                ],
+              },
+            },
+          },
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      )) as typeof fetch;
+
+    const bounceRes = await handleVerifyTx(
+      {
+        txSignature: sigBounce,
+        walletAddress: buyer.walletAddress,
+        expectedRecipient: treasury.walletAddress,
+        minLamports: 1_000_000_000,
+        cluster: 'devnet',
+      },
+      { fetchImpl: bounceFetch, maxAttempts: 1, retryDelayMs: 0, skipSupabaseCheck: true },
+    );
+    assert.equal(bounceRes.status, 400);
+    assert.equal(bounceRes.payload.ok, false);
+  });
+
+  it('handleVerifyTx stays pinned to primary RPC on result:null and rotates only on 429/5xx', async () => {
+    const buyer = generateTestSolanaKeypair();
+    const sigPinned = bs58.encode(Uint8Array.from({ length: 64 }, (_, i) => (i * 19 + 1) & 0xff));
+    const sigFailover = bs58.encode(Uint8Array.from({ length: 64 }, (_, i) => (i * 23 + 2) & 0xff));
+
+    const prevDevnetRpc = process.env.SOLANA_DEVNET_RPC_URL;
+    process.env.SOLANA_DEVNET_RPC_URL = 'https://primary-zan-devnet.example/rpc';
+    try {
+      // 1. Primary returns result:null on attempts 1..4, confirms on attempt 5 — must stay on primary URL
+      const seenUrlsPinned: string[] = [];
+      const pinnedFetch = (async (url: string | URL | Request) => {
+        seenUrlsPinned.push(String(url));
+        if (seenUrlsPinned.length < 5) {
+          return new Response(JSON.stringify({ jsonrpc: '2.0', id: 1, result: null }), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          });
+        }
+        return new Response(
+          JSON.stringify({
+            jsonrpc: '2.0',
+            id: 5,
+            result: {
+              slot: 500_000_001,
+              meta: { err: null },
+              transaction: {
+                message: {
+                  accountKeys: [{ pubkey: buyer.walletAddress, signer: true, writable: true }],
+                  instructions: [
+                    {
+                      program: 'spl-memo',
+                      programId: 'MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr',
+                      parsed: 'cerria:v1|market_list|pass-1|100',
+                    },
+                  ],
+                },
+              },
+            },
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }) as typeof fetch;
+
+      const pinnedRes = await handleVerifyTx(
+        {
+          txSignature: sigPinned,
+          walletAddress: buyer.walletAddress,
+          minLamports: 0,
+          expectedMemo: 'market_list',
+          cluster: 'devnet',
+        },
+        { fetchImpl: pinnedFetch, maxAttempts: 6, retryDelayMs: 0, skipSupabaseCheck: true },
+      );
+      assert.equal(pinnedRes.status, 200);
+      assert.equal(seenUrlsPinned.length, 5);
+      assert.ok(seenUrlsPinned.every((u) => u === 'https://primary-zan-devnet.example/rpc'));
+
+      // 2. Primary returns HTTP 429 on attempt 1 — must rotate to fallback RPC on attempt 2
+      const seenUrlsFailover: string[] = [];
+      const failoverFetch = (async (url: string | URL | Request) => {
+        seenUrlsFailover.push(String(url));
+        if (seenUrlsFailover.length === 1) {
+          return new Response('Too Many Requests', { status: 429 });
+        }
+        return new Response(
+          JSON.stringify({
+            jsonrpc: '2.0',
+            id: 2,
+            result: {
+              slot: 500_000_002,
+              meta: { err: null },
+              transaction: {
+                message: {
+                  accountKeys: [{ pubkey: buyer.walletAddress, signer: true, writable: true }],
+                  instructions: [
+                    {
+                      program: 'spl-memo',
+                      programId: 'MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr',
+                      parsed: 'cerria:v1|market_list|pass-2|100',
+                    },
+                  ],
+                },
+              },
+            },
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }) as typeof fetch;
+
+      const failoverRes = await handleVerifyTx(
+        {
+          txSignature: sigFailover,
+          walletAddress: buyer.walletAddress,
+          minLamports: 0,
+          expectedMemo: 'market_list',
+          cluster: 'devnet',
+        },
+        { fetchImpl: failoverFetch, maxAttempts: 3, retryDelayMs: 0, skipSupabaseCheck: true },
+      );
+      assert.equal(failoverRes.status, 200);
+      assert.equal(seenUrlsFailover[0], 'https://primary-zan-devnet.example/rpc');
+      assert.notEqual(seenUrlsFailover[1], 'https://primary-zan-devnet.example/rpc');
+    } finally {
+      if (prevDevnetRpc === undefined) delete process.env.SOLANA_DEVNET_RPC_URL;
+      else process.env.SOLANA_DEVNET_RPC_URL = prevDevnetRpc;
+    }
+  });
+
+  it('guards jupiter_quote and jupiter_swap on Devnet with 400 DEVNET_UNSUPPORTED', async () => {
+    const quoteRes = await handleJupiterQuote({
+      inputMint: 'So11111111111111111111111111111111111111112',
+      outputMint: 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v',
+      amount: '1000000',
+      cluster: 'devnet',
+    });
+    assert.equal(quoteRes.status, 400);
+    assert.equal(quoteRes.payload.code, 'DEVNET_UNSUPPORTED');
+    assert.equal(quoteRes.payload.error, 'Jupiter swap requires Mainnet-beta');
+
+    const buyer = generateTestSolanaKeypair();
+    const swapRes = await handleJupiterSwap({
+      userPublicKey: buyer.walletAddress,
+      quoteResponse: {},
+      cluster: 'devnet',
+    });
+    assert.equal(swapRes.status, 400);
+    assert.equal(swapRes.payload.code, 'DEVNET_UNSUPPORTED');
+    assert.equal(swapRes.payload.error, 'Jupiter swap requires Mainnet-beta');
   });
 });

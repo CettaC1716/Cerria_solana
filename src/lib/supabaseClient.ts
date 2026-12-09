@@ -19,13 +19,14 @@ import {
   type CerriaLetterKind,
   type CerriaLetterPayload,
 } from './lettersRules';
-import { SOLANA_CONFIG } from './solanaConfig';
+import { SOLANA_CONFIG, isValidSolanaAddress } from './solanaConfig';
 import type {
   SolanaCitizenPassLedger,
   SolanaCluster,
   SolanaCollectibleOwnershipEntry,
 } from './solanaTypes';
 import {
+  mergeCollectionPassMarketListings,
   readCollectionPassMarketListings,
   saveCollectionPassMarketListings,
   type CollectionPassMarketListing,
@@ -211,6 +212,20 @@ function sanitizeAccountId(raw: string): string {
   return raw.trim().slice(0, 64);
 }
 
+/**
+ * Compares two wallet/account identifiers while strictly preserving Base58 case
+ * for Solana public keys (only non-Solana handles fall back to case-insensitive match).
+ */
+function isSameWalletAccount(a: string, b: string): boolean {
+  const cleanA = sanitizeAccountId(a);
+  const cleanB = sanitizeAccountId(b);
+  if (!cleanA || !cleanB) return false;
+  if (isValidSolanaAddress(cleanA) || isValidSolanaAddress(cleanB)) {
+    return cleanA === cleanB;
+  }
+  return cleanA.toLowerCase() === cleanB.toLowerCase();
+}
+
 function sanitizeDisplayName(raw: string): string {
   const cleaned = raw
     .replace(/[<>]/g, '')
@@ -249,7 +264,6 @@ export async function checkUsernameAvailabilityInSupabase(
 
   const normalizedCandidate = formatEval.normalizedKey;
   const cleanCurrentWallet = sanitizeAccountId(currentWalletOrAccountId || '');
-  const cleanCurrentLower = cleanCurrentWallet.toLowerCase();
 
   // 1. Check local saved wallet profiles first so local testing & multi-profile switching also prevents duplicates
   if (typeof window !== 'undefined') {
@@ -263,7 +277,7 @@ export async function checkUsernameAvailabilityInSupabase(
         for (const [walletKey, profileVal] of Object.entries(parsed)) {
           const savedNameLower = String(profileVal?.displayName || '').trim().toLowerCase();
           if (savedNameLower && savedNameLower === normalizedCandidate) {
-            if (!cleanCurrentLower || walletKey.trim().toLowerCase() !== cleanCurrentLower) {
+            if (!cleanCurrentWallet || !isSameWalletAccount(walletKey, cleanCurrentWallet)) {
               return {
                 validFormat: true,
                 available: false,
@@ -302,8 +316,8 @@ export async function checkUsernameAvailabilityInSupabase(
         const takenByOther = matchingRows.some((row) => {
           const rowWallet = String(row.wallet_address || '').trim();
           if (!rowWallet) return true;
-          if (!cleanCurrentLower) return true;
-          return rowWallet.toLowerCase() !== cleanCurrentLower;
+          if (!cleanCurrentWallet) return true;
+          return !isSameWalletAccount(rowWallet, cleanCurrentWallet);
         });
 
         if (takenByOther) {
@@ -318,7 +332,7 @@ export async function checkUsernameAvailabilityInSupabase(
 
         const ownedBySelf = matchingRows.some((row) => {
           const rowWallet = String(row.wallet_address || '').trim();
-          return Boolean(cleanCurrentLower && rowWallet.toLowerCase() === cleanCurrentLower);
+          return Boolean(cleanCurrentWallet && isSameWalletAccount(rowWallet, cleanCurrentWallet));
         });
 
         return {
@@ -623,7 +637,7 @@ export async function syncPlayerBalancesToSupabase(params: {
       updated_at: new Date().toISOString(),
     };
     if (params.warzoneGold !== undefined) {
-      updatePayload.warzone_gold = 0;
+      updatePayload.warzone_gold = clampSafeBalance(params.warzoneGold);
     }
     if (params.ownedTokenIds !== undefined) {
       updatePayload.owned_token_ids = params.ownedTokenIds.slice(0, 100);
@@ -644,6 +658,72 @@ export async function syncPlayerBalancesToSupabase(params: {
     return !error;
   } catch {
     return false;
+  }
+}
+
+/**
+ * Fetches the authoritative persisted RESPITE balance for a Solana wallet from `cerria_profiles`.
+ * Returns `null` when Supabase is unavailable or the profile does not exist yet so callers
+ * never accidentally clobber state to `0`.
+ */
+export async function fetchAuthoritativePlayerRespiteFromSupabase(
+  walletAddress: string,
+): Promise<number | null> {
+  if (!supabase) return null;
+  const cleanAccount = sanitizeAccountId(walletAddress);
+  if (cleanAccount.length < 2) return null;
+  try {
+    const { data, error } = await supabase
+      .from('cerria_profiles')
+      .select('respite_balance')
+      .eq('wallet_address', cleanAccount)
+      .maybeSingle();
+    if (error || !data) return null;
+    const raw = Number((data as { respite_balance?: unknown }).respite_balance);
+    return Number.isFinite(raw) ? clampSafeBalance(raw, 100_000) : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Credits a seller's persisted RESPITE balance in `cerria_profiles` upon a secondary
+ * marketplace sale (Collection Pass or Fish NFT) while preserving exact Base58 casing.
+ */
+export async function creditSellerRespiteInSupabase(
+  sellerWalletAddress: string,
+  deltaRespite: number,
+): Promise<{ ok: boolean; nextBalance?: number }> {
+  if (!supabase) return { ok: false };
+  const cleanSeller = sanitizeAccountId(sellerWalletAddress);
+  const safeDelta = clampSafeBalance(deltaRespite, 100_000);
+  if (cleanSeller.length < 2 || safeDelta <= 0) return { ok: false };
+
+  try {
+    const { data: existing } = await supabase
+      .from('cerria_profiles')
+      .select('display_name, respite_balance')
+      .eq('wallet_address', cleanSeller)
+      .maybeSingle();
+
+    const currentBalance =
+      existing && Number.isFinite(Number(existing.respite_balance))
+        ? Math.max(0, Number(existing.respite_balance))
+        : 0;
+    const nextBalance = clampSafeBalance(currentBalance + safeDelta, 100_000);
+
+    const { error } = await supabase.from('cerria_profiles').upsert(
+      {
+        wallet_address: cleanSeller,
+        display_name: existing?.display_name || cleanSeller.slice(0, 8) || 'CITIZEN',
+        respite_balance: nextBalance,
+        updated_at: new Date().toISOString(),
+      },
+      { onConflict: 'wallet_address' },
+    );
+    return error ? { ok: false } : { ok: true, nextBalance };
+  } catch {
+    return { ok: false };
   }
 }
 
@@ -1692,6 +1772,33 @@ export async function syncFishMarketplaceListingsToSupabase(params: {
     }
 
     if (!persisted) {
+      // Concurrency-safe read-merge-write fallback on `cerria_gamepass_nfts`
+      const { data: existingFallback } = await supabase
+        .from('cerria_gamepass_nfts')
+        .select('ownership_history')
+        .eq('token_id', FISH_MARKETPLACE_ROW_ID)
+        .maybeSingle();
+      const remoteFish: FishNftMarketplaceListing[] = Array.isArray(existingFallback?.ownership_history)
+        ? (existingFallback.ownership_history as unknown as FishNftMarketplaceListing[])
+        : [];
+      const mergedById = new Map<string, FishNftMarketplaceListing>();
+      for (const item of remoteFish) {
+        if (item && typeof item.listingId === 'string') {
+          mergedById.set(item.listingId, item);
+        }
+      }
+      if (params.removedListingId) {
+        mergedById.delete(params.removedListingId);
+      }
+      for (const item of boundedListings) {
+        if (item && typeof item.listingId === 'string' && item.listingId !== params.removedListingId) {
+          mergedById.set(item.listingId, item);
+        }
+      }
+      const mergedFishListings = Array.from(mergedById.values())
+        .sort((a, b) => (Date.parse(b.listedAtIso || '') || 0) - (Date.parse(a.listedAtIso || '') || 0))
+        .slice(0, 60);
+
       const { error: fallbackErr } = await supabase.from('cerria_gamepass_nfts').upsert(
         {
           token_id: FISH_MARKETPLACE_ROW_ID,
@@ -1702,7 +1809,7 @@ export async function syncFishMarketplaceListingsToSupabase(params: {
           total_paid_out_respite: 0,
           pending_payout_respite: 0,
           active_access_key: 'kai_solana_fish_marketplace',
-          ownership_history: boundedListings,
+          ownership_history: mergedFishListings,
           network: SOLANA_CONFIG.cluster,
           tx_signature: (txSig || 'kai-fish-marketplace-sync').slice(0, 96),
           updated_at: new Date().toISOString(),
@@ -1747,8 +1854,9 @@ export async function syncFishMarketplaceListingsToSupabase(params: {
 const COLLECTION_PASS_MARKETPLACE_ROW_ID = 'cerria_collection_pass_marketplace_v1';
 
 /**
- * Fetches active Collection Pass NFT Marketplace listings from Supabase `cerria_gamepass_nfts`
- * merged seamlessly with localStorage fallback so listings persist reliably across offline/online sessions.
+ * Fetches active Collection Pass NFT Marketplace listings from Supabase `cerria_gamepass_nfts`.
+ * Uses Supabase as the authoritative source of truth when reachable (including empty `[]`)
+ * and only falls back to `localStorage` when offline or unconfigured.
  */
 export async function fetchCollectionPassMarketplaceListingsFromSupabase(): Promise<
   CollectionPassMarketListing[]
@@ -1762,31 +1870,31 @@ export async function fetchCollectionPassMarketplaceListingsFromSupabase(): Prom
       .eq('token_id', COLLECTION_PASS_MARKETPLACE_ROW_ID)
       .maybeSingle();
 
-    if (!error && data && Array.isArray(data.ownership_history)) {
-      const remoteListings = (data.ownership_history as unknown as CollectionPassMarketListing[]).filter(
-        (item) =>
-          Boolean(item) &&
-          typeof item.listingId === 'string' &&
-          typeof item.serialId === 'string' &&
-          typeof item.sellerWallet === 'string' &&
-          typeof item.priceRespite === 'number' &&
-          item.priceRespite > 0,
-      );
-      saveCollectionPassMarketListings(remoteListings);
-      return remoteListings;
-    }
-    return localListings;
+    if (error) return localListings;
+
+    const rawRemote = Array.isArray(data?.ownership_history)
+      ? (data.ownership_history as unknown as CollectionPassMarketListing[])
+      : [];
+    const remoteListings = mergeCollectionPassMarketListings({
+      remoteListings: rawRemote,
+      maxItems: 60,
+    });
+    saveCollectionPassMarketListings(remoteListings);
+    return remoteListings;
   } catch {
     return localListings;
   }
 }
 
 /**
- * Persists Collection Pass NFT Marketplace listings to localStorage + Supabase `cerria_gamepass_nfts`
- * and logs trade/listing activity to `cerria_market_transactions`.
+ * Persists Collection Pass NFT Marketplace listings using concurrency-safe read-merge-write
+ * against Supabase `cerria_gamepass_nfts` so concurrent listings/purchases do not clobber
+ * each other. Callers should pass `upsertListing` (on list) or `removedListingId` (on buy/unlist).
  */
 export async function syncCollectionPassMarketplaceListingsToSupabase(params: {
   listings: CollectionPassMarketListing[];
+  upsertListing?: CollectionPassMarketListing | null;
+  removedListingId?: string | null;
   actorWalletAddress?: string;
   txSignature?: string;
   transaction?: {
@@ -1801,15 +1909,41 @@ export async function syncCollectionPassMarketplaceListingsToSupabase(params: {
     tx_signature?: string;
   };
 }): Promise<boolean> {
-  const boundedListings = params.listings.slice(0, 60);
-  saveCollectionPassMarketListings(boundedListings);
-  if (!supabase) return false;
+  if (!supabase) {
+    const offlineMerged = mergeCollectionPassMarketListings({
+      remoteListings: readCollectionPassMarketListings(),
+      localListings: params.listings,
+      upsertListing: params.upsertListing,
+      removedListingId: params.removedListingId,
+      maxItems: 60,
+    });
+    saveCollectionPassMarketListings(offlineMerged);
+    return false;
+  }
   const cleanActor = sanitizeAccountId(
     params.actorWalletAddress || params.transaction?.actor_wallet_address || '',
   );
   const txSig = params.txSignature || params.transaction?.tx_signature || '';
   const defaultTreasuryLabel = SOLANA_CONFIG.treasuryWallet || 'CerriaSolanaCitizen';
   try {
+    const { data: existingRow } = await supabase
+      .from('cerria_gamepass_nfts')
+      .select('ownership_history')
+      .eq('token_id', COLLECTION_PASS_MARKETPLACE_ROW_ID)
+      .maybeSingle();
+    const remoteListings = Array.isArray(existingRow?.ownership_history)
+      ? (existingRow.ownership_history as unknown as CollectionPassMarketListing[])
+      : [];
+
+    const mergedListings = mergeCollectionPassMarketListings({
+      remoteListings,
+      localListings: params.listings,
+      upsertListing: params.upsertListing,
+      removedListingId: params.removedListingId,
+      maxItems: 60,
+    });
+    saveCollectionPassMarketListings(mergedListings);
+
     const { error } = await supabase.from('cerria_gamepass_nfts').upsert(
       {
         token_id: COLLECTION_PASS_MARKETPLACE_ROW_ID,
@@ -1820,7 +1954,7 @@ export async function syncCollectionPassMarketplaceListingsToSupabase(params: {
         total_paid_out_respite: 0,
         pending_payout_respite: 0,
         active_access_key: 'cerria_collection_pass_marketplace',
-        ownership_history: boundedListings,
+        ownership_history: mergedListings,
         network: SOLANA_CONFIG.cluster,
         tx_signature: (txSig || 'cerria-pass-marketplace-sync').slice(0, 96),
         updated_at: new Date().toISOString(),
@@ -1845,6 +1979,57 @@ export async function syncCollectionPassMarketplaceListingsToSupabase(params: {
   } catch {
     return false;
   }
+}
+
+/**
+ * Verifies a Collection Pass listing is still active in Supabase before removing it,
+ * preventing duplicate/stale purchases when two buyers race on the same listing.
+ */
+export async function claimAndRemoveCollectionPassListingFromSupabase(params: {
+  listingId: string;
+  expectedSellerWallet?: string;
+  actorWalletAddress: string;
+  txSignature?: string;
+  transaction?: {
+    actor_wallet_address?: string;
+    action_type?: string;
+    item_id?: string;
+    collectible_token_id?: string;
+    currency?: 'CERBUCK' | 'CERCOIN' | 'RESPITE' | 'SOL' | 'USDC' | 'NEAR';
+    amount?: number;
+    unit_price?: number;
+    reasoning_summary?: string;
+    tx_signature?: string;
+  };
+}): Promise<{
+  ok: boolean;
+  alreadySold: boolean;
+  remainingListings: CollectionPassMarketListing[];
+}> {
+  const currentRemote = await fetchCollectionPassMarketplaceListingsFromSupabase();
+  const target = currentRemote.find((item) => item.listingId === params.listingId);
+  if (!target) {
+    return { ok: false, alreadySold: true, remainingListings: currentRemote };
+  }
+  if (
+    params.expectedSellerWallet &&
+    !isSameWalletAccount(target.sellerWallet, params.expectedSellerWallet)
+  ) {
+    return { ok: false, alreadySold: true, remainingListings: currentRemote };
+  }
+  const remainingListings = mergeCollectionPassMarketListings({
+    remoteListings: currentRemote,
+    removedListingId: params.listingId,
+    maxItems: 60,
+  });
+  const ok = await syncCollectionPassMarketplaceListingsToSupabase({
+    listings: remainingListings,
+    removedListingId: params.listingId,
+    actorWalletAddress: params.actorWalletAddress,
+    txSignature: params.txSignature,
+    transaction: params.transaction,
+  });
+  return { ok, alreadySold: false, remainingListings };
 }
 
 export interface WarzoneRealtimePeer {

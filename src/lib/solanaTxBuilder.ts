@@ -13,6 +13,7 @@ import {
 } from '@solana/kit';
 import { getAddMemoInstruction } from '@solana-program/memo';
 import { getTransferSolInstruction } from '@solana-program/system';
+import { resolveApiUrl } from './apiUrl';
 import {
   SOLANA_CONFIG,
   isValidSolanaAddress,
@@ -139,8 +140,130 @@ function normalizeLamports(raw: bigint | number | undefined): bigint {
   return 0n;
 }
 
+const DEVNET_FALLBACK_RPC_URL = 'https://solana-devnet.api.onfinality.io/public';
+
 /**
- * Fetches a fresh recent blockhash and lastValidBlockHeight from Solana JSON-RPC.
+ * Sends a Solana JSON-RPC request via the server-side `/api/solana` `rpc_proxy`
+ * action first in browser sessions (using the configured dedicated ZAN RPC),
+ * falling back to direct RPC only if `/api/solana` is unreachable (e.g. offline
+ * static build or local non-API test environment).
+ */
+export async function callSolanaRpcProxyFirst<T>(
+  method: string,
+  params: unknown[],
+  options?: {
+    cluster?: SolanaCluster;
+    rpcUrl?: string;
+    signal?: AbortSignal;
+  },
+): Promise<T> {
+  const cluster = options?.cluster ?? SOLANA_CONFIG.cluster;
+  const rpcUrl = options?.rpcUrl || resolveSolanaRpcUrl(cluster);
+
+  // 1. Browser sessions without an explicit custom rpcUrl override: prefer `/api/solana` rpc_proxy
+  if (typeof window !== 'undefined' && !options?.rpcUrl) {
+    try {
+      const proxyRes = await fetch(resolveApiUrl('/api/solana'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'rpc_proxy',
+          method,
+          params,
+          cluster,
+        }),
+        signal: options?.signal,
+      });
+
+      if (proxyRes.ok) {
+        const proxyJson = (await proxyRes.json().catch(() => null)) as {
+          ok?: boolean;
+          result?: T;
+          error?: { code?: number; message?: string } | string;
+        } | null;
+
+        if (proxyJson && !proxyJson.error && proxyJson.ok !== false && 'result' in proxyJson) {
+          return proxyJson.result as T;
+        }
+        // Propagate real non-429 JSON-RPC errors (e.g. simulation failure) rather than retrying
+        if (proxyJson?.error && typeof proxyJson.error === 'object' && proxyJson.error.code !== 429) {
+          throw new Error(proxyJson.error.message || `Solana RPC ${method} failed.`);
+        }
+      }
+    } catch (err) {
+      // Re-throw aborts and non-transport RPC errors; fall back to direct RPC if proxy is unreachable
+      if (options?.signal?.aborted) {
+        throw err;
+      }
+      if (
+        err instanceof Error &&
+        !/(fetch|network|failed to fetch|load failed|abort|proxy|not allowed|unsupported)/i.test(
+          err.message,
+        )
+      ) {
+        throw err;
+      }
+    }
+  }
+
+  // 2. Direct JSON-RPC fallback (Node/test environments, explicit custom rpcUrl, or offline static builds)
+  const candidates =
+    cluster === 'devnet' && rpcUrl === 'https://api.devnet.solana.com' && !options?.rpcUrl
+      ? [rpcUrl, DEVNET_FALLBACK_RPC_URL]
+      : [rpcUrl];
+
+  let lastError: Error | null = null;
+  for (let i = 0; i < candidates.length; i++) {
+    const targetUrl = candidates[i];
+    try {
+      const res = await fetch(targetUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          jsonrpc: '2.0',
+          id: Date.now(),
+          method,
+          params,
+        }),
+        signal: options?.signal,
+      });
+
+      if (!res.ok) {
+        lastError = new Error(`Solana RPC ${method} HTTP error (${res.status}).`);
+        if ((res.status === 429 || res.status >= 500) && i + 1 < candidates.length) {
+          continue;
+        }
+        throw lastError;
+      }
+
+      const json = (await res.json()) as {
+        result?: T;
+        error?: { code?: number; message?: string };
+      };
+
+      if (json.error) {
+        lastError = new Error(json.error.message || `Solana RPC ${method} failed.`);
+        if (json.error.code === 429 && i + 1 < candidates.length) {
+          continue;
+        }
+        throw lastError;
+      }
+
+      return json.result as T;
+    } catch (err) {
+      lastError = err instanceof Error ? err : new Error(`Solana RPC ${method} failed.`);
+      if (i + 1 < candidates.length && !options?.signal?.aborted) {
+        continue;
+      }
+      throw lastError;
+    }
+  }
+  throw lastError ?? new Error(`Solana RPC ${method} failed.`);
+}
+
+/**
+ * Fetches a fresh recent blockhash and lastValidBlockHeight from Solana JSON-RPC
+ * (routing through `/api/solana` `rpc_proxy` first in browser sessions).
  */
 export async function fetchSolanaLatestBlockhash(options?: {
   cluster?: SolanaCluster;
@@ -149,40 +272,22 @@ export async function fetchSolanaLatestBlockhash(options?: {
   signal?: AbortSignal;
 }): Promise<LatestBlockhashInfo> {
   const cluster = options?.cluster ?? SOLANA_CONFIG.cluster;
-  const rpcUrl = options?.rpcUrl || resolveSolanaRpcUrl(cluster);
   const commitment = options?.commitment ?? 'confirmed';
 
-  const res = await fetch(rpcUrl, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      jsonrpc: '2.0',
-      id: Date.now(),
-      method: 'getLatestBlockhash',
-      params: [{ commitment }],
-    }),
+  const result = await callSolanaRpcProxyFirst<{
+    value?: { blockhash?: string; lastValidBlockHeight?: number | string };
+  }>('getLatestBlockhash', [{ commitment }], {
+    cluster,
+    rpcUrl: options?.rpcUrl,
     signal: options?.signal,
   });
 
-  if (!res.ok) {
-    throw new Error(`Solana RPC getLatestBlockhash HTTP error (${res.status}).`);
-  }
-
-  const json = (await res.json()) as {
-    result?: { value?: { blockhash?: string; lastValidBlockHeight?: number | string } };
-    error?: { message?: string };
-  };
-
-  if (json.error) {
-    throw new Error(json.error.message || 'Solana RPC getLatestBlockhash failed.');
-  }
-
-  const bh = json.result?.value?.blockhash?.trim();
+  const bh = result?.value?.blockhash?.trim();
   if (!bh) {
     throw new Error('Solana RPC returned an empty blockhash.');
   }
 
-  const rawHeight = json.result?.value?.lastValidBlockHeight ?? 0;
+  const rawHeight = result?.value?.lastValidBlockHeight ?? 0;
   const lastValidBlockHeight =
     typeof rawHeight === 'bigint' ? rawHeight : BigInt(Math.max(0, Number(rawHeight) || 0));
 

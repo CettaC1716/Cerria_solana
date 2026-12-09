@@ -168,7 +168,7 @@ export const PersonalWalletPanel: React.FC<PersonalWalletPanelProps> = ({
   playerUid,
   walletConnected,
   isReadOnlyWallet,
-  hideBalancesDefault = true,
+  hideBalancesDefault = false,
   respiteBalance,
   solBalance,
   usdcBalance = 0,

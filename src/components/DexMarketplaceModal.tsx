@@ -80,6 +80,7 @@ import {
 import {
   CerriaMarketplaceView,
   type CerriaMarketplaceSectionId,
+  type CollectionPassActionResult,
 } from './CerriaMarketplaceView';
 import { CoinGeckoAttributionBadge } from './CoinGeckoAttributionBadge';
 import { ConsumerWalletView } from './ConsumerWalletView';
@@ -273,9 +274,9 @@ export interface DexMarketplaceModalProps {
   passportAvatarUrl?: string;
   passportNetWorthUsd?: number;
   collectionPassListings?: CollectionPassMarketListing[];
-  onListCollectionPass?: (priceRespite: number) => Promise<boolean>;
-  onBuyCollectionPass?: (listing: CollectionPassMarketListing) => Promise<boolean>;
-  onUnlistCollectionPass?: (listing: CollectionPassMarketListing) => Promise<boolean>;
+  onListCollectionPass?: (priceRespite: number) => Promise<CollectionPassActionResult>;
+  onBuyCollectionPass?: (listing: CollectionPassMarketListing) => Promise<CollectionPassActionResult>;
+  onUnlistCollectionPass?: (listing: CollectionPassMarketListing) => Promise<CollectionPassActionResult>;
   onOpenCollectionPassMintModal?: () => void;
 }
 

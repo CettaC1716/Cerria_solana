@@ -266,6 +266,7 @@ import { resolveDefaultPlayerPhotoUrl } from './game/npcPortraitRegistry';
 import {
   CITIZEN_PASSPORT_MINT_PRICE_RESPITE,
   CITIZEN_PASSPORT_UPDATED_EVENT,
+  buildCitizenPassportSerial,
   buildPassportRecordFromMarketListing,
   canBuyCollectionPassListing,
   canMintNewCollectionPass,
@@ -689,6 +690,9 @@ import type {
   SolanaWalletSource,
 } from './lib/solanaTypes';
 import {
+  claimAndRemoveCollectionPassListingFromSupabase,
+  creditSellerRespiteInSupabase,
+  fetchAuthoritativePlayerRespiteFromSupabase,
   fetchBasePlotsFromSupabase,
   fetchCollectionPassMarketplaceListingsFromSupabase,
   fetchFishMarketplaceListingsFromSupabase,
@@ -2692,6 +2696,8 @@ export default function App() {
   }, [cercoinBalance]);
   const [respiteBalance, setRespiteBalance] = useState<number>(0);
   const respiteBalanceRef = useRef<number>(0);
+  const respiteHydratedForWalletRef = useRef<string>('');
+  const lastBalanceWalletRef = useRef<string>('');
   useEffect(() => {
     respiteBalanceRef.current = respiteBalance;
   }, [respiteBalance]);
@@ -2889,6 +2895,9 @@ export default function App() {
         });
         setPendingTxNowMs(now);
         setPendingWalletTxs((prev) => [...prev, item]);
+        // Auto-open Smartphone Wallet so the in-game Confirm modal is always immediately visible
+        setIsPersonalWalletModalOpen(true);
+        setIsSmartphoneOsOpen(true);
       }),
     [liveSolUsdPrice, walletClusterChoice],
   );
@@ -9872,12 +9881,21 @@ export default function App() {
       );
       if (!targetAccount || !isValidSolanaAddress(targetAccount)) return;
 
-      const balances = await fetchSolanaBalances(targetAccount, {
+      let balances = await fetchSolanaBalances(targetAccount, {
         cluster: walletClusterChoice,
       }).catch(() => null);
 
+      // Retry once after 1.2s in case public Devnet RPC momentarily rate-limited (429)
+      if (!balances) {
+        await new Promise((r) => window.setTimeout(r, 1200));
+        balances = await fetchSolanaBalances(targetAccount, {
+          cluster: walletClusterChoice,
+        }).catch(() => null);
+      }
+
       if (balances) {
         const roundedSol = Number(balances.sol.toFixed(4));
+        lastBalanceWalletRef.current = targetAccount;
         nearTestnetBalanceRef.current = roundedSol;
         setNearTestnetBalance(roundedSol);
         setUsdcBalance(Number(balances.usdc.toFixed(2)));
@@ -9885,6 +9903,93 @@ export default function App() {
     },
     [playerUid, walletClusterChoice],
   );
+
+  // Auto-sync live SOL & USDC balances on reload, wallet switch, Smartphone open, and every 20s while connected
+  useEffect(() => {
+    const activeAddr = (hud.nearWalletId || playerUid || '').trim();
+    if (!activeAddr || !isValidSolanaAddress(activeAddr)) return;
+    void refreshOnChainBalances(activeAddr);
+    const intervalId = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        void refreshOnChainBalances(activeAddr);
+      }
+    }, 20_000);
+    return () => window.clearInterval(intervalId);
+  }, [isSmartphoneOsOpen, isPersonalWalletModalOpen, hud.nearWalletId, playerUid, refreshOnChainBalances]);
+
+  // Listen to Phantom/Solflare browser extension `accountChanged` so switching accounts in Phantom auto-syncs immediately
+  useEffect(() => {
+    if (typeof window === 'undefined' || activeWalletSource === 'privy_embedded') return;
+    const phantomProvider = (
+      window as unknown as {
+        phantom?: { solana?: { on?: (ev: string, cb: (pk: { toBase58?: () => string } | null) => void) => void; off?: (ev: string, cb: (pk: { toBase58?: () => string } | null) => void) => void } };
+      }
+    ).phantom?.solana;
+    if (!phantomProvider?.on) return;
+    const onAccountChanged = (newPubkey: { toBase58?: () => string } | null) => {
+      const nextAddr = newPubkey?.toBase58?.();
+      if (!nextAddr || !isValidSolanaAddress(nextAddr)) return;
+      const normalized = normalizeSolanaAddress(nextAddr);
+      if (sameSolanaAddress(normalized, hudRef.current.nearWalletId || '')) return;
+      // Isolate balances immediately so previous wallet's RESPITE never leaks into new wallet's cache
+      respiteHydratedForWalletRef.current = '';
+      lastBalanceWalletRef.current = normalized;
+      respiteBalanceRef.current = 0;
+      setRespiteBalance(0);
+      nearTestnetBalanceRef.current = 0;
+      setNearTestnetBalance(0);
+      setUsdcBalance(0);
+      setCitizenPassportRecord(readCitizenPassportRecord(normalized));
+      setPlayerUid(normalized);
+      setHud((prev) => ({
+        ...prev,
+        nearWalletConnected: true,
+        nearWalletId: normalized,
+      }));
+      void refreshOnChainBalances(normalized);
+      void fetchAuthoritativePlayerRespiteFromSupabase(normalized).then((remoteRespite) => {
+        if (!sameSolanaAddress(normalized, hudRef.current.nearWalletId || '')) return;
+        let fallbackCached = 0;
+        try {
+          const rawCached = window.localStorage.getItem(`cerria_wallet_respite_v1:${normalized}`);
+          const parsedCached = Number(rawCached);
+          if (Number.isFinite(parsedCached) && parsedCached > 0) {
+            fallbackCached = parsedCached;
+          }
+        } catch {
+          // ignore storage failures
+        }
+        const baseRespite = remoteRespite !== null ? remoteRespite : fallbackCached;
+        const hydratedRespite = Math.max(
+          0,
+          Math.round((baseRespite + readCasinoRespiteDelta(normalized)) * 100) / 100,
+        );
+        respiteHydratedForWalletRef.current = normalized;
+        respiteBalanceRef.current = hydratedRespite;
+        setRespiteBalance(hydratedRespite);
+      });
+    };
+    phantomProvider.on('accountChanged', onAccountChanged);
+    return () => {
+      phantomProvider.off?.('accountChanged', onAccountChanged);
+    };
+  }, [activeWalletSource, readCasinoRespiteDelta, refreshOnChainBalances]);
+
+  // Persist per-wallet RESPITE cache locally ONLY after that wallet has been hydrated
+  // so initial state (0) or wallet switches never clobber a stored non-zero RESPITE balance.
+  useEffect(() => {
+    const activeAddr = normalizeSolanaAddress(hud.nearWalletId || playerUid || '');
+    if (!activeAddr || !isValidSolanaAddress(activeAddr)) return;
+    if (respiteHydratedForWalletRef.current !== activeAddr) return;
+    try {
+      window.localStorage.setItem(
+        `cerria_wallet_respite_v1:${activeAddr}`,
+        String(Math.max(0, Math.round(respiteBalance * 100) / 100)),
+      );
+    } catch {
+      // ignore storage failures
+    }
+  }, [respiteBalance, hud.nearWalletId, playerUid]);
   refreshOnChainBalancesRef.current = refreshOnChainBalances;
 
   useEffect(() => {
@@ -10185,11 +10290,20 @@ export default function App() {
           )
         : null;
 
-      const resolvedConnectSol = solBalances ? Number(solBalances.sol.toFixed(4)) : 0;
-      const resolvedConnectUsdc = solBalances ? Number(solBalances.usdc.toFixed(2)) : 0;
-      nearTestnetBalanceRef.current = resolvedConnectSol;
-      setNearTestnetBalance(resolvedConnectSol);
-      setUsdcBalance(resolvedConnectUsdc);
+      // Preserve last-known SOL/USDC on transient RPC failure for the same wallet
+      if (solBalances) {
+        const resolvedConnectSol = Number(solBalances.sol.toFixed(4));
+        const resolvedConnectUsdc = Number(solBalances.usdc.toFixed(2));
+        lastBalanceWalletRef.current = normalizedWallet;
+        nearTestnetBalanceRef.current = resolvedConnectSol;
+        setNearTestnetBalance(resolvedConnectSol);
+        setUsdcBalance(resolvedConnectUsdc);
+      } else if (lastBalanceWalletRef.current !== normalizedWallet) {
+        lastBalanceWalletRef.current = normalizedWallet;
+        nearTestnetBalanceRef.current = 0;
+        setNearTestnetBalance(0);
+        setUsdcBalance(0);
+      }
 
       const normalizedDefaultName = isValidSolanaAddress(normalizedWallet)
         ? deriveDefaultShortUsername(normalizedWallet.slice(0, MAX_USERNAME_LENGTH))
@@ -10239,11 +10353,25 @@ export default function App() {
         }
       }
 
-      const baseRespite = Number(remoteProfile?.respite_balance ?? 0) || 0;
+      const remoteRespite = Number(remoteProfile?.respite_balance ?? 0) || 0;
+      let cachedWalletRespite = 0;
+      try {
+        const rawCached = window.localStorage.getItem(
+          `cerria_wallet_respite_v1:${normalizedWallet}`,
+        );
+        const parsedCached = Number(rawCached);
+        if (Number.isFinite(parsedCached) && parsedCached > 0) {
+          cachedWalletRespite = parsedCached;
+        }
+      } catch {
+        // ignore storage failures
+      }
+      const baseRespite = Math.max(remoteRespite, cachedWalletRespite);
       const adjustedRespite = Math.max(
         0,
         Math.round((baseRespite + readCasinoRespiteDelta(normalizedWallet)) * 100) / 100,
       );
+      respiteHydratedForWalletRef.current = normalizedWallet;
       respiteBalanceRef.current = adjustedRespite;
       setRespiteBalance(adjustedRespite);
 
@@ -11485,13 +11613,23 @@ export default function App() {
       const solBalances = await fetchSolanaBalances(walletId, {
         cluster: walletClusterChoice,
       }).catch(() => null);
-      const resolvedInitialSol = solBalances ? Number(solBalances.sol.toFixed(4)) : 0;
-      const resolvedInitialUsdc = solBalances ? Number(solBalances.usdc.toFixed(2)) : 0;
-      nearTestnetBalanceRef.current = resolvedInitialSol;
-      setNearTestnetBalance(resolvedInitialSol);
-      setUsdcBalance(resolvedInitialUsdc);
+      // Preserve last-known SOL/USDC on transient RPC error for the same wallet
+      if (solBalances) {
+        const resolvedInitialSol = Number(solBalances.sol.toFixed(4));
+        const resolvedInitialUsdc = Number(solBalances.usdc.toFixed(2));
+        lastBalanceWalletRef.current = walletId;
+        nearTestnetBalanceRef.current = resolvedInitialSol;
+        setNearTestnetBalance(resolvedInitialSol);
+        setUsdcBalance(resolvedInitialUsdc);
+      } else if (lastBalanceWalletRef.current !== walletId) {
+        lastBalanceWalletRef.current = walletId;
+        nearTestnetBalanceRef.current = 0;
+        setNearTestnetBalance(0);
+        setUsdcBalance(0);
+      }
       setActiveWalletSource('privy_embedded');
-      setRespiteBalance(0);
+      // Mark unhydrated until authoritative Supabase RESPITE resolves so localStorage is never clobbered to 0
+      respiteHydratedForWalletRef.current = '';
       setCercoinBalance(0);
       setHasHouseOwnership(false);
       setOwnedHouseStyle(null);
@@ -11511,12 +11649,41 @@ export default function App() {
         nearGamepassTokenId: null,
       }));
 
-      void fetchOrCreatePlayerProfile({
-        nearAccountId: walletId,
-        displayName: cleanCitizenName,
-        authMode: 'social_invisible',
-        email: activeEmail || undefined,
-      }).then((profile) => {
+      void Promise.all([
+        fetchOrCreatePlayerProfile({
+          nearAccountId: walletId,
+          displayName: cleanCitizenName,
+          authMode: 'social_invisible',
+          email: activeEmail || undefined,
+        }),
+        fetchAuthoritativePlayerRespiteFromSupabase(walletId),
+      ]).then(([profile, authoritativeRespite]) => {
+        let cachedWalletRespite = 0;
+        try {
+          const rawCached = window.localStorage.getItem(`cerria_wallet_respite_v1:${walletId}`);
+          const parsedCached = Number(rawCached);
+          if (Number.isFinite(parsedCached) && parsedCached > 0) {
+            cachedWalletRespite = parsedCached;
+          }
+        } catch {
+          // ignore storage failures
+        }
+        const remoteRespite =
+          authoritativeRespite !== null
+            ? authoritativeRespite
+            : profile
+              ? Number(profile.respite_balance ?? 0) || 0
+              : null;
+        const baseRespite =
+          remoteRespite !== null ? Math.max(remoteRespite, cachedWalletRespite) : cachedWalletRespite;
+        const hydratedRespite = Math.max(
+          0,
+          Math.round((baseRespite + readCasinoRespiteDelta(walletId)) * 100) / 100,
+        );
+        respiteHydratedForWalletRef.current = walletId;
+        respiteBalanceRef.current = hydratedRespite;
+        setRespiteBalance(hydratedRespite);
+
         if (profile) {
           setSupabaseConnected(true);
           setCercoinBalance(profile.cercoin_balance);
@@ -11527,7 +11694,7 @@ export default function App() {
             displayName: cleanCitizenName,
             cerbuckBalance: profile.cerbuck_balance,
             cercoinBalance: profile.cercoin_balance,
-            respiteBalance: profile.respite_balance,
+            respiteBalance: hydratedRespite,
             unlockedSkins: buildProfileUnlockedSkins(
               characterGender,
               ownedHouseStyleRef.current,
@@ -13532,6 +13699,7 @@ export default function App() {
     const actionRes = await executeSolanaMarketAction({
       signerAccountId: actorAccount,
       methodName,
+      skipConfirm: true,
       args: { amount: String(safeIn), respite_out: String(respiteAmount) },
       tokenAmountUi: safeIn,
       tokenSymbol: isUsdc ? 'USDC' : isSolToRespite ? 'SOL' : 'RESPITE',
@@ -13542,7 +13710,10 @@ export default function App() {
           ? safeIn * liveSolUsdPrice
           : respiteToUsd(safeIn),
     });
-    if (!actionRes.ok || !actionRes.txHash) return null;
+    if (!actionRes.ok || !actionRes.txHash) {
+      if (actionRes.error) showLocalSystemToast(actionRes.error);
+      return null;
+    }
 
     const resolvedActor = actionRes.signerAccountId || actorAccount;
     pendingPostClaimFloorRef.current = null;
@@ -13820,7 +13991,11 @@ export default function App() {
     const resolvedActor = res.signerAccountId || hudRef.current.nearWalletId || actorAccount;
 
     if (!isOwnListing) {
-      const nextRespite = Math.max(0, respiteBalance - listingPriceRespite);
+      const nextRespite = Math.max(
+        0,
+        Math.round((respiteBalanceRef.current - listingPriceRespite) * 100) / 100,
+      );
+      respiteBalanceRef.current = nextRespite;
       setRespiteBalance(nextRespite);
       if (resolvedActor) {
         void syncPlayerBalancesToSupabase({
@@ -13830,6 +14005,9 @@ export default function App() {
           respiteBalance: nextRespite,
           ownedTokenIds: [...ownedMerchantItemIds, listing.nftTokenId],
         });
+      }
+      if (listing.sellerNearAccount) {
+        void creditSellerRespiteInSupabase(listing.sellerNearAccount, listingPriceRespite);
       }
     }
 
@@ -13886,36 +14064,53 @@ export default function App() {
 
   const handleListCollectionPassOnMarket = async (
     priceRespiteInput: number,
-  ): Promise<boolean> => {
-    const actorAccount = (hudRef.current.nearWalletId || playerUid || '').trim();
+  ): Promise<{ ok: boolean; error?: string }> => {
+    const actorAccount = normalizeSolanaAddress(hudRef.current.nearWalletId || playerUid || '');
     if (!actorAccount || !isValidSolanaAddress(actorAccount)) {
-      showLocalSystemToast('Connect a Solana wallet first to list your Collection Pass.');
-      return false;
+      const err = 'Connect a Solana wallet first to list your Collection Pass.';
+      showLocalSystemToast(err);
+      return { ok: false, error: err };
     }
-    const existingRecord =
+    const storedRecord =
       citizenPassportRecord ?? readCitizenPassportRecord(actorAccount);
     const ownsPass =
-      Boolean(existingRecord) ||
+      Boolean(storedRecord) ||
       ownedMerchantItemIdsRef.current.includes(SOLANA_CITIZEN_PASSPORT_ITEM_ID);
     const alreadyListed = collectionPassListings.some(
       (l) =>
         normalizePassportAccountKey(l.sellerWallet) ===
         normalizePassportAccountKey(actorAccount),
     );
-    if (!ownsPass || !existingRecord || alreadyListed) {
-      showLocalSystemToast(
-        alreadyListed
-          ? 'Your wallet already has an active Collection Pass listing.'
-          : 'You need an immutable Collection Pass in this wallet to list.',
-      );
-      return false;
+    if (!ownsPass || alreadyListed) {
+      const err = alreadyListed
+        ? 'Your wallet already has an active Collection Pass listing.'
+        : 'You need an immutable Collection Pass in this wallet to list.';
+      showLocalSystemToast(err);
+      return { ok: false, error: err };
     }
+
+    // Recover deterministic passport metadata if owned in Supabase profile but missing from local cache
+    const existingRecord: CitizenPassportRecord = storedRecord ?? {
+      serialId: buildCitizenPassportSerial(actorAccount),
+      mintedAtIso: new Date().toISOString(),
+      accountKey: actorAccount,
+      displayName: playerDisplayName || 'Collector',
+      theme: 'solana_iridescent',
+      displayCurrency: 'usd',
+      showAchievementBadge: true,
+      achievementTitle: 'City Pioneer',
+      blinkUrl: '',
+      solanaPayUrl: '',
+      mintPriceRespite: CITIZEN_PASSPORT_MINT_PRICE_RESPITE,
+    };
 
     const cleanPrice = Math.max(1, Math.round(priceRespiteInput));
     const listingId = `pass-listing-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`;
     const res = await executeSolanaMarketAction({
       signerAccountId: actorAccount,
       methodName: 'list_collection_pass',
+      skipConfirm: true,
+      lamports: 0n,
       args: {
         listing_id: listingId,
         token_id: SOLANA_CITIZEN_PASSPORT_ITEM_ID,
@@ -13926,9 +14121,13 @@ export default function App() {
       tokenSymbol: 'RESPITE',
       amountUsd: respiteToUsd(cleanPrice),
     });
-    if (!res.ok || !res.txHash) return false;
+    if (!res.ok || !res.txHash) {
+      const err = res.error || lastWalletActionErrorRef.current || 'Listing transaction failed or was cancelled.';
+      showLocalSystemToast(err);
+      return { ok: false, error: err };
+    }
 
-    const resolvedActor = res.signerAccountId || actorAccount;
+    const resolvedActor = normalizeSolanaAddress(res.signerAccountId || actorAccount);
     const newListing: CollectionPassMarketListing = {
       listingId,
       serialId: existingRecord.serialId,
@@ -13948,6 +14147,7 @@ export default function App() {
       txSignature: res.txHash,
       mintTxHash: existingRecord.mintTxHash,
       mintExplorerUrl: existingRecord.mintExplorerUrl,
+      assetMintAddress: existingRecord.assetMintAddress,
     };
 
     clearCitizenPassportRecord(resolvedActor);
@@ -13967,33 +14167,35 @@ export default function App() {
       ownedTokenIds: nextOwned,
     });
 
-    setCollectionPassListings((prev) => {
-      const next = [newListing, ...prev];
-      void syncCollectionPassMarketplaceListingsToSupabase({
-        listings: next,
-        actorWalletAddress: resolvedActor,
-        txSignature: res.txHash,
-        transaction: {
-          actor_wallet_address: resolvedActor,
-          action_type: 'list_collection_pass',
-          item_id: existingRecord.serialId,
-          collectible_token_id: SOLANA_CITIZEN_PASSPORT_ITEM_ID,
-          currency: 'RESPITE',
-          amount: cleanPrice,
-          unit_price: cleanPrice,
-          reasoning_summary: `Listed immutable Collection Pass (${existingRecord.serialId}) on Cerria Marketplace for ${cleanPrice} RESPITE.`,
-          tx_signature: res.txHash,
-        },
-      });
-      return next;
+    const nextListings = [
+      newListing,
+      ...collectionPassListings.filter((item) => item.listingId !== newListing.listingId),
+    ];
+    setCollectionPassListings(nextListings);
+    void syncCollectionPassMarketplaceListingsToSupabase({
+      listings: nextListings,
+      upsertListing: newListing,
+      actorWalletAddress: resolvedActor,
+      txSignature: res.txHash,
+      transaction: {
+        actor_wallet_address: resolvedActor,
+        action_type: 'list_collection_pass',
+        item_id: existingRecord.serialId,
+        collectible_token_id: SOLANA_CITIZEN_PASSPORT_ITEM_ID,
+        currency: 'RESPITE',
+        amount: cleanPrice,
+        unit_price: cleanPrice,
+        reasoning_summary: `Listed immutable Collection Pass (${existingRecord.serialId}) on Cerria Marketplace for ${cleanPrice} RESPITE.`,
+        tx_signature: res.txHash,
+      },
     });
-    return true;
+    return { ok: true };
   };
 
   const handleBuyCollectionPassFromMarket = async (
     listing: CollectionPassMarketListing,
-  ): Promise<boolean> => {
-    const actorAccount = (hudRef.current.nearWalletId || playerUid || '').trim();
+  ): Promise<{ ok: boolean; error?: string }> => {
+    const actorAccount = normalizeSolanaAddress(hudRef.current.nearWalletId || playerUid || '');
     const ownership = walletHasOwnedOrListedCollectionPass({
       accountKey: actorAccount,
       passportRecord: citizenPassportRecord,
@@ -14007,10 +14209,12 @@ export default function App() {
       buyerRespiteBalance: respiteBalanceRef.current,
     });
     if (!check.allowed || check.isOwnListing) {
+      const err = check.reason || 'Cannot buy this Collection Pass listing.';
       if (check.reason) showLocalSystemToast(check.reason);
-      return false;
+      return { ok: false, error: err };
     }
 
+    // Settled in RESPITE: send memo attestation (lamports: 0n) so buyer is NOT double-charged SOL + RESPITE.
     const res = await executeSolanaMarketAction({
       signerAccountId: actorAccount,
       methodName: 'buy_collection_pass',
@@ -14021,14 +14225,44 @@ export default function App() {
         seller: listing.sellerWallet,
         price: String(listing.priceRespite),
       },
-      lamports: respiteToLamports(listing.priceRespite, liveSolUsdPrice),
+      lamports: 0n,
       tokenAmountUi: listing.priceRespite,
       tokenSymbol: 'RESPITE',
       amountUsd: respiteToUsd(listing.priceRespite),
     });
-    if (!res.ok || !res.txHash) return false;
+    if (!res.ok || !res.txHash) {
+      const err = res.error || lastWalletActionErrorRef.current || 'Purchase transaction failed or was cancelled.';
+      showLocalSystemToast(err);
+      return { ok: false, error: err };
+    }
 
-    const resolvedActor = res.signerAccountId || actorAccount;
+    const resolvedActor = normalizeSolanaAddress(res.signerAccountId || actorAccount);
+
+    // Atomically verify & remove the listing in Supabase before debiting buyer / granting pass
+    const claimRes = await claimAndRemoveCollectionPassListingFromSupabase({
+      listingId: listing.listingId,
+      expectedSellerWallet: listing.sellerWallet,
+      actorWalletAddress: resolvedActor,
+      txSignature: res.txHash,
+      transaction: {
+        actor_wallet_address: resolvedActor,
+        action_type: 'buy_collection_pass',
+        item_id: listing.serialId,
+        collectible_token_id: SOLANA_CITIZEN_PASSPORT_ITEM_ID,
+        currency: 'RESPITE',
+        amount: listing.priceRespite,
+        unit_price: listing.priceRespite,
+        reasoning_summary: `Bought Collection Pass (${listing.serialId}) from ${listing.sellerDisplayName} for ${listing.priceRespite} RESPITE.`,
+        tx_signature: res.txHash,
+      },
+    });
+    if (claimRes.alreadySold) {
+      setCollectionPassListings(claimRes.remainingListings);
+      const err = 'This Collection Pass was already sold or unlisted.';
+      showLocalSystemToast(err);
+      return { ok: false, error: err };
+    }
+
     const nextRespite = Math.max(
       0,
       Math.round((respiteBalanceRef.current - listing.priceRespite) * 100) / 100,
@@ -14054,6 +14288,7 @@ export default function App() {
     ownedMerchantItemIdsRef.current = nextOwned;
     setOwnedMerchantItemIds(nextOwned);
 
+    // Persist buyer debit + credit seller payout in RESPITE
     void syncPlayerBalancesToSupabase({
       nearAccountId: resolvedActor,
       cerbuckBalance: Math.max(0, Math.floor(hudRef.current.gold)),
@@ -14061,46 +14296,30 @@ export default function App() {
       respiteBalance: nextRespite,
       ownedTokenIds: nextOwned,
     });
+    void creditSellerRespiteInSupabase(listing.sellerWallet, listing.priceRespite);
 
-    setCollectionPassListings((prev) => {
-      const next = prev.filter((item) => item.listingId !== listing.listingId);
-      void syncCollectionPassMarketplaceListingsToSupabase({
-        listings: next,
-        actorWalletAddress: resolvedActor,
-        txSignature: res.txHash,
-        transaction: {
-          actor_wallet_address: resolvedActor,
-          action_type: 'buy_collection_pass',
-          item_id: listing.serialId,
-          collectible_token_id: SOLANA_CITIZEN_PASSPORT_ITEM_ID,
-          currency: 'RESPITE',
-          amount: listing.priceRespite,
-          unit_price: listing.priceRespite,
-          reasoning_summary: `Bought Collection Pass (${listing.serialId}) from ${listing.sellerDisplayName} for ${listing.priceRespite} RESPITE.`,
-          tx_signature: res.txHash,
-        },
-      });
-      return next;
-    });
+    setCollectionPassListings(claimRes.remainingListings);
     grantPlayerXp(25, `Collection Pass Acquired (${listing.serialId})`);
-    return true;
+    return { ok: true };
   };
 
   const handleUnlistCollectionPassFromMarket = async (
     listing: CollectionPassMarketListing,
-  ): Promise<boolean> => {
-    const actorAccount = (hudRef.current.nearWalletId || playerUid || '').trim();
+  ): Promise<{ ok: boolean; error?: string }> => {
+    const actorAccount = normalizeSolanaAddress(hudRef.current.nearWalletId || playerUid || '');
     if (
       !actorAccount ||
       normalizePassportAccountKey(listing.sellerWallet) !==
         normalizePassportAccountKey(actorAccount)
     ) {
-      return false;
+      return { ok: false, error: 'Only the seller wallet can cancel this listing.' };
     }
 
     const res = await executeSolanaMarketAction({
       signerAccountId: actorAccount,
       methodName: 'unlist_collection_pass',
+      skipConfirm: true,
+      lamports: 0n,
       args: {
         listing_id: listing.listingId,
         token_id: SOLANA_CITIZEN_PASSPORT_ITEM_ID,
@@ -14108,9 +14327,13 @@ export default function App() {
       },
       tokenSymbol: 'RESPITE',
     });
-    if (!res.ok || !res.txHash) return false;
+    if (!res.ok || !res.txHash) {
+      const err = res.error || lastWalletActionErrorRef.current || 'Unlist transaction failed or was cancelled.';
+      showLocalSystemToast(err);
+      return { ok: false, error: err };
+    }
 
-    const resolvedActor = res.signerAccountId || actorAccount;
+    const resolvedActor = normalizeSolanaAddress(res.signerAccountId || actorAccount);
     const restoredRecord = buildPassportRecordFromMarketListing({
       listing,
       newOwnerWallet: resolvedActor,
@@ -14137,27 +14360,26 @@ export default function App() {
       ownedTokenIds: nextOwned,
     });
 
-    setCollectionPassListings((prev) => {
-      const next = prev.filter((item) => item.listingId !== listing.listingId);
-      void syncCollectionPassMarketplaceListingsToSupabase({
-        listings: next,
-        actorWalletAddress: resolvedActor,
-        txSignature: res.txHash,
-        transaction: {
-          actor_wallet_address: resolvedActor,
-          action_type: 'unlist_collection_pass',
-          item_id: listing.serialId,
-          collectible_token_id: SOLANA_CITIZEN_PASSPORT_ITEM_ID,
-          currency: 'RESPITE',
-          amount: 0,
-          unit_price: listing.priceRespite,
-          reasoning_summary: `Cancelled Collection Pass (${listing.serialId}) listing and returned pass to wallet.`,
-          tx_signature: res.txHash,
-        },
-      });
-      return next;
+    const nextListings = collectionPassListings.filter((item) => item.listingId !== listing.listingId);
+    setCollectionPassListings(nextListings);
+    void syncCollectionPassMarketplaceListingsToSupabase({
+      listings: nextListings,
+      removedListingId: listing.listingId,
+      actorWalletAddress: resolvedActor,
+      txSignature: res.txHash,
+      transaction: {
+        actor_wallet_address: resolvedActor,
+        action_type: 'unlist_collection_pass',
+        item_id: listing.serialId,
+        collectible_token_id: SOLANA_CITIZEN_PASSPORT_ITEM_ID,
+        currency: 'RESPITE',
+        amount: 0,
+        unit_price: listing.priceRespite,
+        reasoning_summary: `Cancelled Collection Pass (${listing.serialId}) listing and returned pass to wallet.`,
+        tx_signature: res.txHash,
+      },
     });
-    return true;
+    return { ok: true };
   };
 
   const handleLogOutAccount = (shouldCloseSmartphone: boolean) => {
@@ -14166,10 +14388,13 @@ export default function App() {
     if (privyAuthenticated) {
       void privyLogout();
     }
+    respiteHydratedForWalletRef.current = "";
+    lastBalanceWalletRef.current = "";
     setActiveWalletSource(null);
     setUsdcBalance(0);
     setConnectedGoogleEmail("");
     setNearTestnetBalance(0);
+    respiteBalanceRef.current = 0;
     setRespiteBalance(0);
     setCercoinBalance(0);
     restoreCerbuckFromProfile(0);
@@ -22332,7 +22557,7 @@ export default function App() {
         hasVerifiedPassport={hasVerifiedCitizenPassport}
         hasActivePassListing={hasActiveCollectionPassListing}
         passportRecord={citizenPassportRecord}
-        onMintOrUpdatePassport={async (record, isFirstMint) => {
+        onMintOrUpdatePassport={async (record, isFirstMint, paymentOptions) => {
           if (!isFirstMint) {
             return {
               ok: false,
@@ -22351,54 +22576,80 @@ export default function App() {
               error: mintCheck.reason || '1 Pass per Wallet limit reached.',
             };
           }
-          const actorAccount = (hudRef.current.nearWalletId || playerUid || '').trim();
-          if (!actorAccount || !isValidSolanaAddress(actorAccount)) {
-            return {
-              ok: false,
-              error: 'Connect a Solana wallet first to mint your Collection Pass.',
-            };
+          const payCurrency = paymentOptions?.currency ?? 'RESPITE';
+          const qrReceipt = paymentOptions?.qrReceipt;
+
+          let resolvedTxHash = qrReceipt?.txHash || '';
+          let resolvedExplorerUrl = qrReceipt?.explorerUrl || '';
+          let resolvedActor = (hudRef.current.nearWalletId || playerUid || passportAccountKey || '').trim();
+
+          if (!qrReceipt) {
+            if (!resolvedActor || !isValidSolanaAddress(resolvedActor)) {
+              return {
+                ok: false,
+                error: 'Connect a Solana wallet first to mint your Collection Pass.',
+              };
+            }
+            if (payCurrency === 'RESPITE' && respiteBalanceRef.current < CITIZEN_PASSPORT_MINT_PRICE_RESPITE) {
+              return {
+                ok: false,
+                error: `Insufficient RESPITE (${respiteBalanceRef.current.toLocaleString()} / ${CITIZEN_PASSPORT_MINT_PRICE_RESPITE} RESPITE required).`,
+              };
+            }
+            const amountUsd = respiteToUsd(CITIZEN_PASSPORT_MINT_PRICE_RESPITE);
+            const lamports = respiteToLamports(CITIZEN_PASSPORT_MINT_PRICE_RESPITE, liveSolUsdPrice);
+            const mintRes = await executeSolanaMarketAction({
+              signerAccountId: resolvedActor,
+              methodName: 'mint_citizen_passport',
+              args: {
+                token_id: SOLANA_CITIZEN_PASSPORT_ITEM_ID,
+                item_id: record.serialId,
+                amount: '1',
+                price:
+                  payCurrency === 'RESPITE'
+                    ? String(CITIZEN_PASSPORT_MINT_PRICE_RESPITE)
+                    : payCurrency === 'USDC'
+                      ? amountUsd.toFixed(2)
+                      : (Number(lamports) / 1e9).toFixed(6),
+                payment_currency: payCurrency,
+              },
+              lamports: payCurrency === 'SOL' ? lamports : 0n,
+              tokenAmountUi:
+                payCurrency === 'RESPITE'
+                  ? CITIZEN_PASSPORT_MINT_PRICE_RESPITE
+                  : payCurrency === 'USDC'
+                    ? amountUsd
+                    : Number(lamports) / 1e9,
+              tokenSymbol: payCurrency,
+              amountUsd,
+            });
+            if (!mintRes.ok || !mintRes.txHash) {
+              return {
+                ok: false,
+                error:
+                  mintRes.error ||
+                  `Collection Pass mint transaction was cancelled. Your ${payCurrency} was not charged.`,
+              };
+            }
+            resolvedTxHash = mintRes.txHash;
+            resolvedExplorerUrl = mintRes.explorerUrl || '';
+            resolvedActor = mintRes.signerAccountId || resolvedActor;
+
+            if (payCurrency === 'RESPITE') {
+              const nextRespite = Math.max(
+                0,
+                Math.round((respiteBalanceRef.current - CITIZEN_PASSPORT_MINT_PRICE_RESPITE) * 100) /
+                  100,
+              );
+              respiteBalanceRef.current = nextRespite;
+              setRespiteBalance(nextRespite);
+            }
           }
-          if (respiteBalanceRef.current < CITIZEN_PASSPORT_MINT_PRICE_RESPITE) {
-            return {
-              ok: false,
-              error: `Insufficient RESPITE (${respiteBalanceRef.current.toLocaleString()} / ${CITIZEN_PASSPORT_MINT_PRICE_RESPITE} RESPITE required).`,
-            };
-          }
-          const mintRes = await executeSolanaMarketAction({
-            signerAccountId: actorAccount,
-            methodName: 'mint_citizen_passport',
-            args: {
-              token_id: SOLANA_CITIZEN_PASSPORT_ITEM_ID,
-              item_id: record.serialId,
-              amount: '1',
-              price: String(CITIZEN_PASSPORT_MINT_PRICE_RESPITE),
-            },
-            lamports: respiteToLamports(CITIZEN_PASSPORT_MINT_PRICE_RESPITE, liveSolUsdPrice),
-            tokenAmountUi: CITIZEN_PASSPORT_MINT_PRICE_RESPITE,
-            tokenSymbol: 'RESPITE',
-            amountUsd: respiteToUsd(CITIZEN_PASSPORT_MINT_PRICE_RESPITE),
-          });
-          if (!mintRes.ok || !mintRes.txHash) {
-            return {
-              ok: false,
-              error:
-                mintRes.error ||
-                'Collection Pass mint transaction was cancelled. Your RESPITE was not charged.',
-            };
-          }
-          const resolvedActor = mintRes.signerAccountId || actorAccount;
-          const nextRespite = Math.max(
-            0,
-            Math.round((respiteBalanceRef.current - CITIZEN_PASSPORT_MINT_PRICE_RESPITE) * 100) /
-              100,
-          );
-          respiteBalanceRef.current = nextRespite;
-          setRespiteBalance(nextRespite);
 
           const verifiedRecord: CitizenPassportRecord = {
             ...record,
-            mintTxHash: mintRes.txHash,
-            mintExplorerUrl: mintRes.explorerUrl,
+            mintTxHash: resolvedTxHash,
+            mintExplorerUrl: resolvedExplorerUrl || undefined,
             mintPriceRespite: CITIZEN_PASSPORT_MINT_PRICE_RESPITE,
           };
           saveCitizenPassportRecord(verifiedRecord);
@@ -22416,7 +22667,7 @@ export default function App() {
             nearAccountId: resolvedActor,
             cerbuckBalance: Math.max(0, Math.floor(hudRef.current.gold)),
             cercoinBalance,
-            respiteBalance: nextRespite,
+            respiteBalance: respiteBalanceRef.current,
             ownedTokenIds: nextOwned,
           });
           void logMarketTransactionToSupabase({
@@ -22424,17 +22675,17 @@ export default function App() {
             action_type: 'mint_citizen_passport',
             item_id: verifiedRecord.serialId,
             nep245_token_id: SOLANA_CITIZEN_PASSPORT_ITEM_ID,
-            currency: 'RESPITE',
+            currency: payCurrency,
             amount: 1,
             unit_price: CITIZEN_PASSPORT_MINT_PRICE_RESPITE,
-            reasoning_summary: `Minted Collection Pass (${verifiedRecord.serialId}) for ${CITIZEN_PASSPORT_MINT_PRICE_RESPITE} RESPITE.`,
-            near_tx_hash: mintRes.txHash,
+            reasoning_summary: `Minted Collection Pass (${verifiedRecord.serialId}) via ${payCurrency}${qrReceipt ? ' (Solana Pay QR)' : ''}.`,
+            near_tx_hash: resolvedTxHash,
           });
           grantPlayerXp(35, `Collection Pass Minted (${verifiedRecord.serialId})`);
           return {
             ok: true,
-            txHash: mintRes.txHash,
-            explorerUrl: mintRes.explorerUrl,
+            txHash: resolvedTxHash,
+            explorerUrl: resolvedExplorerUrl || undefined,
           };
         }}
         onOpenPassportInMyThings={() => {

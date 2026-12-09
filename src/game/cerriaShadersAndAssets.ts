@@ -26613,9 +26613,14 @@ export function createCurvedPlanetEnvironment(
         float n1 = planetValueNoise(p * 0.22);
         float n2 = planetValueNoise(p * 0.68 + vec2(11.3, -7.9));
         float n3 = planetValueNoise(p * 1.85 + vec2(-5.4, 19.1));
-        float tuftNoise = planetValueNoise(p * 3.45 + vec2(7.8, -12.4));
-        float blade1 = planetValueNoise(p * vec2(8.6, 11.4) + vec2(n3 * 1.3, -tuftNoise * 1.1));
-        float blade2 = planetValueNoise(p * vec2(17.2, 14.8) - vec2(tuftNoise * 1.6, n3 * 1.4));
+        float tuftNoise = 0.5;
+        float blade1 = 0.5;
+        float blade2 = 0.5;
+        if (fineFade > 0.001) {
+          tuftNoise = planetValueNoise(p * 3.45 + vec2(7.8, -12.4));
+          blade1 = planetValueNoise(p * vec2(8.6, 11.4) + vec2(n3 * 1.3, -tuftNoise * 1.1));
+          blade2 = planetValueNoise(p * vec2(17.2, 14.8) - vec2(tuftNoise * 1.6, n3 * 1.4));
+        }
         float soilNoise = n1 * 0.55 + n2 * 0.30 + n3 * 0.15;
 
         // 1. Original Warm Blitz Golden-Tan Dirt (#eab664) & Vibrant City Park Grass (#4ea832 -> #75d424) Splatmap
