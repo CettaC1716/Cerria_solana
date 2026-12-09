@@ -3021,38 +3021,69 @@ export default function App() {
                 ? String(params.args.price)
                 : resolvedLamports.toString();
 
-        const builtTx = await buildSolanaTransferAndMemoTx({
-          payerAddress: signer,
-          recipientAddress,
-          lamports: resolvedLamports,
-          action: params.methodName,
-          itemId: memoItemId,
-          amount: memoAmount,
-          cluster: walletClusterChoice,
-        });
-
+        // A Solana blockhash stays valid for only ~150 blocks (60-90 seconds),
+        // and a slow wallet approval popup (Phantom simulating on Devnet) can
+        // outlive it. Always build on a fresh, uncached blockhash, and if the
+        // wallet still returns a blockhash-expiry error, rebuild once on a new
+        // blockhash and ask for one more signature instead of failing the send.
+        let builtTx: Awaited<ReturnType<typeof buildSolanaTransferAndMemoTx>> | null = null;
         let signature = '';
-        if (activeWalletSource === 'privy_embedded') {
-          const privySender = signAndSendPrivySolanaTxRef.current;
-          if (!privySender) {
-            throw new Error(
-              'Embedded Google Solana wallet is still initializing. Please try again in a moment.',
-            );
-          }
-          const sent = await privySender(builtTx.transactionBytes, {
-            address: signer,
-            chain: SOLANA_CONFIG.privyChainId,
+        const MAX_SEND_ATTEMPTS = 2;
+        for (let attempt = 1; attempt <= MAX_SEND_ATTEMPTS; attempt += 1) {
+          builtTx = await buildSolanaTransferAndMemoTx({
+            payerAddress: signer,
+            recipientAddress,
+            lamports: resolvedLamports,
+            action: params.methodName,
+            itemId: memoItemId,
+            amount: memoAmount,
+            cluster: walletClusterChoice,
+            bypassCache: true,
           });
-          signature = sent.signatureBase58;
-        } else {
-          const sent = await signAndSendTransactionWithExternalSolanaWallet(
-            builtTx.transactionBytes,
-            {
-              cluster: walletClusterChoice,
-              walletAddress: signer,
-            },
-          );
-          signature = sent.txSignature;
+
+          try {
+            if (activeWalletSource === 'privy_embedded') {
+              const privySender = signAndSendPrivySolanaTxRef.current;
+              if (!privySender) {
+                throw new Error(
+                  'Embedded Google Solana wallet is still initializing. Please try again in a moment.',
+                );
+              }
+              const sent = await privySender(builtTx.transactionBytes, {
+                address: signer,
+                chain: SOLANA_CONFIG.privyChainId,
+              });
+              signature = sent.signatureBase58;
+            } else {
+              const sent = await signAndSendTransactionWithExternalSolanaWallet(
+                builtTx.transactionBytes,
+                {
+                  cluster: walletClusterChoice,
+                  walletAddress: signer,
+                },
+              );
+              signature = sent.txSignature;
+            }
+          } catch (sendErr) {
+            const sendMsg = (
+              sendErr instanceof Error ? sendErr.message : String(sendErr ?? '')
+            ).toLowerCase();
+            const blockhashExpired =
+              sendMsg.includes('block height exceeded') ||
+              (sendMsg.includes('blockhash') &&
+                (sendMsg.includes('not found') ||
+                  sendMsg.includes('expired') ||
+                  sendMsg.includes('exceeded')));
+            if (!blockhashExpired || attempt === MAX_SEND_ATTEMPTS) {
+              throw sendErr;
+            }
+            continue;
+          }
+          break;
+        }
+
+        if (!builtTx) {
+          throw new Error('Solana transaction could not be built.');
         }
 
         if (!signature) {
