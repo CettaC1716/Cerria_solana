@@ -691,6 +691,22 @@ function extractMessageBytesFromWireTx(txBytes: Uint8Array): Uint8Array {
   return txBytes;
 }
 
+function encodeCompactU16(len: number): Uint8Array {
+  const bytes: number[] = [];
+  let rem = Math.max(0, len);
+  while (true) {
+    let elem = rem & 0x7f;
+    rem >>= 7;
+    if (rem === 0) {
+      bytes.push(elem);
+      break;
+    }
+    elem |= 0x80;
+    bytes.push(elem);
+  }
+  return Uint8Array.from(bytes);
+}
+
 function buildVersionedTxCompatWrapper(txBytes: Uint8Array, messageBytes: Uint8Array) {
   const isV0 = messageBytes.length > 0 && (messageBytes[0] & 0x80) !== 0;
   const sigCount = txBytes.length > 0 && txBytes[0] > 0 && txBytes[0] < 16 ? txBytes[0] : 1;
@@ -701,15 +717,39 @@ function buildVersionedTxCompatWrapper(txBytes: Uint8Array, messageBytes: Uint8A
       start + 64 <= txBytes.length ? txBytes.slice(start, start + 64) : new Uint8Array(64),
     );
   }
-  return {
+  const wrapper = {
     version: isV0 ? (0 as const) : ('legacy' as const),
     signatures,
     message: {
       serialize: () => messageBytes,
     },
-    serialize: () => txBytes,
+    serialize: () => {
+      const liveSigs = Array.isArray(wrapper.signatures) ? wrapper.signatures : [];
+      const countPrefix = encodeCompactU16(liveSigs.length);
+      const out = new Uint8Array(countPrefix.length + liveSigs.length * 64 + messageBytes.length);
+      out.set(countPrefix, 0);
+      let offset = countPrefix.length;
+      for (const entry of liveSigs) {
+        const rawSig =
+          entry instanceof Uint8Array
+            ? entry
+            : entry &&
+                typeof entry === 'object' &&
+                'signature' in entry &&
+                (entry as { signature?: unknown }).signature instanceof Uint8Array
+              ? (entry as { signature: Uint8Array }).signature
+              : new Uint8Array(64);
+        const sig64 = new Uint8Array(64);
+        sig64.set(rawSig.subarray(0, 64), 0);
+        out.set(sig64, offset);
+        offset += 64;
+      }
+      out.set(messageBytes, offset);
+      return out;
+    },
     serializeMessage: () => messageBytes,
   };
+  return wrapper;
 }
 
 /**
@@ -767,6 +807,18 @@ export function classifyExternalSolanaWalletError(
     return {
       isTerminal: true,
       message: 'Solana transaction blockhash expired before confirmation. Please try again.',
+    };
+  }
+
+  if (
+    lower.includes('simulation failed') ||
+    lower.includes('signature verification failure') ||
+    lower.includes('already been processed') ||
+    lower.includes('account not found')
+  ) {
+    return {
+      isTerminal: true,
+      message: rawMessage || 'Solana transaction failed preflight simulation.',
     };
   }
 
@@ -849,28 +901,20 @@ export async function signAndSendTransactionWithExternalSolanaWallet(
   }
 
   const wsChain = cluster === 'devnet' ? 'solana:devnet' : 'solana:mainnet';
+  let signedWireBytes: Uint8Array | null = null;
 
-  // 1. Prefer Wallet Standard `solana:signTransaction` + dedicated ZAN RPC broadcast via `rpc_proxy`.
-  //    This avoids Phantom/Solflare's slower public RPC broadcast and lands txs deterministically.
+  // 1. Prefer Wallet Standard `solana:signTransaction` (signing ONLY — broadcast happens
+  //    strictly outside the fallback loop so a broadcast error NEVER re-opens Phantom).
   if (wsMatch?.wallet.features?.['solana:signTransaction'] && wsAccount) {
     try {
       const outputs = await wsMatch.wallet.features['solana:signTransaction'].signTransaction({
         transaction: txBytes,
         account: wsAccount,
         chain: wsChain,
-        options: {
-          preflightCommitment: 'confirmed',
-        },
       });
       const signedBytes = outputs?.[0]?.signedTransaction;
       if (signedBytes instanceof Uint8Array && signedBytes.length > 0) {
-        const sig = await broadcastSignedWireTx(signedBytes);
-        if (isValidSolanaSignature(sig)) {
-          return {
-            txSignature: sig,
-            explorerUrl: getSolscanTxUrl(sig, cluster),
-          };
-        }
+        signedWireBytes = signedBytes;
       }
     } catch (err) {
       const classified = classifyExternalSolanaWalletError(err, cluster);
@@ -883,8 +927,9 @@ export async function signAndSendTransactionWithExternalSolanaWallet(
 
   const txCompat = buildVersionedTxCompatWrapper(txBytes, messageBytes);
 
-  // 2. Prefer injected `provider.signTransaction(txCompat)` + dedicated ZAN RPC broadcast via `rpc_proxy`.
-  if (provider && typeof provider.signTransaction === 'function') {
+  // 2. Prefer injected `provider.signTransaction(txCompat)` (signing ONLY — broadcast happens
+  //    strictly outside the fallback loop).
+  if (!signedWireBytes && provider && typeof provider.signTransaction === 'function') {
     if (!provider.publicKey && typeof provider.connect === 'function') {
       await provider.connect();
     }
@@ -898,13 +943,7 @@ export async function signAndSendTransactionWithExternalSolanaWallet(
             : null;
 
       if (signedBytes && signedBytes.length > 0) {
-        const sig = await broadcastSignedWireTx(signedBytes);
-        if (isValidSolanaSignature(sig)) {
-          return {
-            txSignature: sig,
-            explorerUrl: getSolscanTxUrl(sig, cluster),
-          };
-        }
+        signedWireBytes = signedBytes;
       }
     } catch (err) {
       const classified = classifyExternalSolanaWalletError(err, cluster);
@@ -912,6 +951,24 @@ export async function signAndSendTransactionWithExternalSolanaWallet(
         throw new Error(classified.message);
       }
       lastErrorMessage = classified.message;
+    }
+  }
+
+  // Broadcast signed wire transaction via dedicated ZAN RPC (`rpc_proxy`).
+  // If broadcast fails after the user already signed, throw immediately — NEVER re-open Phantom!
+  if (signedWireBytes) {
+    try {
+      const sig = await broadcastSignedWireTx(signedWireBytes);
+      if (!isValidSolanaSignature(sig)) {
+        throw new Error('Solana RPC returned an invalid transaction signature.');
+      }
+      return {
+        txSignature: sig,
+        explorerUrl: getSolscanTxUrl(sig, cluster),
+      };
+    } catch (err) {
+      const classified = classifyExternalSolanaWalletError(err, cluster);
+      throw new Error(classified.message);
     }
   }
 

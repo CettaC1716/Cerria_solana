@@ -1065,6 +1065,130 @@ test('signAndSendTransactionWithExternalSolanaWallet prefers signTransaction + r
   }
 });
 
+test('txCompat.serialize includes mutated signatures[0] and broadcast failure NEVER triggers a second wallet popup or public RPC fallback', async () => {
+  const built = compileSolanaTransferAndMemoTx({
+    payerAddress: BUYER_WALLET,
+    recipientAddress: TREASURY_WALLET,
+    lamports: 10_000_000n,
+    action: 'swap',
+    itemId: 'respite',
+    amount: 150,
+    recentBlockhash: RECENT_BLOCKHASH,
+    cluster: 'devnet',
+  });
+
+  const mutatedSig = Uint8Array.from({ length: 64 }, (_, i) => (i * 5 + 31) & 0xff);
+  const prevWindow = (globalThis as { window?: unknown }).window;
+  const originalFetch = globalThis.fetch;
+
+  let broadcastBase64 = '';
+  let directRpcCalls = 0;
+  let signTxCalls = 0;
+  let fallbackSignCalls = 0;
+
+  // (a) Verify mutated signatures[0] is serialized into the wire bytes sent to rpc_proxy
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    if (url.includes('/api/solana')) {
+      const body = JSON.parse(String(init?.body || '{}')) as { params?: unknown[] };
+      broadcastBase64 = String(body.params?.[0] ?? '');
+      return new Response(
+        JSON.stringify({ ok: true, cluster: 'devnet', result: VALID_TX_SIG }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      );
+    }
+    directRpcCalls += 1;
+    return new Response(JSON.stringify({ error: 'unexpected direct rpc' }), { status: 500 });
+  }) as typeof fetch;
+
+  (globalThis as { window?: unknown }).window = {
+    location: { hostname: 'cerria-social-games.vercel.app' },
+    phantom: {
+      solana: {
+        isPhantom: true,
+        publicKey: { toBase58: () => BUYER_WALLET },
+        connect: async () => ({ publicKey: { toBase58: () => BUYER_WALLET } }),
+        disconnect: async () => {},
+        signTransaction: async (txObj: { signatures: Uint8Array[]; serialize: () => Uint8Array }) => {
+          signTxCalls += 1;
+          // Phantom mutates signatures[0] in-place and returns the same object
+          txObj.signatures[0] = mutatedSig;
+          return txObj;
+        },
+        request: async () => {
+          fallbackSignCalls += 1;
+          return { signature: VALID_TX_SIG };
+        },
+        signAndSendTransaction: async () => {
+          fallbackSignCalls += 1;
+          return { signature: VALID_TX_SIG };
+        },
+      },
+    },
+  };
+
+  try {
+    const sent = await signAndSendTransactionWithExternalSolanaWallet(built.transactionBytes, {
+      preferred: 'phantom',
+      cluster: 'devnet',
+    });
+    assert.equal(sent.txSignature, VALID_TX_SIG);
+    assert.equal(signTxCalls, 1);
+    assert.equal(fallbackSignCalls, 0);
+    assert.equal(directRpcCalls, 0);
+
+    const decodedWire = Buffer.from(broadcastBase64, 'base64');
+    assert.equal(decodedWire[0], 1, 'Compact-u16 signature count must be 1');
+    assert.deepEqual(
+      new Uint8Array(decodedWire.subarray(1, 65)),
+      mutatedSig,
+      'txCompat.serialize() MUST contain the mutated 64-byte signature, not all-zero unsigned bytes',
+    );
+    assert.deepEqual(
+      new Uint8Array(decodedWire.subarray(65)),
+      built.messageBytes,
+      'txCompat.serialize() MUST preserve exact messageBytes after signatures',
+    );
+
+    // (b) If broadcast fails via rpc_proxy HTTP 502 with rpcError, MUST throw immediately:
+    //     NO second wallet popup (fallbackSignCalls === 0) AND NO fallback to public Devnet RPC (directRpcCalls === 0)
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes('/api/solana')) {
+        return new Response(
+          JSON.stringify({
+            ok: false,
+            error: 'Transaction simulation failed: AccountNotFound',
+            rpcError: { code: -32002, message: 'Transaction simulation failed: AccountNotFound' },
+          }),
+          { status: 502, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      directRpcCalls += 1;
+      return new Response(JSON.stringify({ error: 'public rpc must not be called' }), { status: 429 });
+    }) as typeof fetch;
+
+    await assert.rejects(
+      () =>
+        signAndSendTransactionWithExternalSolanaWallet(built.transactionBytes, {
+          preferred: 'phantom',
+          cluster: 'devnet',
+        }),
+      /simulation failed/i,
+    );
+    assert.equal(signTxCalls, 2, 'signTransaction should only be called once for the second attempt');
+    assert.equal(fallbackSignCalls, 0, 'Broadcast error MUST NOT re-open Phantom via fallback sign methods');
+    assert.equal(directRpcCalls, 0, 'rpc_proxy JSON-RPC error MUST NOT fall back to public Devnet RPC');
+  } finally {
+    globalThis.fetch = originalFetch;
+    if (prevWindow === undefined) {
+      delete (globalThis as { window?: unknown }).window;
+    } else {
+      (globalThis as { window?: unknown }).window = prevWindow;
+    }
+  }
+});
+
 // ============================================================================
 // 8. Server Verification `handleVerifyTx` Polling, Self-Transfer & Anti-Replay (api/solana.ts)
 // ============================================================================

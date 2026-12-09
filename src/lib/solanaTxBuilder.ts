@@ -143,6 +143,8 @@ function normalizeLamports(raw: bigint | number | undefined): bigint {
 
 const DEVNET_FALLBACK_RPC_URL = 'https://solana-devnet.api.onfinality.io/public';
 
+class SolanaRpcProxyAppError extends Error {}
+
 /**
  * Sends a Solana JSON-RPC request via the server-side `/api/solana` `rpc_proxy`
  * action first in browser sessions (using the configured dedicated ZAN RPC),
@@ -176,34 +178,56 @@ export async function callSolanaRpcProxyFirst<T>(
         signal: options?.signal,
       });
 
-      if (proxyRes.ok) {
-        const proxyJson = (await proxyRes.json().catch(() => null)) as {
-          ok?: boolean;
-          result?: T;
-          error?: { code?: number; message?: string } | string;
-        } | null;
+      const proxyJson = (await proxyRes.json().catch(() => null)) as {
+        ok?: boolean;
+        code?: string;
+        result?: T;
+        error?: { code?: number; message?: string } | string;
+        rpcError?: { code?: number; message?: string } | string;
+      } | null;
 
-        if (proxyJson && !proxyJson.error && proxyJson.ok !== false && 'result' in proxyJson) {
-          return proxyJson.result as T;
-        }
-        // Propagate real non-429 JSON-RPC errors (e.g. simulation failure) rather than retrying
-        if (proxyJson?.error && typeof proxyJson.error === 'object' && proxyJson.error.code !== 429) {
-          throw new Error(proxyJson.error.message || `Solana RPC ${method} failed.`);
-        }
+      if (
+        proxyRes.ok &&
+        proxyJson &&
+        !proxyJson.error &&
+        !proxyJson.rpcError &&
+        proxyJson.ok !== false &&
+        'result' in proxyJson
+      ) {
+        return proxyJson.result as T;
+      }
+
+      // Always propagate real JSON-RPC application errors (e.g. simulation failed, signature verification
+      // failure, invalid params) immediately instead of silently falling back to rate-limited public RPC.
+      const rpcErrObj =
+        proxyJson?.rpcError && typeof proxyJson.rpcError === 'object' ? proxyJson.rpcError : null;
+      const rpcErrCode = rpcErrObj?.code;
+      const rpcErrMsg =
+        rpcErrObj?.message ||
+        (typeof proxyJson?.rpcError === 'string' ? proxyJson.rpcError : undefined);
+      const topErrMsg =
+        typeof proxyJson?.error === 'string'
+          ? proxyJson.error
+          : proxyJson?.error && typeof proxyJson.error === 'object'
+            ? proxyJson.error.message
+            : undefined;
+      const topErrCode =
+        proxyJson?.error && typeof proxyJson.error === 'object' ? proxyJson.error.code : undefined;
+
+      if (
+        (proxyJson?.rpcError && rpcErrCode !== 429) ||
+        (proxyRes.status === 400 && proxyJson?.code !== 'RPC_METHOD_NOT_ALLOWED') ||
+        (proxyJson?.error && typeof proxyJson.error === 'object' && topErrCode !== 429)
+      ) {
+        throw new SolanaRpcProxyAppError(
+          topErrMsg || rpcErrMsg || `Solana RPC ${method} failed (${proxyRes.status}).`,
+        );
       }
     } catch (err) {
-      // Re-throw aborts and non-transport RPC errors; fall back to direct RPC if proxy is unreachable
-      if (options?.signal?.aborted) {
+      if (options?.signal?.aborted || err instanceof SolanaRpcProxyAppError) {
         throw err;
       }
-      if (
-        err instanceof Error &&
-        !/(fetch|network|failed to fetch|load failed|abort|proxy|not allowed|unsupported)/i.test(
-          err.message,
-        )
-      ) {
-        throw err;
-      }
+      // Network/transport failure reaching `/api/solana` -> fall through to direct RPC below
     }
   }
 
