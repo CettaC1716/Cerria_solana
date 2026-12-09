@@ -66,9 +66,27 @@ export interface CerriaLetterPayload {
   settlementContract?: string;
   paymentTx?: string;
 
-  // P2P RESPITE transfer invoice fields
-  documentType?: 'ownership_deed' | 'respite_transfer_invoice';
+  // P2P RESPITE transfer invoice & modern boutique receipt fields
+  documentType?: 'ownership_deed' | 'respite_transfer_invoice' | 'boutique_receipt';
   transferNote?: string;
+  orderNumber?: string;
+  storefrontLocation?: string;
+  receiptItems?: Array<{
+    itemId?: string;
+    name: string;
+    category?: string;
+    variant?: string;
+    quantity: number;
+    unitPrice: number;
+    subtotal: number;
+    thumbnailUrl?: string;
+  }>;
+  subtotalAmount?: number;
+  serviceFeeAmount?: number;
+  paymentMethodLabel?: string;
+  conversionNote?: string;
+  technicalReference?: string;
+  explorerUrl?: string;
 }
 
 export interface CerriaLetter {

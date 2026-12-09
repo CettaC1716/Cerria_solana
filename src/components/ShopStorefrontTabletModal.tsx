@@ -15,6 +15,7 @@ import {
   Disc3,
   Eye,
   EyeOff,
+  FileText,
   Fish,
   GlassWater,
   Hammer,
@@ -50,13 +51,22 @@ import { renderFishingGearThumbnailSync } from './fishingGear3dThumbnail';
 import {
   DEFAULT_FALLBACK_SOL_USD,
   SOLANA_CONFIG,
-  formatShortSolanaAddress,
-  isValidSolanaAddress,
   respiteToSol,
   respiteToUsd,
 } from '../lib/solanaConfig';
 import { fetchSolanaSimplePrices } from '../lib/coingecko';
-import { buildCerriaBlinkShareUrl } from '../lib/solanaPay';
+import type { CheckoutCurrency } from '../lib/solanaPayCheckout';
+import {
+  formatFriendlyPaymentMethod,
+  formatReceiptDateTime,
+  generateCerriaOrderNumber,
+  loadOrderReceiptsForAccount,
+  saveOrderReceiptForAccount,
+  type CerriaOrderReceipt,
+  type OrderReceiptLineItem,
+} from '../lib/orderReceipt';
+import { BoutiqueReceiptModal } from './BoutiqueReceiptModal';
+import { SolanaPayCheckoutModal } from './SolanaPayCheckoutModal';
 import {
   clearWalletPinUnlockSession,
   DEFAULT_WALLET_PIN_SESSION_DURATION,
@@ -159,6 +169,14 @@ export interface ShopStorefrontTabletModalProps {
   ownerAccountId: string;
   visitorAccountId: string;
   respiteBalance: number;
+  /** Optional connected wallet SOL & USDC balances for Solana Pay Atomic Swap-and-Pay. */
+  solBalance?: number;
+  usdcBalance?: number;
+  walletConnected?: boolean;
+  accountDisplayName?: string;
+  onConnectWallet?: () => void;
+  /** Directly equips a newly purchased apparel/item in-game from the Payment Confirmed screen. */
+  onEquipPurchasedItem?: (itemId: string) => void;
   /** Optional live CoinGecko SOL/USD spot price. */
   solUsdPrice?: number;
   /** Player CERCOIN balance — CERCOIN-denominated listings (West Plaza wardrobe outfits) settle against it. */
@@ -188,6 +206,13 @@ export interface ShopStorefrontTabletModalProps {
     grossRespite: number;
     ownerSettledRespite: number;
     cityFeeRespite: number;
+    paymentCurrency?: CheckoutCurrency;
+    qrReceipt?: {
+      txHash: string;
+      explorerUrl?: string;
+      payer?: string;
+      reference?: string;
+    };
   }) =>
     | Promise<boolean | { ok: boolean; txHash?: string; explorerUrl?: string; error?: string } | void>
     | boolean
@@ -1153,6 +1178,12 @@ export const ShopStorefrontTabletModal: React.FC<ShopStorefrontTabletModalProps>
   ownerAccountId,
   visitorAccountId,
   respiteBalance,
+  solBalance = 0,
+  usdcBalance = 0,
+  walletConnected = false,
+  accountDisplayName = 'Citizen',
+  onConnectWallet,
+  onEquipPurchasedItem,
   solUsdPrice: solUsdPriceProp,
   cercoinBalance = 0,
   ownedMerchantItemIds,
@@ -1801,20 +1832,40 @@ export const ShopStorefrontTabletModal: React.FC<ShopStorefrontTabletModalProps>
     explorerUrl?: string;
     remainingRespite?: number;
     remainingCercoin?: number;
+    orderReceipt?: CerriaOrderReceipt;
   }>({ status: 'idle' });
   const [pendingConfirmPurchase, setPendingConfirmPurchase] = useState<{
     title: string;
     subtitle: string;
+    itemCategory?: string;
+    equipItemId?: string;
+    receiptItems?: OrderReceiptLineItem[];
     totalLabel: string;
     requiredRespite: number;
     requiredCercoin: number;
     ownerSettledRespite?: number;
     cityFeeRespite?: number;
-    onConfirm: () =>
+    onConfirm: (paymentOptions?: {
+      currency?: CheckoutCurrency;
+      qrReceipt?: { txHash: string; explorerUrl?: string; payer?: string; reference?: string };
+    }) =>
       | Promise<{ ok: boolean; message?: string; txHash?: string; explorerUrl?: string } | void>
       | { ok: boolean; message?: string; txHash?: string; explorerUrl?: string }
       | void;
   } | null>(null);
+  const [solanaPayStorefrontMode, setSolanaPayStorefrontMode] = useState<'direct' | 'qr' | null>(null);
+  const [selectedPayMethodOverride, setSelectedPayMethodOverride] = useState<
+    'RESPITE' | 'USDC' | 'SOL' | 'QR' | null
+  >(null);
+  const [payMethodPickerOpen, setPayMethodPickerOpen] = useState<boolean>(false);
+  const [activeReceiptModal, setActiveReceiptModal] = useState<CerriaOrderReceipt | null>(null);
+  const [isOrderHistoryOpen, setIsOrderHistoryOpen] = useState<boolean>(false);
+  const [accountReceipts, setAccountReceipts] = useState<CerriaOrderReceipt[]>(() =>
+    loadOrderReceiptsForAccount(visitorAccountId),
+  );
+  useEffect(() => {
+    setAccountReceipts(loadOrderReceiptsForAccount(visitorAccountId));
+  }, [visitorAccountId]);
   const [confirmPinInput, setConfirmPinInput] = useState<string>('');
   const [confirmPinVisible, setConfirmPinVisible] = useState<boolean>(false);
   const [confirmPinError, setConfirmPinError] = useState<string | null>(null);
@@ -2611,6 +2662,10 @@ export const ShopStorefrontTabletModal: React.FC<ShopStorefrontTabletModalProps>
 
   const handleInstantBuyDropItem = async (
     item: StoreCatalogItem,
+    paymentOptions?: {
+      currency?: CheckoutCurrency;
+      qrReceipt?: { txHash: string; explorerUrl?: string; payer?: string; reference?: string };
+    },
   ): Promise<{ ok: boolean; message?: string; txHash?: string; explorerUrl?: string }> => {
     if (atelierDropCountdown.status === 'ended') {
       return { ok: false, message: 'This limited drop window has ended.' };
@@ -2652,7 +2707,9 @@ export const ShopStorefrontTabletModal: React.FC<ShopStorefrontTabletModalProps>
       };
     }
     const settlement = computeAtomicSaleSettlement(unitPrice);
-    if (respiteBalance < settlement.grossRespite) {
+    const payCurrency = paymentOptions?.currency ?? 'RESPITE';
+    const isExternalSolanaPay = Boolean(paymentOptions?.qrReceipt) || payCurrency !== 'RESPITE';
+    if (!isExternalSolanaPay && respiteBalance < settlement.grossRespite) {
       return {
         ok: false,
         message: `Not enough RESPITE (${respiteBalance.toLocaleString()} available, ${settlement.grossRespite.toLocaleString()} required).`,
@@ -2671,6 +2728,8 @@ export const ShopStorefrontTabletModal: React.FC<ShopStorefrontTabletModalProps>
           },
         ],
         ...settlement,
+        paymentCurrency: payCurrency,
+        qrReceipt: paymentOptions?.qrReceipt,
       });
       const parsed = normalizeAtomicPurchaseResult(raw);
       if (!parsed.ok) {
@@ -2699,7 +2758,10 @@ export const ShopStorefrontTabletModal: React.FC<ShopStorefrontTabletModalProps>
     }
   };
 
-  const handleInstantAtomicBuySingle = async (): Promise<{
+  const handleInstantAtomicBuySingle = async (paymentOptions?: {
+    currency?: CheckoutCurrency;
+    qrReceipt?: { txHash: string; explorerUrl?: string; payer?: string; reference?: string };
+  }): Promise<{
     ok: boolean;
     message?: string;
     txHash?: string;
@@ -2748,7 +2810,9 @@ export const ShopStorefrontTabletModal: React.FC<ShopStorefrontTabletModalProps>
       };
     }
     const settlement = computeAtomicSaleSettlement(totalLinePriceRespite);
-    if (respiteBalance < settlement.grossRespite) {
+    const payCurrency = paymentOptions?.currency ?? 'RESPITE';
+    const isExternalSolanaPay = Boolean(paymentOptions?.qrReceipt) || payCurrency !== 'RESPITE';
+    if (!isExternalSolanaPay && respiteBalance < settlement.grossRespite) {
       return {
         ok: false,
         message: `Not enough RESPITE (${respiteBalance.toLocaleString()} available, ${settlement.grossRespite.toLocaleString()} required).`,
@@ -2767,6 +2831,8 @@ export const ShopStorefrontTabletModal: React.FC<ShopStorefrontTabletModalProps>
           },
         ],
         ...settlement,
+        paymentCurrency: payCurrency,
+        qrReceipt: paymentOptions?.qrReceipt,
       });
       const parsed = normalizeAtomicPurchaseResult(raw);
       if (!parsed.ok) {
@@ -2797,7 +2863,10 @@ export const ShopStorefrontTabletModal: React.FC<ShopStorefrontTabletModalProps>
     }
   };
 
-  const handleCheckoutBagAtomic = async (): Promise<{
+  const handleCheckoutBagAtomic = async (paymentOptions?: {
+    currency?: CheckoutCurrency;
+    qrReceipt?: { txHash: string; explorerUrl?: string; payer?: string; reference?: string };
+  }): Promise<{
     ok: boolean;
     message?: string;
     txHash?: string;
@@ -2817,7 +2886,9 @@ export const ShopStorefrontTabletModal: React.FC<ShopStorefrontTabletModalProps>
     }
     const settlement =
       respiteLines.length > 0 ? computeAtomicSaleSettlement(bagSubtotalRespite) : null;
-    if (settlement && respiteBalance < settlement.grossRespite) {
+    const payCurrency = paymentOptions?.currency ?? 'RESPITE';
+    const isExternalSolanaPay = Boolean(paymentOptions?.qrReceipt) || payCurrency !== 'RESPITE';
+    if (settlement && !isExternalSolanaPay && respiteBalance < settlement.grossRespite) {
       return {
         ok: false,
         message: `Not enough RESPITE (${respiteBalance.toLocaleString()} available, ${settlement.grossRespite.toLocaleString()} required).`,
@@ -2837,6 +2908,8 @@ export const ShopStorefrontTabletModal: React.FC<ShopStorefrontTabletModalProps>
             quantity: l.quantity,
           })),
           ...settlement,
+          paymentCurrency: payCurrency,
+          qrReceipt: paymentOptions?.qrReceipt,
         });
         const parsed = normalizeAtomicPurchaseResult(raw);
         if (!parsed.ok) {
@@ -3308,7 +3381,7 @@ export const ShopStorefrontTabletModal: React.FC<ShopStorefrontTabletModalProps>
                 backgroundColor: theme.cardBgHex,
                 borderColor: theme.borderHex,
               }}
-              title="Player CerCoins balance (outfits & style settle in CerCoins)"
+              title="CerCoins balance"
             >
               <img
                 src="/assets/currency/cercoin_icon_sm.png"
@@ -3317,6 +3390,30 @@ export const ShopStorefrontTabletModal: React.FC<ShopStorefrontTabletModalProps>
               />
               <span>{cercoinBalance.toLocaleString()} CerCoins</span>
             </div>
+
+            <button
+              type="button"
+              onClick={() => {
+                soundEngine.playUiClick();
+                setAccountReceipts(loadOrderReceiptsForAccount(visitorAccountId));
+                setIsOrderHistoryOpen(true);
+              }}
+              title="Order History & Receipts"
+              className="px-3 py-2 rounded-full border text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer hover:opacity-90 transition-opacity whitespace-nowrap"
+              style={{
+                backgroundColor: theme.cardBgHex,
+                borderColor: theme.borderHex,
+                color: '#231812',
+              }}
+            >
+              <FileText className="w-3.5 h-3.5" aria-hidden="true" />
+              <span className="hidden xl:inline">Receipts</span>
+              {accountReceipts.length > 0 && (
+                <span className="px-1.5 py-0.2 rounded-full bg-black/10 text-[10px] font-bold tabular-nums">
+                  {accountReceipts.length}
+                </span>
+              )}
+            </button>
 
             {searchOpen || searchQuery ? (
               <div
@@ -3389,11 +3486,6 @@ export const ShopStorefrontTabletModal: React.FC<ShopStorefrontTabletModalProps>
             const cleanVisitorWallet = (visitorAccountId || '').trim();
             const walletForPin =
               cleanVisitorWallet && cleanVisitorWallet !== 'guest' ? cleanVisitorWallet : '';
-            const friendlyAccountLabel = walletForPin
-              ? isValidSolanaAddress(walletForPin)
-                ? formatShortSolanaAddress(walletForPin, 5, 5)
-                : walletForPin
-              : 'Guest Account';
             const friendlyStoreLabel =
               config.brandName?.trim() ||
               (isWestPlazaHub
@@ -3409,9 +3501,32 @@ export const ShopStorefrontTabletModal: React.FC<ShopStorefrontTabletModalProps>
 
             const reqRespite = pendingConfirmPurchase.requiredRespite;
             const reqCercoin = pendingConfirmPurchase.requiredCercoin;
+            const reqUsd = reqRespite > 0 ? respiteToUsd(reqRespite) : 0;
+            const reqSol = reqRespite > 0 ? respiteToSol(reqRespite, liveSolUsd) : 0;
             const hasEnoughRespite = respiteBalance >= reqRespite;
+            const hasEnoughUsdc = reqRespite > 0 && usdcBalance >= reqUsd;
+            const hasEnoughSol = reqRespite > 0 && solBalance >= reqSol;
             const hasEnoughCercoin = cercoinBalance >= reqCercoin;
-            const hasSufficientBalance = hasEnoughRespite && hasEnoughCercoin;
+
+            const autoSelectedMethod: 'RESPITE' | 'USDC' | 'SOL' | 'QR' =
+              hasEnoughRespite
+                ? 'RESPITE'
+                : hasEnoughUsdc
+                  ? 'USDC'
+                  : hasEnoughSol
+                    ? 'SOL'
+                    : 'QR';
+            const activePayMethod =
+              reqRespite > 0 ? (selectedPayMethodOverride ?? autoSelectedMethod) : 'RESPITE';
+            const allBalancesLowForRespiteOrder =
+              reqRespite > 0 && !hasEnoughRespite && !hasEnoughUsdc && !hasEnoughSol;
+            const canExecuteActiveMethod =
+              hasEnoughCercoin &&
+              (reqRespite <= 0 ||
+                activePayMethod === 'QR' ||
+                (activePayMethod === 'RESPITE' && hasEnoughRespite) ||
+                (activePayMethod === 'USDC' && hasEnoughUsdc) ||
+                (activePayMethod === 'SOL' && hasEnoughSol));
 
             const remainingRespite = respiteBalance - reqRespite;
             const remainingCercoin = cercoinBalance - reqCercoin;
@@ -3424,15 +3539,22 @@ export const ShopStorefrontTabletModal: React.FC<ShopStorefrontTabletModalProps>
               if (isOutcomeProcessing) return;
               soundEngine.playUiClick();
               setConfirmOutcome({ status: 'idle' });
+              setSelectedPayMethodOverride(null);
+              setPayMethodPickerOpen(false);
               setPendingConfirmPurchase(null);
             };
 
             const handleExecuteConfirmedPurchase = async () => {
-              if (!hasSufficientBalance || isVerifyingConfirmPin || isOutcomeProcessing) return;
+              if (!canExecuteActiveMethod || isVerifyingConfirmPin || isOutcomeProcessing) return;
+              if (reqRespite > 0 && activePayMethod === 'QR') {
+                soundEngine.playUiClick();
+                setSolanaPayStorefrontMode('qr');
+                return;
+              }
               if (walletHasPin && !isPinSessionUnlocked) {
                 if (confirmPinInput.length < WALLET_PIN_MIN_LENGTH) {
                   setConfirmPinError(
-                    `Enter your ${WALLET_PIN_MIN_LENGTH}–${WALLET_PIN_MAX_LENGTH} digit Wallet PIN.`,
+                    `Enter your ${WALLET_PIN_MIN_LENGTH}–${WALLET_PIN_MAX_LENGTH} digit Security PIN.`,
                   );
                   return;
                 }
@@ -3442,7 +3564,7 @@ export const ShopStorefrontTabletModal: React.FC<ShopStorefrontTabletModalProps>
                   const ok = await verifyWalletPin(confirmPinInput, walletForPin);
                   if (!ok) {
                     soundEngine.playUiCancel();
-                    setConfirmPinError('Incorrect Wallet PIN. Please try again.');
+                    setConfirmPinError('Incorrect Security PIN. Please try again.');
                     setConfirmPinInput('');
                     return;
                   }
@@ -3457,9 +3579,17 @@ export const ShopStorefrontTabletModal: React.FC<ShopStorefrontTabletModalProps>
                 }
               }
               const action = pendingConfirmPurchase.onConfirm;
+              const chosenCurrency: CheckoutCurrency =
+                activePayMethod === 'USDC'
+                  ? 'USDC'
+                  : activePayMethod === 'SOL'
+                    ? 'SOL'
+                    : 'RESPITE';
               setConfirmOutcome({ status: 'processing' });
               try {
-                const outcome = await action();
+                const outcome = await action(
+                  reqRespite > 0 ? { currency: chosenCurrency } : undefined,
+                );
                 if (outcome && outcome.ok === false) {
                   setConfirmOutcome({
                     status: 'error',
@@ -3469,15 +3599,71 @@ export const ShopStorefrontTabletModal: React.FC<ShopStorefrontTabletModalProps>
                   });
                   return;
                 }
+                const isCercoinOnly = reqRespite <= 0 && reqCercoin > 0;
+                const friendlyPay = formatFriendlyPaymentMethod({
+                  settlementCurrency: isCercoinOnly ? 'CerCoins' : 'RESPITE',
+                  paidWith: isCercoinOnly ? 'CERCOIN' : chosenCurrency,
+                });
+                const receiptSubtotal = isCercoinOnly
+                  ? reqCercoin
+                  : (pendingConfirmPurchase.ownerSettledRespite ?? reqRespite);
+                const receiptFee = isCercoinOnly ? 0 : (pendingConfirmPurchase.cityFeeRespite ?? 0);
+                const generatedReceipt: CerriaOrderReceipt = {
+                  orderNumber: generateCerriaOrderNumber(),
+                  accountKey: visitorAccountId || accountDisplayName || 'guest',
+                  customerName: accountDisplayName || 'Cerria Resident',
+                  storeName: friendlyStoreLabel,
+                  storeLocation: isWestPlazaHub
+                    ? 'West Plaza'
+                    : isCentralPlazaHub
+                      ? 'Central Plaza'
+                      : isBeachfrontHarborHub
+                        ? 'Beachfront Harbor'
+                        : 'Cerria City',
+                  status: 'PAID',
+                  createdAtIso: new Date().toISOString(),
+                  items:
+                    pendingConfirmPurchase.receiptItems &&
+                    pendingConfirmPurchase.receiptItems.length > 0
+                      ? pendingConfirmPurchase.receiptItems
+                      : [
+                          {
+                            itemId: pendingConfirmPurchase.equipItemId,
+                            name: pendingConfirmPurchase.title,
+                            category: pendingConfirmPurchase.itemCategory || 'Boutique Item',
+                            variant: pendingConfirmPurchase.subtitle,
+                            quantity: 1,
+                            unitPrice: receiptSubtotal,
+                            subtotal: receiptSubtotal,
+                          },
+                        ],
+                  currency: isCercoinOnly ? 'CerCoins' : 'RESPITE',
+                  subtotalAmount: receiptSubtotal,
+                  serviceFeeAmount: receiptFee,
+                  totalAmount: isCercoinOnly ? reqCercoin : reqRespite,
+                  paymentMethodLabel:
+                    chosenCurrency === 'USDC'
+                      ? 'USDC Balance'
+                      : chosenCurrency === 'SOL'
+                        ? 'SOL Balance'
+                        : friendlyPay.label,
+                  conversionNote: friendlyPay.conversionNote,
+                  technicalRef: outcome?.txHash,
+                  explorerUrl: outcome?.explorerUrl,
+                };
+                const savedList = saveOrderReceiptForAccount(generatedReceipt);
+                setAccountReceipts(savedList);
                 setConfirmOutcome({
                   status: 'success',
                   message:
                     outcome?.message ||
-                    `${pendingConfirmPurchase.title} is now in your Wardrobe & Backpack.`,
+                    `${pendingConfirmPurchase.title} is now in your Wardrobe & Inventory.`,
                   txHash: outcome?.txHash,
                   explorerUrl: outcome?.explorerUrl,
-                  remainingRespite,
+                  remainingRespite:
+                    chosenCurrency === 'RESPITE' ? remainingRespite : respiteBalance,
                   remainingCercoin,
+                  orderReceipt: generatedReceipt,
                 });
               } catch {
                 setConfirmOutcome({
@@ -3488,467 +3674,530 @@ export const ShopStorefrontTabletModal: React.FC<ShopStorefrontTabletModalProps>
               }
             };
 
+            const activeMethodMeta =
+              reqRespite <= 0
+                ? {
+                    label: 'CerCoins Balance',
+                    sub: `Balance: ${cercoinBalance.toLocaleString()} CerCoins`,
+                  }
+                : activePayMethod === 'RESPITE'
+                  ? {
+                      label: 'RESPITE Balance',
+                      sub: `Balance: ${respiteBalance.toLocaleString()} RESPITE · Instant`,
+                    }
+                  : activePayMethod === 'USDC'
+                    ? {
+                        label: 'USDC Balance',
+                        sub: `$${reqUsd.toFixed(2)} USDC · Auto-settled as ${reqRespite.toLocaleString()} RESPITE`,
+                      }
+                    : activePayMethod === 'SOL'
+                      ? {
+                          label: 'SOL Balance',
+                          sub: `${reqSol.toFixed(4)} SOL · Auto-settled as ${reqRespite.toLocaleString()} RESPITE`,
+                        }
+                      : {
+                          label: 'Solana Pay QR',
+                          sub: `Scan from mobile app · Auto-settled as ${reqRespite.toLocaleString()} RESPITE`,
+                        };
+
+            const heroTotalDisplay =
+              reqRespite > 0
+                ? `$${reqUsd.toFixed(2)}`
+                : `${reqCercoin.toLocaleString()} CerCoins`;
+            const heroTotalSub =
+              reqRespite > 0
+                ? `USD · ${reqRespite.toLocaleString()} RESPITE${reqCercoin > 0 ? ` + ${reqCercoin.toLocaleString()} CerCoins` : ''}`
+                : 'Boutique Style Currency';
+
             return (
               <div
                 role="dialog"
                 aria-modal="true"
-                aria-label="Confirm wallet purchase"
+                aria-label="Review Payment"
                 data-storefront-wallet-confirm="true"
                 className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 backdrop-blur-xs p-4"
+                onClick={(e) => {
+                  if (e.target === e.currentTarget) handleCloseConfirmModal();
+                }}
               >
                 <div
-                  className="w-full max-w-[410px] rounded-[28px] p-5 sm:p-6 shadow-2xl border space-y-4"
-                  style={{
-                    backgroundColor: theme.cardBgHex,
-                    borderColor: theme.borderHex,
-                  }}
+                  className="w-full max-w-[412px] rounded-2xl border shadow-2xl overflow-hidden bg-white text-[#1C1917]"
+                  style={{ borderColor: theme.borderHex }}
                 >
-                  {/* Top Header */}
-                  <div className="flex items-start justify-between gap-3">
-                    <div className="min-w-0">
-                      <div
-                        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-extrabold tracking-widest uppercase border"
-                        style={
-                          isOutcomeSuccess
-                            ? { backgroundColor: '#ECFDF5', borderColor: '#A7F3D0', color: '#047857' }
-                            : isOutcomeError
-                              ? { backgroundColor: '#FFF1F2', borderColor: '#FECDD3', color: '#BE123C' }
-                              : {
-                                  backgroundColor: '#FFFFFF',
-                                  borderColor: theme.borderHex,
-                                  color: theme.accentHex,
-                                }
-                        }
-                      >
-                        <ShieldCheck className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                        <span>
-                          {isOutcomeSuccess
-                            ? 'Order Confirmed'
-                            : isOutcomeError
-                              ? 'Payment Failed'
-                              : isOutcomeProcessing
-                                ? 'Processing Order'
-                                : 'Confirm Purchase'}
-                        </span>
-                      </div>
-                      <h3
-                        className="mt-2 text-lg font-extrabold leading-tight truncate"
-                        style={{ color: '#231812' }}
-                      >
-                        {pendingConfirmPurchase.title}
-                      </h3>
-                      <p
-                        className="mt-0.5 text-xs truncate"
-                        style={{ color: theme.mutedTextHex }}
-                      >
-                        {pendingConfirmPurchase.subtitle}
-                      </p>
-                    </div>
-                    <button
-                      type="button"
-                      disabled={isOutcomeProcessing}
-                      onClick={handleCloseConfirmModal}
-                      aria-label="Close confirmation"
-                      className="w-8 h-8 rounded-full border flex items-center justify-center hover:bg-black/5 transition-colors cursor-pointer shrink-0 disabled:opacity-40 disabled:cursor-not-allowed"
-                      style={{ borderColor: theme.borderHex, color: '#231812' }}
-                    >
-                      <X className="w-4 h-4" aria-hidden="true" />
-                    </button>
-                  </div>
-
-                  {/* Order Summary (Non-Crypto Friendly Copy) */}
+                  {/* Top Header & Hero Total Amount (GoPay Review Payment Style) */}
                   <div
-                    className="rounded-2xl border divide-y text-xs overflow-hidden"
-                    style={{
-                      backgroundColor: '#FFFFFF',
-                      borderColor: theme.borderHex,
-                    }}
+                    className="px-5 pt-5 pb-4 bg-white border-b"
+                    style={{ borderColor: theme.borderHex }}
                   >
-                    <div
-                      className="px-3.5 py-2.5 flex items-center justify-between gap-2"
-                      style={{ borderColor: theme.borderHex }}
-                    >
-                      <span className="font-medium" style={{ color: theme.mutedTextHex }}>
-                        Account
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-sm font-bold text-[#1C1917]">
+                        {isOutcomeSuccess
+                          ? 'Payment Confirmed'
+                          : isOutcomeProcessing
+                            ? 'Verifying Payment'
+                            : 'Review Payment'}
                       </span>
-                      <span
-                        className="font-bold text-[11.5px] truncate max-w-[210px]"
-                        style={{ color: '#231812' }}
-                      >
-                        {friendlyAccountLabel}
-                      </span>
-                    </div>
-                    {reqRespite > 0 && (
-                      <div
-                        className="px-3.5 py-2 flex items-center justify-between gap-2 bg-emerald-50/60"
-                        style={{ borderColor: theme.borderHex }}
-                      >
-                        <div className="space-y-0.5">
-                          <div className="text-[10.5px] font-semibold text-emerald-900 tabular-nums">
-                            ≈ ${respiteToUsd(reqRespite).toFixed(2)} USD ·{' '}
-                            {respiteToSol(reqRespite, effectiveSolUsd).toFixed(4)} SOL
-                          </div>
-                          <div className="text-[9.5px] text-emerald-800/80">
-                            Real {networkLabel} on-chain tx · Verifiable Solscan receipt
-                          </div>
-                        </div>
-                        <a
-                          href={buildCerriaBlinkShareUrl({
-                            kind: 'pay',
-                            query: {
-                              item: pendingConfirmPurchase.title,
-                              title: pendingConfirmPurchase.title,
-                              amountUsdc: respiteToUsd(reqRespite).toFixed(2),
-                            },
-                          })}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="px-2 py-1 rounded-full bg-emerald-600/15 hover:bg-emerald-600/25 text-emerald-900 text-[10px] font-bold whitespace-nowrap shrink-0"
-                        >
-                          Share Blink ↗
-                        </a>
-                      </div>
-                    )}
-
-                    <div
-                      className="px-3.5 py-2.5 flex items-center justify-between gap-2"
-                      style={{ borderColor: theme.borderHex }}
-                    >
-                      <span className="font-medium" style={{ color: theme.mutedTextHex }}>
-                        Store
-                      </span>
-                      <span
-                        className="font-semibold text-[11.5px] truncate max-w-[210px]"
-                        style={{ color: '#231812' }}
-                      >
-                        {friendlyStoreLabel}
-                      </span>
-                    </div>
-
-                    {reqRespite > 0 && pendingConfirmPurchase.ownerSettledRespite !== undefined && (
-                      <>
-                        <div
-                          className="px-3.5 py-2 flex items-center justify-between gap-2 text-[11px]"
-                          style={{ borderColor: theme.borderHex }}
-                        >
-                          <span style={{ color: theme.mutedTextHex }}>
-                            Item Price
-                          </span>
-                          <span className="font-semibold tabular-nums" style={{ color: '#231812' }}>
-                            {pendingConfirmPurchase.ownerSettledRespite.toLocaleString()} RESPITE
-                          </span>
-                        </div>
-                        <div
-                          className="px-3.5 py-2 flex items-center justify-between gap-2 text-[11px]"
-                          style={{ borderColor: theme.borderHex }}
-                        >
-                          <span style={{ color: theme.mutedTextHex }}>
-                            City Service Fee (2.5%)
-                          </span>
-                          <span className="font-semibold tabular-nums" style={{ color: '#231812' }}>
-                            {(pendingConfirmPurchase.cityFeeRespite ?? 0).toLocaleString()} RESPITE
-                          </span>
-                        </div>
-                      </>
-                    )}
-
-                    <div
-                      className="px-3.5 py-3 flex items-center justify-between gap-2"
-                      style={{
-                        borderColor: theme.borderHex,
-                        backgroundColor: theme.cardBgHex,
-                      }}
-                    >
-                      <span className="text-xs font-bold" style={{ color: '#231812' }}>
-                        Total
-                      </span>
-                      <span
-                        className="text-base font-extrabold tabular-nums"
-                        style={{ color: theme.accentHex }}
-                      >
-                        {pendingConfirmPurchase.totalLabel}
-                      </span>
-                    </div>
-                  </div>
-
-                  {/* Live Balance Check (hidden once purchase succeeded) */}
-                  {!isOutcomeSuccess && (
-                  <div
-                    className={`rounded-2xl p-3.5 border text-xs space-y-2 ${
-                      hasSufficientBalance
-                        ? 'bg-emerald-950/[0.04] border-emerald-700/25'
-                        : 'bg-rose-950/[0.06] border-rose-600/35'
-                    }`}
-                  >
-                    {reqRespite > 0 && (
-                      <div className="space-y-1">
-                        <div className="flex items-center justify-between">
-                          <span className="font-medium" style={{ color: theme.mutedTextHex }}>
-                            Your Balance
-                          </span>
-                          <span className="font-bold tabular-nums" style={{ color: '#231812' }}>
-                            {respiteBalance.toLocaleString()} RESPITE
-                          </span>
-                        </div>
-                        <div className="flex items-center justify-between">
-                          <span className="font-semibold" style={{ color: theme.mutedTextHex }}>
-                            {hasEnoughRespite ? 'Balance After Purchase' : 'Missing Balance'}
-                          </span>
-                          <span
-                            className={`font-extrabold tabular-nums ${
-                              hasEnoughRespite ? 'text-emerald-700' : 'text-rose-700'
-                            }`}
-                          >
-                            {hasEnoughRespite
-                              ? `${remainingRespite.toLocaleString()} RESPITE`
-                              : `Need ${Math.abs(remainingRespite).toLocaleString()} more RESPITE`}
-                          </span>
-                        </div>
-                      </div>
-                    )}
-
-                    {reqCercoin > 0 && (
-                      <div className="space-y-1">
-                        <div className="flex items-center justify-between">
-                          <span className="font-medium" style={{ color: theme.mutedTextHex }}>
-                            Current CerCoins Balance
-                          </span>
-                          <span className="font-bold tabular-nums" style={{ color: '#231812' }}>
-                            {cercoinBalance.toLocaleString()} CerCoins
-                          </span>
-                        </div>
-                        <div className="flex items-center justify-between">
-                          <span className="font-semibold" style={{ color: theme.mutedTextHex }}>
-                            {hasEnoughCercoin ? 'Balance After Purchase' : 'Missing Balance'}
-                          </span>
-                          <span
-                            className={`font-extrabold tabular-nums ${
-                              hasEnoughCercoin ? 'text-emerald-700' : 'text-rose-700'
-                            }`}
-                          >
-                            {hasEnoughCercoin
-                              ? `${remainingCercoin.toLocaleString()} CerCoins`
-                              : `Need ${Math.abs(remainingCercoin).toLocaleString()} more CerCoins`}
-                          </span>
-                        </div>
-                      </div>
-                    )}
-
-                    {!hasSufficientBalance && (
-                      <div className="pt-1 flex items-center gap-1.5 text-[11px] font-bold text-rose-700">
-                        <AlertCircle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                        <span>
-                          Top up or swap in your Smartphone Wallet before completing this order.
-                        </span>
-                      </div>
-                    )}
-                  </div>
-                  )}
-
-                  {/* Wallet PIN Guard — ONLY shown when Wallet PIN is locked */}
-                  {walletHasPin &&
-                    hasSufficientBalance &&
-                    !isPinSessionUnlocked &&
-                    !isOutcomeProcessing &&
-                    !isOutcomeSuccess && (
-                      <div
-                        data-storefront-pin-guard="true"
-                        className="rounded-2xl p-4 bg-[#141622] text-white border border-white/15 shadow-inner space-y-3"
-                      >
-                        <div className="flex items-center justify-between gap-2">
-                          <div className="flex items-center gap-1.5 text-xs font-bold text-white">
-                            <Lock className="w-3.5 h-3.5 text-amber-300 shrink-0" aria-hidden="true" />
-                            <span>Enter Wallet PIN</span>
-                          </div>
-                          <span className="text-[10.5px] text-white/55 font-mono">
-                            {WALLET_PIN_MIN_LENGTH}–{WALLET_PIN_MAX_LENGTH} digits
-                          </span>
-                        </div>
-
-                        <div className="relative flex items-center">
-                          <input
-                            type={confirmPinVisible ? 'text' : 'password'}
-                            inputMode="numeric"
-                            autoFocus
-                            maxLength={WALLET_PIN_MAX_LENGTH}
-                            value={confirmPinInput}
-                            onChange={(e) => {
-                              const digitsOnly = e.target.value.replace(/\D/g, '').slice(0, WALLET_PIN_MAX_LENGTH);
-                              setConfirmPinInput(digitsOnly);
-                              setConfirmPinError(null);
-                            }}
-                            onKeyDown={(e) => {
-                              if (e.key === 'Enter' && confirmPinInput.length >= WALLET_PIN_MIN_LENGTH) {
-                                e.preventDefault();
-                                void handleExecuteConfirmedPurchase();
-                              }
-                            }}
-                            placeholder="Enter Wallet PIN"
-                            className="w-full rounded-xl bg-white/[0.08] border border-white/18 px-3.5 py-2.5 pr-10 text-xs font-mono tracking-widest text-white placeholder:text-white/40 placeholder:tracking-normal placeholder:font-sans outline-none focus:border-amber-300/70"
-                          />
-                          <button
-                            type="button"
-                            onClick={() => {
-                              soundEngine.playSoftTap();
-                              setConfirmPinVisible((v) => !v);
-                            }}
-                            aria-label={confirmPinVisible ? 'Hide PIN' : 'Show PIN'}
-                            className="absolute right-2.5 w-7 h-7 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center text-white/75 hover:text-white cursor-pointer"
-                          >
-                            {confirmPinVisible ? (
-                              <EyeOff className="w-3.5 h-3.5" aria-hidden="true" />
-                            ) : (
-                              <Eye className="w-3.5 h-3.5" aria-hidden="true" />
-                            )}
-                          </button>
-                        </div>
-
-                        <div className="flex items-center justify-between gap-2 text-[11px] text-white/85 pt-0.5">
-                          <label className="inline-flex items-center gap-2 cursor-pointer select-none">
-                            <input
-                              type="checkbox"
-                              checked={keepPinUnlocked}
-                              onChange={(e) => {
-                                soundEngine.playSoftTap();
-                                setKeepPinUnlocked(e.target.checked);
-                              }}
-                              className="w-3.5 h-3.5 rounded accent-emerald-400 cursor-pointer"
-                            />
-                            <span>Keep unlocked for</span>
-                          </label>
-                          <select
-                            value={pinSessionDurationId}
-                            disabled={!keepPinUnlocked}
-                            onChange={(e) => {
-                              soundEngine.playSoftTap();
-                              setPinSessionDurationId(e.target.value as WalletPinSessionDurationId);
-                            }}
-                            aria-label="Keep wallet PIN unlocked duration"
-                            className="px-2.5 py-1 rounded-lg bg-white/12 border border-white/20 text-[11px] font-bold text-white outline-none cursor-pointer disabled:opacity-40"
-                          >
-                            {WALLET_PIN_SESSION_DURATION_OPTIONS.map((opt) => (
-                              <option key={opt.id} value={opt.id} className="bg-[#141622] text-white">
-                                {opt.label}
-                              </option>
-                            ))}
-                          </select>
-                        </div>
-
-                        {confirmPinError && (
-                          <p role="alert" className="text-[11px] font-semibold text-rose-300">
-                            {confirmPinError}
-                          </p>
-                        )}
-                      </div>
-                    )}
-
-                  {/* In-Modal Status Panels (Processing / Success / Error) */}
-                  {isOutcomeProcessing && (
-                    <div className="rounded-2xl px-3.5 py-3 bg-violet-50 border border-violet-200 text-violet-950 text-xs space-y-1">
-                      <div className="flex items-center gap-2 font-extrabold">
-                        <span className="w-3.5 h-3.5 rounded-full border-2 border-violet-300 border-t-violet-700 animate-spin shrink-0" />
-                        <span>Processing your payment…</span>
-                      </div>
-                      <p className="text-[11px] text-violet-900/80">
-                        Confirming your order of {pendingConfirmPurchase.totalLabel}, just a moment.
-                      </p>
-                    </div>
-                  )}
-
-                  {isOutcomeSuccess && (
-                    <div className="rounded-2xl px-3.5 py-3 bg-emerald-50 border border-emerald-300 text-emerald-950 text-xs space-y-1.5">
-                      <div className="flex items-center gap-1.5 font-extrabold text-emerald-800">
-                        <Check className="w-4 h-4 stroke-[2.75] shrink-0" aria-hidden="true" />
-                        <span>Purchase Complete!</span>
-                      </div>
-                      <p className="text-[11.5px] leading-snug text-emerald-900">
-                        {confirmOutcome.message}
-                        {reqRespite > 0 && confirmOutcome.remainingRespite !== undefined && (
-                          <>
-                            {' '}
-                            Remaining balance:{' '}
-                            <strong>{Math.max(0, confirmOutcome.remainingRespite).toLocaleString()} RESPITE</strong>.
-                          </>
-                        )}
-                      </p>
-                      {confirmOutcome.explorerUrl && (
-                        <a
-                          href={confirmOutcome.explorerUrl}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-800 hover:underline pt-0.5"
-                        >
-                          View Receipt ↗
-                        </a>
-                      )}
-                    </div>
-                  )}
-
-                  {isOutcomeError && (
-                    <div
-                      role="alert"
-                      className="rounded-2xl px-3.5 py-3 bg-rose-50 border border-rose-300 text-rose-950 text-xs space-y-1"
-                    >
-                      <div className="flex items-center gap-1.5 font-extrabold text-rose-800">
-                        <AlertCircle className="w-4 h-4 shrink-0" aria-hidden="true" />
-                        <span>Payment Couldn&apos;t Be Completed</span>
-                      </div>
-                      <p className="text-[11.5px] leading-snug text-rose-900/90">
-                        {confirmOutcome.message}
-                      </p>
-                    </div>
-                  )}
-
-                  {/* Footer Actions */}
-                  <div className="pt-1 flex items-center gap-2.5">
-                    {isOutcomeSuccess ? (
                       <button
                         type="button"
+                        disabled={isOutcomeProcessing}
                         onClick={handleCloseConfirmModal}
-                        className="flex-1 py-2.5 px-4 rounded-full text-xs font-extrabold uppercase tracking-wider text-white bg-emerald-600 hover:bg-emerald-700 shadow-sm cursor-pointer transition-colors"
+                        aria-label="Close payment review"
+                        className="w-7 h-7 rounded-full bg-[#F5F2EB] hover:bg-[#EAE4D8] text-[#57534E] flex items-center justify-center transition-colors cursor-pointer disabled:opacity-40"
                       >
-                        Done
+                        <X className="w-3.5 h-3.5" aria-hidden="true" />
                       </button>
-                    ) : (
-                      <>
+                    </div>
+
+                    {!isOutcomeSuccess && (
+                      <div className="mt-3">
+                        <div className="text-[10.5px] font-bold uppercase tracking-[0.14em] text-[#A8A29E]">
+                          Total Amount
+                        </div>
+                        <div className="mt-0.5 flex flex-wrap items-baseline gap-2 tabular-nums">
+                          <span className="text-3xl font-extrabold tracking-tight text-[#1C1917]">
+                            {heroTotalDisplay}
+                          </span>
+                          <span className="text-xs font-semibold text-[#78716C]">
+                            {heroTotalSub}
+                          </span>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Body (Soft Cream Boutique Surface) */}
+                  <div className="px-5 py-4 space-y-3.5 bg-[#FAF8F4]">
+                    {/* Receiver Detail */}
+                    {!isOutcomeSuccess && (
+                      <div className="space-y-1.5">
+                        <div className="text-[10.5px] font-bold uppercase tracking-[0.14em] text-[#A8A29E]">
+                          Receiver Detail
+                        </div>
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <div className="w-9 h-9 rounded-full bg-[#1C1917] text-white flex items-center justify-center font-bold text-xs shrink-0">
+                            {friendlyStoreLabel.slice(0, 2).toUpperCase()}
+                          </div>
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center gap-1.5">
+                              <span className="text-xs font-bold text-[#1C1917] truncate">
+                                {friendlyStoreLabel}
+                              </span>
+                              <span className="w-4 h-4 rounded-full bg-[#2563EB] text-white inline-flex items-center justify-center shrink-0">
+                                <Check className="w-2.5 h-2.5 stroke-[3]" aria-hidden="true" />
+                              </span>
+                            </div>
+                            <div className="text-[11px] text-[#78716C] truncate">
+                              {pendingConfirmPurchase.title} · {pendingConfirmPurchase.subtitle}
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Pay With Smart Auto-Select Row */}
+                    {!isOutcomeSuccess && !isOutcomeProcessing && (
+                      <div
+                        className="rounded-xl bg-white border overflow-hidden"
+                        style={{ borderColor: theme.borderHex }}
+                      >
                         <button
                           type="button"
-                          disabled={isOutcomeProcessing}
-                          onClick={handleCloseConfirmModal}
-                          className="flex-1 py-2.5 px-4 rounded-full text-xs font-bold border cursor-pointer hover:bg-black/5 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
-                          style={{ borderColor: theme.borderHex, color: '#231812' }}
+                          disabled={reqRespite <= 0}
+                          onClick={() => {
+                            if (reqRespite <= 0) return;
+                            soundEngine.playUiClick();
+                            setPayMethodPickerOpen((v) => !v);
+                          }}
+                          className={`w-full px-3.5 py-3 flex items-center justify-between gap-2 text-left transition-colors ${
+                            reqRespite > 0 ? 'hover:bg-[#FAF8F4] cursor-pointer' : 'cursor-default'
+                          }`}
                         >
-                          {isOutcomeError ? 'Close' : 'Cancel'}
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <div className="w-8 h-8 rounded-lg bg-[#ECFDF5] text-[#059669] flex items-center justify-center shrink-0">
+                              <ShieldCheck className="w-4 h-4" aria-hidden="true" />
+                            </div>
+                            <div className="min-w-0">
+                              <div className="text-[11px] font-medium text-[#78716C]">Pay with</div>
+                              <div className="text-xs font-bold text-[#1C1917] truncate">
+                                {activeMethodMeta.label}
+                              </div>
+                              <div className="text-[10.5px] text-[#059669] truncate">
+                                {activeMethodMeta.sub}
+                              </div>
+                            </div>
+                          </div>
+                          {reqRespite > 0 && (
+                            <span className="text-xs font-semibold text-[#78716C] shrink-0">
+                              {payMethodPickerOpen ? 'Done' : 'Change'}
+                            </span>
+                          )}
                         </button>
+
+                        {payMethodPickerOpen && reqRespite > 0 && (
+                          <div
+                            className="border-t divide-y text-xs bg-[#FCFBF8]"
+                            style={{ borderColor: theme.borderHex }}
+                          >
+                            {(
+                              [
+                                {
+                                  id: 'RESPITE' as const,
+                                  title: 'RESPITE Balance',
+                                  sub: `Balance: ${respiteBalance.toLocaleString()} RESPITE`,
+                                  ready: hasEnoughRespite,
+                                  tag: hasEnoughRespite ? 'Ready' : 'Low',
+                                },
+                                {
+                                  id: 'USDC' as const,
+                                  title: 'USDC Balance',
+                                  sub: `Balance: $${usdcBalance.toFixed(2)} USDC · Auto-converts`,
+                                  ready: hasEnoughUsdc,
+                                  tag: hasEnoughUsdc ? 'Ready' : 'Low',
+                                },
+                                {
+                                  id: 'SOL' as const,
+                                  title: 'SOL Balance',
+                                  sub: `Balance: ${solBalance.toFixed(4)} SOL · Auto-converts`,
+                                  ready: hasEnoughSol,
+                                  tag: hasEnoughSol ? 'Ready' : 'Low',
+                                },
+                                {
+                                  id: 'QR' as const,
+                                  title: 'Solana Pay QR',
+                                  sub: 'Scan from mobile app · Auto-converts',
+                                  ready: true,
+                                  tag: 'QR',
+                                },
+                              ] as const
+                            ).map((opt) => (
+                              <button
+                                key={opt.id}
+                                type="button"
+                                disabled={!opt.ready}
+                                onClick={() => {
+                                  soundEngine.playUiClick();
+                                  setSelectedPayMethodOverride(opt.id);
+                                  setPayMethodPickerOpen(false);
+                                }}
+                                className={`w-full px-3.5 py-2.5 flex items-center justify-between gap-2 text-left transition-colors ${
+                                  opt.ready
+                                    ? 'hover:bg-[#F5F2EB] cursor-pointer'
+                                    : 'opacity-45 cursor-not-allowed'
+                                }`}
+                              >
+                                <div className="min-w-0">
+                                  <div className="font-semibold text-[#1C1917] flex items-center gap-1.5">
+                                    <span>{opt.title}</span>
+                                    {activePayMethod === opt.id && (
+                                      <Check className="w-3 h-3 text-[#16A34A]" aria-hidden="true" />
+                                    )}
+                                  </div>
+                                  <div className="text-[10.5px] text-[#78716C] truncate">
+                                    {opt.sub}
+                                  </div>
+                                </div>
+                                <span
+                                  className={`text-[10.5px] font-semibold shrink-0 ${
+                                    opt.ready ? 'text-[#059669]' : 'text-[#A8A29E]'
+                                  }`}
+                                >
+                                  {opt.tag}
+                                </span>
+                              </button>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                    {/* CerCoins Missing Warning (only if CerCoins order has insufficient CerCoins) */}
+                    {reqCercoin > 0 && !hasEnoughCercoin && !isOutcomeSuccess && (
+                      <div className="px-3.5 py-2.5 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-800 flex items-center gap-2">
+                        <AlertCircle className="w-4 h-4 shrink-0" aria-hidden="true" />
+                        <span>
+                          Need {Math.abs(remainingCercoin).toLocaleString()} more CerCoins to
+                          complete this style order.
+                        </span>
+                      </div>
+                    )}
+
+                    {/* Subtle Add Funds option ONLY when ALL balances (RESPITE, USDC, SOL) are insufficient */}
+                    {allBalancesLowForRespiteOrder && !isOutcomeSuccess && !isOutcomeProcessing && (
+                      <div className="flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl bg-white border border-dashed border-[#D6CFC2] text-[11px]">
+                        <span className="text-[#57534E]">Need balance on this account?</span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            soundEngine.playUiClick();
+                            const addr = walletForPin;
+                            const url = addr
+                              ? `https://buy.moonpay.com/?currencyCode=sol&walletAddress=${encodeURIComponent(addr)}`
+                              : 'https://buy.moonpay.com/?currencyCode=sol';
+                            window.open(url, '_blank', 'noopener,noreferrer');
+                          }}
+                          className="font-bold text-[#1C1917] underline cursor-pointer shrink-0"
+                        >
+                          Add Funds · Apple Pay / Card
+                        </button>
+                      </div>
+                    )}
+
+                    {/* Security PIN Guard — ONLY shown when Security PIN is locked & paying directly */}
+                    {walletHasPin &&
+                      canExecuteActiveMethod &&
+                      activePayMethod !== 'QR' &&
+                      !isPinSessionUnlocked &&
+                      !isOutcomeProcessing &&
+                      !isOutcomeSuccess && (
+                        <div
+                          data-storefront-pin-guard="true"
+                          className="rounded-xl p-3.5 bg-[#141622] text-white border border-white/15 space-y-2.5"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="flex items-center gap-1.5 text-xs font-bold text-white">
+                              <Lock className="w-3.5 h-3.5 text-amber-300 shrink-0" aria-hidden="true" />
+                              <span>Enter Security PIN</span>
+                            </div>
+                            <span className="text-[10.5px] text-white/55 font-mono">
+                              {WALLET_PIN_MIN_LENGTH}–{WALLET_PIN_MAX_LENGTH} digits
+                            </span>
+                          </div>
+
+                          <div className="relative flex items-center">
+                            <input
+                              type={confirmPinVisible ? 'text' : 'password'}
+                              inputMode="numeric"
+                              autoFocus
+                              maxLength={WALLET_PIN_MAX_LENGTH}
+                              value={confirmPinInput}
+                              onChange={(e) => {
+                                const digitsOnly = e.target.value
+                                  .replace(/\D/g, '')
+                                  .slice(0, WALLET_PIN_MAX_LENGTH);
+                                setConfirmPinInput(digitsOnly);
+                                setConfirmPinError(null);
+                              }}
+                              onKeyDown={(e) => {
+                                if (
+                                  e.key === 'Enter' &&
+                                  confirmPinInput.length >= WALLET_PIN_MIN_LENGTH
+                                ) {
+                                  e.preventDefault();
+                                  void handleExecuteConfirmedPurchase();
+                                }
+                              }}
+                              placeholder="Enter Security PIN"
+                              className="w-full rounded-xl bg-white/[0.08] border border-white/18 px-3.5 py-2 pr-10 text-xs font-mono tracking-widest text-white placeholder:text-white/40 placeholder:tracking-normal placeholder:font-sans outline-none focus:border-amber-300/70"
+                            />
+                            <button
+                              type="button"
+                              onClick={() => {
+                                soundEngine.playSoftTap();
+                                setConfirmPinVisible((v) => !v);
+                              }}
+                              aria-label={confirmPinVisible ? 'Hide PIN' : 'Show PIN'}
+                              className="absolute right-2 w-7 h-7 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center text-white/75 hover:text-white cursor-pointer"
+                            >
+                              {confirmPinVisible ? (
+                                <EyeOff className="w-3.5 h-3.5" aria-hidden="true" />
+                              ) : (
+                                <Eye className="w-3.5 h-3.5" aria-hidden="true" />
+                              )}
+                            </button>
+                          </div>
+
+                          <div className="flex items-center justify-between gap-2 text-[11px] text-white/85 pt-0.5">
+                            <label className="inline-flex items-center gap-2 cursor-pointer select-none">
+                              <input
+                                type="checkbox"
+                                checked={keepPinUnlocked}
+                                onChange={(e) => {
+                                  soundEngine.playSoftTap();
+                                  setKeepPinUnlocked(e.target.checked);
+                                }}
+                                className="w-3.5 h-3.5 rounded accent-emerald-400 cursor-pointer"
+                              />
+                              <span>Keep unlocked for</span>
+                            </label>
+                            <select
+                              value={pinSessionDurationId}
+                              disabled={!keepPinUnlocked}
+                              onChange={(e) => {
+                                soundEngine.playSoftTap();
+                                setPinSessionDurationId(e.target.value as WalletPinSessionDurationId);
+                              }}
+                              aria-label="Keep security PIN unlocked duration"
+                              className="px-2.5 py-1 rounded-lg bg-white/12 border border-white/20 text-[11px] font-bold text-white outline-none cursor-pointer disabled:opacity-40"
+                            >
+                              {WALLET_PIN_SESSION_DURATION_OPTIONS.map((opt) => (
+                                <option key={opt.id} value={opt.id} className="bg-[#141622] text-white">
+                                  {opt.label}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+
+                          {confirmPinError && (
+                            <p role="alert" className="text-[11px] font-semibold text-rose-300">
+                              {confirmPinError}
+                            </p>
+                          )}
+                        </div>
+                      )}
+
+                    {/* Processing State */}
+                    {isOutcomeProcessing && (
+                      <div className="rounded-xl px-4 py-5 bg-white border border-[#EFECE4] text-center space-y-2">
+                        <div className="w-8 h-8 mx-auto rounded-full border-2 border-[#E7E1D6] border-t-[#16A34A] animate-spin" />
+                        <div className="text-xs font-bold text-[#1C1917]">Verifying payment...</div>
+                        <p className="text-[11px] text-[#78716C]">
+                          Confirming your order of {heroTotalDisplay} with {friendlyStoreLabel}.
+                        </p>
+                      </div>
+                    )}
+
+                    {/* Confirmed State */}
+                    {isOutcomeSuccess && (
+                      <div className="rounded-xl p-4 bg-white border border-[#A7F3D0] space-y-3">
+                        <div className="text-center space-y-1">
+                          <div className="w-10 h-10 mx-auto rounded-full bg-[#ECFDF5] text-[#16A34A] flex items-center justify-center">
+                            <Check className="w-5 h-5 stroke-[2.75]" aria-hidden="true" />
+                          </div>
+                          <div className="text-sm font-bold text-[#1C1917]">Payment Confirmed</div>
+                          <div className="text-xs text-[#78716C]">
+                            {pendingConfirmPurchase.title}
+                            {pendingConfirmPurchase.itemCategory
+                              ? ` · ${pendingConfirmPurchase.itemCategory}`
+                              : ''}
+                          </div>
+                        </div>
+
+                        <div className="rounded-lg bg-[#FAF8F4] border border-[#EFECE4] px-3 py-2.5 space-y-1.5 text-xs tabular-nums">
+                          {confirmOutcome.orderReceipt && (
+                            <div className="flex justify-between gap-2">
+                              <span className="text-[#78716C]">Order Number</span>
+                              <span className="font-mono font-bold text-[#1C1917]">
+                                {confirmOutcome.orderReceipt.orderNumber}
+                              </span>
+                            </div>
+                          )}
+                          <div className="flex justify-between gap-2">
+                            <span className="text-[#78716C]">Total Paid</span>
+                            <span className="font-bold text-[#1C1917]">
+                              {reqRespite > 0
+                                ? `$${reqUsd.toFixed(2)} USD (${reqRespite.toLocaleString()} RESPITE)`
+                                : `${reqCercoin.toLocaleString()} CerCoins`}
+                            </span>
+                          </div>
+                          <div className="flex justify-between gap-2">
+                            <span className="text-[#78716C]">Status</span>
+                            <span className="font-bold text-[#16A34A]">Paid</span>
+                          </div>
+                        </div>
+
+                        <p className="text-[11px] text-[#78716C] text-center">
+                          Receipt saved to your account Order History &amp; Inbox.
+                        </p>
+                      </div>
+                    )}
+
+                    {/* Error State */}
+                    {isOutcomeError && (
+                      <div
+                        role="alert"
+                        className="rounded-xl px-3.5 py-3 bg-rose-50 border border-rose-200 text-rose-900 text-xs space-y-1"
+                      >
+                        <div className="flex items-center gap-1.5 font-bold">
+                          <AlertCircle className="w-4 h-4 shrink-0" aria-hidden="true" />
+                          <span>Payment Couldn&apos;t Be Completed</span>
+                        </div>
+                        <p className="text-[11px]">{confirmOutcome.message}</p>
+                      </div>
+                    )}
+
+                    {/* Primary Footer Actions */}
+                    {isOutcomeSuccess ? (
+                      <div className="space-y-2">
+                        <div className="flex items-center gap-2">
+                          {confirmOutcome.orderReceipt && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                soundEngine.playUiClick();
+                                setActiveReceiptModal(confirmOutcome.orderReceipt ?? null);
+                              }}
+                              className="flex-1 h-10 px-3 rounded-xl bg-white hover:bg-[#F5F2EB] border border-[#DDD6C7] text-[#1C1917] text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+                            >
+                              <FileText className="w-3.5 h-3.5" aria-hidden="true" />
+                              <span>View Receipt</span>
+                            </button>
+                          )}
+                          {pendingConfirmPurchase.equipItemId && onEquipPurchasedItem ? (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                soundEngine.playUiClick();
+                                const idToEquip = pendingConfirmPurchase.equipItemId;
+                                handleCloseConfirmModal();
+                                if (idToEquip) onEquipPurchasedItem(idToEquip);
+                              }}
+                              className="flex-1 h-10 px-3 rounded-xl bg-[#1C1917] hover:bg-[#292524] text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+                            >
+                              <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
+                              <span>Equip Now</span>
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={handleCloseConfirmModal}
+                              className="flex-1 h-10 px-4 rounded-xl bg-[#16A34A] hover:bg-[#15803D] text-white text-xs font-bold cursor-pointer transition-colors"
+                            >
+                              Continue Shopping
+                            </button>
+                          )}
+                        </div>
+                        {pendingConfirmPurchase.equipItemId && onEquipPurchasedItem && (
+                          <button
+                            type="button"
+                            onClick={handleCloseConfirmModal}
+                            className="w-full py-1.5 text-xs font-semibold text-[#78716C] hover:text-[#1C1917] cursor-pointer transition-colors"
+                          >
+                            Continue Shopping
+                          </button>
+                        )}
+                      </div>
+                    ) : (
+                      !isOutcomeProcessing && (
                         <button
                           type="button"
                           disabled={
-                            !hasSufficientBalance ||
+                            !canExecuteActiveMethod ||
                             isVerifyingConfirmPin ||
-                            isOutcomeProcessing ||
                             (walletHasPin &&
+                              activePayMethod !== 'QR' &&
                               !isPinSessionUnlocked &&
                               confirmPinInput.length < WALLET_PIN_MIN_LENGTH)
                           }
                           onClick={() => {
                             void handleExecuteConfirmedPurchase();
                           }}
-                          className="flex-1 py-2.5 px-4 rounded-full text-xs font-extrabold uppercase tracking-wider text-white shadow-sm cursor-pointer hover:opacity-95 transition-opacity disabled:opacity-40 disabled:cursor-not-allowed"
-                          style={{ backgroundColor: theme.darkButtonHex }}
+                          className="w-full h-12 px-4 rounded-xl bg-[#16A34A] hover:bg-[#15803D] disabled:opacity-45 disabled:cursor-not-allowed text-white font-extrabold text-xs tracking-wide flex items-center justify-between shadow-sm cursor-pointer transition-colors"
                         >
-                          {!hasSufficientBalance
-                            ? 'Insufficient Balance'
-                            : isOutcomeProcessing
-                              ? 'Processing…'
-                              : isVerifyingConfirmPin
-                                ? 'Verifying…'
-                                : isOutcomeError
-                                  ? 'Try Again'
-                                  : walletHasPin && !isPinSessionUnlocked
-                                    ? 'Unlock & Pay'
-                                    : 'Confirm & Pay'}
+                          <span>
+                            {isVerifyingConfirmPin
+                              ? 'VERIFYING PIN...'
+                              : activePayMethod === 'QR'
+                                ? 'SCAN QR & PAY'
+                                : 'CONFIRM & PAY'}
+                          </span>
+                          <span className="inline-flex items-center gap-2 tabular-nums">
+                            <span className="text-sm font-extrabold">{heroTotalDisplay}</span>
+                            <span className="w-6 h-6 rounded-full bg-white text-[#16A34A] inline-flex items-center justify-center">
+                              <ChevronRight className="w-4 h-4 stroke-[2.75]" aria-hidden="true" />
+                            </span>
+                          </span>
                         </button>
-                      </>
+                      )
                     )}
                   </div>
                 </div>
@@ -5581,6 +5830,20 @@ export const ShopStorefrontTabletModal: React.FC<ShopStorefrontTabletModalProps>
                                 setPendingConfirmPurchase({
                                   title: activeItem.title,
                                   subtitle: `${activeColor?.label ?? 'Standard'} · ${activeTier?.label ?? 'Standard'}${quantity > 1 ? ` · Qty ${quantity}` : ''}`,
+                                  itemCategory: activeItem.categoryLabel,
+                                  equipItemId: activeItem.linkedInventoryItemId || activeItem.id,
+                                  receiptItems: [
+                                    {
+                                      itemId: activeItem.linkedInventoryItemId || activeItem.id,
+                                      name: activeItem.title,
+                                      category: activeItem.categoryLabel,
+                                      variant: `${activeColor?.label ?? 'Standard'} · ${activeTier?.label ?? 'Standard'}`,
+                                      quantity,
+                                      unitPrice: activeUnitPrice,
+                                      subtotal: activeTotalLinePrice,
+                                      thumbnailUrl: activeItem.previewImageUrl,
+                                    },
+                                  ],
                                   totalLabel: `${activeTotalLinePrice.toLocaleString()} ${activeItemCurrency === 'CERCOIN' ? 'CerCoins' : 'RESPITE'}`,
                                   requiredRespite:
                                     activeItemCurrency === 'RESPITE'
@@ -6132,6 +6395,20 @@ export const ShopStorefrontTabletModal: React.FC<ShopStorefrontTabletModalProps>
                             setPendingConfirmPurchase({
                               title: dropItem.title,
                               subtitle: `${dropColor?.label ?? 'Standard'} · ${dropTier?.label ?? 'Limited Edition'}`,
+                              itemCategory: dropItem.categoryLabel,
+                              equipItemId: dropItem.linkedInventoryItemId || dropItem.id,
+                              receiptItems: [
+                                {
+                                  itemId: dropItem.linkedInventoryItemId || dropItem.id,
+                                  name: dropItem.title,
+                                  category: dropItem.categoryLabel,
+                                  variant: `${dropColor?.label ?? 'Standard'} · ${dropTier?.label ?? 'Limited Edition'}`,
+                                  quantity: 1,
+                                  unitPrice: dropPrice,
+                                  subtotal: dropPrice,
+                                  thumbnailUrl: dropItem.previewImageUrl,
+                                },
+                              ],
                               totalLabel: `${dropPrice.toLocaleString()} ${dropCurrency === 'CERCOIN' ? 'CerCoins' : 'RESPITE'}`,
                               requiredRespite:
                                 dropCurrency === 'RESPITE'
@@ -6140,7 +6417,8 @@ export const ShopStorefrontTabletModal: React.FC<ShopStorefrontTabletModalProps>
                               requiredCercoin: dropCurrency === 'CERCOIN' ? dropPrice : 0,
                               ownerSettledRespite: dropSettlement?.ownerSettledRespite,
                               cityFeeRespite: dropSettlement?.cityFeeRespite,
-                              onConfirm: () => handleInstantBuyDropItem(dropItem),
+                              onConfirm: (paymentOptions) =>
+                                handleInstantBuyDropItem(dropItem, paymentOptions),
                             });
                           }}
                           className="w-full py-3 px-6 rounded-xl text-xs font-bold tracking-wide text-white shadow-sm hover:opacity-95 active:scale-[0.99] transition-all cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed whitespace-nowrap tabular-nums"
@@ -6645,7 +6923,28 @@ export const ShopStorefrontTabletModal: React.FC<ShopStorefrontTabletModalProps>
                           subtitle:
                             detailedBagLines.length === 1
                               ? `${detailedBagLines[0].colorLabel} · ${detailedBagLines[0].tierLabel} · Qty ${detailedBagLines[0].quantity}`
-                              : `${detailedBagLines.length} lines · Direct Wallet Escrow Checkout`,
+                              : `${detailedBagLines.length} items · Express Boutique Checkout`,
+                          itemCategory:
+                            detailedBagLines.length === 1
+                              ? detailedBagLines[0].item.categoryLabel
+                              : 'Multi-Item Order',
+                          equipItemId:
+                            detailedBagLines.length === 1
+                              ? detailedBagLines[0].item.linkedInventoryItemId ||
+                                detailedBagLines[0].item.id
+                              : undefined,
+                          receiptItems: detailedBagLines.map((l) => ({
+                            itemId: l.item.linkedInventoryItemId || l.item.id,
+                            name: l.item.title,
+                            category: l.item.categoryLabel,
+                            variant: `${l.colorLabel} · ${l.tierLabel}`,
+                            quantity: l.quantity,
+                            unitPrice:
+                              l.currency === 'CERCOIN' ? l.unitPriceCercoin : l.unitPriceRespite,
+                            subtotal:
+                              l.currency === 'CERCOIN' ? l.lineTotalCercoin : l.lineTotalRespite,
+                            thumbnailUrl: l.item.previewImageUrl,
+                          })),
                           totalLabel: totalParts.join(' + ') || '0 RESPITE',
                           requiredRespite: settlement?.grossRespite ?? 0,
                           requiredCercoin: bagSubtotalCercoin,
@@ -7425,6 +7724,223 @@ export const ShopStorefrontTabletModal: React.FC<ShopStorefrontTabletModalProps>
           <div className="hidden md:block w-[160px]" aria-hidden="true" />
         </footer>
       </div>
+
+      {/* Unified Express Pay / QR Checkout Modal for Storefront Catalog */}
+      {pendingConfirmPurchase && solanaPayStorefrontMode && pendingConfirmPurchase.requiredRespite > 0 && (
+        <SolanaPayCheckoutModal
+          isOpen={true}
+          onClose={() => setSolanaPayStorefrontMode(null)}
+          title={`${displayBrandName} · Payment Confirmation`}
+          actionLabel={pendingConfirmPurchase.title}
+          itemCategory={pendingConfirmPurchase.itemCategory}
+          storeLocation={
+            isWestPlazaHub
+              ? 'West Plaza'
+              : isCentralPlazaHub
+                ? 'Central Plaza'
+                : isBeachfrontHarborHub
+                  ? 'Beachfront Harbor'
+                  : 'Cerria City'
+          }
+          serviceFeeRespite={pendingConfirmPurchase.cityFeeRespite ?? 0}
+          receiptItems={pendingConfirmPurchase.receiptItems}
+          deliveryLabel={`Wardrobe & Inventory · ${accountDisplayName}`}
+          badgeNote={`Automatically settled as ${pendingConfirmPurchase.requiredRespite.toLocaleString()} RESPITE`}
+          priceRespite={pendingConfirmPurchase.requiredRespite}
+          allowRespite={true}
+          defaultMode={solanaPayStorefrontMode}
+          defaultCurrency={
+            solanaPayStorefrontMode === 'qr' || respiteBalance < pendingConfirmPurchase.requiredRespite
+              ? 'SOL'
+              : 'RESPITE'
+          }
+          recipientLabel={displayBrandName}
+          accountDisplayName={accountDisplayName}
+          accountWalletAddress={visitorAccountId}
+          walletConnected={walletConnected}
+          onConnectWallet={() => {
+            setSolanaPayStorefrontMode(null);
+            onConnectWallet?.();
+          }}
+          onEquipNow={
+            pendingConfirmPurchase.equipItemId && onEquipPurchasedItem
+              ? () => {
+                  const idToEquip = pendingConfirmPurchase.equipItemId;
+                  setSolanaPayStorefrontMode(null);
+                  setPendingConfirmPurchase(null);
+                  setConfirmOutcome({ status: 'idle' });
+                  if (idToEquip) onEquipPurchasedItem(idToEquip);
+                }
+              : undefined
+          }
+          onReceiptCreated={(receipt) => {
+            setAccountReceipts(loadOrderReceiptsForAccount(visitorAccountId));
+            setConfirmOutcome((prev) => ({ ...prev, orderReceipt: receipt }));
+          }}
+          respiteBalance={respiteBalance}
+          solBalance={solBalance}
+          usdcBalance={usdcBalance}
+          solUsdPrice={liveSolUsd}
+          memoPayload={`shop:${lotId}:${pendingConfirmPurchase.title.slice(0, 24)}`}
+          onConfirmDirect={async (selectedCurrency) => {
+            const outcome = await pendingConfirmPurchase.onConfirm({
+              currency: selectedCurrency,
+            });
+            if (outcome && outcome.ok === false) {
+              return {
+                ok: false,
+                error: outcome.message || 'Purchase cancelled or failed.',
+              };
+            }
+            setConfirmOutcome({
+              status: 'success',
+              message:
+                outcome?.message ||
+                `${pendingConfirmPurchase.title} is now in your Wardrobe & Inventory.`,
+              txHash: outcome?.txHash,
+              explorerUrl: outcome?.explorerUrl,
+              remainingRespite:
+                selectedCurrency === 'RESPITE'
+                  ? Math.max(0, respiteBalance - pendingConfirmPurchase.requiredRespite)
+                  : respiteBalance,
+              remainingCercoin: Math.max(0, cercoinBalance - pendingConfirmPurchase.requiredCercoin),
+            });
+            return {
+              ok: true,
+              txHash: outcome?.txHash,
+              explorerUrl: outcome?.explorerUrl,
+            };
+          }}
+          onQrPaymentConfirmed={async (qr) => {
+            const outcome = await pendingConfirmPurchase.onConfirm({
+              currency: qr.currency,
+              qrReceipt: {
+                txHash: qr.txHash,
+                explorerUrl: qr.explorerUrl,
+                payer: qr.payer,
+                reference: qr.reference,
+              },
+            });
+            if (outcome && outcome.ok === false) {
+              return {
+                ok: false,
+                error: outcome.message || 'Delivery failed after payment verification.',
+              };
+            }
+            setConfirmOutcome({
+              status: 'success',
+              message:
+                outcome?.message ||
+                `${pendingConfirmPurchase.title} is now in your Wardrobe & Inventory.`,
+              txHash: qr.txHash,
+              explorerUrl: qr.explorerUrl,
+              remainingRespite: respiteBalance,
+              remainingCercoin: Math.max(0, cercoinBalance - pendingConfirmPurchase.requiredCercoin),
+            });
+            return { ok: true, txHash: qr.txHash, explorerUrl: qr.explorerUrl };
+          }}
+        />
+      )}
+
+      {/* Standalone Modern Boutique Receipt Modal */}
+      <BoutiqueReceiptModal
+        isOpen={Boolean(activeReceiptModal)}
+        receipt={activeReceiptModal}
+        onClose={() => setActiveReceiptModal(null)}
+        onEquipNow={
+          activeReceiptModal?.items[0]?.itemId && onEquipPurchasedItem
+            ? () => {
+                const equipId = activeReceiptModal.items[0]?.itemId;
+                setActiveReceiptModal(null);
+                setPendingConfirmPurchase(null);
+                setConfirmOutcome({ status: 'idle' });
+                if (equipId) onEquipPurchasedItem(equipId);
+              }
+            : undefined
+        }
+      />
+
+      {/* Order History / Receipts Drawer */}
+      {isOrderHistoryOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Order History and Receipts"
+          className="fixed inset-0 z-[1550] flex items-center justify-center bg-black/60 backdrop-blur-sm p-4"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setIsOrderHistoryOpen(false);
+          }}
+        >
+          <div className="w-full max-w-md max-h-[82vh] rounded-2xl bg-[#FCFBF8] border border-[#E7E1D6] text-[#1C1917] shadow-2xl flex flex-col overflow-hidden">
+            <div className="px-5 py-4 bg-white border-b border-[#EFECE4] flex items-center justify-between gap-3">
+              <div>
+                <h3
+                  className="text-base font-bold text-[#1C1917]"
+                  style={{ fontFamily: 'Georgia, "Times New Roman", serif' }}
+                >
+                  Order History &amp; Receipts
+                </h3>
+                <p className="text-[11px] text-[#78716C] mt-0.5">
+                  Saved to {accountDisplayName}&apos;s Cerria account
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsOrderHistoryOpen(false)}
+                aria-label="Close order history"
+                className="w-8 h-8 rounded-full bg-[#F5F2EB] hover:bg-[#EAE4D8] text-[#57534E] flex items-center justify-center cursor-pointer"
+              >
+                <X className="w-4 h-4" aria-hidden="true" />
+              </button>
+            </div>
+
+            <div className="flex-1 overflow-y-auto p-4 space-y-2.5">
+              {accountReceipts.length === 0 ? (
+                <div className="py-10 px-4 text-center space-y-2">
+                  <FileText className="w-7 h-7 text-[#A8A29E] mx-auto" aria-hidden="true" />
+                  <div className="text-xs font-semibold text-[#1C1917]">No Receipts Yet</div>
+                  <p className="text-[11px] text-[#78716C] max-w-xs mx-auto">
+                    Completed purchases in Cerria will automatically appear here and in your Account
+                    Inbox.
+                  </p>
+                </div>
+              ) : (
+                accountReceipts.map((rec) => (
+                  <button
+                    key={rec.orderNumber}
+                    type="button"
+                    onClick={() => {
+                      soundEngine.playUiClick();
+                      setIsOrderHistoryOpen(false);
+                      setActiveReceiptModal(rec);
+                    }}
+                    className="w-full text-left p-3.5 rounded-xl bg-white hover:bg-[#F7F4EE] border border-[#EFECE4] transition-colors cursor-pointer space-y-1.5"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-mono text-[11px] font-bold text-[#1C1917]">
+                        {rec.orderNumber}
+                      </span>
+                      <span className="px-2 py-0.5 rounded-full bg-[#ECFDF5] border border-[#A7F3D0] text-[#065F46] text-[9.5px] font-bold uppercase tracking-wider">
+                        Paid
+                      </span>
+                    </div>
+                    <div className="text-xs font-semibold text-[#1C1917] truncate">
+                      {rec.items[0]?.name || 'Cerria Order'}
+                      {rec.items.length > 1 ? ` +${rec.items.length - 1} more` : ''}
+                    </div>
+                    <div className="flex items-center justify-between gap-2 text-[11px] text-[#78716C] tabular-nums">
+                      <span>{formatReceiptDateTime(rec.createdAtIso)}</span>
+                      <span className="font-bold text-[#1C1917]">
+                        {rec.totalAmount.toLocaleString()} {rec.currency}
+                      </span>
+                    </div>
+                  </button>
+                ))
+              )}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

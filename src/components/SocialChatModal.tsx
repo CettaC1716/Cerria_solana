@@ -34,6 +34,11 @@ import {
 import { getWeatherControlConfig } from '../game/cerriaWeatherSystem';
 import { CerriaSakuraTreeMark } from './WalletCurrencyCardStack';
 import {
+  buildOrderReceiptFromLetter,
+  loadOrderReceiptsForAccount,
+} from '../lib/orderReceipt';
+import { BoutiqueReceiptCard } from './BoutiqueReceiptModal';
+import {
   resolveDefaultPlayerPhotoUrl,
   resolveNpcCitizenIdFromEntity,
   resolveNpcPhotoUrl,
@@ -510,17 +515,70 @@ export const SocialChatModal: React.FC<SocialChatModalProps> = ({
 
   useEffect(() => {
     if (!isOpen) return;
-    const account = (playerUid ?? '').trim().toLowerCase();
+    const account = (playerUid ?? '').trim();
     if (account.length < 2) return;
     let cancelled = false;
     void fetchLettersForAccount(account).then((rows) => {
-      if (!cancelled) {
-        setLetters(rows);
-        onUnreadLettersCountChange?.(
-          rows.filter((l) => !l.isRead && l.kind !== 'friend_request').length,
-        );
-        onLettersLoaded?.(rows);
+      if (cancelled) return;
+      const localReceipts = loadOrderReceiptsForAccount(account);
+      const existingRefs = new Set<string>();
+      for (const r of rows) {
+        if (r.payload.orderNumber) existingRefs.add(r.payload.orderNumber);
+        if (r.txHash) existingRefs.add(r.txHash);
+        if (r.payload.technicalReference) existingRefs.add(r.payload.technicalReference);
       }
+      const syntheticLocalLetters: CerriaLetter[] = localReceipts
+        .filter((rec) => {
+          if (existingRefs.has(rec.orderNumber)) return false;
+          if (rec.technicalRef && existingRefs.has(rec.technicalRef)) return false;
+          return true;
+        })
+        .map((rec) => {
+          const totalUnits = rec.items.reduce((s, i) => s + i.quantity, 0);
+          const firstItem = rec.items[0];
+          const title =
+            rec.items.length === 1 && firstItem
+              ? `Order Receipt — ${firstItem.name}`
+              : `Order Receipt — ${totalUnits} Items`;
+          return {
+            id: `local-receipt:${rec.orderNumber}`,
+            recipientAccount: account,
+            kind: 'certificate',
+            title,
+            payload: {
+              documentType: 'boutique_receipt',
+              orderNumber: rec.orderNumber,
+              buyerName: rec.customerName,
+              buyerAccount: account,
+              sellerName: rec.storeName,
+              storefrontLocation: rec.storeLocation,
+              itemName: firstItem?.name || 'Cerria Order',
+              itemId: firstItem?.itemId,
+              assetKind: firstItem?.category || 'Boutique Order',
+              priceAmount: rec.totalAmount,
+              subtotalAmount: rec.subtotalAmount,
+              serviceFeeAmount: rec.serviceFeeAmount,
+              priceCurrency: rec.currency,
+              paymentMethodLabel: rec.paymentMethodLabel,
+              conversionNote: rec.conversionNote,
+              receiptItems: rec.items,
+              technicalReference: rec.technicalRef,
+              explorerUrl: rec.explorerUrl,
+            },
+            txHash: rec.technicalRef || null,
+            isRead: false,
+            decisionState: null,
+            createdAt: rec.createdAtIso,
+          };
+        });
+      const merged = [...syntheticLocalLetters, ...rows].sort(
+        (a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt),
+      );
+      setLetters(merged);
+      onUnreadLettersCountChange?.(
+        merged.filter((l) => !l.isRead && l.kind !== 'friend_request').length,
+      );
+      onLettersLoaded?.(merged);
     });
     return () => {
       cancelled = true;
@@ -551,7 +609,9 @@ export const SocialChatModal: React.FC<SocialChatModalProps> = ({
         );
         return next;
       });
-      void markLetterRead(letter.id);
+      if (!letter.id.startsWith('local-receipt:')) {
+        void markLetterRead(letter.id);
+      }
     }
   };
 
@@ -1538,6 +1598,20 @@ export const SocialChatModal: React.FC<SocialChatModalProps> = ({
                   (() => {
                     const isTransferInvoice =
                       openLetter.payload.documentType === 'respite_transfer_invoice';
+                    const isBoutiqueReceipt =
+                      openLetter.payload.documentType === 'boutique_receipt' ||
+                      (!isTransferInvoice &&
+                        !openLetter.payload.deedTokenId &&
+                        openLetter.payload.documentType !== 'ownership_deed' &&
+                        !openLetter.title.toLowerCase().includes('real estate'));
+                    if (isBoutiqueReceipt) {
+                      return (
+                        <BoutiqueReceiptCard
+                          receipt={buildOrderReceiptFromLetter(openLetter)}
+                          compact
+                        />
+                      );
+                    }
                     const transferNote = String(openLetter.payload.transferNote || '').trim();
                     const shortTxRef = openLetter.txHash
                       ? `RECEIPT #${openLetter.txHash.slice(0, 4).toUpperCase()}…${openLetter.txHash.slice(-4).toUpperCase()}`

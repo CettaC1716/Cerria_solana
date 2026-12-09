@@ -3176,11 +3176,12 @@ export async function fetchLettersForAccount(
 ): Promise<CerriaLetter[]> {
   const cleanAccount = sanitizeAccountId(accountId);
   if (!supabase || cleanAccount.length < 2) return [];
+  const accountCandidates = Array.from(new Set([cleanAccount, cleanAccount.toLowerCase()]));
   try {
     const { data, error } = await supabase
       .from('cerria_letters')
       .select('id, recipient_account, kind, title, payload, tx_hash, is_read, created_at')
-      .eq('recipient_account', cleanAccount)
+      .in('recipient_account', accountCandidates)
       .order('created_at', { ascending: false })
       .limit(limit);
     if (error || !data) return [];

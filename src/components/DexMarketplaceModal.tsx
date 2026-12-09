@@ -81,6 +81,7 @@ import {
   CerriaMarketplaceView,
   type CerriaMarketplaceSectionId,
   type CollectionPassActionResult,
+  type MarketplacePayOptions,
 } from './CerriaMarketplaceView';
 import { CoinGeckoAttributionBadge } from './CoinGeckoAttributionBadge';
 import { ConsumerWalletView } from './ConsumerWalletView';
@@ -251,12 +252,16 @@ export interface DexMarketplaceModalProps {
   ) => Promise<{ ok: boolean; txHash?: string }>;
   onMintFishAsNft?: (fish: CaughtFishItem) => Promise<boolean>;
   onListFishNftOnMarket?: (fish: CaughtFishItem, priceRespite: number) => Promise<boolean>;
-  onBuyFishNftFromMarket?: (listing: FishNftMarketplaceListing) => Promise<boolean>;
+  onBuyFishNftFromMarket?: (
+    listing: FishNftMarketplaceListing,
+    paymentOptions?: MarketplacePayOptions,
+  ) => Promise<boolean>;
   onRefreshMarket?: () => void;
   initialTokenMint?: string | null;
   initialPoolAddress?: string | null;
   solBalance?: number;
   usdcBalance?: number;
+  playerDisplayName?: string;
   walletSource?: SolanaWalletSource | null;
   onExecuteSolanaSwap?: (params: {
     inputMint: string;
@@ -275,7 +280,10 @@ export interface DexMarketplaceModalProps {
   passportNetWorthUsd?: number;
   collectionPassListings?: CollectionPassMarketListing[];
   onListCollectionPass?: (priceRespite: number) => Promise<CollectionPassActionResult>;
-  onBuyCollectionPass?: (listing: CollectionPassMarketListing) => Promise<CollectionPassActionResult>;
+  onBuyCollectionPass?: (
+    listing: CollectionPassMarketListing,
+    paymentOptions?: MarketplacePayOptions,
+  ) => Promise<CollectionPassActionResult>;
   onUnlistCollectionPass?: (listing: CollectionPassMarketListing) => Promise<CollectionPassActionResult>;
   onOpenCollectionPassMintModal?: () => void;
 }
@@ -371,6 +379,8 @@ export const DexMarketplaceModal: React.FC<DexMarketplaceModalProps> = ({
   initialTokenMint,
   initialPoolAddress,
   solBalance,
+  usdcBalance = 0,
+  playerDisplayName = 'Collector',
   walletSource = null,
   initialTopTab = null,
   initialMarketplaceSection = null,
@@ -1888,7 +1898,9 @@ export const DexMarketplaceModal: React.FC<DexMarketplaceModalProps> = ({
               searchQuery={pairSearchInput}
               walletConnected={walletConnected}
               playerWalletAddress={playerNearAccount}
+              playerDisplayName={playerDisplayName}
               effectiveSolBalance={effectiveSolBalance}
+              usdcBalance={usdcBalance}
               respiteBalance={respiteBalance}
               effectiveSolUsd={effectiveSolUsd}
               onConnectWallet={onConnectWallet}

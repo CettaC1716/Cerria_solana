@@ -13987,6 +13987,10 @@ export default function App() {
 
   const handleBuyFishNftFromMarket = async (
     listing: FishNftMarketplaceListing,
+    paymentOptions?: {
+      currency?: 'RESPITE' | 'SOL' | 'USDC';
+      qrReceipt?: { txHash: string; explorerUrl?: string; payer?: string; reference?: string };
+    },
   ): Promise<boolean> => {
     const actorAccount = hud.nearWalletId || playerUid;
     const isOwnListing =
@@ -13998,8 +14002,12 @@ export default function App() {
           ? Math.round(listing.priceCerbuck / 50)
           : listing.priceCerbuck),
     );
+    const payCurrency = isOwnListing ? 'RESPITE' : (paymentOptions?.currency ?? 'RESPITE');
+    const qrReceipt = isOwnListing ? undefined : paymentOptions?.qrReceipt;
     if (
       !isOwnListing &&
+      !qrReceipt &&
+      payCurrency === 'RESPITE' &&
       actorAccount &&
       activeWalletSource !== 'read_only' &&
       respiteBalance < listingPriceRespite
@@ -14007,27 +14015,54 @@ export default function App() {
       return false;
     }
 
-    const res = await executeSolanaMarketAction({
-      signerAccountId: actorAccount || undefined,
-      methodName: isOwnListing ? 'unlist_fish_nft' : 'buy_fish_nft',
-      args: {
-        listing_id: listing.listingId,
-        price: isOwnListing ? '0' : String(listingPriceRespite),
-      },
-      tokenAmountUi: isOwnListing ? undefined : listingPriceRespite,
-      tokenSymbol: 'RESPITE',
-      amountUsd: isOwnListing ? undefined : respiteToUsd(listingPriceRespite),
-    });
-    if (!res.ok || !res.txHash) return false;
-    const resolvedActor = res.signerAccountId || hudRef.current.nearWalletId || actorAccount;
+    let resolvedTxHash = qrReceipt?.txHash || '';
+    let resolvedActor = hudRef.current.nearWalletId || actorAccount;
+
+    if (!qrReceipt) {
+      const amountUsd = respiteToUsd(listingPriceRespite);
+      const lamports = respiteToLamports(listingPriceRespite, liveSolUsdPrice);
+      const res = await executeSolanaMarketAction({
+        signerAccountId: actorAccount || undefined,
+        methodName: isOwnListing ? 'unlist_fish_nft' : 'buy_fish_nft',
+        args: {
+          listing_id: listing.listingId,
+          price: isOwnListing
+            ? '0'
+            : payCurrency === 'RESPITE'
+              ? String(listingPriceRespite)
+              : payCurrency === 'USDC'
+                ? amountUsd.toFixed(2)
+                : (Number(lamports) / 1e9).toFixed(6),
+          payment_currency: payCurrency,
+        },
+        lamports: !isOwnListing && payCurrency === 'SOL' ? lamports : 0n,
+        tokenAmountUi: isOwnListing
+          ? undefined
+          : payCurrency === 'RESPITE'
+            ? listingPriceRespite
+            : payCurrency === 'USDC'
+              ? amountUsd
+              : Number(lamports) / 1e9,
+        tokenSymbol: payCurrency,
+        amountUsd: isOwnListing ? undefined : amountUsd,
+      });
+      if (!res.ok || !res.txHash) return false;
+      resolvedTxHash = res.txHash;
+      resolvedActor = res.signerAccountId || hudRef.current.nearWalletId || actorAccount;
+    }
 
     if (!isOwnListing) {
-      const nextRespite = Math.max(
-        0,
-        Math.round((respiteBalanceRef.current - listingPriceRespite) * 100) / 100,
-      );
-      respiteBalanceRef.current = nextRespite;
-      setRespiteBalance(nextRespite);
+      const nextRespite =
+        !qrReceipt && payCurrency === 'RESPITE'
+          ? Math.max(
+              0,
+              Math.round((respiteBalanceRef.current - listingPriceRespite) * 100) / 100,
+            )
+          : respiteBalanceRef.current;
+      if (!qrReceipt && payCurrency === 'RESPITE') {
+        respiteBalanceRef.current = nextRespite;
+        setRespiteBalance(nextRespite);
+      }
       if (resolvedActor) {
         void syncPlayerBalancesToSupabase({
           nearAccountId: resolvedActor,
@@ -14061,7 +14096,7 @@ export default function App() {
       caughtAtIso: listing.listedAtIso,
       isMintedNft: true,
       nftTokenId: listing.nftTokenId,
-      nearTxHash: res.txHash,
+      nearTxHash: resolvedTxHash,
     };
 
     setCaughtFishBucket((prev) => [reclaimedFish, ...prev]);
@@ -14077,13 +14112,13 @@ export default function App() {
             action_type: isOwnListing ? 'unlist_fish_nft' : 'buy_fish_nft',
             item_id: listing.speciesId,
             nep245_token_id: listing.nftTokenId,
-            currency: 'RESPITE',
+            currency: payCurrency,
             amount: isOwnListing ? 0 : listingPriceRespite,
             unit_price: listingPriceRespite,
             reasoning_summary: isOwnListing
               ? `${resolvedActor} unlisted ${listing.speciesName} (${listing.weightKg} kg) from Marketplace.`
-              : `${resolvedActor} bought ${listing.speciesName} NFT (${listing.weightKg} kg) from ${listing.sellerNearAccount} for ${listingPriceRespite} RESPITE.`,
-            near_tx_hash: res.txHash,
+              : `${resolvedActor} bought ${listing.speciesName} NFT (${listing.weightKg} kg) from ${listing.sellerNearAccount} via ${payCurrency}${qrReceipt ? ' (Solana Pay QR → Auto-settled in RESPITE)' : payCurrency !== 'RESPITE' ? ' (Atomic Swap-and-Pay → RESPITE)' : ''}.`,
+            near_tx_hash: resolvedTxHash,
           },
         });
       }
@@ -14225,8 +14260,14 @@ export default function App() {
 
   const handleBuyCollectionPassFromMarket = async (
     listing: CollectionPassMarketListing,
-  ): Promise<{ ok: boolean; error?: string }> => {
+    paymentOptions?: {
+      currency?: 'RESPITE' | 'SOL' | 'USDC';
+      qrReceipt?: { txHash: string; explorerUrl?: string; payer?: string; reference?: string };
+    },
+  ): Promise<{ ok: boolean; txHash?: string; explorerUrl?: string; error?: string }> => {
     const actorAccount = normalizeSolanaAddress(hudRef.current.nearWalletId || playerUid || '');
+    const payCurrency = paymentOptions?.currency ?? 'RESPITE';
+    const qrReceipt = paymentOptions?.qrReceipt;
     const ownership = walletHasOwnedOrListedCollectionPass({
       accountKey: actorAccount,
       passportRecord: citizenPassportRecord,
@@ -14237,7 +14278,8 @@ export default function App() {
       listing,
       buyerWallet: actorAccount,
       buyerHoldsOrListsPass: ownership.hasAnyPass,
-      buyerRespiteBalance: respiteBalanceRef.current,
+      buyerRespiteBalance:
+        qrReceipt || payCurrency !== 'RESPITE' ? listing.priceRespite : respiteBalanceRef.current,
     });
     if (!check.allowed || check.isOwnListing) {
       const err = check.reason || 'Cannot buy this Collection Pass listing.';
@@ -14245,46 +14287,65 @@ export default function App() {
       return { ok: false, error: err };
     }
 
-    // Settled in RESPITE: send memo attestation (lamports: 0n) so buyer is NOT double-charged SOL + RESPITE.
-    const res = await executeSolanaMarketAction({
-      signerAccountId: actorAccount,
-      methodName: 'buy_collection_pass',
-      args: {
-        listing_id: listing.listingId,
-        token_id: SOLANA_CITIZEN_PASSPORT_ITEM_ID,
-        serial_id: listing.serialId,
-        seller: listing.sellerWallet,
-        price: String(listing.priceRespite),
-      },
-      lamports: 0n,
-      tokenAmountUi: listing.priceRespite,
-      tokenSymbol: 'RESPITE',
-      amountUsd: respiteToUsd(listing.priceRespite),
-    });
-    if (!res.ok || !res.txHash) {
-      const err = res.error || lastWalletActionErrorRef.current || 'Purchase transaction failed or was cancelled.';
-      showLocalSystemToast(err);
-      return { ok: false, error: err };
-    }
+    let resolvedTxHash = qrReceipt?.txHash || '';
+    let resolvedExplorerUrl = qrReceipt?.explorerUrl || '';
+    let resolvedActor = actorAccount;
 
-    const resolvedActor = normalizeSolanaAddress(res.signerAccountId || actorAccount);
+    if (!qrReceipt) {
+      const amountUsd = respiteToUsd(listing.priceRespite);
+      const lamports = respiteToLamports(listing.priceRespite, liveSolUsdPrice);
+      const res = await executeSolanaMarketAction({
+        signerAccountId: actorAccount,
+        methodName: 'buy_collection_pass',
+        args: {
+          listing_id: listing.listingId,
+          token_id: SOLANA_CITIZEN_PASSPORT_ITEM_ID,
+          serial_id: listing.serialId,
+          seller: listing.sellerWallet,
+          price:
+            payCurrency === 'RESPITE'
+              ? String(listing.priceRespite)
+              : payCurrency === 'USDC'
+                ? amountUsd.toFixed(2)
+                : (Number(lamports) / 1e9).toFixed(6),
+          payment_currency: payCurrency,
+        },
+        lamports: payCurrency === 'SOL' ? lamports : 0n,
+        tokenAmountUi:
+          payCurrency === 'RESPITE'
+            ? listing.priceRespite
+            : payCurrency === 'USDC'
+              ? amountUsd
+              : Number(lamports) / 1e9,
+        tokenSymbol: payCurrency,
+        amountUsd,
+      });
+      if (!res.ok || !res.txHash) {
+        const err = res.error || lastWalletActionErrorRef.current || 'Purchase transaction failed or was cancelled.';
+        showLocalSystemToast(err);
+        return { ok: false, error: err };
+      }
+      resolvedTxHash = res.txHash;
+      resolvedExplorerUrl = res.explorerUrl || '';
+      resolvedActor = normalizeSolanaAddress(res.signerAccountId || actorAccount);
+    }
 
     // Atomically verify & remove the listing in Supabase before debiting buyer / granting pass
     const claimRes = await claimAndRemoveCollectionPassListingFromSupabase({
       listingId: listing.listingId,
       expectedSellerWallet: listing.sellerWallet,
       actorWalletAddress: resolvedActor,
-      txSignature: res.txHash,
+      txSignature: resolvedTxHash,
       transaction: {
         actor_wallet_address: resolvedActor,
         action_type: 'buy_collection_pass',
         item_id: listing.serialId,
         collectible_token_id: SOLANA_CITIZEN_PASSPORT_ITEM_ID,
-        currency: 'RESPITE',
+        currency: payCurrency,
         amount: listing.priceRespite,
         unit_price: listing.priceRespite,
-        reasoning_summary: `Bought Collection Pass (${listing.serialId}) from ${listing.sellerDisplayName} for ${listing.priceRespite} RESPITE.`,
-        tx_signature: res.txHash,
+        reasoning_summary: `Bought Collection Pass (${listing.serialId}) from ${listing.sellerDisplayName} via ${payCurrency}${qrReceipt ? ' (Solana Pay QR → Auto-settled in RESPITE)' : payCurrency !== 'RESPITE' ? ' (Atomic Swap-and-Pay → RESPITE)' : ''}.`,
+        tx_signature: resolvedTxHash,
       },
     });
     if (claimRes.alreadySold) {
@@ -14294,19 +14355,24 @@ export default function App() {
       return { ok: false, error: err };
     }
 
-    const nextRespite = Math.max(
-      0,
-      Math.round((respiteBalanceRef.current - listing.priceRespite) * 100) / 100,
-    );
-    respiteBalanceRef.current = nextRespite;
-    setRespiteBalance(nextRespite);
+    const nextRespite =
+      !qrReceipt && payCurrency === 'RESPITE'
+        ? Math.max(
+            0,
+            Math.round((respiteBalanceRef.current - listing.priceRespite) * 100) / 100,
+          )
+        : respiteBalanceRef.current;
+    if (!qrReceipt && payCurrency === 'RESPITE') {
+      respiteBalanceRef.current = nextRespite;
+      setRespiteBalance(nextRespite);
+    }
 
     const transferredRecord = buildPassportRecordFromMarketListing({
       listing,
       newOwnerWallet: resolvedActor,
       newOwnerDisplayName: playerDisplayName || 'Collector',
-      txHash: res.txHash,
-      explorerUrl: res.explorerUrl,
+      txHash: resolvedTxHash,
+      explorerUrl: resolvedExplorerUrl || undefined,
     });
     saveCitizenPassportRecord(transferredRecord);
     setCitizenPassportRecord(transferredRecord);
@@ -14319,7 +14385,7 @@ export default function App() {
     ownedMerchantItemIdsRef.current = nextOwned;
     setOwnedMerchantItemIds(nextOwned);
 
-    // Persist buyer debit + credit seller payout in RESPITE
+    // Persist buyer debit + credit seller payout in RESPITE (atomic auto-convert)
     void syncPlayerBalancesToSupabase({
       nearAccountId: resolvedActor,
       cerbuckBalance: Math.max(0, Math.floor(hudRef.current.gold)),
@@ -14331,7 +14397,7 @@ export default function App() {
 
     setCollectionPassListings(claimRes.remainingListings);
     grantPlayerXp(25, `Collection Pass Acquired (${listing.serialId})`);
-    return { ok: true };
+    return { ok: true, txHash: resolvedTxHash, explorerUrl: resolvedExplorerUrl || undefined };
   };
 
   const handleUnlistCollectionPassFromMarket = async (
@@ -21534,34 +21600,88 @@ export default function App() {
             onExtendLease={() => {}}
             onEndLease={() => {}}
             onRemoveBuilding={() => {}}
+            solBalance={nearTestnetBalance}
+            usdcBalance={usdcBalance}
+            walletConnected={Boolean(hud.nearWalletConnected)}
+            accountDisplayName={playerDisplayName || 'Citizen'}
+            onConnectWallet={() => {
+              setActiveDistrictPlazaCatalog(null);
+              setIsNearWalletSelectorOpen(true);
+            }}
+            onEquipPurchasedItem={(itemId) => {
+              const wardrobeItem = getWardrobeCatalogItemById(itemId);
+              if (wardrobeItem) {
+                setEquippedWardrobeDraftByGender((prevByGender) => {
+                  const prev = prevByGender[characterGender];
+                  const nextDraft: WardrobeOutfitDraft = { ...prev };
+                  if (wardrobeItem.slot === 'top') nextDraft.topId = wardrobeItem.id;
+                  else if (wardrobeItem.slot === 'bottoms') nextDraft.bottomsId = wardrobeItem.id;
+                  else if (wardrobeItem.slot === 'shoes') nextDraft.shoesId = wardrobeItem.id;
+                  else if (wardrobeItem.slot === 'hair') nextDraft.hairId = wardrobeItem.id;
+                  else if (wardrobeItem.slot === 'hat') nextDraft.hatId = wardrobeItem.id;
+                  else if (wardrobeItem.slot === 'underwear') nextDraft.underwearId = wardrobeItem.id;
+                  else if (wardrobeItem.slot === 'body_shape') nextDraft.bodyShapeId = wardrobeItem.id;
+                  else nextDraft.setId = wardrobeItem.id;
+                  try {
+                    window.localStorage.setItem(
+                      getWardrobeDraftStorageKey(dailyMissionsAccountKey, characterGender),
+                      JSON.stringify(nextDraft),
+                    );
+                  } catch {
+                    // ignore storage errors
+                  }
+                  return {
+                    ...prevByGender,
+                    [characterGender]: nextDraft,
+                  };
+                });
+                setActiveDistrictPlazaCatalog(null);
+                showLocalSystemToast(`Equipped ${wardrobeItem.name}.`);
+              } else {
+                setActiveDistrictPlazaCatalog(null);
+                showLocalSystemToast('Item is ready in your Inventory.');
+              }
+            }}
             onAtomicPurchase={async (purchase) => {
               const buyerAccount = hud.nearWalletId || '';
-              let confirmedTxHash = '';
-              let confirmedExplorerUrl = '';
+              const payCurrency = purchase.paymentCurrency ?? 'RESPITE';
+              const qrReceipt = purchase.qrReceipt;
+              let confirmedTxHash = qrReceipt?.txHash || '';
+              let confirmedExplorerUrl = qrReceipt?.explorerUrl || '';
               let serverVerifiedLiveRespite: number | undefined;
               const lineTxHashesByItemId: Record<string, string> = {};
-              if (purchase.grossRespite > 0) {
+              if (purchase.grossRespite > 0 && !qrReceipt) {
                 if (!buyerAccount) {
                   return {
                     ok: false,
-                    error: 'Please sign in first to pay with RESPITE.',
+                    error: `Please sign in first to pay with ${payCurrency}.`,
                   };
                 }
-                for (const line of purchase.items) {
-                  const lineRespite = line.unitPriceRespite * line.quantity;
-                  if (lineRespite <= 0) continue;
-                  const resolvedSkuId = line.item.linkedInventoryItemId || line.item.id;
+                if (payCurrency === 'SOL' || payCurrency === 'USDC') {
+                  const totalUsd = respiteToUsd(purchase.grossRespite);
+                  const totalLamports = respiteToLamports(purchase.grossRespite, liveSolUsdPrice);
+                  const primaryItemId =
+                    purchase.items[0]?.item.linkedInventoryItemId ||
+                    purchase.items[0]?.item.id ||
+                    'storefront_order';
                   const txRes = await executeSolanaMarketAction({
                     signerAccountId: buyerAccount,
                     methodName: 'buy_merchant_item',
                     args: {
-                      item_id: resolvedSkuId,
-                      amount: String(line.quantity),
-                      price: String(lineRespite),
+                      item_id: primaryItemId,
+                      amount: String(purchase.items.reduce((s, l) => s + l.quantity, 0)),
+                      price:
+                        payCurrency === 'USDC'
+                          ? totalUsd.toFixed(2)
+                          : (Number(totalLamports) / 1e9).toFixed(6),
+                      settled_respite: String(purchase.grossRespite),
+                      payment_currency: payCurrency,
                     },
-                    tokenAmountUi: lineRespite,
-                    tokenSymbol: 'RESPITE',
-                    amountUsd: respiteToUsd(lineRespite),
+                    lamports: payCurrency === 'SOL' ? totalLamports : 0n,
+                    tokenAmountUi:
+                      payCurrency === 'USDC' ? totalUsd : Number(totalLamports) / 1e9,
+                    tokenSymbol: payCurrency,
+                    amountUsd: totalUsd,
                     skipConfirm: true,
                   });
                   if (!txRes.ok || !txRes.txHash) {
@@ -21569,12 +21689,49 @@ export default function App() {
                       ok: false,
                       error:
                         txRes.error ||
-                        'Something went wrong while confirming your order. Your RESPITE was not charged.',
+                        `Something went wrong while confirming your order. Your ${payCurrency} was not charged.`,
                     };
                   }
                   confirmedTxHash = txRes.txHash;
                   confirmedExplorerUrl = txRes.explorerUrl;
-                  lineTxHashesByItemId[line.item.id] = txRes.txHash;
+                  for (const line of purchase.items) {
+                    lineTxHashesByItemId[line.item.id] = txRes.txHash;
+                  }
+                } else {
+                  for (const line of purchase.items) {
+                    const lineRespite = line.unitPriceRespite * line.quantity;
+                    if (lineRespite <= 0) continue;
+                    const resolvedSkuId = line.item.linkedInventoryItemId || line.item.id;
+                    const txRes = await executeSolanaMarketAction({
+                      signerAccountId: buyerAccount,
+                      methodName: 'buy_merchant_item',
+                      args: {
+                        item_id: resolvedSkuId,
+                        amount: String(line.quantity),
+                        price: String(lineRespite),
+                      },
+                      tokenAmountUi: lineRespite,
+                      tokenSymbol: 'RESPITE',
+                      amountUsd: respiteToUsd(lineRespite),
+                      skipConfirm: true,
+                    });
+                    if (!txRes.ok || !txRes.txHash) {
+                      return {
+                        ok: false,
+                        error:
+                          txRes.error ||
+                          'Something went wrong while confirming your order. Your RESPITE was not charged.',
+                      };
+                    }
+                    confirmedTxHash = txRes.txHash;
+                    confirmedExplorerUrl = txRes.explorerUrl;
+                    lineTxHashesByItemId[line.item.id] = txRes.txHash;
+                  }
+                }
+              }
+              if (qrReceipt) {
+                for (const line of purchase.items) {
+                  lineTxHashesByItemId[line.item.id] = qrReceipt.txHash;
                 }
               }
               handleRecordMerchantPurchaseCloseness(
@@ -21649,10 +21806,14 @@ export default function App() {
               });
 
               const nextRespite =
-                typeof serverVerifiedLiveRespite === 'number'
-                  ? serverVerifiedLiveRespite
-                  : Math.max(0, respiteBalance - purchase.grossRespite);
-              setRespiteBalance(nextRespite);
+                !qrReceipt && payCurrency === 'RESPITE'
+                  ? typeof serverVerifiedLiveRespite === 'number'
+                    ? serverVerifiedLiveRespite
+                    : Math.max(0, respiteBalance - purchase.grossRespite)
+                  : respiteBalance;
+              if (!qrReceipt && payCurrency === 'RESPITE') {
+                setRespiteBalance(nextRespite);
+              }
               const respiteBuyerAccount = hud.nearWalletId || '';
               if (respiteBuyerAccount) {
                 const mergedForSync =
@@ -21670,41 +21831,131 @@ export default function App() {
                 });
                 const sellerDisplayName =
                   plazaId === 'WEST-PLAZA'
-                    ? 'Hana West Plaza Hub'
+                    ? 'Fashion Boutique'
                     : plazaId === 'BEACHFRONT-HARBOR'
-                      ? 'Kai Beachfront Harbor'
-                      : 'Nadia Central Plaza Hub';
-                for (const line of purchase.items) {
+                      ? 'Harbor Market'
+                      : 'Central Plaza Boutique';
+                const storefrontLocationLabel =
+                  plazaId === 'WEST-PLAZA'
+                    ? 'West Plaza'
+                    : plazaId === 'BEACHFRONT-HARBOR'
+                      ? 'Beachfront Harbor'
+                      : 'Central Plaza';
+                const friendlyMethodLabel = qrReceipt
+                  ? 'Express QR Pay'
+                  : payCurrency === 'SOL' || payCurrency === 'USDC'
+                    ? 'Instant Pay (Auto-Converted)'
+                    : 'RESPITE Balance';
+                const conversionNoteText =
+                  qrReceipt || payCurrency === 'SOL' || payCurrency === 'USDC'
+                    ? 'Automatically converted to RESPITE at checkout.'
+                    : undefined;
+                const houseDeedLines = purchase.items.filter((line) => {
                   const invId = line.item.linkedInventoryItemId || line.item.id;
-                  const isHouseDeed =
-                    invId === 'private_house_deed' || invId === 'spring_courtyard_villa_deed';
+                  return (
+                    invId === 'private_house_deed' || invId === 'spring_courtyard_villa_deed'
+                  );
+                });
+                const boutiqueLines = purchase.items.filter((line) => {
+                  const invId = line.item.linkedInventoryItemId || line.item.id;
+                  return (
+                    invId !== 'private_house_deed' && invId !== 'spring_courtyard_villa_deed'
+                  );
+                });
+                const refreshLetters = (delivered: boolean) => {
+                  if (!delivered) return;
+                  void fetchLettersForAccount(respiteBuyerAccount).then((rows) => {
+                    setInboxLetters(rows);
+                    setUnreadLetterCount(rows.filter((r) => !r.isRead).length);
+                  });
+                };
+                for (const line of houseDeedLines) {
+                  const invId = line.item.linkedInventoryItemId || line.item.id;
                   const lineTotal = line.unitPriceRespite * line.quantity;
                   void createLetterForAccount({
                     recipientAccount: respiteBuyerAccount,
-                    kind: isHouseDeed ? 'property_purchase' : 'item_purchase',
-                    title: isHouseDeed
-                      ? `Real Estate Sales Contract — ${line.item.title}`
-                      : `Certificate of Ownership — ${line.item.title}`,
+                    kind: 'property_purchase',
+                    title: `Real Estate Sales Contract — ${line.item.title}`,
                     payload: {
+                      documentType: 'ownership_deed',
+                      buyerName: playerDisplayName || 'Cerria Resident',
                       buyerAccount: respiteBuyerAccount,
                       sellerName: sellerDisplayName,
+                      storefrontLocation: storefrontLocationLabel,
                       sellerAccount: SOLANA_CONFIG.treasuryWallet || 'Cerria Treasury',
-                      itemName: line.quantity > 1 ? `${line.item.title} ×${line.quantity}` : line.item.title,
+                      itemName:
+                        line.quantity > 1
+                          ? `${line.item.title} x${line.quantity}`
+                          : line.item.title,
                       itemId: invId,
                       assetKind: line.item.categoryLabel,
                       priceAmount: lineTotal,
+                      subtotalAmount: lineTotal,
+                      serviceFeeAmount: purchase.cityFeeRespite,
                       priceCurrency: 'RESPITE',
+                      paymentMethodLabel: friendlyMethodLabel,
+                      conversionNote: conversionNoteText,
+                      technicalReference:
+                        lineTxHashesByItemId[line.item.id] || confirmedTxHash || undefined,
+                      explorerUrl: confirmedExplorerUrl || undefined,
                       settlementContract: SOLANA_CONFIG.treasuryWallet || 'Solana',
                     },
                     txHash: lineTxHashesByItemId[line.item.id] || confirmedTxHash || undefined,
-                  }).then((delivered) => {
-                    if (delivered) {
-                      void fetchLettersForAccount(respiteBuyerAccount).then((rows) => {
-                        setInboxLetters(rows);
-                        setUnreadLetterCount(rows.filter((r) => !r.isRead).length);
-                      });
-                    }
-                  });
+                  }).then(refreshLetters);
+                }
+                if (boutiqueLines.length > 0) {
+                  const batchUnits = boutiqueLines.reduce((s, l) => s + l.quantity, 0);
+                  const batchSubtotal = boutiqueLines.reduce(
+                    (s, l) => s + l.unitPriceRespite * l.quantity,
+                    0,
+                  );
+                  const batchTitle =
+                    boutiqueLines.length === 1
+                      ? `Order Receipt — ${boutiqueLines[0].item.title}`
+                      : `Order Receipt — ${batchUnits} Items`;
+                  void createLetterForAccount({
+                    recipientAccount: respiteBuyerAccount,
+                    kind: 'item_purchase',
+                    title: batchTitle,
+                    payload: {
+                      documentType: 'boutique_receipt',
+                      buyerName: playerDisplayName || 'Cerria Resident',
+                      buyerAccount: respiteBuyerAccount,
+                      sellerName: sellerDisplayName,
+                      storefrontLocation: storefrontLocationLabel,
+                      sellerAccount: SOLANA_CONFIG.treasuryWallet || 'Cerria Treasury',
+                      itemName:
+                        boutiqueLines.length === 1
+                          ? boutiqueLines[0].item.title
+                          : `${boutiqueLines[0].item.title} +${boutiqueLines.length - 1} more`,
+                      itemId:
+                        boutiqueLines[0].item.linkedInventoryItemId || boutiqueLines[0].item.id,
+                      assetKind:
+                        boutiqueLines.length === 1
+                          ? boutiqueLines[0].item.categoryLabel
+                          : 'Batch Order',
+                      priceAmount: batchSubtotal + purchase.cityFeeRespite,
+                      subtotalAmount: batchSubtotal,
+                      serviceFeeAmount: purchase.cityFeeRespite,
+                      priceCurrency: 'RESPITE',
+                      paymentMethodLabel: friendlyMethodLabel,
+                      conversionNote: conversionNoteText,
+                      receiptItems: boutiqueLines.map((line) => ({
+                        itemId: line.item.linkedInventoryItemId || line.item.id,
+                        name: line.item.title,
+                        category: line.item.categoryLabel,
+                        variant: `${line.colorLabel} · ${line.tierLabel}`,
+                        quantity: line.quantity,
+                        unitPrice: line.unitPriceRespite,
+                        subtotal: line.unitPriceRespite * line.quantity,
+                        thumbnailUrl: line.item.previewImageUrl,
+                      })),
+                      technicalReference: confirmedTxHash || undefined,
+                      explorerUrl: confirmedExplorerUrl || undefined,
+                      settlementContract: SOLANA_CONFIG.treasuryWallet || 'Solana',
+                    },
+                    txHash: confirmedTxHash || undefined,
+                  }).then(refreshLetters);
                 }
               }
               if (purchasedGiftBagUnits.length > 0) {
@@ -21840,32 +22091,61 @@ export default function App() {
                   });
                   const sellerDisplayName =
                     plazaId === 'WEST-PLAZA'
-                      ? 'Hana West Plaza Hub'
+                      ? 'Fashion Boutique'
                       : plazaId === 'BEACHFRONT-HARBOR'
-                        ? 'Kai Beachfront Harbor'
-                        : 'Nadia Central Plaza Hub';
-                  for (const line of purchase.items) {
-                    const invId = line.item.linkedInventoryItemId || line.item.id;
-                    const isHouseDeed =
-                      invId === 'private_house_deed' || invId === 'spring_courtyard_villa_deed';
-                    const lineTotal = line.unitPriceCercoin * line.quantity;
+                        ? 'Harbor Market'
+                        : 'Central Plaza Boutique';
+                  const storefrontLocationLabel =
+                    plazaId === 'WEST-PLAZA'
+                      ? 'West Plaza'
+                      : plazaId === 'BEACHFRONT-HARBOR'
+                        ? 'Beachfront Harbor'
+                        : 'Central Plaza';
+                  if (purchase.items.length > 0) {
+                    const batchUnits = purchase.items.reduce((s, l) => s + l.quantity, 0);
+                    const batchSubtotal = purchase.items.reduce(
+                      (s, l) => s + l.unitPriceCercoin * l.quantity,
+                      0,
+                    );
+                    const firstLine = purchase.items[0];
+                    const batchTitle =
+                      purchase.items.length === 1
+                        ? `Order Receipt — ${firstLine.item.title}`
+                        : `Order Receipt — ${batchUnits} Items`;
                     void createLetterForAccount({
                       recipientAccount: cercoinBuyerAccount,
-                      kind: isHouseDeed ? 'property_purchase' : 'item_purchase',
-                      title: isHouseDeed
-                        ? `Real Estate Sales Contract — ${line.item.title}`
-                        : `Purchase Receipt — ${line.item.title}`,
+                      kind: 'item_purchase',
+                      title: batchTitle,
                       payload: {
+                        documentType: 'boutique_receipt',
+                        buyerName: playerDisplayName || 'Cerria Resident',
                         buyerAccount: cercoinBuyerAccount,
                         sellerName: sellerDisplayName,
+                        storefrontLocation: storefrontLocationLabel,
                         itemName:
-                          line.quantity > 1
-                            ? `${line.item.title} ×${line.quantity}`
-                            : line.item.title,
-                        itemId: invId,
-                        assetKind: line.item.categoryLabel,
-                        priceAmount: lineTotal,
-                        priceCurrency: 'CERCOIN',
+                          purchase.items.length === 1
+                            ? firstLine.item.title
+                            : `${firstLine.item.title} +${purchase.items.length - 1} more`,
+                        itemId: firstLine.item.linkedInventoryItemId || firstLine.item.id,
+                        assetKind:
+                          purchase.items.length === 1
+                            ? firstLine.item.categoryLabel
+                            : 'Batch Order',
+                        priceAmount: batchSubtotal,
+                        subtotalAmount: batchSubtotal,
+                        serviceFeeAmount: 0,
+                        priceCurrency: 'CerCoins',
+                        paymentMethodLabel: 'CerCoins Balance',
+                        receiptItems: purchase.items.map((line) => ({
+                          itemId: line.item.linkedInventoryItemId || line.item.id,
+                          name: line.item.title,
+                          category: line.item.categoryLabel,
+                          variant: `${line.colorLabel} · ${line.tierLabel}`,
+                          quantity: line.quantity,
+                          unitPrice: line.unitPriceCercoin,
+                          subtotal: line.unitPriceCercoin * line.quantity,
+                          thumbnailUrl: line.item.previewImageUrl,
+                        })),
                       },
                     }).then((delivered) => {
                       if (delivered) {
@@ -22034,6 +22314,7 @@ export default function App() {
         playerNearAccount={hud.nearWalletId || playerUid || ''}
         nearTestnetBalance={nearTestnetBalance}
         respiteBalance={respiteBalance}
+        playerDisplayName={playerDisplayName || 'Collector'}
         marketState={marketState}
         ownedItemIds={effectiveOwnedMerchantItemIds}
         caughtFishBucket={caughtFishBucket}

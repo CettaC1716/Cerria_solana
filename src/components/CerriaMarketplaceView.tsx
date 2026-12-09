@@ -46,8 +46,20 @@ import {
   Fish3dThumbnail,
   type Fish3dPreviewSpec,
 } from './Fish3dPreviewModal';
+import { SolanaPayCheckoutModal, SolanaPayWordmark } from './SolanaPayCheckoutModal';
+import type { CheckoutCurrency } from '../lib/solanaPayCheckout';
 
 export type CerriaMarketplaceSectionId = 'city_token' | 'collection_pass' | 'fish_nfts';
+
+export interface MarketplacePayOptions {
+  currency?: CheckoutCurrency;
+  qrReceipt?: {
+    txHash: string;
+    explorerUrl?: string;
+    payer?: string;
+    reference?: string;
+  };
+}
 
 export interface MarketplaceSwapReceipt {
   txHash?: string;
@@ -56,7 +68,9 @@ export interface MarketplaceSwapReceipt {
   respiteAmount: number;
 }
 
-export type CollectionPassActionResult = boolean | { ok: boolean; error?: string };
+export type CollectionPassActionResult =
+  | boolean
+  | { ok: boolean; txHash?: string; explorerUrl?: string; error?: string };
 
 export interface CerriaMarketplaceViewProps {
   activeSection: CerriaMarketplaceSectionId;
@@ -64,7 +78,9 @@ export interface CerriaMarketplaceViewProps {
   searchQuery?: string;
   walletConnected: boolean;
   playerWalletAddress: string;
+  playerDisplayName?: string;
   effectiveSolBalance: number;
+  usdcBalance?: number;
   respiteBalance: number;
   effectiveSolUsd: number;
   onConnectWallet: () => void;
@@ -79,7 +95,10 @@ export interface CerriaMarketplaceViewProps {
   passportNetWorthUsd?: number;
   collectionPassListings?: CollectionPassMarketListing[];
   onListCollectionPass?: (priceRespite: number) => Promise<CollectionPassActionResult>;
-  onBuyCollectionPass?: (listing: CollectionPassMarketListing) => Promise<CollectionPassActionResult>;
+  onBuyCollectionPass?: (
+    listing: CollectionPassMarketListing,
+    paymentOptions?: MarketplacePayOptions,
+  ) => Promise<CollectionPassActionResult>;
   onUnlistCollectionPass?: (listing: CollectionPassMarketListing) => Promise<CollectionPassActionResult>;
   onOpenCollectionPassMintModal?: () => void;
   caughtFishBucket: CaughtFishItem[];
@@ -87,7 +106,10 @@ export interface CerriaMarketplaceViewProps {
   fishSalesStats?: FishNftMarketSalesStats | null;
   onMintFishAsNft?: (fish: CaughtFishItem) => Promise<boolean>;
   onListFishNftOnMarket?: (fish: CaughtFishItem, priceRespite: number) => Promise<boolean>;
-  onBuyFishNftFromMarket?: (listing: FishNftMarketplaceListing) => Promise<boolean>;
+  onBuyFishNftFromMarket?: (
+    listing: FishNftMarketplaceListing,
+    paymentOptions?: MarketplacePayOptions,
+  ) => Promise<boolean>;
 }
 
 function formatWalletOrHandle(raw: string): string {
@@ -123,7 +145,9 @@ export const CerriaMarketplaceView: React.FC<CerriaMarketplaceViewProps> = ({
   searchQuery = '',
   walletConnected,
   playerWalletAddress,
+  playerDisplayName = 'Collector',
   effectiveSolBalance,
+  usdcBalance = 0,
   respiteBalance,
   effectiveSolUsd,
   onConnectWallet,
@@ -164,6 +188,12 @@ export const CerriaMarketplaceView: React.FC<CerriaMarketplaceViewProps> = ({
   const [fishFeedback, setFishFeedback] = useState<{ ok: boolean; text: string } | null>(null);
   const [preview3dFish, setPreview3dFish] = useState<Fish3dPreviewSpec | null>(null);
   const [selectedFishListingId, setSelectedFishListingId] = useState<string | null>(null);
+  const [selectedPassListingId, setSelectedPassListingId] = useState<string | null>(null);
+  const [activePayCheckout, setActivePayCheckout] = useState<
+    | { kind: 'collection_pass'; listing: CollectionPassMarketListing; mode: 'direct' | 'qr' }
+    | { kind: 'fish_nft'; listing: FishNftMarketplaceListing; mode: 'direct' | 'qr' }
+    | null
+  >(null);
 
   const respiteRatePerSol = computeRespitePerSol(effectiveSolUsd);
   const solPerRespite = 1 / respiteRatePerSol;
@@ -199,6 +229,18 @@ export const CerriaMarketplaceView: React.FC<CerriaMarketplaceViewProps> = ({
         l.achievementTitle.toLowerCase().includes(normalizedQuery),
     );
   }, [collectionPassListings, cleanSelfNorm, normalizedQuery]);
+  const visiblePassListings = useMemo(() => {
+    const base = !normalizedQuery
+      ? collectionPassListings
+      : collectionPassListings.filter(
+          (l) =>
+            l.serialId.toLowerCase().includes(normalizedQuery) ||
+            l.sellerDisplayName.toLowerCase().includes(normalizedQuery) ||
+            l.achievementTitle.toLowerCase().includes(normalizedQuery) ||
+            l.sellerWallet.toLowerCase().includes(normalizedQuery),
+        );
+    return base;
+  }, [collectionPassListings, normalizedQuery]);
   const ownershipState = useMemo(
     () =>
       walletHasOwnedOrListedCollectionPass({
@@ -229,16 +271,17 @@ export const CerriaMarketplaceView: React.FC<CerriaMarketplaceViewProps> = ({
   const filteredBoardFish = useMemo(() => {
     const byRarity =
       rarityFilter === 'All'
-        ? otherFishListings
-        : otherFishListings.filter((l) => l.rarity === rarityFilter);
+        ? fishMarketListings
+        : fishMarketListings.filter((l) => l.rarity === rarityFilter);
     if (!normalizedQuery) return byRarity;
     return byRarity.filter(
       (l) =>
         l.speciesName.toLowerCase().includes(normalizedQuery) ||
         l.rarity.toLowerCase().includes(normalizedQuery) ||
-        l.waterZoneLabel.toLowerCase().includes(normalizedQuery),
+        l.waterZoneLabel.toLowerCase().includes(normalizedQuery) ||
+        l.sellerNearAccount.toLowerCase().includes(normalizedQuery),
     );
-  }, [otherFishListings, rarityFilter, normalizedQuery]);
+  }, [fishMarketListings, rarityFilter, normalizedQuery]);
 
   const filteredBucketFish = useMemo(() => {
     const byRarity =
@@ -277,10 +320,13 @@ export const CerriaMarketplaceView: React.FC<CerriaMarketplaceViewProps> = ({
     return otherFishListings[0] ?? fishMarketListings[0] ?? null;
   }, [fishMarketListings, otherFishListings, selectedFishListingId]);
 
-  const featuredPassListing = useMemo(
-    () => otherPassListings[0] ?? null,
-    [otherPassListings],
-  );
+  const featuredPassListing = useMemo(() => {
+    if (selectedPassListingId) {
+      const match = collectionPassListings.find((l) => l.listingId === selectedPassListingId);
+      if (match) return match;
+    }
+    return otherPassListings[0] ?? collectionPassListings[0] ?? null;
+  }, [collectionPassListings, otherPassListings, selectedPassListingId]);
 
   // Build real price spline points from city marketplace trades / listed prices
   const splineHistory = useMemo(() => {
@@ -623,7 +669,7 @@ export const CerriaMarketplaceView: React.FC<CerriaMarketplaceViewProps> = ({
                   </p>
                 </div>
                 <span className="text-xs font-mono text-[#a5b4fc] tabular-nums">
-                  {otherPassListings.length} available
+                  {visiblePassListings.length} listed
                 </span>
               </div>
 
@@ -647,7 +693,7 @@ export const CerriaMarketplaceView: React.FC<CerriaMarketplaceViewProps> = ({
                 </div>
               )}
 
-              {otherPassListings.length === 0 ? (
+              {visiblePassListings.length === 0 ? (
                 <div className="rounded-2xl bg-[#1a1c36] border border-indigo-300/12 p-10 text-center space-y-3">
                   <div className="w-11 h-11 rounded-xl bg-[#252850] text-[#a59bff] mx-auto flex items-center justify-center">
                     <Store className="w-5 h-5" />
@@ -674,7 +720,10 @@ export const CerriaMarketplaceView: React.FC<CerriaMarketplaceViewProps> = ({
                 </div>
               ) : (
                 <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-                  {otherPassListings.map((listing) => {
+                  {visiblePassListings.map((listing) => {
+                    const isOwnListing =
+                      Boolean(cleanSelfNorm) &&
+                      normalizePassportAccountKey(listing.sellerWallet) === cleanSelfNorm;
                     const eligibility = canBuyCollectionPassListing({
                       listing,
                       buyerWallet: walletConnected ? playerWalletAddress : '',
@@ -682,48 +731,84 @@ export const CerriaMarketplaceView: React.FC<CerriaMarketplaceViewProps> = ({
                       buyerRespiteBalance: respiteBalance,
                     });
                     const isBusy = passBusyId === listing.listingId;
+                    const isSelected = featuredPassListing?.listingId === listing.listingId;
                     return (
                       <article
                         key={listing.listingId}
                         data-pass-listing={listing.serialId}
-                        className="rounded-2xl bg-[#1a1c36] hover:bg-[#1f2242] border border-indigo-300/12 p-3.5 flex flex-col justify-between gap-3.5 transition-all"
+                        onClick={() => setSelectedPassListingId(listing.listingId)}
+                        className={`rounded-2xl bg-[#1a1c36] hover:bg-[#202345] border p-3.5 flex flex-col justify-between gap-3.5 cursor-pointer transition-all shadow-[0_10px_28px_rgba(9,10,24,0.35)] ${
+                          isSelected
+                            ? 'border-[#8b7eff]/70 shadow-[0_0_0_1px_rgba(139,126,255,0.28)]'
+                            : 'border-indigo-300/12'
+                        }`}
                       >
-                        <div className="rounded-xl bg-[#04070D] p-2.5 border border-indigo-300/12">
-                          <CitizenPassportCardArtwork
-                            compact
-                            displayName={listing.sellerDisplayName}
-                            avatarUrl={listing.avatarUrl}
-                            roleLabel={listing.roleLabel}
-                            serialId={listing.serialId}
-                            netWorthUsd={respiteToUsd(listing.priceRespite)}
-                            fxRate={1}
-                            displayCurrency={listing.displayCurrency}
-                            theme={listing.theme}
-                            isVerified
-                            showAchievementBadge={listing.showAchievementBadge}
-                            achievementTitle={listing.achievementTitle}
-                          />
+                        {/* NFT Card Visual Preview Frame */}
+                        <div className="relative rounded-xl overflow-hidden bg-gradient-to-b from-[#131731] to-[#080a16] border border-indigo-300/15 p-2.5 space-y-2.5">
+                          <div className="flex items-center justify-between gap-2">
+                            <span
+                              className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10.5px] font-bold ${
+                                isOwnListing
+                                  ? 'bg-[#6e5dff]/25 border border-[#8b7eff]/50 text-[#e0d9ff]'
+                                  : 'bg-[#111326]/90 border border-indigo-300/20 text-[#c7cbef]'
+                              }`}
+                            >
+                              <span
+                                className={`w-1.5 h-1.5 rounded-full ${
+                                  isOwnListing ? 'bg-[#34d399]' : 'bg-[#a59bff]'
+                                }`}
+                              />
+                              <span>{isOwnListing ? 'Your Listing' : 'Immutable 1/1'}</span>
+                            </span>
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white/95 text-[#171834] text-[10px] font-bold font-mono shadow-sm">
+                              <ShieldCheck className="w-3 h-3 text-[#6e5dff]" aria-hidden="true" />
+                              <span>1.95x</span>
+                            </span>
+                          </div>
+
+                          <div className="rounded-lg bg-[#04070D] p-1.5 border border-indigo-300/10">
+                            <CitizenPassportCardArtwork
+                              compact
+                              displayName={listing.sellerDisplayName}
+                              avatarUrl={listing.avatarUrl}
+                              roleLabel={listing.roleLabel}
+                              serialId={listing.serialId}
+                              netWorthUsd={respiteToUsd(listing.priceRespite)}
+                              fxRate={1}
+                              displayCurrency={listing.displayCurrency}
+                              theme={listing.theme}
+                              isVerified
+                              showAchievementBadge={listing.showAchievementBadge}
+                              achievementTitle={listing.achievementTitle}
+                            />
+                          </div>
+
+                          <div className="flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg bg-[#151833]/90 border border-indigo-300/12">
+                            <div className="min-w-0">
+                              <div className="text-xs font-bold text-white truncate">
+                                {listing.serialId}
+                              </div>
+                              <div className="text-[10.5px] text-[#8c92b8] truncate">
+                                {listing.achievementTitle} ·{' '}
+                                {isOwnListing
+                                  ? 'Listed by you'
+                                  : formatWalletOrHandle(listing.sellerWallet)}
+                              </div>
+                            </div>
+                            <span
+                              className="w-7 h-7 rounded-full bg-gradient-to-tr from-[#ec4899] to-[#8b5cf6] text-white inline-flex items-center justify-center shrink-0 shadow-[0_0_12px_rgba(236,72,153,0.4)]"
+                              aria-hidden="true"
+                            >
+                              <Award className="w-3.5 h-3.5" />
+                            </span>
+                          </div>
                         </div>
 
-                        <div className="space-y-2.5">
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="text-sm font-bold text-white truncate">
-                              {listing.serialId}
-                            </span>
-                            <span className="text-[11px] font-mono text-[#8c92b8] truncate">
-                              {formatWalletOrHandle(listing.sellerWallet)}
-                            </span>
-                          </div>
-
-                          <div className="text-[11px] text-[#8c92b8] flex items-center gap-1.5">
-                            <span>{listing.achievementTitle}</span>
-                            <span aria-hidden="true">·</span>
-                            <span>Immutable 1/1</span>
-                          </div>
-
-                          <div className="pt-2.5 border-t border-indigo-300/10 flex items-center justify-between gap-2 tabular-nums">
+                        {/* Price & Actions Footer */}
+                        <div className="space-y-3">
+                          <div className="flex items-center justify-between gap-2 tabular-nums">
                             <div>
-                              <div className="text-[10.5px] text-[#8c92b8]">Fixed Price</div>
+                              <div className="text-[11px] text-[#8c92b8]">List Price</div>
                               <div className="text-sm font-bold font-mono text-[#c4b5fd]">
                                 {listing.priceRespite.toLocaleString()} RESPITE
                               </div>
@@ -735,53 +820,78 @@ export const CerriaMarketplaceView: React.FC<CerriaMarketplaceViewProps> = ({
                           </div>
 
                           <div className="grid grid-cols-2 gap-2">
-                            <button
-                              type="button"
-                              disabled={!eligibility.allowed || isBusy || !onBuyCollectionPass}
-                              title={eligibility.reason}
-                              onClick={async () => {
-                                if (!onBuyCollectionPass || !eligibility.allowed) return;
-                                soundEngine.playUiClick();
-                                setPassBusyId(listing.listingId);
-                                try {
-                                  const res = await onBuyCollectionPass(listing);
-                                  const ok = typeof res === 'boolean' ? res : res.ok;
-                                  const errMsg =
-                                    typeof res === 'object' && res?.error
-                                      ? res.error
-                                      : 'Purchase cancelled or failed.';
-                                  if (ok) {
-                                    soundEngine.playPickup();
-                                    setPassFeedback({
-                                      ok: true,
-                                      text: `Purchased ${listing.serialId} for ${listing.priceRespite} RESPITE!`,
-                                    });
-                                  } else {
-                                    setPassFeedback({
-                                      ok: false,
-                                      text: errMsg,
-                                    });
+                            {isOwnListing ? (
+                              <button
+                                type="button"
+                                disabled={isBusy || !onUnlistCollectionPass}
+                                onClick={async (e) => {
+                                  e.stopPropagation();
+                                  if (!onUnlistCollectionPass) return;
+                                  soundEngine.playUiClick();
+                                  setPassBusyId(listing.listingId);
+                                  try {
+                                    const res = await onUnlistCollectionPass(listing);
+                                    const ok = typeof res === 'boolean' ? res : res.ok;
+                                    const errMsg =
+                                      typeof res === 'object' && res?.error
+                                        ? res.error
+                                        : 'Unlisting failed or was cancelled.';
+                                    if (ok) {
+                                      setPassFeedback({
+                                        ok: true,
+                                        text: `Reclaimed ${listing.serialId} back into your Backpack.`,
+                                      });
+                                    } else {
+                                      setPassFeedback({
+                                        ok: false,
+                                        text: errMsg,
+                                      });
+                                    }
+                                  } finally {
+                                    setPassBusyId(null);
                                   }
-                                } finally {
-                                  setPassBusyId(null);
+                                }}
+                                className="h-9 rounded-xl bg-rose-500/20 hover:bg-rose-500/30 border border-rose-400/35 disabled:opacity-45 text-rose-100 text-xs font-bold whitespace-nowrap cursor-pointer transition-colors"
+                              >
+                                {isBusy ? 'Cancelling...' : 'Cancel Listing'}
+                              </button>
+                            ) : (
+                              <button
+                                type="button"
+                                disabled={walletHoldsAnyPass || isBusy || !onBuyCollectionPass}
+                                title={
+                                  walletHoldsAnyPass
+                                    ? eligibility.reason || '1 Collection Pass max per wallet'
+                                    : 'Pay with Solana Pay (SOL / USDC / QR) or RESPITE — auto-settled in RESPITE'
                                 }
-                              }}
-                              className={`h-9 rounded-xl text-xs font-bold whitespace-nowrap transition-colors ${
-                                eligibility.allowed && !isBusy
-                                  ? 'bg-[#6e5dff] hover:bg-[#7d6eff] text-white cursor-pointer'
-                                  : 'bg-[#23264a] text-[#8c92b8] cursor-not-allowed'
-                              }`}
-                            >
-                              {isBusy
-                                ? 'Buying...'
-                                : walletHoldsAnyPass
-                                  ? '1 Pass Max'
-                                  : !walletConnected
-                                    ? 'Connect'
-                                    : respiteBalance < listing.priceRespite
-                                      ? `Need ${listing.priceRespite} R`
-                                      : 'Buy Now'}
-                            </button>
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  if (!onBuyCollectionPass || walletHoldsAnyPass) return;
+                                  soundEngine.playUiClick();
+                                  setActivePayCheckout({
+                                    kind: 'collection_pass',
+                                    listing,
+                                    mode: !walletConnected ? 'qr' : 'direct',
+                                  });
+                                }}
+                                className={`h-9 rounded-xl text-xs font-bold whitespace-nowrap inline-flex items-center justify-center gap-1.5 transition-colors ${
+                                  !walletHoldsAnyPass && !isBusy
+                                    ? 'bg-[#6e5dff] hover:bg-[#7d6eff] text-white cursor-pointer'
+                                    : 'bg-[#23264a] text-[#8c92b8] cursor-not-allowed'
+                                }`}
+                              >
+                                {isBusy ? (
+                                  'Buying...'
+                                ) : walletHoldsAnyPass ? (
+                                  '1 Pass Max'
+                                ) : (
+                                  <>
+                                    <span>Buy ·</span>
+                                    <SolanaPayWordmark className="text-[11px]" />
+                                  </>
+                                )}
+                              </button>
+                            )}
 
                             {listing.mintTxHash || listing.txSignature ? (
                               <a
@@ -790,6 +900,7 @@ export const CerriaMarketplaceView: React.FC<CerriaMarketplaceViewProps> = ({
                                 )}
                                 target="_blank"
                                 rel="noopener noreferrer"
+                                onClick={(e) => e.stopPropagation()}
                                 className="h-9 rounded-xl bg-[#23264a] hover:bg-[#2c305c] border border-indigo-300/15 text-[#eef0ff] text-xs font-semibold inline-flex items-center justify-center gap-1 no-underline transition-colors"
                               >
                                 <span>History</span>
@@ -818,7 +929,7 @@ export const CerriaMarketplaceView: React.FC<CerriaMarketplaceViewProps> = ({
                 <div className="inline-flex items-center gap-1 p-1 rounded-xl bg-[#1a1c36] border border-indigo-300/12">
                   {(
                     [
-                      { id: 'board', label: `Market (${otherFishListings.length})` },
+                      { id: 'board', label: `Market (${fishMarketListings.length})` },
                       { id: 'bucket', label: `My Bucket (${caughtFishBucket.length})` },
                       { id: 'mine', label: `My Listings (${myFishListings.length})` },
                     ] as const
@@ -899,8 +1010,10 @@ export const CerriaMarketplaceView: React.FC<CerriaMarketplaceViewProps> = ({
                 ) : (
                   <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4">
                     {filteredBoardFish.map((listing) => {
+                      const isOwnListing =
+                        Boolean(cleanSelfNorm) &&
+                        normalizePassportAccountKey(listing.sellerNearAccount) === cleanSelfNorm;
                       const isBusy = fishBusyId === listing.listingId;
-                      const canAfford = respiteBalance >= listing.priceRespite;
                       const isSelected = featuredFishListing?.listingId === listing.listingId;
                       return (
                         <article
@@ -933,10 +1046,18 @@ export const CerriaMarketplaceView: React.FC<CerriaMarketplaceViewProps> = ({
                                     isMintedNft: true,
                                     nftTokenId: listing.nftTokenId,
                                     valueLabel: `${listing.priceRespite} RESPITE`,
-                                    ownerOrSellerLabel: `Seller: ${formatWalletOrHandle(listing.sellerNearAccount)}`,
+                                    ownerOrSellerLabel: isOwnListing
+                                      ? 'Listed by you'
+                                      : `Seller: ${formatWalletOrHandle(listing.sellerNearAccount)}`,
                                   })
                                 }
                               />
+                              {isOwnListing && (
+                                <span className="absolute top-2 left-2 inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#6e5dff]/90 text-white text-[10px] font-bold shadow-sm">
+                                  <span className="w-1.5 h-1.5 rounded-full bg-[#34d399]" />
+                                  <span>Your Listing</span>
+                                </span>
+                              )}
                               <button
                                 type="button"
                                 onClick={(e) => {
@@ -953,7 +1074,9 @@ export const CerriaMarketplaceView: React.FC<CerriaMarketplaceViewProps> = ({
                                     isMintedNft: true,
                                     nftTokenId: listing.nftTokenId,
                                     valueLabel: `${listing.priceRespite} RESPITE`,
-                                    ownerOrSellerLabel: `Seller: ${formatWalletOrHandle(listing.sellerNearAccount)}`,
+                                    ownerOrSellerLabel: isOwnListing
+                                      ? 'Listed by you'
+                                      : `Seller: ${formatWalletOrHandle(listing.sellerNearAccount)}`,
                                   });
                                 }}
                                 className="absolute top-2 right-2 w-7 h-7 rounded-lg bg-[#14162c]/85 hover:bg-[#6e5dff] text-white flex items-center justify-center cursor-pointer transition-colors"
@@ -977,7 +1100,10 @@ export const CerriaMarketplaceView: React.FC<CerriaMarketplaceViewProps> = ({
                                 {listing.speciesName}
                               </h4>
                               <div className="text-[11px] text-[#8c92b8] truncate">
-                                {listing.waterZoneLabel} · {formatWalletOrHandle(listing.sellerNearAccount)}
+                                {listing.waterZoneLabel} ·{' '}
+                                {isOwnListing
+                                  ? 'Listed by you'
+                                  : formatWalletOrHandle(listing.sellerNearAccount)}
                               </div>
                             </div>
                           </div>
@@ -994,22 +1120,10 @@ export const CerriaMarketplaceView: React.FC<CerriaMarketplaceViewProps> = ({
                             </div>
 
                             <div className="grid grid-cols-2 gap-2">
-                              {!walletConnected ? (
+                              {isOwnListing ? (
                                 <button
                                   type="button"
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    soundEngine.playUiClick();
-                                    onConnectWallet();
-                                  }}
-                                  className="h-8 rounded-xl bg-[#6e5dff] hover:bg-[#7d6eff] text-xs font-bold text-white cursor-pointer"
-                                >
-                                  Connect
-                                </button>
-                              ) : (
-                                <button
-                                  type="button"
-                                  disabled={!canAfford || isBusy || !onBuyFishNftFromMarket}
+                                  disabled={isBusy || !onBuyFishNftFromMarket}
                                   onClick={async (e) => {
                                     e.stopPropagation();
                                     if (!onBuyFishNftFromMarket) return;
@@ -1018,32 +1132,48 @@ export const CerriaMarketplaceView: React.FC<CerriaMarketplaceViewProps> = ({
                                     try {
                                       const ok = await onBuyFishNftFromMarket(listing);
                                       if (ok) {
-                                        soundEngine.playPickup();
                                         setFishFeedback({
                                           ok: true,
-                                          text: `Purchased ${listing.speciesName} NFT for ${listing.priceRespite} RESPITE!`,
-                                        });
-                                      } else {
-                                        setFishFeedback({
-                                          ok: false,
-                                          text: 'Purchase cancelled or failed.',
+                                          text: `Cancelled listing and returned ${listing.speciesName} to your bucket.`,
                                         });
                                       }
                                     } finally {
                                       setFishBusyId(null);
                                     }
                                   }}
-                                  className={`h-8 rounded-xl text-xs font-bold whitespace-nowrap transition-colors ${
-                                    canAfford && !isBusy
+                                  className="h-8 rounded-xl bg-rose-500/20 hover:bg-rose-500/30 border border-rose-400/35 disabled:opacity-45 text-xs font-bold text-rose-100 whitespace-nowrap cursor-pointer transition-colors"
+                                >
+                                  {isBusy ? 'Cancelling...' : 'Cancel Listing'}
+                                </button>
+                              ) : (
+                                <button
+                                  type="button"
+                                  disabled={isBusy || !onBuyFishNftFromMarket}
+                                  title="Pay with Solana Pay (SOL / USDC / QR) or RESPITE — auto-settled in RESPITE"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    if (!onBuyFishNftFromMarket) return;
+                                    soundEngine.playUiClick();
+                                    setActivePayCheckout({
+                                      kind: 'fish_nft',
+                                      listing,
+                                      mode: !walletConnected ? 'qr' : 'direct',
+                                    });
+                                  }}
+                                  className={`h-8 rounded-xl text-xs font-bold whitespace-nowrap inline-flex items-center justify-center gap-1 transition-colors ${
+                                    !isBusy
                                       ? 'bg-[#6e5dff] hover:bg-[#7d6eff] text-white cursor-pointer'
                                       : 'bg-[#23264a] text-[#8c92b8] cursor-not-allowed'
                                   }`}
                                 >
-                                  {isBusy
-                                    ? 'Buying...'
-                                    : !canAfford
-                                      ? `Need ${listing.priceRespite} R`
-                                      : 'Buy Now'}
+                                  {isBusy ? (
+                                    'Buying...'
+                                  ) : (
+                                    <>
+                                      <span>Buy ·</span>
+                                      <SolanaPayWordmark className="text-[10.5px]" />
+                                    </>
+                                  )}
                                 </button>
                               )}
 
@@ -1824,34 +1954,48 @@ export const CerriaMarketplaceView: React.FC<CerriaMarketplaceViewProps> = ({
                   <button
                     type="button"
                     disabled={
-                      !walletConnected ||
-                      respiteBalance < featuredFishListing.priceRespite ||
                       fishBusyId === featuredFishListing.listingId ||
                       !onBuyFishNftFromMarket
                     }
                     onClick={async () => {
                       if (!onBuyFishNftFromMarket) return;
                       soundEngine.playUiClick();
-                      setFishBusyId(featuredFishListing.listingId);
-                      try {
-                        const ok = await onBuyFishNftFromMarket(featuredFishListing);
-                        if (ok) {
-                          soundEngine.playPickup();
-                          setFishFeedback({
-                            ok: true,
-                            text: `Purchased ${featuredFishListing.speciesName} NFT!`,
-                          });
+                      const isOwn =
+                        Boolean(cleanSelfNorm) &&
+                        normalizePassportAccountKey(featuredFishListing.sellerNearAccount) ===
+                          cleanSelfNorm;
+                      if (isOwn) {
+                        setFishBusyId(featuredFishListing.listingId);
+                        try {
+                          const ok = await onBuyFishNftFromMarket(featuredFishListing);
+                          if (ok) {
+                            setFishFeedback({
+                              ok: true,
+                              text: `Cancelled listing and returned ${featuredFishListing.speciesName} to your bucket.`,
+                            });
+                          }
+                        } finally {
+                          setFishBusyId(null);
                         }
-                      } finally {
-                        setFishBusyId(null);
+                        return;
                       }
+                      setActivePayCheckout({
+                        kind: 'fish_nft',
+                        listing: featuredFishListing,
+                        mode: !walletConnected ? 'qr' : 'direct',
+                      });
                     }}
-                    className="h-9 rounded-xl bg-[#6e5dff] hover:bg-[#7d6eff] disabled:opacity-45 text-white text-xs font-bold cursor-pointer transition-colors"
+                    className="h-9 rounded-xl bg-[#6e5dff] hover:bg-[#7d6eff] disabled:opacity-45 text-white text-xs font-bold inline-flex items-center justify-center gap-1 cursor-pointer transition-colors"
                   >
                     {normalizePassportAccountKey(featuredFishListing.sellerNearAccount) ===
-                    cleanSelfNorm
-                      ? 'Your Listing'
-                      : 'Buy Now'}
+                    cleanSelfNorm ? (
+                      'Cancel Listing'
+                    ) : (
+                      <>
+                        <span>Buy ·</span>
+                        <SolanaPayWordmark className="text-[10.5px]" />
+                      </>
+                    )}
                   </button>
                   <button
                     type="button"
@@ -1967,6 +2111,153 @@ export const CerriaMarketplaceView: React.FC<CerriaMarketplaceViewProps> = ({
       </aside>
 
       <Fish3dPreviewModal fish={preview3dFish} onClose={() => setPreview3dFish(null)} />
+
+      {/* Unified Solana Pay / Atomic Auto-Convert Checkout for Marketplace NFTs */}
+      {activePayCheckout && (
+        <SolanaPayCheckoutModal
+          isOpen={Boolean(activePayCheckout)}
+          onClose={() => setActivePayCheckout(null)}
+          title={
+            activePayCheckout.kind === 'collection_pass'
+              ? 'Collection Pass · Solana Pay'
+              : 'Fish NFT · Solana Pay'
+          }
+          actionLabel={
+            activePayCheckout.kind === 'collection_pass'
+              ? `Buy Pass #${activePayCheckout.listing.serialId}`
+              : `Buy ${activePayCheckout.listing.speciesName} NFT`
+          }
+          deliveryLabel={
+            activePayCheckout.kind === 'collection_pass'
+              ? `Backpack · ${playerDisplayName} (1.95x Boost)`
+              : `Fish Bucket · ${playerDisplayName}`
+          }
+          badgeNote="Atomic Swap-and-Pay → Seller auto-settled in RESPITE"
+          priceRespite={activePayCheckout.listing.priceRespite}
+          allowRespite={true}
+          defaultMode={activePayCheckout.mode}
+          defaultCurrency={
+            activePayCheckout.mode === 'qr' || respiteBalance < activePayCheckout.listing.priceRespite
+              ? 'SOL'
+              : 'RESPITE'
+          }
+          recipientLabel="Cerria Marketplace Escrow"
+          accountDisplayName={playerDisplayName}
+          accountWalletAddress={playerWalletAddress}
+          walletConnected={walletConnected}
+          onConnectWallet={() => {
+            setActivePayCheckout(null);
+            onConnectWallet();
+          }}
+          onOpenWalletTopUp={() => {
+            setActivePayCheckout(null);
+            onChangeSection('city_token');
+          }}
+          respiteBalance={respiteBalance}
+          solBalance={effectiveSolBalance}
+          usdcBalance={usdcBalance}
+          solUsdPrice={effectiveSolUsd}
+          memoPayload={
+            activePayCheckout.kind === 'collection_pass'
+              ? `buy_pass:${activePayCheckout.listing.serialId}`
+              : `buy_fish:${activePayCheckout.listing.listingId}`
+          }
+          onConfirmDirect={async (selectedCurrency) => {
+            if (activePayCheckout.kind === 'collection_pass') {
+              if (!onBuyCollectionPass) return { ok: false, error: 'Purchase handler unavailable.' };
+              const res = await onBuyCollectionPass(activePayCheckout.listing, {
+                currency: selectedCurrency,
+              });
+              const ok = typeof res === 'boolean' ? res : res.ok;
+              if (!ok) {
+                return {
+                  ok: false,
+                  error:
+                    typeof res === 'object' && res?.error
+                      ? res.error
+                      : 'Purchase cancelled or failed.',
+                };
+              }
+              soundEngine.playPickup();
+              setPassFeedback({
+                ok: true,
+                text: `Purchased ${activePayCheckout.listing.serialId} via ${selectedCurrency} (auto-settled in RESPITE)!`,
+              });
+              return {
+                ok: true,
+                txHash: typeof res === 'object' ? res.txHash : undefined,
+                explorerUrl: typeof res === 'object' ? res.explorerUrl : undefined,
+              };
+            } else {
+              if (!onBuyFishNftFromMarket) {
+                return { ok: false, error: 'Purchase handler unavailable.' };
+              }
+              const ok = await onBuyFishNftFromMarket(activePayCheckout.listing, {
+                currency: selectedCurrency,
+              });
+              if (!ok) return { ok: false, error: 'Purchase cancelled or failed.' };
+              soundEngine.playPickup();
+              setFishFeedback({
+                ok: true,
+                text: `Purchased ${activePayCheckout.listing.speciesName} NFT via ${selectedCurrency} (auto-settled in RESPITE)!`,
+              });
+              return { ok: true };
+            }
+          }}
+          onQrPaymentConfirmed={async (qr) => {
+            if (activePayCheckout.kind === 'collection_pass') {
+              if (!onBuyCollectionPass) return { ok: false, error: 'Purchase handler unavailable.' };
+              const res = await onBuyCollectionPass(activePayCheckout.listing, {
+                currency: qr.currency,
+                qrReceipt: {
+                  txHash: qr.txHash,
+                  explorerUrl: qr.explorerUrl,
+                  payer: qr.payer,
+                  reference: qr.reference,
+                },
+              });
+              const ok = typeof res === 'boolean' ? res : res.ok;
+              if (!ok) {
+                return {
+                  ok: false,
+                  error:
+                    typeof res === 'object' && res?.error
+                      ? res.error
+                      : 'Delivery failed after Solana Pay QR payment.',
+                };
+              }
+              soundEngine.playPickup();
+              setPassFeedback({
+                ok: true,
+                text: `Purchased ${activePayCheckout.listing.serialId} via Solana Pay QR (${qr.currency} → RESPITE)!`,
+              });
+              return { ok: true, txHash: qr.txHash, explorerUrl: qr.explorerUrl };
+            } else {
+              if (!onBuyFishNftFromMarket) {
+                return { ok: false, error: 'Purchase handler unavailable.' };
+              }
+              const ok = await onBuyFishNftFromMarket(activePayCheckout.listing, {
+                currency: qr.currency,
+                qrReceipt: {
+                  txHash: qr.txHash,
+                  explorerUrl: qr.explorerUrl,
+                  payer: qr.payer,
+                  reference: qr.reference,
+                },
+              });
+              if (!ok) {
+                return { ok: false, error: 'Delivery failed after Solana Pay QR payment.' };
+              }
+              soundEngine.playPickup();
+              setFishFeedback({
+                ok: true,
+                text: `Purchased ${activePayCheckout.listing.speciesName} NFT via Solana Pay QR (${qr.currency} → RESPITE)!`,
+              });
+              return { ok: true, txHash: qr.txHash, explorerUrl: qr.explorerUrl };
+            }
+          }}
+        />
+      )}
     </div>
   );
 };
