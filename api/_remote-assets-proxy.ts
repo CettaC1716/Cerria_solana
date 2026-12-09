@@ -133,8 +133,17 @@ function downloadUrlBuffer(
           resolve({ status });
           return;
         }
+        const MAX_UPSTREAM_ASSET_BYTES = 100 * 1024 * 1024;
         const chunks: Buffer[] = [];
-        res.on('data', (chunk: Buffer) => chunks.push(chunk));
+        let totalBytes = 0;
+        res.on('data', (chunk: Buffer) => {
+          totalBytes += chunk.length;
+          if (totalBytes > MAX_UPSTREAM_ASSET_BYTES) {
+            req.destroy(new Error(`Upstream asset exceeded ${MAX_UPSTREAM_ASSET_BYTES} bytes cap`));
+            return;
+          }
+          chunks.push(chunk);
+        });
         res.on('end', () => resolve({ status: 200, buffer: Buffer.concat(chunks) }));
         res.on('error', reject);
       },
@@ -254,6 +263,10 @@ export function createRemoteAssetsProxyMiddleware(options?: { stripPrefix?: bool
         const ext = path.extname(cacheFilePath).toLowerCase();
         const contentType = ASSET_MIME_BY_EXT[ext] || 'application/octet-stream';
         res.setHeader('Content-Type', contentType);
+        res.setHeader('X-Content-Type-Options', 'nosniff');
+        if (ext === '.svg') {
+          res.setHeader('Content-Security-Policy', 'sandbox');
+        }
         res.setHeader('Cache-Control', 'public, max-age=86400');
         res.setHeader('Accept-Ranges', 'bytes');
         res.setHeader('Access-Control-Allow-Origin', '*');

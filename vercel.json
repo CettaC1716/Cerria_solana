@@ -29,7 +29,7 @@
         },
         {
           "key": "Content-Security-Policy",
-          "value": "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval' blob: https://challenges.cloudflare.com https://plugin.jup.ag; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://plugin.jup.ag; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob: https:; media-src 'self' data: blob: https:; connect-src 'self' https: wss: blob: data:; worker-src 'self' blob:; frame-src 'self' https://auth.privy.io https://*.privy.io https://accounts.google.com https://challenges.cloudflare.com https://verify.walletconnect.com; object-src 'none'; base-uri 'self'; frame-ancestors 'none';"
+          "value": "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval' blob: https://challenges.cloudflare.com https://plugin.jup.ag; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://plugin.jup.ag; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob: https:; media-src 'self' data: blob: https:; connect-src 'self' https: wss: blob: data:; worker-src 'self' blob:; frame-src 'self' https://auth.privy.io https://*.privy.io https://accounts.google.com https://challenges.cloudflare.com https://verify.walletconnect.com https://www.geckoterminal.com; object-src 'none'; base-uri 'self'; frame-ancestors 'none';"
         }
       ]
     },
@@ -49,12 +49,16 @@
           "value": "Content-Type, Authorization, Content-Encoding, Accept-Encoding, X-Action-Version, X-Blockchain-Ids, X-Accept-Action-Version, X-Accept-Blockchain-Ids"
         },
         {
+          "key": "Access-Control-Expose-Headers",
+          "value": "X-Action-Version, X-Blockchain-Ids"
+        },
+        {
           "key": "X-Action-Version",
-          "value": "2.1.3"
+          "value": "2.4"
         },
         {
           "key": "X-Blockchain-Ids",
-          "value": "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp"
+          "value": "solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1,solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp"
         }
       ]
     },
@@ -74,12 +78,8 @@
           "value": "Content-Type, Authorization, Content-Encoding, Accept-Encoding, X-Action-Version, X-Blockchain-Ids, X-Accept-Action-Version, X-Accept-Blockchain-Ids"
         },
         {
-          "key": "X-Action-Version",
-          "value": "2.1.3"
-        },
-        {
-          "key": "X-Blockchain-Ids",
-          "value": "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp"
+          "key": "Access-Control-Expose-Headers",
+          "value": "X-Action-Version, X-Blockchain-Ids"
         }
       ]
     },

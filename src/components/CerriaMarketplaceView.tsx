@@ -200,7 +200,7 @@ export const CerriaMarketplaceView: React.FC<CerriaMarketplaceViewProps> = ({
   const parsedSwapInput = Number.isFinite(Number(swapInputStr)) ? Math.max(0, Number(swapInputStr)) : 0;
   const estimatedRespiteOutput = Math.max(0, Math.round(parsedSwapInput * respiteRatePerSol));
   const exceedsKnownSolBalance =
-    walletConnected && effectiveSolBalance > 0 && parsedSwapInput > effectiveSolBalance + 1e-6;
+    walletConnected && parsedSwapInput + 0.000005 > effectiveSolBalance;
   const canExecuteRespiteTopUp =
     walletConnected &&
     !isSwapping &&

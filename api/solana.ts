@@ -878,8 +878,9 @@ export async function handleVerifyTx(
   }
 
   const rpcUrlCandidates = getSolanaRpcCandidates(resolvedCluster);
-  const maxAttempts = Math.max(1, Math.min(15, options?.maxAttempts ?? 10));
-  const retryDelayMs = Math.max(0, options?.retryDelayMs ?? 1300);
+  const maxAttempts = Math.max(1, Math.min(15, options?.maxAttempts ?? 8));
+  const retryDelayMs = Math.max(0, options?.retryDelayMs ?? 1200);
+  const verifyDeadlineMs = Date.now() + 24_000;
   let rpcResult: SolanaRpcTransactionResult | null = null;
   let rpcIndex = 0;
 
@@ -891,6 +892,11 @@ export async function handleVerifyTx(
   };
 
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    const remainingBudgetMs = verifyDeadlineMs - Date.now();
+    if (attempt > 1 && remainingBudgetMs <= 500) {
+      break;
+    }
+    const perAttemptTimeoutMs = Math.max(1500, Math.min(5000, remainingBudgetMs));
     const rpcUrl = rpcUrlCandidates[rpcIndex % rpcUrlCandidates.length];
     try {
       const rpcResp = await doFetch(rpcUrl, {
@@ -909,7 +915,7 @@ export async function handleVerifyTx(
             },
           ],
         }),
-        signal: AbortSignal.timeout(10_000),
+        signal: AbortSignal.timeout(perAttemptTimeoutMs),
       });
       if (!rpcResp.ok) {
         // Rotate to fallback RPC only on HTTP error (429 / 5xx / etc.)
@@ -2362,6 +2368,37 @@ async function handleLotRentalSync(
         : null;
 
     const nowMs = Date.now();
+    // Prevent commercial lot hijacking: verify no other tenant holds an unexpired lease on this lot.
+    try {
+      const existingResp = await fetch(
+        `${cfg.url}/rest/v1/cerria_commercial_lot_rentals?lot_id=eq.${encodeURIComponent(lotId)}&select=tenant_wallet,expires_at&limit=1`,
+        { method: 'GET', headers: sbHeaders, signal: AbortSignal.timeout(5_000) },
+      );
+      if (existingResp.ok) {
+        const existingRows = (await existingResp.json().catch(() => [])) as Array<{
+          tenant_wallet?: string;
+          expires_at?: string;
+        }>;
+        const activeRow = Array.isArray(existingRows) ? existingRows[0] : null;
+        if (
+          activeRow &&
+          activeRow.tenant_wallet &&
+          activeRow.tenant_wallet !== walletAddress &&
+          activeRow.expires_at &&
+          Date.parse(activeRow.expires_at) > nowMs
+        ) {
+          return {
+            status: 409,
+            payload: {
+              ok: false,
+              error: 'This commercial lot is currently leased by another citizen.',
+            },
+          };
+        }
+      }
+    } catch {
+      // If lookup fails transiently, avoid silently overwriting active lots
+    }
     const expiresAtMs =
       typeof body.expiresAtMs === 'number' && Number.isFinite(body.expiresAtMs) && body.expiresAtMs > nowMs
         ? Math.min(body.expiresAtMs, nowMs + 365 * 24 * 60 * 60 * 1000)

@@ -31,6 +31,7 @@ import {
   type CoinGeckoFullTokenCheck,
   type CoinGeckoMarketToken,
   type CoinGeckoMultiTokenItem,
+  type CoinGeckoOhlcvCandle,
   type CoinGeckoPoolSummary,
   type CoinGeckoTokenPriceEntry,
 } from '../lib/coingecko';
@@ -53,7 +54,9 @@ import {
   BullSilhouetteIcon,
   LivePulseSentimentChart,
   SegmentedCountdownRing,
+  type PulseChartTimeframe,
 } from './BullBearTerminalCharts';
+import { SolanaPayCheckoutModal } from './SolanaPayCheckoutModal';
 
 type DisplayCurrency = 'usd' | 'idr' | 'myr' | 'eur';
 type PavilionTab = 'pulse_arena' | 'rwa_explorer';
@@ -362,6 +365,10 @@ export interface CoinGeckoRwaPavilionModalProps {
   onOpenDexSwap: () => void;
   onSwitchToSolanaStore: () => void;
   respiteBalance?: number;
+  solBalance?: number;
+  usdcBalance?: number;
+  liveSolUsdPrice?: number;
+  accountWalletAddress?: string;
   walletConnected?: boolean;
   onConnectWallet?: () => void;
   onOpenWalletTopUp?: () => void;
@@ -374,6 +381,8 @@ export interface CoinGeckoRwaPavilionModalProps {
     tokenSymbol: string;
     tokenMint: string;
     entryPriceUsd: number;
+    currency?: 'RESPITE' | 'SOL' | 'USDC';
+    qrReceipt?: { txHash: string; explorerUrl?: string; payer?: string };
   }) => Promise<{ ok: boolean; txHash?: string; explorerUrl?: string; error?: string }>;
   onSettleMarketPulseBet?: (params: {
     outcome: MarketPulsePredictionOutcome;
@@ -394,6 +403,10 @@ export const CoinGeckoRwaPavilionModal: React.FC<CoinGeckoRwaPavilionModalProps>
   onOpenDexSwap,
   onSwitchToSolanaStore,
   respiteBalance = 0,
+  solBalance = 0,
+  usdcBalance = 0,
+  liveSolUsdPrice = 150,
+  accountWalletAddress = '',
   walletConnected = false,
   onConnectWallet,
   onOpenWalletTopUp,
@@ -430,6 +443,12 @@ export const CoinGeckoRwaPavilionModal: React.FC<CoinGeckoRwaPavilionModalProps>
   const [reversalAlertBanner, setReversalAlertBanner] = useState<string | null>(null);
   const [activeTokenCheck, setActiveTokenCheck] = useState<CoinGeckoFullTokenCheck | null>(null);
   const [activeOhlcvSeries, setActiveOhlcvSeries] = useState<number[]>([]);
+  const [activeOhlcvCandles, setActiveOhlcvCandles] = useState<CoinGeckoOhlcvCandle[]>([]);
+  const [activeResolvedPoolAddress, setActiveResolvedPoolAddress] = useState<string | null>(null);
+  const [chartTimeframe, setChartTimeframe] = useState<PulseChartTimeframe>('1h');
+  const [pendingAtomicCheckoutDir, setPendingAtomicCheckoutDir] = useState<'bull' | 'bear' | null>(
+    null,
+  );
   const [liveTickHistory, setLiveTickHistory] = useState<number[]>([]);
   const [stakeRespite, setStakeRespite] = useState<number>(PULSE_STAKE_OPTIONS_RESPITE[0]);
   const [secondsLeft, setSecondsLeft] = useState<number>(PULSE_ROUND_DURATION_SECONDS);
@@ -655,6 +674,8 @@ export const CoinGeckoRwaPavilionModal: React.FC<CoinGeckoRwaPavilionModalProps>
     let cancelled = false;
     setActiveTokenCheck(null);
     setActiveOhlcvSeries([]);
+    setActiveOhlcvCandles([]);
+    setActiveResolvedPoolAddress(activeCandidate?.poolAddress ?? null);
     setLiveTickHistory([]);
     setReversalAlertBanner(null);
 
@@ -662,19 +683,32 @@ export const CoinGeckoRwaPavilionModal: React.FC<CoinGeckoRwaPavilionModalProps>
       return;
     }
 
+    const tfParams: { timeframe: 'minute' | 'hour' | 'day'; aggregate: number; limit: number } =
+      chartTimeframe === '15m'
+        ? { timeframe: 'minute', aggregate: 15, limit: 32 }
+        : chartTimeframe === '4h'
+          ? { timeframe: 'hour', aggregate: 4, limit: 32 }
+          : chartTimeframe === '1d'
+            ? { timeframe: 'day', aggregate: 1, limit: 30 }
+            : { timeframe: 'hour', aggregate: 1, limit: 28 };
+
     void Promise.all([
       fetchSolanaTokenCheck(activeCandidate.mint).catch(() => null),
       fetchSolanaOhlcv({
         pool: activeCandidate.poolAddress ?? undefined,
         address: activeCandidate.poolAddress ? undefined : activeCandidate.mint,
-        timeframe: 'hour',
-        aggregate: 1,
-        limit: 24,
+        timeframe: tfParams.timeframe,
+        aggregate: tfParams.aggregate,
+        limit: tfParams.limit,
       }).catch(() => null),
     ]).then(([checkRes, ohlcvRes]) => {
       if (cancelled) return;
       if (checkRes) setActiveTokenCheck(checkRes);
+      if (ohlcvRes?.poolAddress) {
+        setActiveResolvedPoolAddress(ohlcvRes.poolAddress);
+      }
       if (ohlcvRes && ohlcvRes.candles.length >= 2) {
+        setActiveOhlcvCandles(ohlcvRes.candles);
         setActiveOhlcvSeries(ohlcvRes.candles.map((c) => c.close));
       }
     });
@@ -682,7 +716,14 @@ export const CoinGeckoRwaPavilionModal: React.FC<CoinGeckoRwaPavilionModalProps>
     return () => {
       cancelled = true;
     };
-  }, [isOpen, activeCandidate.id, activeCandidate.isSolanaToken, activeCandidate.mint, activeCandidate.poolAddress]);
+  }, [
+    isOpen,
+    activeCandidate.id,
+    activeCandidate.isSolanaToken,
+    activeCandidate.mint,
+    activeCandidate.poolAddress,
+    chartTimeframe,
+  ]);
 
   const fetchSpotPriceForCandidate = useCallback(
     async (candidate: PulseArenaTokenCandidate, fallbackPrice: number): Promise<number> => {
@@ -705,64 +746,78 @@ export const CoinGeckoRwaPavilionModal: React.FC<CoinGeckoRwaPavilionModalProps>
     [],
   );
 
+  const liveCountdownPriceRef = useRef<number | null>(liveCountdownPriceUsd);
+  liveCountdownPriceRef.current = liveCountdownPriceUsd;
+
   // Settle active wager against live CoinGecko spot feed when 15s countdown reaches 0
   const settleLiveCountdownRound = useCallback(async () => {
     if (roundSettlingRef.current || !chosenDirection) return;
     roundSettlingRef.current = true;
     setRoundPhase('settling');
 
-    const entryPrice =
-      lockedEntryPriceUsd && lockedEntryPriceUsd > 0
-        ? lockedEntryPriceUsd
-        : activeTokenCheck?.priceUsd ?? activeCandidate.priceUsd;
-    const finalSpot = await fetchSpotPriceForCandidate(
-      activeCandidate,
-      liveCountdownPriceUsd ?? entryPrice,
-    );
-    setSettledPriceUsd(finalSpot);
-    setLiveTickHistory((prev) => [...prev, finalSpot].slice(-20));
-
-    const outcome = evaluateMarketPulsePrediction({
-      direction: chosenDirection,
-      stakeRespite,
-      initialPriceUsd: entryPrice,
-      settledPriceUsd: finalSpot,
-      isVerifiedCitizen,
-    });
-    setRoundOutcome(outcome);
-    setRoundPhase('settled');
-    setRecentRounds((prev) => [
-      {
-        id: `${Date.now()}-${activeCandidate.symbol}`,
-        symbol: activeCandidate.symbol,
-        direction: chosenDirection,
-        status: outcome.outcomeStatus,
-        deltaPct: outcome.deltaPct,
-      },
-      ...prev,
-    ].slice(0, 10));
-
-    if (reversalAlertEnabled && Math.abs(outcome.deltaPct) >= 0.05) {
-      setReversalAlertBanner(
-        `${activeCandidate.symbol} moved ${outcome.deltaPct >= 0 ? '+' : ''}${outcome.deltaPct.toFixed(3)}% vs entry.`,
+    try {
+      const entryPrice =
+        lockedEntryPriceUsd && lockedEntryPriceUsd > 0
+          ? lockedEntryPriceUsd
+          : activeTokenCheck?.priceUsd ?? activeCandidate.priceUsd;
+      const finalSpot = await fetchSpotPriceForCandidate(
+        activeCandidate,
+        liveCountdownPriceRef.current ?? entryPrice,
       );
-    }
+      setSettledPriceUsd(finalSpot);
+      setLiveTickHistory((prev) => [...prev, finalSpot].slice(-20));
 
-    if (outcome.isWin) {
-      soundEngine.playUiConfirm();
-    } else {
-      soundEngine.playUiClick();
+      const outcome = evaluateMarketPulsePrediction({
+        direction: chosenDirection,
+        stakeRespite,
+        initialPriceUsd: entryPrice,
+        settledPriceUsd: finalSpot,
+        isVerifiedCitizen,
+      });
+      setRoundOutcome(outcome);
+      setRoundPhase('settled');
+      setRecentRounds((prev) => [
+        {
+          id: `${Date.now()}-${activeCandidate.symbol}`,
+          symbol: activeCandidate.symbol,
+          direction: chosenDirection,
+          status: outcome.outcomeStatus,
+          deltaPct: outcome.deltaPct,
+        },
+        ...prev,
+      ].slice(0, 10));
+
+      if (reversalAlertEnabled && Math.abs(outcome.deltaPct) >= 0.05) {
+        setReversalAlertBanner(
+          `${activeCandidate.symbol} moved ${outcome.deltaPct >= 0 ? '+' : ''}${outcome.deltaPct.toFixed(3)}% vs entry.`,
+        );
+      }
+
+      if (outcome.isWin) {
+        soundEngine.playUiConfirm();
+      } else {
+        soundEngine.playUiClick();
+      }
+      setPulseStats((prev) => recordMarketPulseResult(prev, outcome));
+      await onSettleMarketPulseBet?.({
+        outcome,
+        tokenSymbol: activeCandidate.symbol,
+        tokenMint: activeCandidate.mint || activeCandidate.coinGeckoId || activeCandidate.id,
+        entryPriceUsd: entryPrice,
+        settledPriceUsd: finalSpot,
+        betTxHash: betTxHash ?? undefined,
+      });
+    } catch (err) {
+      setBetError(
+        err instanceof Error
+          ? err.message
+          : 'Unable to settle this round right now. Please try again.',
+      );
+      setRoundPhase('ready');
+      setChosenDirection(null);
+    } finally {
+      roundSettlingRef.current = false;
     }
-    setPulseStats((prev) => recordMarketPulseResult(prev, outcome));
-    await onSettleMarketPulseBet?.({
-      outcome,
-      tokenSymbol: activeCandidate.symbol,
-      tokenMint: activeCandidate.mint || activeCandidate.coinGeckoId || activeCandidate.id,
-      entryPriceUsd: entryPrice,
-      settledPriceUsd: finalSpot,
-      betTxHash: betTxHash ?? undefined,
-    });
-    roundSettlingRef.current = false;
   }, [
     activeCandidate,
     activeTokenCheck?.priceUsd,
@@ -770,7 +825,6 @@ export const CoinGeckoRwaPavilionModal: React.FC<CoinGeckoRwaPavilionModalProps>
     chosenDirection,
     fetchSpotPriceForCandidate,
     isVerifiedCitizen,
-    liveCountdownPriceUsd,
     lockedEntryPriceUsd,
     onSettleMarketPulseBet,
     reversalAlertEnabled,
@@ -781,17 +835,17 @@ export const CoinGeckoRwaPavilionModal: React.FC<CoinGeckoRwaPavilionModalProps>
   useEffect(() => {
     if (!isOpen || roundPhase !== 'counting') return;
     const intervalId = window.setInterval(() => {
-      setSecondsLeft((prev) => {
-        if (prev <= 1) {
-          window.clearInterval(intervalId);
-          void settleLiveCountdownRound();
-          return 0;
-        }
-        return prev - 1;
-      });
+      setSecondsLeft((prev) => (prev <= 1 ? 0 : prev - 1));
     }, 1000);
     return () => window.clearInterval(intervalId);
-  }, [isOpen, roundPhase, settleLiveCountdownRound]);
+  }, [isOpen, roundPhase]);
+
+  // Trigger settlement cleanly outside the state updater when countdown reaches 0
+  useEffect(() => {
+    if (isOpen && roundPhase === 'counting' && secondsLeft === 0) {
+      void settleLiveCountdownRound();
+    }
+  }, [isOpen, roundPhase, secondsLeft, settleLiveCountdownRound]);
 
   // Poll live CoinGecko price mid-round so the live terminal chart & beacon respond in real time
   useEffect(() => {
@@ -829,25 +883,17 @@ export const CoinGeckoRwaPavilionModal: React.FC<CoinGeckoRwaPavilionModalProps>
     secondsLeft,
   ]);
 
-  const handleVoteDirection = async (dir: 'bull' | 'bear') => {
-    if (roundPhase !== 'ready') return;
-    soundEngine.playUiClick();
-    setBetError(null);
-    setReversalAlertBanner(null);
-
-    if (!walletConnected) {
-      setBetError('Connect a Solana wallet first to place an on-chain RESPITE wager.');
-      return;
-    }
-    if (respiteBalance < stakeRespite) {
-      setBetError(
-        `Insufficient RESPITE (${respiteBalance.toLocaleString()} / ${stakeRespite.toLocaleString()} RESPITE required).`,
-      );
-      return;
-    }
+  const executeMarketPulseWager = async (
+    dir: 'bull' | 'bear',
+    options?: {
+      currency?: 'RESPITE' | 'SOL' | 'USDC';
+      qrReceipt?: { txHash: string; explorerUrl?: string; payer?: string };
+    },
+  ): Promise<{ ok: boolean; txHash?: string; explorerUrl?: string; error?: string }> => {
     if (!onPlaceMarketPulseBet) {
-      setBetError('On-chain wagering handler is not ready yet.');
-      return;
+      const errMsg = 'On-chain wagering handler is not ready yet.';
+      setBetError(errMsg);
+      return { ok: false, error: errMsg };
     }
 
     setChosenDirection(dir);
@@ -865,12 +911,16 @@ export const CoinGeckoRwaPavilionModal: React.FC<CoinGeckoRwaPavilionModalProps>
         tokenSymbol: activeCandidate.symbol,
         tokenMint: activeCandidate.mint || activeCandidate.coinGeckoId || activeCandidate.id,
         entryPriceUsd: freshEntry,
+        currency: options?.currency ?? 'RESPITE',
+        qrReceipt: options?.qrReceipt,
       });
       if (!txRes.ok) {
         setChosenDirection(null);
         setRoundPhase('ready');
-        setBetError(txRes.error || 'Wallet transaction was cancelled. Your RESPITE was not charged.');
-        return;
+        const errMsg =
+          txRes.error || 'Wallet transaction was cancelled. Your balance was not charged.';
+        setBetError(errMsg);
+        return { ok: false, error: errMsg };
       }
 
       soundEngine.playUiConfirm();
@@ -882,13 +932,34 @@ export const CoinGeckoRwaPavilionModal: React.FC<CoinGeckoRwaPavilionModalProps>
       setSettledPriceUsd(null);
       setSecondsLeft(PULSE_ROUND_DURATION_SECONDS);
       setRoundPhase('counting');
+      return { ok: true, txHash: txRes.txHash, explorerUrl: txRes.explorerUrl };
     } catch (err) {
       setChosenDirection(null);
       setRoundPhase('ready');
-      setBetError(
-        err instanceof Error ? err.message : 'Unable to lock your on-chain RESPITE wager.',
-      );
+      const errMsg =
+        err instanceof Error ? err.message : 'Unable to lock your on-chain wager.';
+      setBetError(errMsg);
+      return { ok: false, error: errMsg };
     }
+  };
+
+  const handleVoteDirection = async (dir: 'bull' | 'bear') => {
+    if (roundPhase !== 'ready') return;
+    soundEngine.playUiClick();
+    setBetError(null);
+    setReversalAlertBanner(null);
+
+    if (!walletConnected) {
+      // Allow Solana Pay QR checkout even before connecting, or prompt wallet connect inside checkout
+      setPendingAtomicCheckoutDir(dir);
+      return;
+    }
+    if (respiteBalance < stakeRespite) {
+      // Seamless Atomic Swap-and-Pay (SOL / USDC / Solana Pay QR -> auto-settled in RESPITE)
+      setPendingAtomicCheckoutDir(dir);
+      return;
+    }
+    await executeMarketPulseWager(dir, { currency: 'RESPITE' });
   };
 
   const handleSelectCandidate = (idx: number) => {
@@ -1416,9 +1487,14 @@ export const CoinGeckoRwaPavilionModal: React.FC<CoinGeckoRwaPavilionModalProps>
                   </div>
                 )}
 
-                {/* 2. Compact Dynamic Live Price & Sentiment Chart */}
+                {/* 2. Interactive Live Price, OHLCV & GeckoTerminal Chart */}
                 <LivePulseSentimentChart
                   points={activeChartPoints}
+                  ohlcvCandles={activeOhlcvCandles}
+                  geckoTerminalPoolAddress={activeResolvedPoolAddress ?? activeCandidate.poolAddress}
+                  timeframe={chartTimeframe}
+                  onTimeframeChange={setChartTimeframe}
+                  showTimeframeControls={activeCandidate.isSolanaToken}
                   symbol={activeCandidate.symbol}
                   formattedLivePrice={formatCurrencyValue(activeDisplayPrice, fx, currency)}
                   formattedLockedEntry={
@@ -1568,14 +1644,23 @@ export const CoinGeckoRwaPavilionModal: React.FC<CoinGeckoRwaPavilionModalProps>
                           <Wallet className="w-3 h-3 text-[#14F195]" />
                           <span>Connect Solana Wallet to Bet RESPITE</span>
                         </button>
-                      ) : respiteBalance < stakeRespite && onOpenWalletTopUp ? (
-                        <button
-                          type="button"
-                          onClick={onOpenWalletTopUp}
-                          className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-[11px] font-extrabold cursor-pointer transition-colors"
-                        >
-                          <span>Top Up RESPITE ({respiteBalance} / {stakeRespite} needed)</span>
-                        </button>
+                      ) : respiteBalance < stakeRespite ? (
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-[#ECF7DF] border border-[#BBE28F] text-[#254A0A] text-[11px] font-bold">
+                            <span>
+                              Auto-Pay active: Wager with SOL, USDC, or Solana Pay QR (settled in RESPITE)
+                            </span>
+                          </span>
+                          {onOpenWalletTopUp && (
+                            <button
+                              type="button"
+                              onClick={onOpenWalletTopUp}
+                              className="text-[11px] font-bold text-[#4C9A17] hover:underline cursor-pointer"
+                            >
+                              Top Up RESPITE
+                            </button>
+                          )}
+                        </div>
                       ) : <span />}
 
                       {betExplorerUrl && (roundPhase === 'counting' || roundPhase === 'settling') && (
@@ -2249,6 +2334,59 @@ export const CoinGeckoRwaPavilionModal: React.FC<CoinGeckoRwaPavilionModalProps>
           </div>
         </footer>
       </div>
+
+      {/* Unified Cerria Pay / Solana Pay Atomic Checkout for Bull vs Bear Wagers */}
+      <SolanaPayCheckoutModal
+        isOpen={pendingAtomicCheckoutDir !== null}
+        onClose={() => setPendingAtomicCheckoutDir(null)}
+        title="Bull vs Bear Wager Checkout"
+        actionLabel={`${
+          pendingAtomicCheckoutDir === 'bear' ? 'Down Pool (Bear)' : 'Up Pool (Bull)'
+        } · ${activeCandidate.symbol} (${stakeRespite} RESPITE)`}
+        deliveryLabel={`15s Live Round · Potential Payout ${potentialPayoutRespite} RESPITE (${multiplier}x)`}
+        badgeNote="Auto-settled in RESPITE · Live CoinGecko Feed"
+        priceRespite={stakeRespite}
+        allowRespite={true}
+        defaultMode={walletConnected ? 'direct' : 'qr'}
+        recipientLabel="Cerria Market Pulse Pool"
+        accountDisplayName={playerDisplayName}
+        accountWalletAddress={accountWalletAddress}
+        walletConnected={walletConnected}
+        onConnectWallet={() => {
+          setPendingAtomicCheckoutDir(null);
+          onConnectWallet?.();
+        }}
+        onOpenWalletTopUp={() => {
+          setPendingAtomicCheckoutDir(null);
+          onOpenWalletTopUp?.();
+        }}
+        respiteBalance={respiteBalance}
+        solBalance={solBalance}
+        usdcBalance={usdcBalance}
+        solUsdPrice={liveSolUsdPrice}
+        memoPayload={`pulse:${activeCandidate.symbol}:${pendingAtomicCheckoutDir ?? 'bull'}:${stakeRespite}`}
+        onConfirmDirect={async (selectedCurrency) => {
+          const dir = pendingAtomicCheckoutDir;
+          if (!dir) return { ok: false, error: 'No direction selected.' };
+          const res = await executeMarketPulseWager(dir, { currency: selectedCurrency });
+          if (res.ok) {
+            setPendingAtomicCheckoutDir(null);
+          }
+          return res;
+        }}
+        onQrPaymentConfirmed={async (qr) => {
+          const dir = pendingAtomicCheckoutDir;
+          if (!dir) return { ok: false, error: 'No direction selected.' };
+          const res = await executeMarketPulseWager(dir, {
+            currency: qr.currency,
+            qrReceipt: { txHash: qr.txHash, explorerUrl: qr.explorerUrl, payer: qr.payer },
+          });
+          if (res.ok) {
+            setPendingAtomicCheckoutDir(null);
+          }
+          return res;
+        }}
+      />
     </div>
   );
 };

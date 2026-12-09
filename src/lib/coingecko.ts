@@ -632,11 +632,21 @@ export async function fetchSolanaEcosystemMarkets(
 
   return cachedRequest(cacheKey, 45_000, async () => {
     try {
-      const { ok, json } = await fetchProxyJson(`/api/coingecko?action=markets${idsQuery}`);
+      const { ok, status, json } = await fetchProxyJson(`/api/coingecko?action=markets${idsQuery}`);
       if (ok && Array.isArray(json?.data) && json.data.length > 0) {
         return json.data as CoinGeckoMarketToken[];
       }
-    } catch {
+      if (!shouldFallbackToGeckoTerminal(status, json)) {
+        throw new Error(
+          typeof json?.error === 'string' && json.error
+            ? json.error
+            : `CoinGecko markets error (${status})`,
+        );
+      }
+    } catch (err) {
+      if (err instanceof Error && /CoinGecko|rate limit|429|400/i.test(err.message)) {
+        throw err;
+      }
       // Fallback to direct public CoinGecko endpoint when running without /api middleware
     }
 
@@ -649,7 +659,10 @@ export async function fetchSolanaEcosystemMarkets(
       `&ids=${encodeURIComponent(fallbackIds)}` +
       `&order=market_cap_desc&per_page=10&page=1&sparkline=true&price_change_percentage=24h`;
 
-    const direct = await fetch(fallbackUrl, { headers: { Accept: 'application/json' } });
+    const direct = await fetch(fallbackUrl, {
+      headers: { Accept: 'application/json' },
+      signal: AbortSignal.timeout(10_000),
+    });
     if (!direct.ok) {
       throw new Error(`CoinGecko API error (${direct.status})`);
     }
@@ -675,18 +688,31 @@ export async function fetchSolanaSimplePrices(
       `&vs_currencies=${encodeURIComponent(cleanVs.join(','))}`;
 
     try {
-      const { ok, json } = await fetchProxyJson(query);
+      const { ok, status, json } = await fetchProxyJson(query);
       if (ok && json?.data && typeof json.data === 'object') {
         return json.data as CoinGeckoSimplePriceMap;
       }
-    } catch {
+      if (!shouldFallbackToGeckoTerminal(status, json)) {
+        throw new Error(
+          typeof json?.error === 'string' && json.error
+            ? json.error
+            : `CoinGecko simple_price error (${status})`,
+        );
+      }
+    } catch (err) {
+      if (err instanceof Error && /CoinGecko|rate limit|429|400/i.test(err.message)) {
+        throw err;
+      }
       // Fallback for static preview without /api
     }
 
     const fallbackUrl =
       `https://api.coingecko.com/api/v3/simple/price?ids=${encodeURIComponent(cleanIds.join(','))}` +
       `&vs_currencies=${encodeURIComponent(cleanVs.join(','))}&include_24hr_change=true`;
-    const direct = await fetch(fallbackUrl, { headers: { Accept: 'application/json' } });
+    const direct = await fetch(fallbackUrl, {
+      headers: { Accept: 'application/json' },
+      signal: AbortSignal.timeout(10_000),
+    });
     if (!direct.ok) {
       throw new Error(`CoinGecko simple_price error (${direct.status})`);
     }
@@ -758,21 +784,30 @@ export async function fetchSolanaTokenDetail(address: string): Promise<CoinGecko
     let payload: unknown = null;
     let stale = false;
     try {
-      const { ok, json } = await fetchProxyJson(
+      const { ok, status, json } = await fetchProxyJson(
         `/api/coingecko?action=token&address=${encodeURIComponent(clean)}`,
       );
       if (ok && json?.data) {
         payload = json.data;
         stale = Boolean(json.stale);
+      } else if (!shouldFallbackToGeckoTerminal(status, json)) {
+        throw new Error(
+          typeof json?.error === 'string' && json.error
+            ? json.error
+            : `Token lookup error (${status})`,
+        );
       }
-    } catch {
+    } catch (err) {
+      if (err instanceof Error && /Token lookup|CoinGecko|rate limit|429|400/i.test(err.message)) {
+        throw err;
+      }
       // Fallback below
     }
 
     if (!payload) {
       const direct = await fetch(
         `https://api.geckoterminal.com/api/v2/networks/solana/tokens/${encodeURIComponent(clean)}?include=top_pools`,
-        { headers: { Accept: 'application/json' } },
+        { headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(10_000) },
       );
       if (!direct.ok) {
         throw new Error(`Token not found on CoinGecko (${direct.status})`);

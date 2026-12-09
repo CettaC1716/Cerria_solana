@@ -802,7 +802,7 @@ async function executeSession(body: Record<string, unknown>): Promise<{
       body: JSON.stringify({ status: 'settling', listing_id: listingId }),
     },
   );
-  const claimedRows = claimRes.ok ? ((await claimRes.json().catch(() => [])) as unknown[]) : [];
+  const claimedRows = Array.isArray(claimRes) ? claimRes : [];
   if (!Array.isArray(claimedRows) || claimedRows.length === 0) {
     return {
       status: 409,

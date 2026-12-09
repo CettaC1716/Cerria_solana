@@ -346,7 +346,9 @@ export const SmartphoneOsModal: React.FC<SmartphoneOsModalProps> = ({
           onClose();
         }
       }}
-      className={`fixed inset-0 z-50 select-none transition-colors duration-200 ${
+      className={`fixed inset-0 ${
+        pendingWalletTxCount > 0 ? 'z-[1650]' : 'z-50'
+      } select-none transition-colors duration-200 ${
         isExpanded || isPhoneOverlay
           ? 'bg-black/40 pointer-events-auto'
           : 'bg-transparent pointer-events-none'

@@ -302,6 +302,7 @@ async function fetchUpstreamCached(params: {
         const upstream = await fetchFn(params.url, {
           method: 'GET',
           headers: params.headers,
+          signal: AbortSignal.timeout(8_000),
         });
 
         if (upstream.ok) {
@@ -794,6 +795,7 @@ export async function executeCoinGeckoAction(
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }),
+        signal: AbortSignal.timeout(8_000),
       });
       if (!resp.ok) {
         throw new Error(`Solana RPC error (${resp.status})`);

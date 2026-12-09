@@ -1,5 +1,6 @@
-import React, { useId } from 'react';
-import { Flag } from 'lucide-react';
+import React, { useEffect, useId, useState } from 'react';
+import { BarChart3, ExternalLink, Flag, LineChart } from 'lucide-react';
+import type { CoinGeckoOhlcvCandle } from '../lib/coingecko';
 
 export const BullSilhouetteIcon: React.FC<{ className?: string }> = ({ className = 'w-6 h-5' }) => {
   const uid = useId().replace(/:/g, '');
@@ -173,8 +174,15 @@ export const SegmentedCountdownRing: React.FC<{
   );
 };
 
+export type PulseChartTimeframe = '15m' | '1h' | '4h' | '1d';
+
 export interface LivePulseSentimentChartProps {
   points: number[];
+  ohlcvCandles?: CoinGeckoOhlcvCandle[];
+  geckoTerminalPoolAddress?: string | null;
+  timeframe?: PulseChartTimeframe;
+  onTimeframeChange?: (tf: PulseChartTimeframe) => void;
+  showTimeframeControls?: boolean;
   symbol: string;
   formattedLivePrice: string;
   formattedLockedEntry: string | null;
@@ -188,6 +196,11 @@ export interface LivePulseSentimentChartProps {
 
 export const LivePulseSentimentChart: React.FC<LivePulseSentimentChartProps> = ({
   points,
+  ohlcvCandles = [],
+  geckoTerminalPoolAddress = null,
+  timeframe = '1h',
+  onTimeframeChange,
+  showTimeframeControls = false,
   symbol,
   formattedLivePrice,
   formattedLockedEntry,
@@ -198,20 +211,57 @@ export const LivePulseSentimentChart: React.FC<LivePulseSentimentChartProps> = (
   secondsLeft,
   formatAxisPrice,
 }) => {
-  const safePoints = useMemoSafeSeries(points, livePriceUsd);
+  const [chartMode, setChartMode] = useState<'candles' | 'line' | 'geckoterminal'>('candles');
+  const [hoverIdx, setHoverIdx] = useState<number | null>(null);
+
+  // When a live 15s countdown round starts, switch back to the Arena chart so the player
+  // can watch their locked entry threshold and live countdown ticks in real time.
+  useEffect(() => {
+    if (roundPhase === 'counting' && chartMode === 'geckoterminal') {
+      setChartMode('candles');
+    }
+  }, [roundPhase, chartMode]);
+
+  // Reset to Candles if switching to a token without a GeckoTerminal pool (e.g. BTC/ETH)
+  useEffect(() => {
+    if (!geckoTerminalPoolAddress && chartMode === 'geckoterminal') {
+      setChartMode('candles');
+    }
+  }, [geckoTerminalPoolAddress, chartMode]);
+
+  const useRealOhlcv =
+    roundPhase !== 'counting' &&
+    ohlcvCandles.length >= 2 &&
+    ohlcvCandles.every(
+      (c) =>
+        Number.isFinite(c.open) &&
+        Number.isFinite(c.high) &&
+        Number.isFinite(c.low) &&
+        Number.isFinite(c.close) &&
+        c.close > 0,
+    );
+
+  const slicedOhlcv = useRealOhlcv ? ohlcvCandles.slice(-36) : [];
+  const safePoints = useMemoSafeSeries(
+    useRealOhlcv ? slicedOhlcv.map((c) => c.close) : points,
+    livePriceUsd,
+  );
+
   const svgW = 920;
   const svgH = 268;
-  const padTop = 18;
+  const padTop = 22;
   const padBottom = 26;
   const padLeft = 14;
-  const padRight = 114;
+  const padRight = 116;
   const plotW = svgW - padLeft - padRight;
   const plotH = svgH - padTop - padBottom;
 
-  const allValues =
-    lockedEntryPriceUsd && lockedEntryPriceUsd > 0
-      ? [...safePoints, lockedEntryPriceUsd]
-      : safePoints;
+  const allValues: number[] = useRealOhlcv
+    ? slicedOhlcv.flatMap((c) => [c.high, c.low, c.open, c.close])
+    : [...safePoints];
+  if (lockedEntryPriceUsd && lockedEntryPriceUsd > 0) {
+    allValues.push(lockedEntryPriceUsd);
+  }
   const rawMin = Math.min(...allValues);
   const rawMax = Math.max(...allValues);
   const span = rawMax - rawMin || Math.max(livePriceUsd * 0.004, 0.000001);
@@ -220,18 +270,19 @@ export const LivePulseSentimentChart: React.FC<LivePulseSentimentChartProps> = (
   const totalSpan = maxVal - minVal || 1;
 
   const xEndRatio = roundPhase === 'counting' ? 0.78 : 0.85;
+  const priceToY = (val: number) => padTop + plotH - ((val - minVal) / totalSpan) * plotH;
+
   const coords = safePoints.map((val, idx) => {
     const x =
       padLeft + (idx / Math.max(1, safePoints.length - 1)) * (plotW * xEndRatio);
-    const y = padTop + plotH - ((val - minVal) / totalSpan) * plotH;
-    return { x, y, val };
+    const y = priceToY(val);
+    const candle = useRealOhlcv ? slicedOhlcv[idx] : undefined;
+    return { x, y, val, candle };
   });
 
   const lastPt = coords[coords.length - 1];
   const entryY =
-    lockedEntryPriceUsd && lockedEntryPriceUsd > 0
-      ? padTop + plotH - ((lockedEntryPriceUsd - minVal) / totalSpan) * plotH
-      : null;
+    lockedEntryPriceUsd && lockedEntryPriceUsd > 0 ? priceToY(lockedEntryPriceUsd) : null;
 
   const isAboveEntry =
     lockedEntryPriceUsd && lockedEntryPriceUsd > 0
@@ -260,251 +311,537 @@ export const LivePulseSentimentChart: React.FC<LivePulseSentimentChartProps> = (
   const finishFlagX = padLeft + plotW * 0.94;
   const beaconClampedY = Math.max(padTop + 21, Math.min(padTop + plotH - 21, lastPt.y));
 
-  // Build crisp candlestick bodies + high/low wicks from sequential price deltas
-  const candleBars = coords.slice(1).map((c, idx) => {
-    const prev = coords[idx];
-    const topY = Math.min(prev.y, c.y);
-    const barH = Math.max(6, Math.abs(c.y - prev.y));
-    const wickPad = Math.max(4, Math.min(14, barH * 0.35));
-    const wickTop = Math.max(padTop + 2, topY - wickPad);
-    const wickBottom = Math.min(padTop + plotH - 2, topY + barH + wickPad);
-    const up = c.val >= prev.val;
-    return {
-      cx: c.x,
-      x: c.x - 5.5,
-      y: topY,
-      h: barH,
-      wickTop,
-      wickBottom,
-      up,
-    };
-  });
+  // Real OHLC candlesticks when available, otherwise clean sequential delta candles
+  const candleWidth = Math.max(
+    5,
+    Math.min(13, ((plotW * xEndRatio) / Math.max(10, coords.length)) * 0.62),
+  );
+  const maxVolume = useRealOhlcv
+    ? Math.max(...slicedOhlcv.map((c) => c.volume || 0), 1)
+    : 0;
+
+  const candleBars = useRealOhlcv
+    ? coords.map((c, idx) => {
+        const ohlc = slicedOhlcv[idx];
+        const openY = priceToY(ohlc.open);
+        const closeY = priceToY(ohlc.close);
+        const highY = priceToY(ohlc.high);
+        const lowY = priceToY(ohlc.low);
+        const topY = Math.min(openY, closeY);
+        const barH = Math.max(3, Math.abs(closeY - openY));
+        const up = ohlc.close >= ohlc.open;
+        const volH = maxVolume > 0 ? Math.max(2, ((ohlc.volume || 0) / maxVolume) * 34) : 0;
+        return {
+          idx,
+          cx: c.x,
+          x: c.x - candleWidth / 2,
+          w: candleWidth,
+          y: topY,
+          h: barH,
+          wickTop: Math.max(padTop + 1, highY),
+          wickBottom: Math.min(padTop + plotH - 1, lowY),
+          up,
+          volH,
+        };
+      })
+    : coords.slice(1).map((c, rawIdx) => {
+        const prev = coords[rawIdx];
+        const topY = Math.min(prev.y, c.y);
+        const barH = Math.max(5, Math.abs(c.y - prev.y));
+        const wickPad = Math.max(4, Math.min(14, barH * 0.35));
+        const wickTop = Math.max(padTop + 2, topY - wickPad);
+        const wickBottom = Math.min(padTop + plotH - 2, topY + barH + wickPad);
+        const up = c.val >= prev.val;
+        return {
+          idx: rawIdx + 1,
+          cx: c.x,
+          x: c.x - candleWidth / 2,
+          w: candleWidth,
+          y: topY,
+          h: barH,
+          wickTop,
+          wickBottom,
+          up,
+          volH: 0,
+        };
+      });
+
+  const formatShortTimestamp = (tsSec: number) => {
+    const ms = tsSec > 1e12 ? tsSec : tsSec * 1000;
+    const d = new Date(ms);
+    if (Number.isNaN(d.getTime())) return '';
+    if (timeframe === '1d') {
+      return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+    }
+    return d.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: false });
+  };
 
   const xLabels =
     roundPhase === 'counting'
       ? ['Entry', `${Math.max(1, 15 - secondsLeft)}s`, 'Live', 'Finish']
-      : ['T-24', 'T-16', 'T-8', 'Now'];
+      : useRealOhlcv && slicedOhlcv.length >= 4
+        ? [
+            formatShortTimestamp(slicedOhlcv[0].timestamp),
+            formatShortTimestamp(slicedOhlcv[Math.floor(slicedOhlcv.length / 3)].timestamp),
+            formatShortTimestamp(slicedOhlcv[Math.floor((slicedOhlcv.length * 2) / 3)].timestamp),
+            'Now',
+          ]
+        : ['T-24', 'T-16', 'T-8', 'Now'];
+
+  const handleSvgPointerMove = (e: React.PointerEvent<SVGSVGElement>) => {
+    const rect = e.currentTarget.getBoundingClientRect();
+    if (rect.width <= 0) return;
+    const relX = ((e.clientX - rect.left) / rect.width) * svgW;
+    let nearestIdx = 0;
+    let bestDist = Infinity;
+    for (let i = 0; i < coords.length; i++) {
+      const dist = Math.abs(coords[i].x - relX);
+      if (dist < bestDist) {
+        bestDist = dist;
+        nearestIdx = i;
+      }
+    }
+    setHoverIdx(nearestIdx);
+  };
+
+  const hoveredCoord = hoverIdx !== null && coords[hoverIdx] ? coords[hoverIdx] : null;
+  const firstVal = coords[0]?.val ?? livePriceUsd;
+  const inspectedVal = hoveredCoord ? hoveredCoord.val : livePriceUsd;
+  const inspectedDeltaPct = firstVal > 0 ? ((inspectedVal - firstVal) / firstVal) * 100 : 0;
 
   return (
-    <div className="relative flex-1 min-h-[168px] sm:min-h-[196px] w-full rounded-2xl border border-[#DCE6CC] bg-gradient-to-b from-[#FAFDF6] to-[#F3F8EB] overflow-hidden flex flex-col justify-center">
-      <svg
-        viewBox={`0 0 ${svgW} ${svgH}`}
-        className="w-full h-full min-h-[168px] sm:min-h-[196px] max-h-[340px] block select-none"
-        role="img"
-        aria-label={`${symbol} live price and sentiment chart`}
-      >
-        <defs>
-          <linearGradient id="bullBearAreaGrad" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor={areaGradientTop} />
-            <stop offset="100%" stopColor="rgba(255,255,255,0)" />
-          </linearGradient>
-        </defs>
-
-        {/* Horizontal daylight botanical gridlines + Y-axis labels */}
-        {gridTicks.map((ratio, idx) => {
-          const y = padTop + ratio * plotH;
-          const val = maxVal - ratio * totalSpan;
-          return (
-            <g key={idx}>
-              <line
-                x1={padLeft}
-                y1={y}
-                x2={padLeft + plotW}
-                y2={y}
-                stroke="#E1EAD3"
-                strokeWidth="1"
-              />
-              <text
-                x={padLeft + plotW + 10}
-                y={y + 4}
-                fill="#5E7055"
-                fontSize="11.5"
-                fontFamily="ui-monospace, SFMono-Regular, Menlo, monospace"
-                fontWeight="700"
+    <div className="relative flex-1 min-h-[208px] sm:min-h-[236px] w-full rounded-2xl border border-[#DCE6CC] bg-gradient-to-b from-[#FAFDF6] to-[#F3F8EB] overflow-hidden flex flex-col">
+      {/* Interactive Chart Top Controls Bar */}
+      <div className="shrink-0 flex flex-wrap items-center justify-between gap-1.5 px-2.5 py-1.5 border-b border-[#E3ECD6] bg-white/80 backdrop-blur-xs">
+        {/* Left: Live / Hovered OHLC Readout */}
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10.5px] font-mono tabular-nums min-w-0">
+          {hoveredCoord?.candle ? (
+            <>
+              <span className="font-bold text-[#5E7055]">
+                {formatShortTimestamp(hoveredCoord.candle.timestamp)}
+              </span>
+              <span className="text-[#4B5D41]">
+                O <strong className="text-[#14200F]">{formatAxisPrice(hoveredCoord.candle.open)}</strong>
+              </span>
+              <span className="text-[#4B5D41]">
+                H <strong className="text-[#4C9A17]">{formatAxisPrice(hoveredCoord.candle.high)}</strong>
+              </span>
+              <span className="text-[#4B5D41]">
+                L <strong className="text-[#DC382A]">{formatAxisPrice(hoveredCoord.candle.low)}</strong>
+              </span>
+              <span className="text-[#4B5D41]">
+                C <strong className="text-[#14200F]">{formatAxisPrice(hoveredCoord.candle.close)}</strong>
+              </span>
+            </>
+          ) : (
+            <>
+              <span className="font-extrabold text-[#14200F]">
+                {symbol} {hoveredCoord ? formatAxisPrice(hoveredCoord.val) : formattedLivePrice}
+              </span>
+              <span
+                className={`font-bold ${
+                  inspectedDeltaPct >= 0 ? 'text-[#4C9A17]' : 'text-[#DC382A]'
+                }`}
               >
-                {formatAxisPrice(val)}
-              </text>
-            </g>
-          );
-        })}
+                {inspectedDeltaPct >= 0 ? '+' : ''}
+                {inspectedDeltaPct.toFixed(2)}%
+              </span>
+              <span className="hidden sm:inline text-[10px] font-sans text-[#6B7D60]">
+                {hoveredCoord ? 'Inspecting point' : 'Hover chart to inspect'}
+              </span>
+            </>
+          )}
+        </div>
 
-        {/* Vertical entry/settlement finish lines */}
-        <line
-          x1={lockFlagX}
-          y1={padTop}
-          x2={lockFlagX}
-          y2={padTop + plotH}
-          stroke="#CBD8B8"
-          strokeWidth="1.2"
-          strokeDasharray="3 3"
-        />
-        <line
-          x1={finishFlagX}
-          y1={padTop}
-          x2={finishFlagX}
-          y2={padTop + plotH}
-          stroke="#CBD8B8"
-          strokeWidth="1.2"
-          strokeDasharray="3 3"
-        />
-
-        {/* Dynamic Bull/Bear Candlesticks with High/Low Wicks */}
-        {candleBars.map((bar, idx) => {
-          const strokeClr = bar.up ? '#4B9B18' : '#DC382A';
-          const fillClr = bar.up ? 'rgba(101, 184, 40, 0.42)' : 'rgba(229, 72, 58, 0.36)';
-          return (
-            <g key={idx}>
-              <line
-                x1={bar.cx}
-                y1={bar.wickTop}
-                x2={bar.cx}
-                y2={bar.wickBottom}
-                stroke={strokeClr}
-                strokeOpacity="0.65"
-                strokeWidth="1.6"
-                strokeLinecap="round"
-              />
-              <rect
-                x={bar.x}
-                y={bar.y}
-                width="11"
-                height={bar.h}
-                rx="2.5"
-                fill={fillClr}
-                stroke={strokeClr}
-                strokeOpacity="0.7"
-                strokeWidth="1"
-              />
-            </g>
-          );
-        })}
-
-        {/* Locked entry threshold line when a round is running */}
-        {entryY !== null && (
-          <g>
-            <line
-              x1={padLeft}
-              y1={entryY}
-              x2={padLeft + plotW}
-              y2={entryY}
-              stroke="#C27803"
-              strokeWidth="1.5"
-              strokeDasharray="4 4"
-            />
-            {formattedLockedEntry && (
-              <g transform={`translate(${padLeft + 8}, ${Math.max(padTop + 4, entryY - 22)})`}>
-                <rect width="142" height="19" rx="6" fill="#FEF6D8" stroke="#F5CE5D" />
-                <text
-                  x="8"
-                  y="13"
-                  fill="#6B4100"
-                  fontSize="10.5"
-                  fontWeight="700"
-                  fontFamily="ui-monospace, monospace"
+        {/* Right: Timeframe + Chart Mode Switcher (Candles / Line / GeckoTerminal Embed) */}
+        <div className="flex items-center gap-1.5">
+          {showTimeframeControls && onTimeframeChange && chartMode !== 'geckoterminal' && (
+            <div className="inline-flex items-center rounded-lg bg-[#EFF5E6] p-0.5 border border-[#D8E2CA]">
+              {(['15m', '1h', '4h', '1d'] as const).map((tf) => (
+                <button
+                  key={tf}
+                  type="button"
+                  onClick={() => onTimeframeChange(tf)}
+                  className={`px-1.5 py-0.5 rounded-md text-[10px] font-bold uppercase transition-colors cursor-pointer ${
+                    timeframe === tf
+                      ? 'bg-[#65B828] text-white shadow-xs'
+                      : 'text-[#4B5D41] hover:text-[#14200F]'
+                  }`}
                 >
-                  Entry {formattedLockedEntry}
+                  {tf}
+                </button>
+              ))}
+            </div>
+          )}
+
+          <div className="inline-flex items-center rounded-lg bg-[#EFF5E6] p-0.5 border border-[#D8E2CA]">
+            <button
+              type="button"
+              onClick={() => setChartMode('candles')}
+              className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-bold transition-colors cursor-pointer ${
+                chartMode === 'candles'
+                  ? 'bg-white text-[#14200F] shadow-xs'
+                  : 'text-[#5A6D50] hover:text-[#14200F]'
+              }`}
+              title="Interactive Candlestick Chart"
+            >
+              <BarChart3 className="w-3 h-3" />
+              <span className="hidden sm:inline">Candles</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setChartMode('line')}
+              className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-bold transition-colors cursor-pointer ${
+                chartMode === 'line'
+                  ? 'bg-white text-[#14200F] shadow-xs'
+                  : 'text-[#5A6D50] hover:text-[#14200F]'
+              }`}
+              title="Interactive Line Chart"
+            >
+              <LineChart className="w-3 h-3" />
+              <span className="hidden sm:inline">Line</span>
+            </button>
+            {geckoTerminalPoolAddress && (
+              <button
+                type="button"
+                onClick={() => setChartMode('geckoterminal')}
+                className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-bold transition-colors cursor-pointer ${
+                  chartMode === 'geckoterminal'
+                    ? 'bg-[#14200F] text-[#B8FF3C] shadow-xs'
+                    : 'text-[#4C9A17] hover:text-[#14200F]'
+                }`}
+                title="Official CoinGecko / GeckoTerminal TradingView Chart"
+              >
+                <ExternalLink className="w-2.5 h-2.5" />
+                <span>GeckoTerminal</span>
+              </button>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {/* Main Chart Body: Either Official GeckoTerminal Embed OR Interactive SVG Crosshair Chart */}
+      {chartMode === 'geckoterminal' && geckoTerminalPoolAddress ? (
+        <div className="relative flex-1 min-h-[210px] sm:min-h-[245px] w-full bg-white">
+          <iframe
+            title={`${symbol} GeckoTerminal Live Chart`}
+            src={`https://www.geckoterminal.com/solana/pools/${encodeURIComponent(
+              geckoTerminalPoolAddress,
+            )}?embed=1&info=0&swaps=0&grayscale=0&light_chart=1`}
+            className="w-full h-full min-h-[210px] sm:min-h-[245px] border-0"
+            allow="clipboard-write"
+            loading="lazy"
+          />
+        </div>
+      ) : (
+        <div className="relative flex-1 flex flex-col justify-center">
+          <svg
+            viewBox={`0 0 ${svgW} ${svgH}`}
+            className="w-full h-full min-h-[172px] sm:min-h-[200px] max-h-[340px] block select-none cursor-crosshair touch-none"
+            role="img"
+            aria-label={`${symbol} live price and sentiment chart`}
+            onPointerMove={handleSvgPointerMove}
+            onPointerDown={handleSvgPointerMove}
+            onPointerLeave={() => setHoverIdx(null)}
+          >
+            <defs>
+              <linearGradient id="bullBearAreaGrad" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stopColor={areaGradientTop} />
+                <stop offset="100%" stopColor="rgba(255,255,255,0)" />
+              </linearGradient>
+            </defs>
+
+            {/* Horizontal daylight botanical gridlines + Y-axis labels */}
+            {gridTicks.map((ratio, idx) => {
+              const y = padTop + ratio * plotH;
+              const val = maxVal - ratio * totalSpan;
+              return (
+                <g key={idx}>
+                  <line
+                    x1={padLeft}
+                    y1={y}
+                    x2={padLeft + plotW}
+                    y2={y}
+                    stroke="#E1EAD3"
+                    strokeWidth="1"
+                  />
+                  <text
+                    x={padLeft + plotW + 10}
+                    y={y + 4}
+                    fill="#5E7055"
+                    fontSize="11.5"
+                    fontFamily="ui-monospace, SFMono-Regular, Menlo, monospace"
+                    fontWeight="700"
+                  >
+                    {formatAxisPrice(val)}
+                  </text>
+                </g>
+              );
+            })}
+
+            {/* Vertical entry/settlement finish lines */}
+            <line
+              x1={lockFlagX}
+              y1={padTop}
+              x2={lockFlagX}
+              y2={padTop + plotH}
+              stroke="#CBD8B8"
+              strokeWidth="1.2"
+              strokeDasharray="3 3"
+            />
+            <line
+              x1={finishFlagX}
+              y1={padTop}
+              x2={finishFlagX}
+              y2={padTop + plotH}
+              stroke="#CBD8B8"
+              strokeWidth="1.2"
+              strokeDasharray="3 3"
+            />
+
+            {/* Subtle OHLCV Volume Histogram at bottom */}
+            {useRealOhlcv &&
+              candleBars.map((bar) =>
+                bar.volH > 0 ? (
+                  <rect
+                    key={`vol-${bar.idx}`}
+                    x={bar.x}
+                    y={padTop + plotH - bar.volH}
+                    width={bar.w}
+                    height={bar.volH}
+                    rx="1.5"
+                    fill={bar.up ? 'rgba(101, 184, 40, 0.16)' : 'rgba(229, 72, 58, 0.14)'}
+                  />
+                ) : null,
+              )}
+
+            {/* Dynamic Bull/Bear Candlesticks with High/Low Wicks (shown in Candles mode) */}
+            {chartMode === 'candles' &&
+              candleBars.map((bar) => {
+                const isHovered = hoverIdx === bar.idx;
+                const strokeClr = bar.up ? '#4B9B18' : '#DC382A';
+                const fillClr = bar.up
+                  ? isHovered
+                    ? 'rgba(82, 168, 29, 0.85)'
+                    : 'rgba(101, 184, 40, 0.45)'
+                  : isHovered
+                    ? 'rgba(220, 56, 42, 0.85)'
+                    : 'rgba(229, 72, 58, 0.38)';
+                return (
+                  <g key={`c-${bar.idx}`}>
+                    <line
+                      x1={bar.cx}
+                      y1={bar.wickTop}
+                      x2={bar.cx}
+                      y2={bar.wickBottom}
+                      stroke={strokeClr}
+                      strokeOpacity={isHovered ? '1' : '0.7'}
+                      strokeWidth={isHovered ? '2.2' : '1.6'}
+                      strokeLinecap="round"
+                    />
+                    <rect
+                      x={bar.x}
+                      y={bar.y}
+                      width={bar.w}
+                      height={bar.h}
+                      rx="2"
+                      fill={fillClr}
+                      stroke={strokeClr}
+                      strokeOpacity={isHovered ? '1' : '0.75'}
+                      strokeWidth={isHovered ? '1.5' : '1'}
+                    />
+                  </g>
+                );
+              })}
+
+            {/* Locked entry threshold line when a round is running */}
+            {entryY !== null && (
+              <g>
+                <line
+                  x1={padLeft}
+                  y1={entryY}
+                  x2={padLeft + plotW}
+                  y2={entryY}
+                  stroke="#C27803"
+                  strokeWidth="1.5"
+                  strokeDasharray="4 4"
+                />
+                {formattedLockedEntry && (
+                  <g transform={`translate(${padLeft + 8}, ${Math.max(padTop + 4, entryY - 22)})`}>
+                    <rect width="142" height="19" rx="6" fill="#FEF6D8" stroke="#F5CE5D" />
+                    <text
+                      x="8"
+                      y="13"
+                      fill="#6B4100"
+                      fontSize="10.5"
+                      fontWeight="700"
+                      fontFamily="ui-monospace, monospace"
+                    >
+                      Entry {formattedLockedEntry}
+                    </text>
+                  </g>
+                )}
+              </g>
+            )}
+
+            {/* Dotted live price horizontal guideline */}
+            <line
+              x1={lastPt.x}
+              y1={lastPt.y}
+              x2={padLeft + plotW}
+              y2={lastPt.y}
+              stroke={lineStroke}
+              strokeOpacity="0.5"
+              strokeWidth="1.3"
+              strokeDasharray="2 3"
+            />
+
+            {/* Main Trend Area + Crisp Line (prominent in Line mode, subtle guide in Candles mode) */}
+            <path
+              d={areaPath}
+              fill="url(#bullBearAreaGrad)"
+              opacity={chartMode === 'line' ? 1 : 0.45}
+            />
+            <polyline
+              fill="none"
+              stroke={lineStroke}
+              strokeOpacity={chartMode === 'line' ? 1 : 0.65}
+              strokeWidth={chartMode === 'line' ? '2.8' : '1.8'}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              points={polyLinePoints}
+            />
+
+            {/* Interactive Crosshair & Cursor Price Pill */}
+            {hoveredCoord && (
+              <g className="pointer-events-none">
+                <line
+                  x1={hoveredCoord.x}
+                  y1={padTop}
+                  x2={hoveredCoord.x}
+                  y2={padTop + plotH}
+                  stroke="#3F5732"
+                  strokeOpacity="0.45"
+                  strokeWidth="1.2"
+                  strokeDasharray="3 3"
+                />
+                <line
+                  x1={padLeft}
+                  y1={hoveredCoord.y}
+                  x2={padLeft + plotW}
+                  y2={hoveredCoord.y}
+                  stroke="#3F5732"
+                  strokeOpacity="0.45"
+                  strokeWidth="1.2"
+                  strokeDasharray="3 3"
+                />
+                <circle
+                  cx={hoveredCoord.x}
+                  cy={hoveredCoord.y}
+                  r="5.5"
+                  fill="#14200F"
+                  stroke="#B8FF3C"
+                  strokeWidth="2.2"
+                />
+                <g
+                  transform={`translate(${padLeft + plotW + 4}, ${Math.max(
+                    padTop,
+                    Math.min(padTop + plotH - 20, hoveredCoord.y - 10),
+                  )})`}
+                >
+                  <rect width="104" height="20" rx="6" fill="#14200F" />
+                  <text
+                    x="52"
+                    y="13.5"
+                    textAnchor="middle"
+                    fill="#B8FF3C"
+                    fontSize="10.5"
+                    fontWeight="800"
+                    fontFamily="ui-monospace, SFMono-Regular, Menlo, monospace"
+                  >
+                    {formatAxisPrice(hoveredCoord.val)}
+                  </text>
+                </g>
+              </g>
+            )}
+
+            {/* Animated Live Spot Beacon */}
+            <circle cx={lastPt.x} cy={lastPt.y} r="9" fill={lineStroke} fillOpacity="0.18" />
+            <circle
+              cx={lastPt.x}
+              cy={lastPt.y}
+              r="5"
+              fill="#FFFFFF"
+              stroke={lineStroke}
+              strokeWidth="2.6"
+            />
+
+            {/* Floating Warm-Gold LIVE Spot Price Pill (hidden while hovering to avoid overlap) */}
+            {!hoveredCoord && (
+              <g transform={`translate(${padLeft + plotW - 10}, ${beaconClampedY - 21})`}>
+                <rect
+                  width="112"
+                  height="42"
+                  rx="11"
+                  fill="#FEF6D8"
+                  stroke="#F5CE5D"
+                  strokeWidth="1.5"
+                />
+                <text
+                  x="56"
+                  y="15.5"
+                  textAnchor="middle"
+                  fill="#8B5D12"
+                  fontSize="9.5"
+                  fontWeight="800"
+                  letterSpacing="0.5"
+                >
+                  LIVE {symbol}
+                </text>
+                <text
+                  x="56"
+                  y="32"
+                  textAnchor="middle"
+                  fill="#14200F"
+                  fontSize="12.5"
+                  fontWeight="800"
+                  fontFamily="ui-monospace, SFMono-Regular, Menlo, monospace"
+                >
+                  {formattedLivePrice}
                 </text>
               </g>
             )}
-          </g>
-        )}
 
-        {/* Dotted live price horizontal guideline */}
-        <line
-          x1={lastPt.x}
-          y1={lastPt.y}
-          x2={padLeft + plotW}
-          y2={lastPt.y}
-          stroke={lineStroke}
-          strokeOpacity="0.5"
-          strokeWidth="1.3"
-          strokeDasharray="2 3"
-        />
+            {/* X-Axis Horizon Labels */}
+            {xLabels.map((lbl, idx) => {
+              const x = padLeft + (idx / Math.max(1, xLabels.length - 1)) * (plotW * 0.9);
+              return (
+                <text
+                  key={`${lbl}-${idx}`}
+                  x={x}
+                  y={svgH - 7}
+                  fill="#677A5E"
+                  fontSize="11"
+                  fontWeight="600"
+                  fontFamily="ui-monospace, monospace"
+                >
+                  {lbl}
+                </text>
+              );
+            })}
+          </svg>
 
-        {/* Main Trend Area + Crisp Line */}
-        <path d={areaPath} fill="url(#bullBearAreaGrad)" />
-        <polyline
-          fill="none"
-          stroke={lineStroke}
-          strokeWidth="2.8"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          points={polyLinePoints}
-        />
-
-        {/* Animated Live Spot Beacon */}
-        <circle cx={lastPt.x} cy={lastPt.y} r="9" fill={lineStroke} fillOpacity="0.18" />
-        <circle
-          cx={lastPt.x}
-          cy={lastPt.y}
-          r="5"
-          fill="#FFFFFF"
-          stroke={lineStroke}
-          strokeWidth="2.6"
-        />
-
-        {/* Floating Warm-Gold LIVE Spot Price Pill */}
-        <g transform={`translate(${padLeft + plotW - 10}, ${beaconClampedY - 21})`}>
-          <rect
-            width="112"
-            height="42"
-            rx="11"
-            fill="#FEF6D8"
-            stroke="#F5CE5D"
-            strokeWidth="1.5"
-          />
-          <text
-            x="56"
-            y="15.5"
-            textAnchor="middle"
-            fill="#8B5D12"
-            fontSize="9.5"
-            fontWeight="800"
-            letterSpacing="0.5"
+          {/* Crisp Start / Finish Flag markers aligned with vertical finish zone */}
+          <div
+            className="pointer-events-none absolute top-2.5 flex items-center gap-6 text-[#567440]"
+            style={{ right: '124px' }}
+            aria-hidden="true"
           >
-            LIVE {symbol}
-          </text>
-          <text
-            x="56"
-            y="32"
-            textAnchor="middle"
-            fill="#14200F"
-            fontSize="12.5"
-            fontWeight="800"
-            fontFamily="ui-monospace, SFMono-Regular, Menlo, monospace"
-          >
-            {formattedLivePrice}
-          </text>
-        </g>
-
-        {/* X-Axis Horizon Labels */}
-        {xLabels.map((lbl, idx) => {
-          const x = padLeft + (idx / Math.max(1, xLabels.length - 1)) * (plotW * 0.9);
-          return (
-            <text
-              key={lbl}
-              x={x}
-              y={svgH - 7}
-              fill="#677A5E"
-              fontSize="11"
-              fontWeight="600"
-              fontFamily="ui-monospace, monospace"
-            >
-              {lbl}
-            </text>
-          );
-        })}
-      </svg>
-
-      {/* Crisp Start / Finish Flag markers aligned with vertical finish zone */}
-      <div
-        className="pointer-events-none absolute top-3 flex items-center gap-6 text-[#567440]"
-        style={{ right: '124px' }}
-        aria-hidden="true"
-      >
-        <Flag className="w-4 h-4 opacity-65" />
-        <Flag className="w-4 h-4 text-[#52A81D]" />
-      </div>
+            <Flag className="w-4 h-4 opacity-65" />
+            <Flag className="w-4 h-4 text-[#52A81D]" />
+          </div>
+        </div>
+      )}
     </div>
   );
 };

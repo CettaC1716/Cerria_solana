@@ -9961,6 +9961,12 @@ export default function App() {
       }
 
       if (balances) {
+        const currentActiveAccount = normalizeSolanaAddress(
+          hudRef.current.nearWalletId || playerUid || '',
+        );
+        if (currentActiveAccount && currentActiveAccount !== targetAccount) {
+          return;
+        }
         const roundedSol = Number(balances.sol.toFixed(4));
         lastBalanceWalletRef.current = targetAccount;
         nearTestnetBalanceRef.current = roundedSol;
@@ -13793,20 +13799,23 @@ export default function App() {
       }
     }
 
+    const currentSol = nearTestnetBalanceRef.current;
+    const currentRespite = respiteBalanceRef.current;
     const nextSol = isUsdc
-      ? nearTestnetBalance
+      ? currentSol
       : isSolToRespite
-        ? Math.max(0, Number((nearTestnetBalance - solAmount).toFixed(4)))
-        : Number((nearTestnetBalance + solAmount).toFixed(4));
+        ? Math.max(0, Number((currentSol - solAmount).toFixed(4)))
+        : Number((currentSol + solAmount).toFixed(4));
     const nextUsdc = isUsdc
       ? Math.max(0, Number((usdcBalance - safeIn).toFixed(2)))
       : usdcBalance;
     const nextRespite =
       isSolToRespite || isUsdc
-        ? respiteBalance + respiteAmount
-        : Math.max(0, respiteBalance - respiteAmount);
+        ? currentRespite + respiteAmount
+        : Math.max(0, currentRespite - respiteAmount);
 
     nearTestnetBalanceRef.current = nextSol;
+    respiteBalanceRef.current = nextRespite;
     setNearTestnetBalance(nextSol);
     setUsdcBalance(nextUsdc);
     setRespiteBalance(nextRespite);
@@ -13814,7 +13823,7 @@ export default function App() {
 
     void syncPlayerBalancesToSupabase({
       nearAccountId: resolvedActor,
-      cerbuckBalance: hud.gold,
+      cerbuckBalance: hudRef.current.gold,
       cercoinBalance,
       respiteBalance: nextRespite,
     });
@@ -22764,6 +22773,10 @@ export default function App() {
         }}
         onSwitchToSolanaStore={() => setActiveFlagshipPavilionModal('solana_store')}
         respiteBalance={respiteBalance}
+        solBalance={nearTestnetBalance}
+        usdcBalance={usdcBalance}
+        liveSolUsdPrice={liveSolUsdPrice}
+        accountWalletAddress={passportAccountKey}
         walletConnected={Boolean(hud.nearWalletConnected && (hud.nearWalletId || playerUid))}
         onConnectWallet={() => {
           setActiveFlagshipPavilionModal('none');
@@ -22785,68 +22798,95 @@ export default function App() {
           tokenSymbol,
           tokenMint,
           entryPriceUsd,
+          currency = 'RESPITE',
+          qrReceipt,
         }) => {
-          const actorAccount = (hudRef.current.nearWalletId || playerUid || '').trim();
-          if (!actorAccount || !isValidSolanaAddress(actorAccount)) {
-            return { ok: false, error: 'Connect a Solana wallet first to wager RESPITE.' };
+          let resolvedTxHash = qrReceipt?.txHash || '';
+          let resolvedExplorerUrl = qrReceipt?.explorerUrl || '';
+          let resolvedActor = (
+            hudRef.current.nearWalletId ||
+            playerUid ||
+            qrReceipt?.payer ||
+            passportAccountKey ||
+            ''
+          ).trim();
+          const payCurrency = currency;
+
+          if (!qrReceipt) {
+            if (!resolvedActor || !isValidSolanaAddress(resolvedActor)) {
+              return { ok: false, error: 'Connect a Solana wallet first to place an on-chain wager.' };
+            }
+            if (payCurrency === 'RESPITE' && respiteBalanceRef.current < stakeRespite) {
+              return {
+                ok: false,
+                error: `Insufficient RESPITE (${respiteBalanceRef.current.toLocaleString()} / ${stakeRespite} RESPITE required).`,
+              };
+            }
+            const amountUsd = respiteToUsd(stakeRespite);
+            const lamports = respiteToLamports(stakeRespite, liveSolUsdPrice);
+            const betRes = await executeSolanaMarketAction({
+              signerAccountId: resolvedActor,
+              methodName: 'bull_bear_bet',
+              args: {
+                item_id: `${tokenSymbol}_${direction}`,
+                token_id: tokenMint,
+                amount: String(stakeRespite),
+                payment_currency: payCurrency,
+                direction,
+                entry_price_usd: entryPriceUsd.toFixed(6),
+              },
+              lamports: payCurrency === 'SOL' ? lamports : 0n,
+              tokenAmountUi:
+                payCurrency === 'RESPITE'
+                  ? stakeRespite
+                  : payCurrency === 'USDC'
+                    ? amountUsd
+                    : Number(lamports) / 1e9,
+              tokenSymbol: payCurrency,
+              amountUsd,
+            });
+            if (!betRes.ok || !betRes.txHash) {
+              return {
+                ok: false,
+                error:
+                  betRes.error ||
+                  `Wallet transaction was cancelled. Your ${payCurrency} was not charged.`,
+              };
+            }
+            resolvedTxHash = betRes.txHash;
+            resolvedExplorerUrl = betRes.explorerUrl || '';
+            resolvedActor = betRes.signerAccountId || resolvedActor;
+
+            if (payCurrency === 'RESPITE') {
+              const nextRespite = Math.max(
+                0,
+                Math.round((respiteBalanceRef.current - stakeRespite) * 100) / 100,
+              );
+              respiteBalanceRef.current = nextRespite;
+              setRespiteBalance(nextRespite);
+              void syncPlayerBalancesToSupabase({
+                nearAccountId: resolvedActor,
+                cerbuckBalance: Math.max(0, Math.floor(hudRef.current.gold)),
+                cercoinBalance,
+                respiteBalance: nextRespite,
+              });
+            }
           }
-          if (respiteBalanceRef.current < stakeRespite) {
-            return {
-              ok: false,
-              error: `Insufficient RESPITE (${respiteBalanceRef.current.toLocaleString()} / ${stakeRespite} RESPITE required).`,
-            };
-          }
-          const betRes = await executeSolanaMarketAction({
-            signerAccountId: actorAccount,
-            methodName: 'bull_bear_bet',
-            args: {
-              item_id: `${tokenSymbol}_${direction}`,
-              token_id: tokenMint,
-              amount: String(stakeRespite),
-              direction,
-              entry_price_usd: entryPriceUsd.toFixed(6),
-            },
-            lamports: respiteToLamports(stakeRespite, liveSolUsdPrice),
-            tokenAmountUi: stakeRespite,
-            tokenSymbol: 'RESPITE',
-            amountUsd: respiteToUsd(stakeRespite),
-          });
-          if (!betRes.ok || !betRes.txHash) {
-            return {
-              ok: false,
-              error:
-                betRes.error ||
-                'Wallet transaction was cancelled. Your RESPITE was not charged.',
-            };
-          }
-          const resolvedActor = betRes.signerAccountId || actorAccount;
-          const nextRespite = Math.max(
-            0,
-            Math.round((respiteBalanceRef.current - stakeRespite) * 100) / 100,
-          );
-          respiteBalanceRef.current = nextRespite;
-          setRespiteBalance(nextRespite);
-          void syncPlayerBalancesToSupabase({
-            nearAccountId: resolvedActor,
-            cerbuckBalance: Math.max(0, Math.floor(hudRef.current.gold)),
-            cercoinBalance,
-            respiteBalance: nextRespite,
-          });
           void logMarketTransactionToSupabase({
             actor_near_account: resolvedActor,
             action_type: 'bull_bear_bet',
             item_id: `${tokenSymbol}_${direction}`,
             nep245_token_id: tokenMint,
-            currency: 'RESPITE',
+            currency: payCurrency,
             amount: 1,
             unit_price: stakeRespite,
-            reasoning_summary: `Bull vs Bear wager: ${stakeRespite} RESPITE on ${tokenSymbol} ${direction.toUpperCase()} @ $${entryPriceUsd.toFixed(4)}`,
-            near_tx_hash: betRes.txHash,
+            reasoning_summary: `Bull vs Bear wager: ${stakeRespite} RESPITE (paid via ${payCurrency}${qrReceipt ? ' QR' : ''}) on ${tokenSymbol} ${direction.toUpperCase()} @ $${entryPriceUsd.toFixed(4)}`,
+            near_tx_hash: resolvedTxHash,
           });
           return {
             ok: true,
-            txHash: betRes.txHash,
-            explorerUrl: betRes.explorerUrl,
+            txHash: resolvedTxHash,
+            explorerUrl: resolvedExplorerUrl,
           };
         }}
         onSettleMarketPulseBet={async ({
@@ -24116,7 +24156,7 @@ export default function App() {
           const summary = formatPendingTxSummary(activeTx.request);
           return (
             <div
-              className="fixed inset-0 z-[1500] flex items-center justify-center bg-black/60 backdrop-blur-sm p-4"
+              className="fixed inset-0 z-[1660] flex items-center justify-center bg-black/60 backdrop-blur-sm p-4"
               data-global-wallet-tx-confirm="true"
             >
               <div className="w-full max-w-sm rounded-3xl bg-[#121622] text-white border border-white/15 shadow-2xl p-5 space-y-4">

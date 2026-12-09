@@ -51,6 +51,7 @@ export const SolanaWalletModal: React.FC<SolanaWalletModalProps> = ({
   const {
     wallets: adapterWallets,
     select: selectAdapterWallet,
+    disconnect: disconnectAdapter,
     publicKey: adapterPublicKey,
     connected: adapterConnected,
     wallet: selectedAdapterWallet,
@@ -158,6 +159,18 @@ export const SolanaWalletModal: React.FC<SolanaWalletModalProps> = ({
       }
       throw new Error(`Could not read a valid Solana address from ${walletName}.`);
     } catch (err) {
+      const rawMsg = err instanceof Error ? err.message : String(err ?? '');
+      const isUserRejected =
+        (typeof err === 'object' &&
+          err !== null &&
+          'code' in err &&
+          (err as { code?: unknown }).code === 4001) ||
+        /user rejected|rejected the request|cancelled|canceled|declined/i.test(rawMsg);
+      if (isUserRejected) {
+        setStatusBanner(null);
+        setErrorMessage('Wallet connection was cancelled.');
+        return;
+      }
       // Fallback to direct provider connect if Wallet Standard adapter throws Phantom MV3 "Unexpected error"
       if (fallbackKind) {
         try {
@@ -262,6 +275,7 @@ export const SolanaWalletModal: React.FC<SolanaWalletModalProps> = ({
   const handleDisconnect = async () => {
     soundEngine.playUiClick();
     setErrorMessage(null);
+    await disconnectAdapter().catch(() => {});
     await disconnectExternalSolanaWallet();
     onDisconnectWallet?.();
     setStatusBanner('Wallet disconnected.');

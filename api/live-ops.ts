@@ -255,10 +255,16 @@ export default async function handler(
     return;
   }
 
-  const body =
-    typeof req.body === 'string'
-      ? (JSON.parse(req.body || '{}') as Record<string, unknown>)
-      : ((req.body ?? {}) as Record<string, unknown>);
+  let body: Record<string, unknown>;
+  try {
+    body =
+      typeof req.body === 'string'
+        ? (JSON.parse(req.body || '{}') as Record<string, unknown>)
+        : ((req.body ?? {}) as Record<string, unknown>);
+  } catch {
+    res.status(400).json({ ok: false, error: 'Invalid JSON request body.' });
+    return;
+  }
   const patch = (body.patch ?? body) as Record<string, unknown>;
 
   const { row: prevRow, tableExists } = await fetchCurrentRow(cfg);

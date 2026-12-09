@@ -660,13 +660,21 @@ export const SocialChatModal: React.FC<SocialChatModalProps> = ({
             ? { ...l, isRead: true, decisionState: decision, payload: updatedPayload }
             : l,
         );
-        onUnreadLettersCountChange?.(next.filter((l) => !l.isRead).length);
+        onUnreadLettersCountChange?.(
+          next.filter((l) => !l.isRead && l.kind !== 'friend_request').length,
+        );
         return next;
       });
       setOpenLetter((prev) =>
         prev && prev.id === letter.id
           ? { ...prev, isRead: true, decisionState: decision, payload: updatedPayload }
           : prev,
+      );
+    } catch (err) {
+      setDecisionNotice(
+        err instanceof Error && err.message
+          ? err.message
+          : 'Could not complete your action right now. Please try again.',
       );
     } finally {
       setDecisionBusyId(null);
@@ -681,23 +689,27 @@ export const SocialChatModal: React.FC<SocialChatModalProps> = ({
     soundEngine.playUiClick();
     setReplyStatus('sending');
     const senderAccount = (playerUid ?? '').trim().toLowerCase() || undefined;
-    const ok = await createLetterForAccount({
-      recipientAccount,
-      kind: 'message',
-      title: formatReplySubject(openLetter.title),
-      payload: {
-        senderName: simplifyDisplayName(playerName) || 'Cerria Citizen',
-        senderAccount,
-        body: trimmedBody,
-        replyToLetterId: openLetter.id,
-        replyToSubject: openLetter.title,
-      },
-    });
-    if (ok) {
-      setReplyDraft('');
-      setIsReplyComposerOpen(false);
-      setReplyStatus('sent');
-    } else {
+    try {
+      const ok = await createLetterForAccount({
+        recipientAccount,
+        kind: 'message',
+        title: formatReplySubject(openLetter.title),
+        payload: {
+          senderName: simplifyDisplayName(playerName) || 'Cerria Citizen',
+          senderAccount,
+          body: trimmedBody,
+          replyToLetterId: openLetter.id,
+          replyToSubject: openLetter.title,
+        },
+      });
+      if (ok) {
+        setReplyDraft('');
+        setIsReplyComposerOpen(false);
+        setReplyStatus('sent');
+      } else {
+        setReplyStatus('error');
+      }
+    } catch {
       setReplyStatus('error');
     }
   };

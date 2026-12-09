@@ -607,10 +607,13 @@ export async function handleNpcAgentRequest(
   let lastError = 'Gemini request failed.';
   for (const modelId of GEMINI_MODEL_CANDIDATES) {
     try {
-      const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${modelId}:generateContent?key=${encodeURIComponent(apiKey)}`;
+      const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${modelId}:generateContent`;
       const response = await fetch(endpoint, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          'x-goog-api-key': apiKey,
+        },
         signal: AbortSignal.timeout(8500),
         body: JSON.stringify({
           systemInstruction: {

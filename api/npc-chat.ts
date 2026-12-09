@@ -2199,7 +2199,7 @@ export async function handleNpcChatRequest(
 
   for (const modelId of GEMINI_MODEL_CANDIDATES) {
     try {
-      const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${modelId}:generateContent?key=${encodeURIComponent(apiKey)}`;
+      const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${modelId}:generateContent`;
       const isGemini4 = modelId.startsWith('gemini-4');
       // Gemini 4 thinking tokens count toward maxOutputTokens, so allocate ample budget
       // and avoid passing deprecated temperature/topP/topK parameters.
@@ -2218,6 +2218,7 @@ export async function handleNpcChatRequest(
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
+          'x-goog-api-key': apiKey,
           'User-Agent': 'aistudio-build',
         },
         signal: AbortSignal.timeout(isGemini4 ? 15000 : 12000),
@@ -2327,8 +2328,10 @@ export async function handleNpcChatRequest(
 }
 
 const NPC_CHAT_ALLOWED_ORIGINS = [
+  'https://cerrialife.app',
+  'https://www.cerrialife.app',
+  'https://cerria-social-games.vercel.app',
   'https://cettac1716.github.io',
-  'https://buddies-rouge.vercel.app',
   'http://localhost:3000',
   'http://localhost:5173',
 ];

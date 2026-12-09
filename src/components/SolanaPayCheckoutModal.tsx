@@ -339,9 +339,20 @@ export const SolanaPayCheckoutModal: React.FC<SolanaPayCheckoutModalProps> = ({
     }
   }, [solanaPayUri]);
 
-  // Automatic on-chain reference polling when QR tab is active.
-  // NOTE: Depends on boolean `isExpired` (NOT per-second `secondsLeft`) so the 3.5s
-  // polling interval actually fires instead of being cleared every 1000ms.
+  // Keep latest callback in a ref so parent 4Hz HUD re-renders do not reset QR polling.
+  const onQrPaymentConfirmedRef = useRef(onQrPaymentConfirmed);
+  onQrPaymentConfirmedRef.current = onQrPaymentConfirmed;
+  const qrInFlightRef = useRef<boolean>(false);
+  const qrConfirmedRef = useRef<boolean>(false);
+
+  useEffect(() => {
+    if (isOpen) {
+      qrInFlightRef.current = false;
+      qrConfirmedRef.current = false;
+    }
+  }, [isOpen, referenceKey]);
+
+  // Automatic sequential on-chain reference polling when QR tab is active.
   useEffect(() => {
     if (
       !isOpen ||
@@ -355,54 +366,85 @@ export const SolanaPayCheckoutModal: React.FC<SolanaPayCheckoutModalProps> = ({
     }
 
     let cancelled = false;
+    let timerId: number | null = null;
+    let consecutiveRpcErrors = 0;
+
+    const scheduleNext = () => {
+      if (cancelled || qrConfirmedRef.current) return;
+      timerId = window.setTimeout(() => {
+        void pollOnce();
+      }, 3500);
+    };
+
     const pollOnce = async () => {
-      if (cancelled) return;
-      const res = await checkSolanaPayReferenceOnChain({
-        reference: referenceKey,
-        recipient: resolvedRecipient,
-        currency,
-        quote,
-        sessionStartedAtSec,
-      });
-      if (cancelled) return;
-      if (res.confirmed && res.txHash && res.explorerUrl) {
-        setBusy(true);
-        try {
-          const deliveryRes = await onQrPaymentConfirmed({
-            currency,
-            txHash: res.txHash,
-            explorerUrl: res.explorerUrl,
-            payer: res.payer,
-            reference: referenceKey,
-          });
-          if (deliveryRes && deliveryRes.ok === false) {
-            setErrorMsg(deliveryRes.error || 'Payment confirmed but item delivery failed.');
-            return;
+      if (cancelled || qrConfirmedRef.current) return;
+      if (qrInFlightRef.current) {
+        scheduleNext();
+        return;
+      }
+      qrInFlightRef.current = true;
+      try {
+        const res = await checkSolanaPayReferenceOnChain({
+          reference: referenceKey,
+          recipient: resolvedRecipient,
+          currency,
+          quote,
+          sessionStartedAtSec,
+        });
+        if (cancelled || qrConfirmedRef.current) return;
+        consecutiveRpcErrors = 0;
+        if (res.confirmed && res.txHash && res.explorerUrl) {
+          qrConfirmedRef.current = true;
+          setBusy(true);
+          try {
+            const deliveryRes = await onQrPaymentConfirmedRef.current({
+              currency,
+              txHash: res.txHash,
+              explorerUrl: res.explorerUrl,
+              payer: res.payer,
+              reference: referenceKey,
+            });
+            if (deliveryRes && deliveryRes.ok === false) {
+              qrConfirmedRef.current = false;
+              setErrorMsg(deliveryRes.error || 'Payment confirmed but item delivery failed.');
+              return;
+            }
+            soundEngine.playUiClick();
+            finalizeConfirmedReceipt({
+              txHash: res.txHash,
+              explorerUrl: res.explorerUrl,
+              paidWith: currency,
+              viaQr: true,
+            });
+          } catch (err) {
+            qrConfirmedRef.current = false;
+            setErrorMsg(err instanceof Error ? err.message : 'Delivery error after QR payment.');
+          } finally {
+            setBusy(false);
           }
-          soundEngine.playUiClick();
-          finalizeConfirmedReceipt({
-            txHash: res.txHash,
-            explorerUrl: res.explorerUrl,
-            paidWith: currency,
-            viaQr: true,
-          });
-        } catch (err) {
-          setErrorMsg(err instanceof Error ? err.message : 'Delivery error after QR payment.');
-        } finally {
-          setBusy(false);
+        } else if (res.error) {
+          setErrorMsg(res.error);
         }
-      } else if (res.error) {
-        setErrorMsg(res.error);
+      } catch (err) {
+        consecutiveRpcErrors += 1;
+        if (!cancelled && consecutiveRpcErrors >= 3) {
+          setErrorMsg(
+            err instanceof Error
+              ? err.message
+              : 'Network busy while verifying QR payment. Retrying automatically...',
+          );
+        }
+      } finally {
+        qrInFlightRef.current = false;
+        scheduleNext();
       }
     };
 
-    const interval = window.setInterval(() => {
-      void pollOnce();
-    }, 3500);
+    scheduleNext();
 
     return () => {
       cancelled = true;
-      window.clearInterval(interval);
+      if (timerId !== null) window.clearTimeout(timerId);
     };
   }, [
     isOpen,
@@ -414,7 +456,6 @@ export const SolanaPayCheckoutModal: React.FC<SolanaPayCheckoutModalProps> = ({
     sessionStartedAtSec,
     resolvedRecipient,
     quote,
-    onQrPaymentConfirmed,
   ]);
 
   if (!isOpen) return null;
@@ -423,7 +464,13 @@ export const SolanaPayCheckoutModal: React.FC<SolanaPayCheckoutModalProps> = ({
     currency === 'RESPITE' ? respiteBalance : currency === 'SOL' ? solBalance : usdcBalance;
   const requiredAmount =
     currency === 'RESPITE' ? quote.respite : currency === 'SOL' ? quote.sol : quote.usdc;
-  const hasEnoughBalance = activeBalance >= requiredAmount;
+  const SOL_FEE_RESERVE = 0.00001;
+  const hasEnoughBalance =
+    currency === 'SOL'
+      ? activeBalance >= requiredAmount + SOL_FEE_RESERVE
+      : currency === 'USDC'
+        ? activeBalance >= requiredAmount && solBalance >= SOL_FEE_RESERVE
+        : activeBalance >= requiredAmount;
 
   const amountLabel =
     currency === 'RESPITE'
@@ -433,8 +480,17 @@ export const SolanaPayCheckoutModal: React.FC<SolanaPayCheckoutModalProps> = ({
         : `${quote.usdc.toFixed(2)} USDC`;
 
   const handleManualQrCheck = async () => {
-    if (currency === 'RESPITE' || checkingQr || !isValidSolanaAddress(resolvedRecipient)) return;
+    if (
+      currency === 'RESPITE' ||
+      checkingQr ||
+      qrInFlightRef.current ||
+      qrConfirmedRef.current ||
+      !isValidSolanaAddress(resolvedRecipient)
+    ) {
+      return;
+    }
     soundEngine.playUiClick();
+    qrInFlightRef.current = true;
     setCheckingQr(true);
     setErrorMsg(null);
     try {
@@ -446,7 +502,8 @@ export const SolanaPayCheckoutModal: React.FC<SolanaPayCheckoutModalProps> = ({
         sessionStartedAtSec,
       });
       if (res.confirmed && res.txHash && res.explorerUrl) {
-        const deliveryRes = await onQrPaymentConfirmed({
+        qrConfirmedRef.current = true;
+        const deliveryRes = await onQrPaymentConfirmedRef.current({
           currency,
           txHash: res.txHash,
           explorerUrl: res.explorerUrl,
@@ -454,6 +511,7 @@ export const SolanaPayCheckoutModal: React.FC<SolanaPayCheckoutModalProps> = ({
           reference: referenceKey,
         });
         if (deliveryRes && deliveryRes.ok === false) {
+          qrConfirmedRef.current = false;
           setErrorMsg(deliveryRes.error || 'Delivery failed after payment verification.');
           return;
         }
@@ -468,7 +526,13 @@ export const SolanaPayCheckoutModal: React.FC<SolanaPayCheckoutModalProps> = ({
           res.error || 'No confirmed payment detected yet. Please wait a few seconds after scanning.',
         );
       }
+    } catch (err) {
+      qrConfirmedRef.current = false;
+      setErrorMsg(
+        err instanceof Error ? err.message : 'Unable to verify payment right now. Please try again.',
+      );
     } finally {
+      qrInFlightRef.current = false;
       setCheckingQr(false);
     }
   };
