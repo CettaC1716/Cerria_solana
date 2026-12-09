@@ -36,8 +36,8 @@ const FALLBACK_TOKENS: CoinGeckoMarketToken[] = [
   { id: 'bitcoin', symbol: 'btc', name: 'Bitcoin', current_price: 0, price_change_percentage_24h: 0 },
 ];
 
-function formatAlertUsdPrice(price: number): string {
-  if (!Number.isFinite(price) || price <= 0) return 'Loading...';
+function formatAlertUsdPrice(price: number, fetchFailed = false): string {
+  if (!Number.isFinite(price) || price <= 0) return fetchFailed ? 'Unavailable' : 'Loading...';
   if (price >= 1000) return `$${price.toLocaleString('en-US', { maximumFractionDigits: 0 })}`;
   if (price >= 1) return `$${price.toFixed(2)}`;
   if (price >= 0.01) return `$${price.toFixed(4)}`;
@@ -129,23 +129,36 @@ export const RotatingCoinGeckoPriceAlertCard: React.FC<RotatingCoinGeckoPriceAle
   onOpenDex,
 }) => {
   const [alertTokens, setAlertTokens] = useState<CoinGeckoMarketToken[]>([]);
+  const [fetchFailed, setFetchFailed] = useState(false);
   const [activeIndex, setActiveIndex] = useState(0);
   const [isPaused, setIsPaused] = useState(false);
   const [failedImages, setFailedImages] = useState<Record<string, boolean>>({});
 
   useEffect(() => {
     let cancelled = false;
-    fetchSolanaEcosystemMarkets([...ALERT_WATCHLIST_IDS])
-      .then((rows) => {
-        if (!cancelled && rows.length > 0) {
-          setAlertTokens(rows);
-        }
-      })
-      .catch(() => {
-        // Fallback smoothly to seedTokens if rate-limited
-      });
+    let retryTimer: number | null = null;
+
+    const loadAlerts = (allowRetry: boolean) => {
+      fetchSolanaEcosystemMarkets([...ALERT_WATCHLIST_IDS])
+        .then((rows) => {
+          if (!cancelled && rows.length > 0) {
+            setAlertTokens(rows);
+            setFetchFailed(false);
+          }
+        })
+        .catch(() => {
+          if (cancelled) return;
+          setFetchFailed(true);
+          if (allowRetry) {
+            retryTimer = window.setTimeout(() => loadAlerts(false), 30_000);
+          }
+        });
+    };
+
+    loadAlerts(true);
     return () => {
       cancelled = true;
+      if (retryTimer !== null) window.clearTimeout(retryTimer);
     };
   }, []);
 
@@ -274,7 +287,7 @@ export const RotatingCoinGeckoPriceAlertCard: React.FC<RotatingCoinGeckoPriceAle
 
           <div className="text-right shrink-0">
             <div className="text-[14px] font-mono font-bold tabular-nums text-white leading-tight">
-              {formatAlertUsdPrice(current.current_price)}
+              {formatAlertUsdPrice(current.current_price, fetchFailed)}
             </div>
             <div
               className={`text-[11px] font-mono font-semibold tabular-nums leading-tight mt-0.5 ${
@@ -393,7 +406,7 @@ export const RotatingCoinGeckoPriceAlertCard: React.FC<RotatingCoinGeckoPriceAle
         </div>
 
         <div className="text-[12px] font-mono font-bold tabular-nums text-slate-900 leading-tight mt-0.5">
-          {formatAlertUsdPrice(current.current_price)}
+          {formatAlertUsdPrice(current.current_price, fetchFailed)}
         </div>
 
         <div className="mt-0.5 space-y-0.5">

@@ -1044,16 +1044,18 @@ export const SolanaPayCheckoutModal: React.FC<SolanaPayCheckoutModalProps> = ({
             <div className="flex gap-2">
               {currency === 'RESPITE' ? (
                 <>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      soundEngine.playUiClick();
-                      onOpenWalletTopUp?.();
-                    }}
-                    className="flex-1 py-2.5 px-3 rounded-xl bg-[#19212a] hover:bg-white/10 text-[#becbda] border border-white/[0.12] font-semibold text-xs transition-colors cursor-pointer"
-                  >
-                    Top Up RESPITE
-                  </button>
+                  {onOpenWalletTopUp && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        soundEngine.playUiClick();
+                        onOpenWalletTopUp();
+                      }}
+                      className="flex-1 py-2.5 px-3 rounded-xl bg-[#19212a] hover:bg-white/10 text-[#becbda] border border-white/[0.12] font-semibold text-xs transition-colors cursor-pointer"
+                    >
+                      Top Up RESPITE
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => {

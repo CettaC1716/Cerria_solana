@@ -224,9 +224,9 @@ export const CerriaMarketplaceView: React.FC<CerriaMarketplaceViewProps> = ({
     if (!normalizedQuery) return others;
     return others.filter(
       (l) =>
-        l.serialId.toLowerCase().includes(normalizedQuery) ||
-        l.sellerDisplayName.toLowerCase().includes(normalizedQuery) ||
-        l.achievementTitle.toLowerCase().includes(normalizedQuery),
+        (l.serialId || '').toLowerCase().includes(normalizedQuery) ||
+        (l.sellerDisplayName || '').toLowerCase().includes(normalizedQuery) ||
+        (l.achievementTitle || '').toLowerCase().includes(normalizedQuery),
     );
   }, [collectionPassListings, cleanSelfNorm, normalizedQuery]);
   const visiblePassListings = useMemo(() => {
@@ -300,7 +300,7 @@ export const CerriaMarketplaceView: React.FC<CerriaMarketplaceViewProps> = ({
   const cityFeedTx = useMemo(
     () =>
       rawCityTx.filter((tx) => {
-        const t = tx.action_type.toUpperCase();
+        const t = (tx.action_type || '').toUpperCase();
         return (
           t === 'EXCHANGE' ||
           t === 'LIST_FISH_NFT' ||
@@ -1625,6 +1625,13 @@ export const CerriaMarketplaceView: React.FC<CerriaMarketplaceViewProps> = ({
                       soundEngine.playHit();
                       setSwapErrorText('Swap failed or was cancelled.');
                     }
+                  } catch (err) {
+                    soundEngine.playHit();
+                    setSwapErrorText(
+                      err instanceof Error && err.message
+                        ? err.message
+                        : 'Swap failed or was cancelled.',
+                    );
                   } finally {
                     setIsSwapping(false);
                   }

@@ -1312,10 +1312,14 @@ export default function App() {
   );
   const [liveWorldTransitionProgress, setLiveWorldTransitionProgress] = useState<number>(0);
   const liveWorldTransitionTimerRef = useRef<number | null>(null);
+  const liveWorldTransitionStepRef = useRef<number | null>(null);
   useEffect(() => {
     return () => {
       if (liveWorldTransitionTimerRef.current !== null) {
         window.clearTimeout(liveWorldTransitionTimerRef.current);
+      }
+      if (liveWorldTransitionStepRef.current !== null) {
+        window.clearInterval(liveWorldTransitionStepRef.current);
       }
     };
   }, []);
@@ -7600,12 +7604,19 @@ export default function App() {
     }
     dispatchBuddyAction('enterLiveWestPlazaSpawn');
 
-    const stepTimer = window.setInterval(() => {
+    if (liveWorldTransitionStepRef.current !== null) {
+      window.clearInterval(liveWorldTransitionStepRef.current);
+      liveWorldTransitionStepRef.current = null;
+    }
+    liveWorldTransitionStepRef.current = window.setInterval(() => {
       setLiveWorldTransitionProgress((prev) => (prev >= 92 ? prev : Math.min(92, prev + 16)));
     }, 170);
 
     liveWorldTransitionTimerRef.current = window.setTimeout(() => {
-      window.clearInterval(stepTimer);
+      if (liveWorldTransitionStepRef.current !== null) {
+        window.clearInterval(liveWorldTransitionStepRef.current);
+        liveWorldTransitionStepRef.current = null;
+      }
       liveWorldTransitionTimerRef.current = null;
       setLiveWorldTransitionProgress(100);
       setIsSoloTutorialSession(false);
@@ -14145,30 +14156,28 @@ export default function App() {
     };
 
     setCaughtFishBucket((prev) => [reclaimedFish, ...prev]);
-    setFishMarketListings((prev) => {
-      const next = prev.filter((l) => l.listingId !== listing.listingId);
-      if (resolvedActor) {
-        void syncFishMarketplaceListingsToSupabase({
-          listings: next,
-          removedListingId: listing.listingId,
-          transaction: {
-            merchant_id: 'beach_house',
-            actor_near_account: resolvedActor,
-            action_type: isOwnListing ? 'unlist_fish_nft' : 'buy_fish_nft',
-            item_id: listing.speciesId,
-            nep245_token_id: listing.nftTokenId,
-            currency: payCurrency,
-            amount: isOwnListing ? 0 : listingPriceRespite,
-            unit_price: listingPriceRespite,
-            reasoning_summary: isOwnListing
-              ? `${resolvedActor} unlisted ${listing.speciesName} (${listing.weightKg} kg) from Marketplace.`
-              : `${resolvedActor} bought ${listing.speciesName} NFT (${listing.weightKg} kg) from ${listing.sellerNearAccount} via ${payCurrency}${qrReceipt ? ' (Solana Pay QR → Auto-settled in RESPITE)' : payCurrency !== 'RESPITE' ? ' (Atomic Swap-and-Pay → RESPITE)' : ''}.`,
-            near_tx_hash: resolvedTxHash,
-          },
-        });
-      }
-      return next;
-    });
+    const nextListings = fishMarketListings.filter((l) => l.listingId !== listing.listingId);
+    setFishMarketListings(nextListings);
+    if (resolvedActor) {
+      await syncFishMarketplaceListingsToSupabase({
+        listings: nextListings,
+        removedListingId: listing.listingId,
+        transaction: {
+          merchant_id: 'beach_house',
+          actor_near_account: resolvedActor,
+          action_type: isOwnListing ? 'unlist_fish_nft' : 'buy_fish_nft',
+          item_id: listing.speciesId,
+          nep245_token_id: listing.nftTokenId,
+          currency: payCurrency,
+          amount: isOwnListing ? 0 : listingPriceRespite,
+          unit_price: listingPriceRespite,
+          reasoning_summary: isOwnListing
+            ? `${resolvedActor} unlisted ${listing.speciesName} (${listing.weightKg} kg) from Marketplace.`
+            : `${resolvedActor} bought ${listing.speciesName} NFT (${listing.weightKg} kg) from ${listing.sellerNearAccount} via ${payCurrency}${qrReceipt ? ' (Solana Pay QR → Auto-settled in RESPITE)' : payCurrency !== 'RESPITE' ? ' (Atomic Swap-and-Pay → RESPITE)' : ''}.`,
+          near_tx_hash: resolvedTxHash,
+        },
+      }).catch(() => {});
+    }
     void refreshFishMarketplaceFromChainAndDb();
     return true;
   };

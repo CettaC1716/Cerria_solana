@@ -3574,6 +3574,13 @@ export const ShopStorefrontTabletModal: React.FC<ShopStorefrontTabletModalProps>
                     clearWalletPinUnlockSession(walletForPin);
                   }
                   setPinSessionNonce((n) => n + 1);
+                } catch (err) {
+                  setConfirmPinError(
+                    err instanceof Error && err.message
+                      ? err.message
+                      : 'Unable to verify Security PIN right now. Please try again.',
+                  );
+                  return;
                 } finally {
                   setIsVerifyingConfirmPin(false);
                 }
