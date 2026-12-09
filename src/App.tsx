@@ -5630,6 +5630,10 @@ export default function App() {
   const [isCasinoInteriorLoading, setIsCasinoInteriorLoading] = useState<boolean>(false);
   const casinoLoadingTimeoutRef = useRef<number | null>(null);
   const [isHiddenForestLoading, setIsHiddenForestLoading] = useState<boolean>(false);
+  const [hiddenForestLoadingStatus, setHiddenForestLoadingStatus] = useState<string>(
+    'Preparing Hidden Forest Hollow...',
+  );
+  const [hiddenForestLoadError, setHiddenForestLoadError] = useState<string | null>(null);
   const hiddenForestLoadingTimeoutRef = useRef<number | null>(null);
   const [loadingTargetMode, setLoadingTargetMode] = useState<WorldMode | null>(null);
   const loadingTimeoutRef = useRef<number | null>(null);
@@ -5666,6 +5670,7 @@ export default function App() {
       setIsCafeInteriorLoading(false);
       setIsCasinoInteriorLoading(false);
       setIsHiddenForestLoading(false);
+      setHiddenForestLoadError(null);
       setIsSocialChatModalOpen(false);
       setActiveTeleportKioskModal('none');
       window.dispatchEvent(new CustomEvent('close-teleport-kiosk-ui'));
@@ -6669,7 +6674,7 @@ export default function App() {
       cafeLoadingTimeoutRef.current = window.setTimeout(() => {
         cafeLoadingTimeoutRef.current = null;
         setIsCafeInteriorLoading(false);
-      }, 4000);
+      }, 15000);
       setIsInsideGlasshouseCafe(true);
     };
     const onExitGlasshouseCafe = () => {
@@ -6710,7 +6715,7 @@ export default function App() {
       casinoLoadingTimeoutRef.current = window.setTimeout(() => {
         casinoLoadingTimeoutRef.current = null;
         setIsCasinoInteriorLoading(false);
-      }, 4000);
+      }, 15000);
       setIsInsideGrandCasino(true);
     };
     const onExitGrandCasinoInterior = () => {
@@ -6744,11 +6749,17 @@ export default function App() {
       if (hiddenForestLoadingTimeoutRef.current !== null) {
         window.clearTimeout(hiddenForestLoadingTimeoutRef.current);
       }
+      setHiddenForestLoadError(null);
+      setHiddenForestLoadingStatus('Loading Hidden Forest sanctuary module...');
       setIsHiddenForestLoading(true);
+      // Do NOT dismiss the loading overlay into a blank void on timeout; instead surface
+      // a recovery prompt only if the scene genuinely stalls for > 25s.
       hiddenForestLoadingTimeoutRef.current = window.setTimeout(() => {
         hiddenForestLoadingTimeoutRef.current = null;
-        setIsHiddenForestLoading(false);
-      }, 4000);
+        setHiddenForestLoadError(
+          'Hidden Forest Hollow is taking longer than expected to prepare. Please retry or return to the Fishing Club.',
+        );
+      }, 25000);
       setIsInsideHiddenForest(true);
     };
     const onExitHiddenForestHollow = () => {
@@ -6757,6 +6768,7 @@ export default function App() {
         hiddenForestLoadingTimeoutRef.current = null;
       }
       setIsHiddenForestLoading(false);
+      setHiddenForestLoadError(null);
       setIsInsideHiddenForest(false);
     };
     const onStartCafeWorkShiftEvent = () => {
@@ -7121,7 +7133,26 @@ export default function App() {
         window.clearTimeout(hiddenForestLoadingTimeoutRef.current);
         hiddenForestLoadingTimeoutRef.current = null;
       }
+      setHiddenForestLoadError(null);
       setIsHiddenForestLoading(false);
+    };
+    const onHiddenForestHollowProgress = (ev: Event) => {
+      const msg = (ev as CustomEvent<{ message?: string }>).detail?.message;
+      if (typeof msg === 'string' && msg.trim().length > 0) {
+        setHiddenForestLoadingStatus(msg);
+      }
+    };
+    const onHiddenForestHollowError = (ev: Event) => {
+      if (hiddenForestLoadingTimeoutRef.current !== null) {
+        window.clearTimeout(hiddenForestLoadingTimeoutRef.current);
+        hiddenForestLoadingTimeoutRef.current = null;
+      }
+      const msg = (ev as CustomEvent<{ message?: string }>).detail?.message;
+      setHiddenForestLoadError(
+        typeof msg === 'string' && msg.trim().length > 0
+          ? msg
+          : 'Failed to prepare Hidden Forest Hollow. Please retry or return to the Fishing Club.',
+      );
     };
     window.addEventListener('enter-glasshouse-cafe', onEnterGlasshouseCafe);
     window.addEventListener('exit-glasshouse-cafe', onExitGlasshouseCafe);
@@ -7132,6 +7163,8 @@ export default function App() {
     window.addEventListener('enter-hidden-forest-hollow', onEnterHiddenForestHollow);
     window.addEventListener('exit-hidden-forest-hollow', onExitHiddenForestHollow);
     window.addEventListener('hidden-forest-hollow-ready', onHiddenForestHollowReady);
+    window.addEventListener('hidden-forest-hollow-progress', onHiddenForestHollowProgress);
+    window.addEventListener('hidden-forest-hollow-error', onHiddenForestHollowError);
     window.addEventListener('open-cafe-order-modal', onOpenCafeOrderModal);
     window.addEventListener('open-cafe-atm-modal', onOpenCafeAtmModal);
     window.addEventListener('open-cafe-arcade-slot-modal', onOpenCafeArcadeSlotModal);
@@ -7292,6 +7325,8 @@ export default function App() {
       window.removeEventListener('enter-hidden-forest-hollow', onEnterHiddenForestHollow);
       window.removeEventListener('exit-hidden-forest-hollow', onExitHiddenForestHollow);
       window.removeEventListener('hidden-forest-hollow-ready', onHiddenForestHollowReady);
+      window.removeEventListener('hidden-forest-hollow-progress', onHiddenForestHollowProgress);
+      window.removeEventListener('hidden-forest-hollow-error', onHiddenForestHollowError);
       window.removeEventListener('open-cafe-order-modal', onOpenCafeOrderModal);
       window.removeEventListener('open-cafe-atm-modal', onOpenCafeAtmModal);
       window.removeEventListener('open-cafe-arcade-slot-modal', onOpenCafeArcadeSlotModal);
@@ -15637,14 +15672,50 @@ export default function App() {
       {isPreloadComplete && !isWorldLoading && isHiddenForestLoading && (
         <div
           data-hidden-forest-loading="true"
-          className="fixed inset-0 z-[140] bg-[#071510] flex flex-col items-center justify-center gap-4 select-none pointer-events-auto"
+          className="fixed inset-0 z-[140] bg-[#071510] flex flex-col items-center justify-center gap-4 px-6 text-center select-none pointer-events-auto"
         >
           <div className="-skew-x-12 px-8 py-4 bg-[#34d399] text-[#05140e] border-4 border-[#05140e] ring-4 ring-white shadow-[6px_6px_0_#05140e] font-black text-2xl sm:text-3xl tracking-widest uppercase">
-            <span className="skew-x-12 inline-block">ENTERING HIDDEN FOREST HOLLOW...</span>
+            <span className="skew-x-12 inline-block">
+              {hiddenForestLoadError ? 'SCENE PREPARATION PAUSED' : 'ENTERING HIDDEN FOREST HOLLOW...'}
+            </span>
           </div>
-          <p className="text-xs sm:text-sm font-black tracking-widest uppercase text-emerald-200/90">
-            Stepping Beyond the Fishing Club Into the Forest Sanctuary
-          </p>
+          {hiddenForestLoadError ? (
+            <div className="flex flex-col items-center gap-3 max-w-md">
+              <p className="text-xs sm:text-sm font-semibold text-emerald-100/90 leading-relaxed">
+                {hiddenForestLoadError}
+              </p>
+              <div className="flex items-center gap-3 mt-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    window.dispatchEvent(new CustomEvent('exit-hidden-forest-hollow'));
+                    window.setTimeout(() => {
+                      window.dispatchEvent(new CustomEvent('enter-hidden-forest-hollow'));
+                    }, 80);
+                  }}
+                  className="px-4 py-2 rounded-lg bg-[#34d399] text-[#05140e] font-extrabold text-xs uppercase tracking-wider hover:bg-emerald-300 transition-colors cursor-pointer"
+                >
+                  Retry Loading
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    window.dispatchEvent(new CustomEvent('exit-hidden-forest-hollow'));
+                  }}
+                  className="px-4 py-2 rounded-lg bg-white/10 text-white border border-white/20 font-bold text-xs uppercase tracking-wider hover:bg-white/20 transition-colors cursor-pointer"
+                >
+                  Return to Fishing Club
+                </button>
+              </div>
+            </div>
+          ) : (
+            <div className="flex flex-col items-center gap-2">
+              <div className="w-6 h-6 rounded-full border-2 border-emerald-400/30 border-t-emerald-300 animate-spin" />
+              <p className="text-xs sm:text-sm font-black tracking-widest uppercase text-emerald-200/90">
+                {hiddenForestLoadingStatus}
+              </p>
+            </div>
+          )}
         </div>
       )}
 

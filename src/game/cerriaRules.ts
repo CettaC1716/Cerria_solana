@@ -16454,33 +16454,72 @@ export function stepCityAmbientNpcSchedule(
 
     if (needPlan) {
       // Anti-stuck escalation: if 2+ consecutive stuck replans happened on the same blocked waypoint,
-      // gracefully pause briefly to look around and advance to the next waypoint instead of deadlocking forever.
-      if (stuckTriggered && consecutiveStuckReplans >= 2 && waypoints.length > 1) {
-        const nextIdx = (safeIdx + 1) % waypoints.length;
-        return {
-          x: input.x,
-          z: input.z,
-          yaw: input.yaw,
-          speedMps: 0,
-          isMoving: false,
-          isSitting: false,
-          activeActivity: travelActivity,
-          activeStatusLabel: waypoints[nextIdx]?.label ?? preset.activityLabel,
-          activeSeatLiftY: 0,
-          activeHoldingCafeItemId: resolveAmbientHoldingCafeItemId(prevWp, targetWp, false),
-          waypointIdx: nextIdx,
-          pauseTimer: 0.65,
-          navPath: [],
-          navWaypointIndex: 0,
-          navPathGoalKey: '',
-          stuckTimer: 0,
-          lastProgressX: input.x,
-          lastProgressZ: input.z,
-          avoidSide: avoidSide !== 0 ? -avoidSide : 1,
-          avoidTimer: 0.85,
-          seatOverride: null,
-          consecutiveStuckReplans: 0,
-        };
+      // recover cleanly instead of deadlocking forever on a tight stair/railing corner.
+      if (stuckTriggered && consecutiveStuckReplans >= 2) {
+        if (waypoints.length > 1) {
+          const nextIdx = (safeIdx + 1) % waypoints.length;
+          return {
+            x: input.x,
+            z: input.z,
+            yaw: input.yaw,
+            speedMps: 0,
+            isMoving: false,
+            isSitting: false,
+            activeActivity: travelActivity,
+            activeStatusLabel: waypoints[nextIdx]?.label ?? preset.activityLabel,
+            activeSeatLiftY: 0,
+            activeHoldingCafeItemId: resolveAmbientHoldingCafeItemId(prevWp, targetWp, false),
+            waypointIdx: nextIdx,
+            pauseTimer: 0.65,
+            navPath: [],
+            navWaypointIndex: 0,
+            navPathGoalKey: '',
+            stuckTimer: 0,
+            lastProgressX: input.x,
+            lastProgressZ: input.z,
+            avoidSide: avoidSide !== 0 ? -avoidSide : 1,
+            avoidTimer: 0.85,
+            seatOverride: null,
+            consecutiveStuckReplans: 0,
+          };
+        }
+        // Single-waypoint scheduled shift (e.g., Mira walking to Skylight Dance Floor):
+        // gently step onto the first clear grid-center node along the unsmoothed A* path to un-snag from corners.
+        const escapeRes = findPathAStar(input.navGrid, input.x, input.z, goalX, goalZ, {
+          allowDiagonal: false,
+          maxIterations: 22500,
+          smoothPath: false,
+        });
+        const escapeNode =
+          escapeRes.waypoints.find(
+            (w) => Math.hypot(w.x - input.x, w.z - input.z) >= 0.85,
+          ) ?? escapeRes.waypoints[0];
+        if (escapeNode && Math.hypot(escapeNode.x - input.x, escapeNode.z - input.z) <= 3.5) {
+          return {
+            x: escapeNode.x,
+            z: escapeNode.z,
+            yaw: Math.atan2(escapeNode.x - input.x, escapeNode.z - input.z),
+            speedMps: preset.speedMps,
+            isMoving: true,
+            isSitting: false,
+            activeActivity: travelActivity,
+            activeStatusLabel: travelStatusLabel,
+            activeSeatLiftY: 0,
+            activeHoldingCafeItemId: resolveAmbientHoldingCafeItemId(prevWp, targetWp, false),
+            waypointIdx: safeIdx,
+            pauseTimer: 0,
+            navPath: escapeRes.waypoints,
+            navWaypointIndex: 0,
+            navPathGoalKey: goalKey,
+            stuckTimer: 0,
+            lastProgressX: escapeNode.x,
+            lastProgressZ: escapeNode.z,
+            avoidSide: avoidSide !== 0 ? -avoidSide : 1,
+            avoidTimer: 0.4,
+            seatOverride: activeSeatOverride,
+            consecutiveStuckReplans: 0,
+          };
+        }
       }
       if (input.canReplan === false && (navPath.length === 0 || navPathGoalKey !== goalKey)) {
         // Wait cleanly for this citizen's frame replan budget instead of blind straight-line jaywalking
@@ -16511,10 +16550,12 @@ export function stepCityAmbientNpcSchedule(
       }
       if (input.canReplan !== false) {
         input.onReplan?.();
+        // When recovering from a corner snag (stuckTriggered), disable diagonal/string-pull smoothing
+        // so the NPC follows the safe center of stairs/corridors instead of clipping railing corners again.
         const res = findPathAStar(input.navGrid, input.x, input.z, goalX, goalZ, {
-          allowDiagonal: true,
+          allowDiagonal: !stuckTriggered,
           maxIterations: 22500,
-          smoothPath: true,
+          smoothPath: !stuckTriggered,
         });
         navPath =
           res.waypoints.length > 0

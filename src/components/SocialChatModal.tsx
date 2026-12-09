@@ -3545,19 +3545,27 @@ export const SocialChatModal: React.FC<SocialChatModalProps> = ({
                   </div>
                 </div>
               ) : (
-                <div className="flex-1 min-h-0 overflow-y-auto space-y-2 pr-0.5">
+                <div
+                  className={`flex-1 min-h-0 overflow-y-auto rounded-xl border divide-y ${
+                    isPhoneGlassMode
+                      ? 'bg-[#11161d] border-white/[0.08] divide-white/[0.06]'
+                      : 'bg-white border-slate-200/80 divide-slate-100'
+                  }`}
+                >
                   {filteredOfficialLetters.map((letter) => {
                     const rowState = getLetterListRowState(letter);
                     const senderName = getLetterSenderDisplayName(letter);
-                    const kindLabel = getLetterKindLabel(letter.kind);
                     const decisionCopy = getLetterDecisionCopy(letter.kind);
-                    const isWarmEnvelope = rowState.isUnread;
-                    const sealBackground =
-                      letter.kind === 'certificate'
-                        ? 'linear-gradient(135deg, #fbbf24, #b45309)'
-                        : letter.kind === 'invitation' || letter.kind === 'trade_offer'
-                          ? 'linear-gradient(135deg, #fb7185, #e11d48)'
-                          : 'linear-gradient(135deg, #a855f7, #6d28d9)';
+                    const isUnread = rowState.isUnread;
+                    const compactTypeTag =
+                      letter.payload?.documentType === 'respite_transfer_invoice'
+                        ? 'Transfer'
+                        : letter.payload?.documentType === 'boutique_receipt' ||
+                            (letter.kind === 'certificate' && !letter.payload?.deedTokenId)
+                          ? 'Receipt'
+                          : letter.kind === 'certificate'
+                            ? 'Deed'
+                            : getLetterKindLabel(letter.kind);
 
                     return (
                       <button
@@ -3568,89 +3576,64 @@ export const SocialChatModal: React.FC<SocialChatModalProps> = ({
                         data-letter-read={letter.isRead ? 'true' : 'false'}
                         data-letter-needs-answer={rowState.needsAnswer ? 'true' : 'false'}
                         onClick={() => handleOpenLetter(letter)}
-                        style={
-                          isWarmEnvelope
-                            ? {
-                                background: 'linear-gradient(180deg, #fffdf8 0%, #f7f1e5 100%)',
-                                boxShadow:
-                                  'inset 0 1px 0 rgba(255,255,255,0.9), 0 6px 16px rgba(0,0,0,0.34)',
-                              }
-                            : undefined
-                        }
-                        className={`relative w-full rounded-[16px] px-3 py-2.5 text-left flex items-center gap-2.5 cursor-pointer transition-all active:scale-[0.99] overflow-hidden border ${
-                          isWarmEnvelope
-                            ? 'text-slate-900 border-amber-200/85'
-                            : isPhoneGlassMode
-                              ? 'bg-[#13191f] hover:bg-[#19212a] text-white/85 border-white/[0.08]'
-                              : 'bg-white hover:bg-slate-50 text-slate-800 border-slate-200/80 shadow-xs'
+                        className={`w-full px-3 py-2.5 text-left flex items-center gap-2.5 cursor-pointer transition-colors ${
+                          isPhoneGlassMode
+                            ? isUnread
+                              ? 'bg-white/[0.03] hover:bg-white/[0.07] text-white'
+                              : 'hover:bg-white/[0.04] text-white/75'
+                            : isUnread
+                              ? 'bg-slate-50/80 hover:bg-slate-100/80 text-slate-900'
+                              : 'hover:bg-slate-50 text-slate-600'
                         }`}
                       >
-                        {/* Subtle V-flap envelope crease on unread cream-ivory envelopes */}
-                        {isWarmEnvelope && (
-                          <svg
-                            viewBox="0 0 360 22"
-                            preserveAspectRatio="none"
-                            aria-hidden="true"
-                            className="pointer-events-none absolute inset-x-0 top-0 w-full h-3.5 opacity-45"
-                          >
-                            <path
-                              d="M0 0 L180 18 L360 0"
-                              fill="none"
-                              stroke="#d6c5a3"
-                              strokeWidth="1.5"
-                            />
-                          </svg>
-                        )}
-
+                        {/* Compact Unread Dot + Minimal Icon */}
+                        <span
+                          aria-hidden="true"
+                          className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                            isUnread ? 'bg-emerald-400' : 'bg-transparent'
+                          }`}
+                        />
                         <span
                           data-letter-envelope={rowState.envelopeIcon}
-                          aria-label={rowState.isUnread ? 'Unread letter' : 'Read letter'}
-                          style={
-                            isWarmEnvelope
-                              ? {
-                                  background: sealBackground,
-                                  boxShadow:
-                                    'inset 0 1px 0 rgba(255,255,255,0.4), 0 3px 8px rgba(0,0,0,0.25)',
-                                }
-                              : undefined
-                          }
-                          className={`relative z-10 w-9 h-9 rounded-full flex items-center justify-center shrink-0 ${
-                            isWarmEnvelope
-                              ? 'text-white'
-                              : isPhoneGlassMode
-                                ? 'bg-[#0a0e12] border border-white/[0.09] text-white/50'
-                                : 'bg-slate-100 border border-slate-200 text-slate-400'
+                          aria-label={isUnread ? 'Unread letter' : 'Read letter'}
+                          className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${
+                            isPhoneGlassMode
+                              ? isUnread
+                                ? 'bg-white/[0.09] text-white/90'
+                                : 'bg-white/[0.04] text-white/40'
+                              : isUnread
+                                ? 'bg-slate-200/80 text-slate-800'
+                                : 'bg-slate-100 text-slate-400'
                           }`}
                         >
                           {letter.kind === 'certificate' ? (
-                            <Award className="w-4 h-4" aria-hidden="true" />
+                            <Award className="w-3.5 h-3.5" aria-hidden="true" />
                           ) : rowState.envelopeIcon === 'closed' ? (
-                            <Mail className="w-4 h-4" aria-hidden="true" />
+                            <Mail className="w-3.5 h-3.5" aria-hidden="true" />
                           ) : (
-                            <MailOpen className="w-4 h-4" aria-hidden="true" />
+                            <MailOpen className="w-3.5 h-3.5" aria-hidden="true" />
                           )}
                         </span>
 
-                        <span className="relative z-10 flex-1 min-w-0">
+                        {/* Compact 2-Line Inbox Content */}
+                        <span className="flex-1 min-w-0">
                           <span className="flex items-center justify-between gap-2">
                             <span
-                              className={`truncate text-[11.5px] ${
-                                isWarmEnvelope
-                                  ? 'font-extrabold text-slate-900'
+                              className={`truncate text-xs ${
+                                isUnread
+                                  ? isPhoneGlassMode
+                                    ? 'font-bold text-white'
+                                    : 'font-bold text-slate-900'
                                   : isPhoneGlassMode
-                                    ? 'font-semibold text-white/80'
-                                    : 'font-semibold text-slate-700'
+                                    ? 'font-medium text-white/75'
+                                    : 'font-medium text-slate-700'
                               }`}
                             >
                               {senderName}
                             </span>
                             <span
-                              className={`text-[10px] shrink-0 ${
-                                isWarmEnvelope
-                                  ? 'text-stone-500 font-medium'
-                                  : isPhoneGlassMode
-                                    ? 'text-white/45'
-                                    : 'text-slate-400'
+                              className={`text-[10px] tabular-nums shrink-0 ${
+                                isPhoneGlassMode ? 'text-white/40' : 'text-slate-400'
                               }`}
                             >
                               {new Date(letter.createdAt).toLocaleDateString('en-GB', {
@@ -3660,106 +3643,52 @@ export const SocialChatModal: React.FC<SocialChatModalProps> = ({
                             </span>
                           </span>
 
-                          <span
-                            className={`block truncate text-xs mt-0.5 ${
-                              isWarmEnvelope
-                                ? 'font-bold text-slate-800'
-                                : isPhoneGlassMode
-                                  ? 'text-white/65'
-                                  : 'text-slate-600'
-                            }`}
-                          >
-                            {letter.title}
-                          </span>
-
-                          {letter.payload.transferNote && (
+                          <span className="mt-0.5 flex items-center justify-between gap-2">
                             <span
-                              className={`block truncate text-[10.5px] italic mt-0.5 ${
-                                isWarmEnvelope
-                                  ? 'text-stone-600'
+                              className={`truncate text-[11px] ${
+                                isUnread
+                                  ? isPhoneGlassMode
+                                    ? 'text-white/85 font-medium'
+                                    : 'text-slate-800 font-medium'
                                   : isPhoneGlassMode
                                     ? 'text-white/50'
                                     : 'text-slate-500'
                               }`}
                             >
-                              &ldquo;{letter.payload.transferNote}&rdquo;
-                            </span>
-                          )}
-
-                          <span className="mt-1.5 flex items-center flex-wrap gap-1.5">
-                            <span
-                              className={`text-[10px] ${
-                                isWarmEnvelope
-                                  ? 'text-stone-500 font-medium'
-                                  : isPhoneGlassMode
-                                    ? 'text-white/45'
-                                    : 'text-slate-400'
-                              }`}
-                            >
-                              {kindLabel}
+                              {letter.title}
                             </span>
 
-                            {letter.kind === 'certificate' && (
-                              <span
-                                className={`px-2 py-0.5 rounded-full border text-[9.5px] font-bold ${
-                                  isWarmEnvelope
-                                    ? 'bg-amber-100 text-amber-800 border-amber-300'
-                                    : isPhoneGlassMode
-                                      ? 'bg-amber-400/18 text-amber-200 border-amber-300/35'
-                                      : 'bg-amber-100 text-amber-800 border-amber-200'
-                                }`}
-                              >
-                                Official Deed
-                              </span>
-                            )}
-
-                            {rowState.needsAnswer && (
-                              <span
-                                data-letter-needs-answer-badge="true"
-                                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[9.5px] font-bold ${
-                                  isWarmEnvelope
-                                    ? 'bg-amber-100 text-amber-800 border-amber-300'
-                                    : isPhoneGlassMode
-                                      ? 'bg-amber-400/20 text-amber-200 border-amber-300/35'
-                                      : 'bg-amber-100 text-amber-800 border-amber-200'
-                                }`}
-                              >
-                                <Clock className="w-2.5 h-2.5" aria-hidden="true" />
-                                Waiting for your answer
-                              </span>
-                            )}
-
-                            {!rowState.needsAnswer &&
-                              rowState.decisionBadge === 'accepted' &&
-                              decisionCopy && (
+                            <span className="shrink-0 inline-flex items-center gap-1">
+                              {rowState.needsAnswer ? (
                                 <span
-                                  className={`px-2 py-0.5 rounded-full border text-[9.5px] font-bold ${
-                                    isWarmEnvelope
-                                      ? 'bg-emerald-100 text-emerald-800 border-emerald-300'
-                                      : isPhoneGlassMode
-                                        ? 'bg-emerald-500/20 text-emerald-200 border-emerald-400/35'
-                                        : 'bg-emerald-100 text-emerald-800 border-emerald-200'
-                                  }`}
+                                  data-letter-needs-answer-badge="true"
+                                  className="inline-flex items-center gap-1 text-[10px] font-semibold text-amber-400"
                                 >
+                                  <Clock className="w-2.5 h-2.5" aria-hidden="true" />
+                                  <span>Pending</span>
+                                </span>
+                              ) : rowState.decisionBadge === 'accepted' && decisionCopy ? (
+                                <span className="text-[10px] font-semibold text-emerald-400">
                                   {decisionCopy.acceptedBadge}
                                 </span>
-                              )}
-
-                            {!rowState.needsAnswer &&
-                              rowState.decisionBadge === 'declined' &&
-                              decisionCopy && (
+                              ) : rowState.decisionBadge === 'declined' && decisionCopy ? (
                                 <span
-                                  className={`px-2 py-0.5 rounded-full border text-[9.5px] font-bold ${
-                                    isWarmEnvelope
-                                      ? 'bg-stone-100 text-stone-600 border-stone-300'
-                                      : isPhoneGlassMode
-                                        ? 'bg-[#262e42] text-white/60 border-white/15'
-                                        : 'bg-slate-100 text-slate-600 border-slate-200'
+                                  className={`text-[10px] font-medium ${
+                                    isPhoneGlassMode ? 'text-white/40' : 'text-slate-400'
                                   }`}
                                 >
                                   {decisionCopy.declinedBadge}
                                 </span>
+                              ) : (
+                                <span
+                                  className={`text-[10px] font-medium ${
+                                    isPhoneGlassMode ? 'text-white/40' : 'text-slate-400'
+                                  }`}
+                                >
+                                  {compactTypeTag}
+                                </span>
                               )}
+                            </span>
                           </span>
                         </span>
                       </button>

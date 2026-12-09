@@ -8496,6 +8496,9 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
               weatherCondition,
               worldClockHour: effectiveUmbrellaHour,
             });
+            const miraDanceFloorDistSq =
+              (finalX - 115.6) * (finalX - 115.6) + (finalZ - -3.2) * (finalZ - -3.2);
+            const isMiraOnSkylightDanceFloor = miraDanceFloorDistSq <= 9.0 * 9.0;
             const wantsMiraClubDance =
               npc.preset.id === 'citizen_mira' &&
               !effectiveIsMoving &&
@@ -8504,7 +8507,8 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
               !isPairedNpcNow &&
               !isRidingPassengerNow &&
               !npc.activeHoldingCafeItemId &&
-              npc.activeActivity === 'dance_perform';
+              npc.activeActivity === 'dance_perform' &&
+              isMiraOnSkylightDanceFloor;
             if (wantsMiraClubDance) {
               if (ensureCustomPelvisClipOnRig(npc.rig, 'mira_club_dance.001')) {
                 if (npc.rig.activeSocialClipName !== 'mira_club_dance.001') {
@@ -10472,6 +10476,18 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
     let hiddenForestHollow: HiddenForestHollowSceneHandle | null = null;
     let hiddenForestShadersCompiled = false;
     let pendingHiddenForestActivationToken = 0;
+    let hiddenForestActivationInFlight = false;
+
+    const emitHiddenForestLoadingStatus = (
+      stage: 'loading_module' | 'building_scene' | 'compiling_shaders' | 'rendering_first_frame',
+      message: string,
+    ) => {
+      window.dispatchEvent(
+        new CustomEvent('hidden-forest-hollow-progress', {
+          detail: { stage, message },
+        }),
+      );
+    };
 
     lazyModuleRegistry.register(
       'interior:hidden_forest_hollow',
@@ -10480,9 +10496,14 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
 
     const ensureHiddenForestHollowLoaded = async (): Promise<HiddenForestHollowSceneHandle> => {
       if (hiddenForestHollow) return hiddenForestHollow;
+      emitHiddenForestLoadingStatus('loading_module', 'Loading Hidden Forest sanctuary module...');
       const mod = await lazyModuleRegistry.load<typeof import('./cerriaHiddenForestBuilder')>(
         'interior:hidden_forest_hollow',
       );
+      if (hiddenForestHollow) return hiddenForestHollow;
+      emitHiddenForestLoadingStatus('building_scene', 'Building forest valley, lake & canopy...');
+      // Yield one frame so the loading status text paints before synchronous geometry/texture build.
+      await new Promise<void>((resolve) => window.requestAnimationFrame(() => resolve()));
       if (hiddenForestHollow) return hiddenForestHollow;
       const builtHollow = mod.buildHiddenForestHollowScene({
         enableShadows: !isSoftwareGl,
@@ -11666,7 +11687,13 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
         }
       };
       try {
-        await runScopedCompile(true);
+        const compileResult = runScopedCompile(true);
+        if (compileResult && typeof (compileResult as Promise<unknown>).then === 'function') {
+          await Promise.race([
+            compileResult,
+            new Promise<void>((resolve) => window.setTimeout(resolve, 6500)),
+          ]);
+        }
       } catch {
         try {
           runScopedCompile(false);
@@ -12189,108 +12216,177 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
         } else if (casinoInterior) {
           casinoInterior.root.visible = isCasinoMode;
         }
-        if (isHiddenForestMode && !wasHiddenForestMode && playerUnit) {
-          if (scooterRideState) {
-            dismountScooter();
+        if (
+          isHiddenForestMode &&
+          playerUnit &&
+          (!wasHiddenForestMode || (!hiddenForestHollow && !hiddenForestActivationInFlight))
+        ) {
+          if (!wasHiddenForestMode) {
+            if (scooterRideState) {
+              dismountScooter();
+            }
+            savedOutdoorHiddenForestPos = {
+              x: FISHING_CLUB_LODGE_SPEC.returnSpawn.x,
+              z: FISHING_CLUB_LODGE_SPEC.returnSpawn.z,
+              yaw: FISHING_CLUB_LODGE_SPEC.returnSpawn.yaw,
+            };
+            playerUnit.isSitting = false;
+            playerUnit.isSleeping = false;
+            playerUnit.x = HIDDEN_FOREST_SPAWN.x;
+            playerUnit.z = HIDDEN_FOREST_SPAWN.z;
+            playerUnit.vx = 0;
+            playerUnit.vz = 0;
+            playerUnit.vy = 0;
+            playerUnit.yaw = HIDDEN_FOREST_SPAWN.yaw;
+            playerUnit.visualYaw = HIDDEN_FOREST_SPAWN.yaw;
+            const spawnGroundYInit =
+              HIDDEN_FOREST_ORIGIN_Y +
+              getHiddenForestWalkableY(HIDDEN_FOREST_SPAWN.x, HIDDEN_FOREST_SPAWN.z);
+            playerUnit.root.position.set(playerUnit.x, spawnGroundYInit, playerUnit.z);
+            playerUnit.root.rotation.set(0, 0, 0);
+            playerUnit.root.scale.setScalar(1.0);
+            clickToWalkState.active = false;
+            if (windUniforms.uCurvatureStrength) windUniforms.uCurvatureStrength.value = 0;
+            hiddenForestCamYaw = 0.0;
+            hiddenForestCamPitch = 0.42;
+            hiddenForestCamDist = 11.2;
           }
-          savedOutdoorHiddenForestPos = {
-            x: FISHING_CLUB_LODGE_SPEC.returnSpawn.x,
-            z: FISHING_CLUB_LODGE_SPEC.returnSpawn.z,
-            yaw: FISHING_CLUB_LODGE_SPEC.returnSpawn.yaw,
-          };
-          playerUnit.isSitting = false;
-          playerUnit.isSleeping = false;
-          playerUnit.x = HIDDEN_FOREST_SPAWN.x;
-          playerUnit.z = HIDDEN_FOREST_SPAWN.z;
-          playerUnit.vx = 0;
-          playerUnit.vz = 0;
-          playerUnit.vy = 0;
-          playerUnit.yaw = HIDDEN_FOREST_SPAWN.yaw;
-          playerUnit.visualYaw = HIDDEN_FOREST_SPAWN.yaw;
           const spawnGroundY =
             HIDDEN_FOREST_ORIGIN_Y +
-            getHiddenForestWalkableY(HIDDEN_FOREST_SPAWN.x, HIDDEN_FOREST_SPAWN.z);
-          playerUnit.root.position.set(playerUnit.x, spawnGroundY, playerUnit.z);
-          playerUnit.root.rotation.set(0, 0, 0);
-          playerUnit.root.scale.setScalar(1.0);
-          clickToWalkState.active = false;
-          if (windUniforms.uCurvatureStrength) windUniforms.uCurvatureStrength.value = 0;
-          hiddenForestCamYaw = 0.0;
-          hiddenForestCamPitch = 0.42;
-          hiddenForestCamDist = 11.2;
+            getHiddenForestWalkableY(playerUnit.x, playerUnit.z);
 
           syncIndoorOutdoorSceneVisibility(false);
           const hollowActivationToken = ++pendingHiddenForestActivationToken;
+          const isActivationStillCurrent = () =>
+            !isDisposed &&
+            hollowActivationToken === pendingHiddenForestActivationToken &&
+            npcCameraMode === 'hidden_forest_hollow';
+
           const dispatchHiddenForestReadyAfterPaint = () => {
+            emitHiddenForestLoadingStatus('rendering_first_frame', 'Finalizing forest lighting & first frame...');
+            // Wait 2 painted animation frames AFTER the hollow group is visible and rendered
+            // so the loading overlay never lifts onto an empty or unrendered frame.
             window.requestAnimationFrame(() => {
-              if (
-                isDisposed ||
-                hollowActivationToken !== pendingHiddenForestActivationToken ||
-                npcCameraMode !== 'hidden_forest_hollow'
-              ) {
+              if (!isActivationStillCurrent() || !hiddenForestHollow?.group.visible) {
                 return;
               }
-              window.dispatchEvent(new CustomEvent('hidden-forest-hollow-ready'));
+              window.requestAnimationFrame(() => {
+                if (!isActivationStillCurrent() || !hiddenForestHollow?.group.visible) {
+                  return;
+                }
+                window.dispatchEvent(new CustomEvent('hidden-forest-hollow-ready'));
+              });
             });
           };
 
           if (!hiddenForestHollow || !hiddenForestShadersCompiled) {
+            hiddenForestActivationInFlight = true;
             window.requestAnimationFrame(() => {
               window.setTimeout(() => {
                 void (async () => {
-                  if (
-                    isDisposed ||
-                    hollowActivationToken !== pendingHiddenForestActivationToken ||
-                    npcCameraMode !== 'hidden_forest_hollow'
-                  ) {
-                    return;
-                  }
-                  const loadedHollow = await ensureHiddenForestHollowLoaded();
-                  if (
-                    isDisposed ||
-                    hollowActivationToken !== pendingHiddenForestActivationToken ||
-                    npcCameraMode !== 'hidden_forest_hollow'
-                  ) {
-                    return;
-                  }
-                  loadedHollow.group.visible = true;
-                  syncIndoorOutdoorSceneVisibility(false);
-
-                  const lookY = spawnGroundY + 1.55;
-                  const horizDist = Math.cos(hiddenForestCamPitch) * hiddenForestCamDist;
-                  const camX = playerUnit.x + Math.sin(hiddenForestCamYaw) * horizDist;
-                  const camY = lookY + Math.sin(hiddenForestCamPitch) * hiddenForestCamDist;
-                  const camZ = playerUnit.z + Math.cos(hiddenForestCamYaw) * horizDist;
-                  camera.fov = CERRIA_CONSTANTS.camera.fov;
-                  camera.updateProjectionMatrix();
-                  camera.position.set(camX, camY, camZ);
-                  camera.lookAt(playerUnit.x, lookY, playerUnit.z);
-                  camera.updateMatrixWorld();
-                  scene.updateMatrixWorld(true);
-
-                  if (!hiddenForestShadersCompiled && hiddenForestHollow) {
-                    const hollowRoot = hiddenForestHollow.group;
-                    const stillActive = await precompileIndoorRoomShaders(
-                      hollowRoot,
-                      () =>
-                        hollowActivationToken === pendingHiddenForestActivationToken &&
-                        npcCameraMode === 'hidden_forest_hollow',
-                    );
-                    if (!stillActive) {
+                  try {
+                    if (!isActivationStillCurrent()) {
                       return;
                     }
-                    hiddenForestShadersCompiled = true;
+                    const loadedHollow = await ensureHiddenForestHollowLoaded();
+                    if (!isActivationStillCurrent()) {
+                      return;
+                    }
+                    loadedHollow.group.visible = true;
+                    syncIndoorOutdoorSceneVisibility(false);
+
+                    const lookY = spawnGroundY + 1.55;
+                    const horizDist = Math.cos(hiddenForestCamPitch) * hiddenForestCamDist;
+                    const camX = playerUnit.x + Math.sin(hiddenForestCamYaw) * horizDist;
+                    const camY = lookY + Math.sin(hiddenForestCamPitch) * hiddenForestCamDist;
+                    const camZ = playerUnit.z + Math.cos(hiddenForestCamYaw) * horizDist;
+                    camera.fov = CERRIA_CONSTANTS.camera.fov;
+                    camera.updateProjectionMatrix();
+                    camera.position.set(camX, camY, camZ);
+                    camera.lookAt(playerUnit.x, lookY, playerUnit.z);
+                    camera.updateMatrixWorld();
+                    animeSkyDomeMesh.position.set(playerUnit.x, HIDDEN_FOREST_ORIGIN_Y, playerUnit.z);
+                    scene.updateMatrixWorld(true);
+
+                    // Prime water, campfire, fireflies & night lighting uniforms BEFORE shader compile & first render
+                    const currentWeatherCfg = getWeatherControlConfig();
+                    loadedHollow.updateVisuals(
+                      performance.now() * 0.001,
+                      lightingPresetRef.current,
+                      currentWeatherCfg.weatherCondition,
+                      qaWorldHourOverride ?? currentWeatherCfg.timeOfDayHours,
+                    );
+
+                    if (!hiddenForestShadersCompiled && hiddenForestHollow) {
+                      emitHiddenForestLoadingStatus(
+                        'compiling_shaders',
+                        'Compiling forest water, canopy & lighting shaders...',
+                      );
+                      await new Promise<void>((resolve) => window.requestAnimationFrame(() => resolve()));
+                      if (!isActivationStillCurrent()) {
+                        return;
+                      }
+                      const hollowRoot = hiddenForestHollow.group;
+                      const stillActive = await precompileIndoorRoomShaders(
+                        hollowRoot,
+                        isActivationStillCurrent,
+                      );
+                      if (!stillActive) {
+                        return;
+                      }
+                      hiddenForestShadersCompiled = true;
+                    }
+                    // Ensure group is still attached and visible before rendering first frame
+                    if (loadedHollow.group.parent !== scene) {
+                      scene.add(loadedHollow.group);
+                    }
+                    loadedHollow.group.visible = true;
+                    scene.updateMatrixWorld(true);
+                    try {
+                      renderer.render(scene, camera);
+                    } catch {
+                      // Regular animate loop will still render the next frame
+                    }
+                    dispatchHiddenForestReadyAfterPaint();
+                  } catch (err) {
+                    console.error('[CerriaArena] Failed to prepare Hidden Forest Hollow scene:', err);
+                    if (isActivationStillCurrent()) {
+                      window.dispatchEvent(
+                        new CustomEvent('hidden-forest-hollow-error', {
+                          detail: {
+                            message:
+                              err instanceof Error && err.message
+                                ? err.message
+                                : 'Failed to load Hidden Forest Hollow scene.',
+                          },
+                        }),
+                      );
+                    }
+                  } finally {
+                    if (hollowActivationToken === pendingHiddenForestActivationToken) {
+                      hiddenForestActivationInFlight = false;
+                    }
                   }
-                  dispatchHiddenForestReadyAfterPaint();
                 })();
               }, 16);
             });
           } else {
+            if (hiddenForestHollow.group.parent !== scene) {
+              scene.add(hiddenForestHollow.group);
+            }
             hiddenForestHollow.group.visible = true;
+            const currentWeatherCfg = getWeatherControlConfig();
+            hiddenForestHollow.updateVisuals(
+              performance.now() * 0.001,
+              lightingPresetRef.current,
+              currentWeatherCfg.weatherCondition,
+              qaWorldHourOverride ?? currentWeatherCfg.timeOfDayHours,
+            );
             dispatchHiddenForestReadyAfterPaint();
           }
         } else if (wasHiddenForestMode && !isHiddenForestMode && playerUnit) {
           pendingHiddenForestActivationToken++;
+          hiddenForestActivationInFlight = false;
           if (hiddenForestHollow) hiddenForestHollow.group.visible = false;
           animeSkyDomeMesh.position.y = 0;
           syncIndoorOutdoorSceneVisibility(!isHouseMode && !isCafeMode && !isCasinoMode);

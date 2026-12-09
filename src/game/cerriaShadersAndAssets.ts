@@ -14377,7 +14377,7 @@ function retargetMixamoClipWithContext(
   return new THREE.AnimationClip(outClipName, srcClip.duration, outTracks);
 }
 
-function retargetMixamoClipToPelvisRoot(
+export function retargetMixamoClipToPelvisRoot(
   srcClip: THREE.AnimationClip,
   srcMixamoBindRoot: THREE.Object3D,
   tgtPelvisBindRoot: THREE.Object3D,
@@ -15753,21 +15753,10 @@ function getSanitizedCharCerriaTemplate(gltf: GLTF): SanitizedCharCerriaTemplate
       registerAliasClip(laySrc, layAlias);
     }
 
-    // Retarget Kai's signature Mixamo idle (`kai_idle.001`) onto PelvisRoot custom skeletons
-    // so Merchant Kai keeps his exact original idle posture & breathing when using his new custom GLB.
-    const kaiIdleClipSrc = loadedKaiIdleClip ?? cachedLoadedBlitzAssets?.kaiIdleClip ?? null;
-    if (kaiIdleClipSrc && mixamoBindGltfSrc && !Map.prototype.has.call(clips, 'kai_idle.001')) {
-      const retargetedKaiIdle = retargetMixamoClipToPelvisRoot(
-        kaiIdleClipSrc,
-        mixamoBindGltfSrc.scene,
-        gltf.scene,
-        'kai_idle.001',
-        true,
-      );
-      if (retargetedKaiIdle && retargetedKaiIdle.tracks.length > 0) {
-        clips.set('kai_idle.001', retargetedKaiIdle);
-      }
-    }
+    // Note: `kai_idle.001` now comes from Blitz PelvisRoot 4-state set `F35A6BF5__idle_01.glb`
+    // (same PelvisRoot + Spine_PreRotation skeleton as Hana's `6E950D91__idle_01.glb`),
+    // so it is registered directly via `syncLoadedPersonalClipsIntoTemplate` below rather than
+    // being passed through the legacy Mixamo retargeter (which overwrote it with a frozen T-pose).
     }
     syncLoadedPersonalClipsIntoTemplate(clips, validNodeNames, gltf.scene);
   } else {
