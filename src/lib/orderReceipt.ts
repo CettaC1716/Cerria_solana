@@ -173,12 +173,20 @@ export function buildOrderReceiptFromLetter(letter: CerriaLetter): CerriaOrderRe
   })();
 
   const txRef = p.technicalReference || letter.txHash || p.paymentTx || undefined;
+  const resolvedStoreName = p.sellerName || 'Cerria Boutique';
+  const inferredLocation =
+    p.storefrontLocation ||
+    (resolvedStoreName.toLowerCase().includes('central')
+      ? 'Central Plaza'
+      : resolvedStoreName.toLowerCase().includes('harbor')
+        ? 'Beachfront Harbor'
+        : 'West Plaza');
   return {
     orderNumber: p.orderNumber || fallbackOrderNum,
     accountKey: letter.recipientAccount,
     customerName: p.buyerName || 'Cerria Resident',
-    storeName: p.sellerName || 'Cerria Boutique',
-    storeLocation: p.storefrontLocation || 'West Plaza',
+    storeName: resolvedStoreName,
+    storeLocation: inferredLocation,
     status: 'PAID',
     createdAtIso: letter.createdAt,
     items,

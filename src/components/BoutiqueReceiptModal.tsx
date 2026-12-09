@@ -64,27 +64,30 @@ export const BoutiqueReceiptCard: React.FC<BoutiqueReceiptCardProps> = ({
   return (
     <div
       data-boutique-receipt="true"
-      className={`w-full rounded-2xl bg-[#FFFFFF] border border-[#E5E7EB] text-[#111111] shadow-[0_18px_48px_rgba(17,17,17,0.16)] overflow-hidden ${
-        compact ? '' : 'max-w-[448px]'
+      className={`w-full shrink-0 mx-auto rounded-2xl bg-[#FFFFFF] border border-[#E5E7EB] text-[#111111] shadow-[0_18px_48px_rgba(17,17,17,0.16)] overflow-hidden ${
+        compact ? 'max-w-[520px]' : 'max-w-[448px]'
       }`}
     >
       {/* Main Editorial Content */}
-      <div className="px-6 pt-6 pb-5 space-y-4">
+      <div className={compact ? 'px-4 sm:px-6 pt-4 sm:pt-5 pb-3.5 sm:pb-4 space-y-3 sm:space-y-3.5' : 'px-6 pt-6 pb-5 space-y-4'}>
         {/* Top Brand Header (Centered Emblem + Wordmark) */}
-        <div className="relative text-center space-y-1">
+        <div className="relative text-center space-y-0.5">
           <div className="inline-flex items-center justify-center gap-2">
             <img
               src="/assets/aistudio/cerria_logo.webp"
               alt="Cerria"
-              className="w-6 h-6 rounded-md object-cover shadow-xs"
+              className={compact ? 'w-5 h-5 sm:w-6 sm:h-6 rounded-md object-cover shadow-xs' : 'w-6 h-6 rounded-md object-cover shadow-xs'}
             />
-            <span className="text-lg font-black tracking-[0.22em] uppercase text-[#111111]">
+            <span className={compact ? 'text-base sm:text-lg font-black tracking-[0.22em] uppercase text-[#111111]' : 'text-lg font-black tracking-[0.22em] uppercase text-[#111111]'}>
               CERRIA
             </span>
           </div>
-          <div className="text-xs font-medium text-[#6B7280]">
+          <div className="text-[11px] sm:text-xs font-medium text-[#6B7280] truncate">
             {receipt.storeName}
-            {receipt.storeLocation ? ` · ${receipt.storeLocation}` : ''}
+            {receipt.storeLocation &&
+            !receipt.storeName.toLowerCase().includes(receipt.storeLocation.toLowerCase())
+              ? ` · ${receipt.storeLocation}`
+              : ''}
           </div>
           {onClose && (
             <button
@@ -102,20 +105,26 @@ export const BoutiqueReceiptCard: React.FC<BoutiqueReceiptCardProps> = ({
         </div>
 
         {/* Greeting & Headline */}
-        <div className="space-y-1.5 pt-1">
+        <div className={compact ? 'space-y-1 pt-0.5' : 'space-y-1.5 pt-1'}>
           <div className="flex items-center justify-between gap-2">
-            <span className="text-xs font-medium text-[#111111]">
+            <span className="text-xs font-medium text-[#111111] truncate">
               Hi {receipt.customerName || 'Cerria Resident'},
             </span>
-            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#ECFDF5] border border-[#A7F3D0] text-[#065F46] text-[10px] font-bold uppercase tracking-wider">
+            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#ECFDF5] border border-[#A7F3D0] text-[#065F46] text-[10px] font-bold uppercase tracking-wider shrink-0">
               <Check className="w-2.5 h-2.5 stroke-[2.75]" aria-hidden="true" />
               <span>Paid</span>
             </span>
           </div>
-          <h2 className="text-[17px] font-bold tracking-tight text-[#111111] leading-snug">
+          <h2
+            className={
+              compact
+                ? 'text-[15px] sm:text-[17px] font-bold tracking-tight text-[#111111] leading-snug'
+                : 'text-[17px] font-bold tracking-tight text-[#111111] leading-snug'
+            }
+          >
             Congratulations, your payment is complete!
           </h2>
-          <p className="text-xs text-[#6B7280] leading-relaxed">
+          <p className="text-[11.5px] sm:text-xs text-[#6B7280] leading-relaxed">
             {isBatchOrder
               ? `Your batch order of ${totalItemUnits} items has been confirmed and delivered to your Wardrobe & Inventory.`
               : "We're happy to inform you that your payment has been processed and your order is confirmed. Your item is ready in your Wardrobe & Inventory."}
@@ -133,7 +142,7 @@ export const BoutiqueReceiptCard: React.FC<BoutiqueReceiptCardProps> = ({
             )}
           </div>
 
-          <div className="rounded-xl bg-[#F6F7F9] border border-[#ECEEF2] px-4 py-3.5 space-y-2.5 text-xs tabular-nums">
+          <div className="rounded-xl bg-[#F6F7F9] border border-[#ECEEF2] px-3.5 sm:px-4 py-3 space-y-2 text-[11.5px] sm:text-xs tabular-nums">
             {/* Itemized Product List */}
             <div className="space-y-2 pb-2.5 border-b border-[#E5E7EB] max-h-[184px] overflow-y-auto pr-0.5">
               {safeItems.map((item, idx) => {
@@ -286,8 +295,8 @@ export const BoutiqueReceiptCard: React.FC<BoutiqueReceiptCardProps> = ({
       </div>
 
       {/* Sleek Dark Rounded Footer Bar with Icon Actions */}
-      <div className="px-4 pb-4">
-        <div className="rounded-xl bg-[#111111] px-4 py-3 flex items-center justify-between gap-3 text-white">
+      <div className={compact ? 'px-3.5 sm:px-4 pb-3.5 sm:pb-4' : 'px-4 pb-4'}>
+        <div className="rounded-xl bg-[#111111] px-4 py-2.5 sm:py-3 flex items-center justify-between gap-3 text-white">
           <span className="text-xs font-black tracking-[0.2em] uppercase">CERRIA</span>
           <div className="flex items-center gap-2">
             <button

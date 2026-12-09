@@ -1575,7 +1575,7 @@ export const SocialChatModal: React.FC<SocialChatModalProps> = ({
                 data-letter-reader="true"
                 data-letter-certificate={openLetter.kind === 'certificate' ? 'true' : undefined}
                 data-letter-kind={openLetter.kind}
-                className={`absolute inset-0 z-20 flex flex-col px-3.5 py-3 overflow-y-auto ${
+                className={`absolute inset-0 z-20 flex flex-col px-3.5 pt-3 pb-6 overflow-y-auto ${
                   isPhoneGlassMode ? 'bg-[#0d1217]' : 'bg-[#fbfaf7]'
                 }`}
               >
