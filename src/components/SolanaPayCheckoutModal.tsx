@@ -523,26 +523,29 @@ export const SolanaPayCheckoutModal: React.FC<SolanaPayCheckoutModalProps> = ({
         }
       }}
     >
-      <div className="relative w-full max-w-[392px] rounded-2xl bg-[#13191f] border border-white/[0.12] shadow-[0_24px_64px_rgba(0,0,0,0.75)] text-[#dfe5ec] overflow-hidden">
+      <div
+        className={`relative w-full ${
+          mode === 'qr' && currency !== 'RESPITE' && !confirmedReceipt
+            ? 'max-w-[496px]'
+            : 'max-w-[396px]'
+        } max-h-[92vh] flex flex-col rounded-2xl bg-[#13191f] border border-white/[0.12] shadow-[0_24px_64px_rgba(0,0,0,0.75)] text-[#dfe5ec] overflow-hidden`}
+      >
         {/* 2.5px Solana × CoinGecko top hairline */}
         <div
-          className="h-[2.5px] w-full"
+          className="h-[2.5px] w-full shrink-0"
           style={{ background: 'linear-gradient(90deg, #4bcc00 0%, #14F195 50%, #9945FF 100%)' }}
         />
 
         {/* Header */}
-        <div className="px-4 pt-3.5 pb-3 border-b border-white/[0.09] bg-[#0a0e12]/70 flex items-start justify-between gap-2">
+        <div className="shrink-0 px-4 py-2.5 border-b border-white/[0.09] bg-[#0a0e12]/70 flex items-center justify-between gap-2">
           <div className="min-w-0">
-            <div className="inline-flex items-center gap-1.5 text-[10.5px] font-semibold text-[#5cce14]">
-              <ShieldCheck className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+            <div className="inline-flex items-center gap-1.5 text-[10px] font-semibold text-[#5cce14]">
+              <ShieldCheck className="w-3 h-3 shrink-0" aria-hidden="true" />
               <span>{confirmedReceipt ? 'Status: Paid' : 'Payment Confirmation · Cerria'}</span>
             </div>
-            <h2 className="mt-1 text-base font-bold tracking-tight text-[#dfe5ec] leading-tight">
+            <h2 className="mt-0.5 text-sm font-bold tracking-tight text-[#dfe5ec] leading-snug truncate">
               {confirmedReceipt ? 'Payment Confirmed' : isExpired ? 'Quote Expired' : title}
             </h2>
-            <div className="mt-0.5 text-[11px] text-[#8796a6] truncate">
-              Account: <span className="text-[#dfe5ec] font-semibold">{accountDisplayName}</span>
-            </div>
           </div>
           <button
             type="button"
@@ -559,7 +562,7 @@ export const SolanaPayCheckoutModal: React.FC<SolanaPayCheckoutModalProps> = ({
         </div>
 
         {/* Body */}
-        <div className="p-4 space-y-3">
+        <div className="flex-1 min-h-0 overflow-y-auto p-3.5 space-y-2.5">
           {/* Countdown & CoinGecko Pro Live FX strip */}
           {!confirmedReceipt && (
             <div
@@ -745,49 +748,64 @@ export const SolanaPayCheckoutModal: React.FC<SolanaPayCheckoutModalProps> = ({
               </p>
             </div>
           ) : mode === 'qr' && currency !== 'RESPITE' ? (
-            <div className="rounded-xl bg-[#0a0e12] border border-white/[0.09] p-3.5 space-y-3">
-              <div className="flex flex-col items-center text-center gap-2.5">
-                {qrDataUri ? (
-                  <div className="flex flex-col items-center gap-1.5">
-                    <div className="relative rounded-xl bg-white p-2 shadow-md">
+            <div className="rounded-xl bg-[#0a0e12] border border-white/[0.09] p-3">
+              <div className="flex flex-col sm:flex-row items-center gap-3.5">
+                {/* Left: Crisp QR Card */}
+                <div className="flex flex-col items-center gap-1 shrink-0">
+                  {qrDataUri ? (
+                    <div className="relative rounded-xl bg-white p-1.5 shadow-md">
                       <img
                         src={qrDataUri}
                         alt="Solana Pay QR Code"
-                        className="w-40 h-40 block"
+                        className="w-32 h-32 block"
                       />
                     </div>
-                    <SolanaPayWordmark className="text-[11px] text-[#dfe5ec]" />
+                  ) : (
+                    <div className="w-32 h-32 rounded-xl bg-[#13191f] border border-white/[0.09] flex items-center justify-center text-[11px] text-[#8796a6] p-2 text-center">
+                      {!isValidSolanaAddress(resolvedRecipient)
+                        ? 'Treasury address not configured.'
+                        : 'Unable to encode QR payload.'}
+                    </div>
+                  )}
+                  <SolanaPayWordmark className="text-[10.5px] text-[#dfe5ec]" />
+                </div>
+
+                {/* Right: Amount + Scan Status + Order Info */}
+                <div className="flex-1 min-w-0 w-full space-y-2 text-left">
+                  <div>
+                    <div className="font-mono font-bold text-base text-[#5cce14] leading-tight">
+                      {amountLabel}
+                    </div>
+                    <div className="text-[11px] text-[#becbda] mt-0.5">
+                      ≈ ${quote.usd.toFixed(2)} USD · 1 SOL = ${lockedSolUsdPrice.toFixed(2)}
+                    </div>
                   </div>
-                ) : (
-                  <div className="w-40 h-40 rounded-xl bg-[#13191f] border border-white/[0.09] flex items-center justify-center text-xs text-[#8796a6] p-3 text-center">
-                    {!isValidSolanaAddress(resolvedRecipient)
-                      ? 'Treasury address not configured.'
-                      : 'Unable to encode QR payload.'}
+
+                  <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#4bcc00]/10 border border-[#5cce14]/30 text-[10px] text-[#a9e87e]">
+                    <span className="w-1.5 h-1.5 rounded-full bg-[#5cce14] animate-pulse shrink-0" />
+                    <span>Scan with your mobile payment app</span>
                   </div>
-                )}
-                <div className="space-y-0.5">
-                  <div className="font-mono font-bold text-sm text-[#5cce14]">{amountLabel}</div>
-                  <div className="text-[11px] text-[#becbda]">
-                    ≈ ${quote.usd.toFixed(2)} USD · 1 SOL = ${lockedSolUsdPrice.toFixed(2)}
+
+                  <div className="pt-2 border-t border-white/[0.07] space-y-1 text-[11px]">
+                    <div className="flex justify-between gap-2">
+                      <span className="text-[#8796a6] shrink-0">Item</span>
+                      <span className="text-[#dfe5ec] font-semibold text-right truncate">
+                        {actionLabel}
+                      </span>
+                    </div>
+                    <div className="flex justify-between gap-2">
+                      <span className="text-[#8796a6] shrink-0">Account</span>
+                      <span className="text-[#5cce14] font-medium text-right truncate">
+                        {accountDisplayName}
+                      </span>
+                    </div>
+                    <div className="flex justify-between gap-2">
+                      <span className="text-[#8796a6] shrink-0">Settlement</span>
+                      <span className="text-[#becbda] text-right truncate">
+                        Auto-converted to RESPITE
+                      </span>
+                    </div>
                   </div>
-                </div>
-                <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#4bcc00]/10 border border-[#5cce14]/30 text-[10.5px] text-[#a9e87e]">
-                  <span className="w-1.5 h-1.5 rounded-full bg-[#5cce14] animate-pulse" />
-                  <span>Scan with your mobile payment app</span>
-                </div>
-              </div>
-              <div className="pt-2.5 border-t border-white/[0.07] space-y-1.5 text-[11px]">
-                <div className="flex justify-between gap-2">
-                  <span className="text-[#8796a6]">Item</span>
-                  <span className="text-[#dfe5ec] font-semibold text-right">{actionLabel}</span>
-                </div>
-                <div className="flex justify-between gap-2">
-                  <span className="text-[#8796a6]">Delivered to</span>
-                  <span className="text-[#5cce14] font-medium text-right">{deliveryLabel}</span>
-                </div>
-                <div className="flex justify-between gap-2">
-                  <span className="text-[#8796a6]">Conversion</span>
-                  <span className="text-[#becbda] text-right">Auto-converted to RESPITE</span>
                 </div>
               </div>
             </div>
