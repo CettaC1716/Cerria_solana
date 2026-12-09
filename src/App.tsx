@@ -2895,8 +2895,9 @@ export default function App() {
         });
         setPendingTxNowMs(now);
         setPendingWalletTxs((prev) => [...prev, item]);
-        // Auto-open Smartphone Wallet so the in-game Confirm modal is always immediately visible
-        setIsPersonalWalletModalOpen(true);
+        // Auto-open Smartphone Wallet inside Smartphone OS (never the oversized legacy left modal)
+        setIsPersonalWalletModalOpen(false);
+        setSmartphoneNavStack(['home', 'wallet']);
         setIsSmartphoneOsOpen(true);
       }),
     [liveSolUsdPrice, walletClusterChoice],
@@ -19333,7 +19334,7 @@ export default function App() {
           soundEngine.playUiClick();
           setIsKioskModalOpen(false);
           window.dispatchEvent(new CustomEvent('close-kiosk-ui'));
-          setIsPersonalWalletModalOpen(true);
+          openSmartphoneApp('wallet');
         }}
       />
 
@@ -21245,7 +21246,7 @@ export default function App() {
         onOpenWalletTopUp={() => {
           setIsScooterShowroomModalOpen(false);
           setPersonalWalletTab('wallet');
-          setIsPersonalWalletModalOpen(true);
+          openSmartphoneApp('wallet');
         }}
         onPurchaseScooter={async (item: UrbanScooterCatalogItem) => {
           if (ownedScooterIds.includes(item.id)) {
@@ -21399,7 +21400,7 @@ export default function App() {
         onOpenWalletTopUp={() => {
           setIsRealEstateCatalogModalOpen(false);
           setPersonalWalletTab('wallet');
-          setIsPersonalWalletModalOpen(true);
+          openSmartphoneApp('wallet');
         }}
         onSelectHouseArchitectureStyle={(style) => {
           setAndPersistHouseArchitectureStyle(style);
@@ -22700,7 +22701,7 @@ export default function App() {
         onOpenWalletTopUp={() => {
           setActiveFlagshipPavilionModal('none');
           setPersonalWalletTab('wallet');
-          setIsPersonalWalletModalOpen(true);
+          openSmartphoneApp('wallet');
         }}
         playerDisplayName={playerDisplayName || 'Citizen'}
         avatarUrl={
@@ -22857,7 +22858,7 @@ export default function App() {
         onOpenWalletTopUp={() => {
           setActiveFlagshipPavilionModal('none');
           setPersonalWalletTab('wallet');
-          setIsPersonalWalletModalOpen(true);
+          openSmartphoneApp('wallet');
         }}
         mintFeeRespite={CITIZEN_PASSPORT_MINT_PRICE_RESPITE}
         solBalance={nearTestnetBalance}
