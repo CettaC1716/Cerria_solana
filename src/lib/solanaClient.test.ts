@@ -17,8 +17,10 @@ import {
   buildSolanaSignInMessage,
   buildSolanaTransferAndMemoTx,
   classifyExternalSolanaWalletError,
+  clearSolanaBlockhashCache,
   compileSolanaTransferAndMemoTx,
   computeRespitePerSol,
+  fetchSolanaLatestBlockhash,
   formatShortSolanaAddress,
   getSolscanAccountUrl,
   getSolscanTokenUrl,
@@ -26,6 +28,7 @@ import {
   isValidSolanaAddress,
   normalizeSolanaAddress,
   parseSolanaTokenAccountsResponse,
+  prewarmSolanaBlockhash,
   respiteToLamports,
   respiteToSol,
   respiteToUsd,
@@ -921,6 +924,139 @@ test('signAndSendTransactionWithExternalSolanaWallet passes decoded messageBytes
     assert.ok(receivedSerializeBytes !== null);
     assert.deepEqual(receivedSerializeBytes, built.transactionBytes);
   } finally {
+    if (prevWindow === undefined) {
+      delete (globalThis as { window?: unknown }).window;
+    } else {
+      (globalThis as { window?: unknown }).window = prevWindow;
+    }
+  }
+});
+
+test('fetchSolanaLatestBlockhash caches per (cluster, commitment) for 15s and prewarmSolanaBlockhash warms it', async () => {
+  clearSolanaBlockhashCache();
+  const originalFetch = globalThis.fetch;
+  let fetchCount = 0;
+  globalThis.fetch = (async () => {
+    fetchCount += 1;
+    return new Response(
+      JSON.stringify({
+        jsonrpc: '2.0',
+        id: fetchCount,
+        result: {
+          value: {
+            blockhash: RECENT_BLOCKHASH,
+            lastValidBlockHeight: 999_000 + fetchCount,
+          },
+        },
+      }),
+      { status: 200, headers: { 'Content-Type': 'application/json' } },
+    );
+  }) as typeof fetch;
+
+  try {
+    const first = await fetchSolanaLatestBlockhash({ cluster: 'devnet' });
+    const second = await fetchSolanaLatestBlockhash({ cluster: 'devnet' });
+    assert.equal(fetchCount, 1, 'Second call within 15s should hit in-memory cache');
+    assert.equal(second.blockhash, first.blockhash);
+    assert.equal(second.lastValidBlockHeight, first.lastValidBlockHeight);
+
+    // bypassCache forces a fresh RPC fetch
+    const bypassed = await fetchSolanaLatestBlockhash({ cluster: 'devnet', bypassCache: true });
+    assert.equal(fetchCount, 2);
+    assert.equal(bypassed.lastValidBlockHeight, 999_002n);
+
+    // prewarmSolanaBlockhash warms cache without throwing
+    clearSolanaBlockhashCache();
+    prewarmSolanaBlockhash('devnet');
+    await new Promise((r) => setTimeout(r, 20));
+    assert.equal(fetchCount, 3);
+    const warmed = await fetchSolanaLatestBlockhash({ cluster: 'devnet' });
+    assert.equal(fetchCount, 3, 'Pre-warmed blockhash should serve immediately from cache');
+    assert.equal(warmed.blockhash, RECENT_BLOCKHASH);
+  } finally {
+    clearSolanaBlockhashCache();
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('signAndSendTransactionWithExternalSolanaWallet prefers signTransaction + rpc_proxy sendTransaction broadcast and never falls through on rejection', async () => {
+  const built = compileSolanaTransferAndMemoTx({
+    payerAddress: BUYER_WALLET,
+    recipientAddress: TREASURY_WALLET,
+    lamports: 10_000_000n,
+    action: 'swap',
+    itemId: 'respite',
+    amount: 150,
+    recentBlockhash: RECENT_BLOCKHASH,
+    cluster: 'devnet',
+  });
+
+  const prevWindow = (globalThis as { window?: unknown }).window;
+  const originalFetch = globalThis.fetch;
+  let capturedProxyBody = null as Record<string, unknown> | null;
+  let fallbackCalled = false;
+
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    if (url.includes('/api/solana')) {
+      capturedProxyBody = JSON.parse(String(init?.body || '{}')) as Record<string, unknown>;
+      return new Response(
+        JSON.stringify({ ok: true, cluster: 'devnet', result: VALID_TX_SIG }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      );
+    }
+    return new Response(JSON.stringify({ error: 'unexpected direct rpc' }), { status: 500 });
+  }) as typeof fetch;
+
+  (globalThis as { window?: unknown }).window = {
+    location: { hostname: 'cerria-social-games.vercel.app' },
+    phantom: {
+      solana: {
+        isPhantom: true,
+        publicKey: { toBase58: () => BUYER_WALLET },
+        connect: async () => ({ publicKey: { toBase58: () => BUYER_WALLET } }),
+        disconnect: async () => {},
+        signTransaction: async (txObj: { serialize: () => Uint8Array }) => ({
+          serialize: () => txObj.serialize(),
+        }),
+        request: async () => {
+          fallbackCalled = true;
+          return { signature: VALID_TX_SIG };
+        },
+        signAndSendTransaction: async () => {
+          fallbackCalled = true;
+          return { signature: VALID_TX_SIG };
+        },
+      },
+    },
+  };
+
+  try {
+    const sent = await signAndSendTransactionWithExternalSolanaWallet(built.transactionBytes, {
+      preferred: 'phantom',
+      cluster: 'devnet',
+    });
+    assert.equal(sent.txSignature, VALID_TX_SIG);
+    assert.equal(fallbackCalled, false, 'Should use signTransaction + ZAN rpc_proxy instead of signAndSendTransaction');
+    assert.equal(capturedProxyBody?.action, 'rpc_proxy');
+    assert.equal(capturedProxyBody?.method, 'sendTransaction');
+    assert.equal(capturedProxyBody?.cluster, 'devnet');
+
+    // User rejects in signTransaction -> MUST throw immediately and NEVER fall back to signAndSendTransaction
+    ((globalThis as { window?: any }).window.phantom.solana).signTransaction = async () => {
+      throw Object.assign(new Error('User rejected the request.'), { code: 4001 });
+    };
+    await assert.rejects(
+      () =>
+        signAndSendTransactionWithExternalSolanaWallet(built.transactionBytes, {
+          preferred: 'phantom',
+          cluster: 'devnet',
+        }),
+      /cancelled/i,
+    );
+    assert.equal(fallbackCalled, false);
+  } finally {
+    globalThis.fetch = originalFetch;
     if (prevWindow === undefined) {
       delete (globalThis as { window?: unknown }).window;
     } else {

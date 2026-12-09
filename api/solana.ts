@@ -1572,7 +1572,10 @@ function resolveJupiterReferralFeeAccount(
   return JUPITER_REFERRAL_FEE_ACCOUNTS[feeMint] ?? null;
 }
 
-export async function handleJupiterQuote(params: Record<string, unknown>): Promise<{
+export async function handleJupiterQuote(
+  params: Record<string, unknown>,
+  options?: { fetchImpl?: typeof fetch },
+): Promise<{
   status: number;
   payload: Record<string, unknown>;
 }> {
@@ -1591,16 +1594,7 @@ export async function handleJupiterQuote(params: Record<string, unknown>): Promi
   const cluster = resolveServerSolanaCluster(
     typeof params.cluster === 'string' ? params.cluster : undefined,
   );
-  if (cluster === 'devnet') {
-    return {
-      status: 400,
-      payload: {
-        ok: false,
-        error: 'Jupiter swap requires Mainnet-beta',
-        code: 'DEVNET_UNSUPPORTED',
-      },
-    };
-  }
+  const devnetPreviewOnly = cluster === 'devnet';
 
   if (!isValidSolanaAddress(inputMint) || !isValidSolanaAddress(outputMint)) {
     return {
@@ -1634,8 +1628,9 @@ export async function handleJupiterQuote(params: Record<string, unknown>): Promi
     qs.set('platformFeeBps', String(JUPITER_REFERRAL_FEE_BPS));
   }
 
+  const doFetch = options?.fetchImpl ?? fetch;
   try {
-    const resp = await fetch(`${baseUrl}/swap/v1/quote?${qs.toString()}`, {
+    const resp = await doFetch(`${baseUrl}/swap/v1/quote?${qs.toString()}`, {
       headers,
       signal: AbortSignal.timeout(10_000),
     });
@@ -1657,6 +1652,7 @@ export async function handleJupiterQuote(params: Record<string, unknown>): Promi
         ok: true,
         source: 'jupiter',
         slippageBps,
+        devnetPreviewOnly,
         quote: data,
       },
     };

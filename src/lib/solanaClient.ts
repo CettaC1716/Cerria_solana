@@ -34,8 +34,10 @@ import {
   buildCerriaOnChainMemo,
   buildSolanaTransferAndMemoTx,
   callSolanaRpcProxyFirst,
+  clearSolanaBlockhashCache,
   compileSolanaTransferAndMemoTx,
   fetchSolanaLatestBlockhash,
+  prewarmSolanaBlockhash,
   type BuildSolanaTransferAndMemoTxParams,
   type BuiltSolanaTransaction,
   type CerriaMemoParts,
@@ -63,9 +65,11 @@ export {
   buildCerriaOnChainMemo,
   buildSolanaTransferAndMemoTx,
   callSolanaRpcProxyFirst,
+  clearSolanaBlockhashCache,
   compileSolanaTransferAndMemoTx,
   computeRespitePerSol,
   fetchSolanaLatestBlockhash,
+  prewarmSolanaBlockhash,
   formatShortSolanaAddress,
   getSolanaBlinkDialUrl,
   getSolscanAccountUrl,
@@ -176,20 +180,6 @@ export function parseSolanaTokenAccountsResponse(
     usdcMicro,
     splBalances,
   };
-}
-
-async function callSolanaJsonRpc<T>(
-  rpcUrl: string,
-  method: string,
-  params: unknown[],
-  signal?: AbortSignal,
-  options?: { cluster?: SolanaCluster; bypassProxy?: boolean },
-): Promise<T> {
-  return callSolanaRpcProxyFirst<T>(method, params, {
-    cluster: options?.cluster,
-    rpcUrl: options?.bypassProxy ? rpcUrl : undefined,
-    signal,
-  });
 }
 
 /**
@@ -574,6 +564,19 @@ interface WalletStandardSolanaWallet {
     readonly 'standard:connect'?: {
       connect: (input?: { silent?: boolean }) => Promise<{ accounts: readonly WalletStandardAccount[] }>;
     };
+    readonly 'solana:signTransaction'?: {
+      signTransaction: (
+        ...inputs: Array<{
+          transaction: Uint8Array;
+          account: WalletStandardAccount;
+          chain?: string;
+          options?: {
+            preflightCommitment?: 'processed' | 'confirmed' | 'finalized';
+            minContextSlot?: number;
+          };
+        }>
+      ) => Promise<readonly Array<{ signedTransaction: Uint8Array }>[number][]>;
+    };
     readonly 'solana:signAndSendTransaction'?: {
       signAndSendTransaction: (
         ...inputs: Array<{
@@ -601,7 +604,10 @@ function initWalletStandardDiscovery(): void {
   const register = (...wallets: WalletStandardSolanaWallet[]): (() => void) => {
     for (const wallet of wallets) {
       if (!wallet || typeof wallet.name !== 'string') continue;
-      if (wallet.features?.['solana:signAndSendTransaction']) {
+      if (
+        wallet.features?.['solana:signTransaction'] ||
+        wallet.features?.['solana:signAndSendTransaction']
+      ) {
         walletStandardRegistry.set(wallet.name.toLowerCase(), wallet);
       }
     }
@@ -810,57 +816,136 @@ export async function signAndSendTransactionWithExternalSolanaWallet(
 
   let lastErrorMessage = '';
 
-  // 1. Prefer Wallet Standard (`solana:signAndSendTransaction`) when registered & authorized.
-  //    Wallet Standard natively accepts wire `Uint8Array` bytes AND explicit `solana:devnet` / `solana:mainnet` chain!
-  const wsMatch = findMatchingWalletStandard(preferredKind, expectedWallet);
-  if (wsMatch?.wallet.features?.['solana:signAndSendTransaction']) {
-    let wsAccount = wsMatch.account;
-    if (!wsAccount && wsMatch.wallet.features['standard:connect']) {
-      try {
-        const res = await wsMatch.wallet.features['standard:connect'].connect({ silent: true });
-        wsAccount =
-          (expectedWallet
-            ? res.accounts.find((a) => sameSolanaAddress(a.address, expectedWallet))
-            : null) ??
-          res.accounts[0] ??
-          null;
-      } catch {
-        wsAccount = null;
-      }
-    }
+  const broadcastSignedWireTx = async (signedBytes: Uint8Array): Promise<string> => {
+    return callSolanaRpcProxyFirst<string>(
+      'sendTransaction',
+      [
+        bytesToBase64(signedBytes),
+        {
+          encoding: 'base64',
+          skipPreflight: Boolean(options?.skipPreflight),
+          preflightCommitment: 'confirmed',
+          maxRetries: 3,
+        },
+      ],
+      { cluster },
+    );
+  };
 
-    if (wsAccount) {
-      try {
-        const chain = cluster === 'devnet' ? 'solana:devnet' : 'solana:mainnet';
-        const outputs = await wsMatch.wallet.features['solana:signAndSendTransaction'].signAndSendTransaction({
-          transaction: txBytes,
-          account: wsAccount,
-          chain,
-          options: {
-            skipPreflight: Boolean(options?.skipPreflight),
-            preflightCommitment: 'confirmed',
-          },
-        });
-        const firstSig = outputs?.[0]?.signature;
-        const sig =
-          firstSig instanceof Uint8Array
-            ? bs58.encode(firstSig)
-            : typeof firstSig === 'string'
-              ? firstSig.trim()
-              : '';
+  const wsMatch = findMatchingWalletStandard(preferredKind, expectedWallet);
+  let wsAccount = wsMatch?.account ?? null;
+  if (wsMatch && !wsAccount && wsMatch.wallet.features?.['standard:connect']) {
+    try {
+      const res = await wsMatch.wallet.features['standard:connect'].connect({ silent: true });
+      wsAccount =
+        (expectedWallet
+          ? res.accounts.find((a) => sameSolanaAddress(a.address, expectedWallet))
+          : null) ??
+        res.accounts[0] ??
+        null;
+    } catch {
+      wsAccount = null;
+    }
+  }
+
+  const wsChain = cluster === 'devnet' ? 'solana:devnet' : 'solana:mainnet';
+
+  // 1. Prefer Wallet Standard `solana:signTransaction` + dedicated ZAN RPC broadcast via `rpc_proxy`.
+  //    This avoids Phantom/Solflare's slower public RPC broadcast and lands txs deterministically.
+  if (wsMatch?.wallet.features?.['solana:signTransaction'] && wsAccount) {
+    try {
+      const outputs = await wsMatch.wallet.features['solana:signTransaction'].signTransaction({
+        transaction: txBytes,
+        account: wsAccount,
+        chain: wsChain,
+        options: {
+          preflightCommitment: 'confirmed',
+        },
+      });
+      const signedBytes = outputs?.[0]?.signedTransaction;
+      if (signedBytes instanceof Uint8Array && signedBytes.length > 0) {
+        const sig = await broadcastSignedWireTx(signedBytes);
         if (isValidSolanaSignature(sig)) {
           return {
             txSignature: sig,
             explorerUrl: getSolscanTxUrl(sig, cluster),
           };
         }
-      } catch (err) {
-        const classified = classifyExternalSolanaWalletError(err, cluster);
-        if (classified.isTerminal) {
-          throw new Error(classified.message);
-        }
-        lastErrorMessage = classified.message;
       }
+    } catch (err) {
+      const classified = classifyExternalSolanaWalletError(err, cluster);
+      if (classified.isTerminal) {
+        throw new Error(classified.message);
+      }
+      lastErrorMessage = classified.message;
+    }
+  }
+
+  const txCompat = buildVersionedTxCompatWrapper(txBytes, messageBytes);
+
+  // 2. Prefer injected `provider.signTransaction(txCompat)` + dedicated ZAN RPC broadcast via `rpc_proxy`.
+  if (provider && typeof provider.signTransaction === 'function') {
+    if (!provider.publicKey && typeof provider.connect === 'function') {
+      await provider.connect();
+    }
+    try {
+      const signed = await provider.signTransaction(txCompat);
+      const signedBytes =
+        signed instanceof Uint8Array
+          ? signed
+          : typeof (signed as { serialize?: () => Uint8Array })?.serialize === 'function'
+            ? (signed as { serialize: () => Uint8Array }).serialize()
+            : null;
+
+      if (signedBytes && signedBytes.length > 0) {
+        const sig = await broadcastSignedWireTx(signedBytes);
+        if (isValidSolanaSignature(sig)) {
+          return {
+            txSignature: sig,
+            explorerUrl: getSolscanTxUrl(sig, cluster),
+          };
+        }
+      }
+    } catch (err) {
+      const classified = classifyExternalSolanaWalletError(err, cluster);
+      if (classified.isTerminal) {
+        throw new Error(classified.message);
+      }
+      lastErrorMessage = classified.message;
+    }
+  }
+
+  // 3. Fallback: Wallet Standard `solana:signAndSendTransaction`
+  if (wsMatch?.wallet.features?.['solana:signAndSendTransaction'] && wsAccount) {
+    try {
+      const outputs = await wsMatch.wallet.features['solana:signAndSendTransaction'].signAndSendTransaction({
+        transaction: txBytes,
+        account: wsAccount,
+        chain: wsChain,
+        options: {
+          skipPreflight: Boolean(options?.skipPreflight),
+          preflightCommitment: 'confirmed',
+        },
+      });
+      const firstSig = outputs?.[0]?.signature;
+      const sig =
+        firstSig instanceof Uint8Array
+          ? bs58.encode(firstSig)
+          : typeof firstSig === 'string'
+            ? firstSig.trim()
+            : '';
+      if (isValidSolanaSignature(sig)) {
+        return {
+          txSignature: sig,
+          explorerUrl: getSolscanTxUrl(sig, cluster),
+        };
+      }
+    } catch (err) {
+      const classified = classifyExternalSolanaWalletError(err, cluster);
+      if (classified.isTerminal) {
+        throw new Error(classified.message);
+      }
+      lastErrorMessage = classified.message;
     }
   }
 
@@ -872,7 +957,7 @@ export async function signAndSendTransactionWithExternalSolanaWallet(
     await provider.connect();
   }
 
-  // 2. Phantom / Backpack injected `request({ method: 'signAndSendTransaction', params: { message: base58(messageBytes) } })`
+  // 4. Fallback: Phantom / Backpack injected `request({ method: 'signAndSendTransaction', params: { message: base58(messageBytes) } })`
   //    CRITICAL: Phantom's `request` RPC expects Base58-encoded compiled MESSAGE bytes (NOT wire tx bytes).
   if (typeof provider.request === 'function') {
     try {
@@ -903,9 +988,7 @@ export async function signAndSendTransactionWithExternalSolanaWallet(
     }
   }
 
-  const txCompat = buildVersionedTxCompatWrapper(txBytes, messageBytes);
-
-  // 3. Injected `provider.signAndSendTransaction(txCompat, options)` (Solflare / Phantom / Backpack)
+  // 5. Fallback: Injected `provider.signAndSendTransaction(txCompat, options)` (Solflare / Phantom / Backpack)
   if (typeof provider.signAndSendTransaction === 'function') {
     try {
       const resp = await provider.signAndSendTransaction(txCompat, {
@@ -925,46 +1008,6 @@ export async function signAndSendTransactionWithExternalSolanaWallet(
         throw new Error(classified.message);
       }
       lastErrorMessage = classified.message;
-    }
-  }
-
-  // 4. Fallback: `provider.signTransaction(txCompat)` -> broadcast via Solana JSON-RPC `sendTransaction`
-  if (typeof provider.signTransaction === 'function') {
-    try {
-      const signed = await provider.signTransaction(txCompat);
-      const signedBytes =
-        signed instanceof Uint8Array
-          ? signed
-          : typeof (signed as { serialize?: () => Uint8Array })?.serialize === 'function'
-            ? (signed as { serialize: () => Uint8Array }).serialize()
-            : null;
-
-      if (signedBytes) {
-        const rpcUrl = resolveSolanaRpcUrl(cluster);
-        const sig = await callSolanaJsonRpc<string>(
-          rpcUrl,
-          'sendTransaction',
-          [
-            bytesToBase64(signedBytes),
-            {
-              encoding: 'base64',
-              skipPreflight: Boolean(options?.skipPreflight),
-              preflightCommitment: 'confirmed',
-            },
-          ],
-          undefined,
-          { cluster },
-        );
-        if (isValidSolanaSignature(sig)) {
-          return {
-            txSignature: sig,
-            explorerUrl: getSolscanTxUrl(sig, cluster),
-          };
-        }
-      }
-    } catch (err) {
-      const classified = classifyExternalSolanaWalletError(err, cluster);
-      throw new Error(classified.message);
     }
   }
 

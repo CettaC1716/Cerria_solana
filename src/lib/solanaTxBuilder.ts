@@ -60,6 +60,7 @@ export interface BuildSolanaTransferAndMemoTxParams
   rpcUrl?: string;
   recentBlockhash?: string;
   commitment?: 'processed' | 'confirmed' | 'finalized';
+  bypassCache?: boolean;
   signal?: AbortSignal;
 }
 
@@ -261,18 +262,52 @@ export async function callSolanaRpcProxyFirst<T>(
   throw lastError ?? new Error(`Solana RPC ${method} failed.`);
 }
 
+const BLOCKHASH_CACHE_TTL_MS = 15_000;
+const latestBlockhashCache = new Map<
+  string,
+  { info: LatestBlockhashInfo; fetchedAtMs: number }
+>();
+
+/**
+ * Clears the in-memory recent blockhash cache (useful for tests or forced refresh).
+ */
+export function clearSolanaBlockhashCache(): void {
+  latestBlockhashCache.clear();
+}
+
+/**
+ * Fire-and-forget warm-up of the recent blockhash cache so Phantom / wallet
+ * signing popups open instantaneously when the user clicks Confirm.
+ */
+export function prewarmSolanaBlockhash(cluster?: SolanaCluster): void {
+  void fetchSolanaLatestBlockhash({ cluster }).catch(() => {
+    // Non-blocking warm-up; ignore transient errors
+  });
+}
+
 /**
  * Fetches a fresh recent blockhash and lastValidBlockHeight from Solana JSON-RPC
- * (routing through `/api/solana` `rpc_proxy` first in browser sessions).
+ * (routing through `/api/solana` `rpc_proxy` first in browser sessions, with a
+ * 15-second per-(cluster, commitment) in-memory cache unless `rpcUrl` or `bypassCache` is set).
  */
 export async function fetchSolanaLatestBlockhash(options?: {
   cluster?: SolanaCluster;
   rpcUrl?: string;
   commitment?: 'processed' | 'confirmed' | 'finalized';
+  bypassCache?: boolean;
   signal?: AbortSignal;
 }): Promise<LatestBlockhashInfo> {
   const cluster = options?.cluster ?? SOLANA_CONFIG.cluster;
   const commitment = options?.commitment ?? 'confirmed';
+  const cacheKey = `${cluster}:${commitment}`;
+  const canUseCache = !options?.rpcUrl && !options?.bypassCache;
+
+  if (canUseCache) {
+    const cached = latestBlockhashCache.get(cacheKey);
+    if (cached && Date.now() - cached.fetchedAtMs < BLOCKHASH_CACHE_TTL_MS) {
+      return cached.info;
+    }
+  }
 
   const result = await callSolanaRpcProxyFirst<{
     value?: { blockhash?: string; lastValidBlockHeight?: number | string };
@@ -291,10 +326,16 @@ export async function fetchSolanaLatestBlockhash(options?: {
   const lastValidBlockHeight =
     typeof rawHeight === 'bigint' ? rawHeight : BigInt(Math.max(0, Number(rawHeight) || 0));
 
-  return {
+  const info: LatestBlockhashInfo = {
     blockhash: bh,
     lastValidBlockHeight,
   };
+
+  if (!options?.rpcUrl) {
+    latestBlockhashCache.set(cacheKey, { info, fetchedAtMs: Date.now() });
+  }
+
+  return info;
 }
 
 /**
@@ -423,6 +464,7 @@ export async function buildSolanaTransferAndMemoTx(
       cluster,
       rpcUrl: params.rpcUrl,
       commitment: params.commitment ?? 'confirmed',
+      bypassCache: params.bypassCache,
       signal: params.signal,
     });
     recentBlockhash = latest.blockhash;

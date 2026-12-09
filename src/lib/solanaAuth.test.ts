@@ -595,16 +595,31 @@ describe('Solana Backend RPC Proxy, Pay Tx Request, VerifyTx & Devnet Guards (ap
     }
   });
 
-  it('guards jupiter_quote and jupiter_swap on Devnet with 400 DEVNET_UNSUPPORTED', async () => {
-    const quoteRes = await handleJupiterQuote({
-      inputMint: 'So11111111111111111111111111111111111111112',
-      outputMint: 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v',
-      amount: '1000000',
-      cluster: 'devnet',
-    });
-    assert.equal(quoteRes.status, 400);
-    assert.equal(quoteRes.payload.code, 'DEVNET_UNSUPPORTED');
-    assert.equal(quoteRes.payload.error, 'Jupiter swap requires Mainnet-beta');
+  it('allows jupiter_quote Devnet preview (devnetPreviewOnly: true) while guarding jupiter_swap with 400 DEVNET_UNSUPPORTED', async () => {
+    const mockQuoteFetch = (async () =>
+      new Response(
+        JSON.stringify({
+          inputMint: 'So11111111111111111111111111111111111111112',
+          outputMint: 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v',
+          inAmount: '1000000',
+          outAmount: '150000',
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      )) as typeof fetch;
+
+    const quoteRes = await handleJupiterQuote(
+      {
+        inputMint: 'So11111111111111111111111111111111111111112',
+        outputMint: 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v',
+        amount: '1000000',
+        cluster: 'devnet',
+      },
+      { fetchImpl: mockQuoteFetch },
+    );
+    assert.equal(quoteRes.status, 200);
+    assert.equal(quoteRes.payload.ok, true);
+    assert.equal(quoteRes.payload.devnetPreviewOnly, true);
+    assert.ok(quoteRes.payload.quote && typeof quoteRes.payload.quote === 'object');
 
     const buyer = generateTestSolanaKeypair();
     const swapRes = await handleJupiterSwap({
