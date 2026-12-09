@@ -234,10 +234,10 @@ export const CerriaMarketplaceView: React.FC<CerriaMarketplaceViewProps> = ({
       ? collectionPassListings
       : collectionPassListings.filter(
           (l) =>
-            l.serialId.toLowerCase().includes(normalizedQuery) ||
-            l.sellerDisplayName.toLowerCase().includes(normalizedQuery) ||
-            l.achievementTitle.toLowerCase().includes(normalizedQuery) ||
-            l.sellerWallet.toLowerCase().includes(normalizedQuery),
+            (l.serialId || '').toLowerCase().includes(normalizedQuery) ||
+            (l.sellerDisplayName || '').toLowerCase().includes(normalizedQuery) ||
+            (l.achievementTitle || '').toLowerCase().includes(normalizedQuery) ||
+            (l.sellerWallet || '').toLowerCase().includes(normalizedQuery),
         );
     return base;
   }, [collectionPassListings, normalizedQuery]);

@@ -39,17 +39,20 @@ export const BoutiqueReceiptCard: React.FC<BoutiqueReceiptCardProps> = ({
   const [showTechnicalDetails, setShowTechnicalDetails] = useState(false);
   const [downloadedNotice, setDownloadedNotice] = useState(false);
 
+  const safeItems = Array.isArray(receipt.items) ? receipt.items : [];
+  const safeTotal = Number.isFinite(Number(receipt.totalAmount)) ? Number(receipt.totalAmount) : 0;
+  const safeFee = Number.isFinite(Number(receipt.serviceFeeAmount))
+    ? Number(receipt.serviceFeeAmount)
+    : 0;
   const isRespite = receipt.currency === 'RESPITE';
-  const totalUsd = isRespite ? respiteToUsd(receipt.totalAmount) : null;
+  const totalUsd = isRespite ? respiteToUsd(safeTotal) : null;
   const primaryAmountLabel = isRespite
     ? `$${(totalUsd ?? 0).toFixed(2)} USD`
-    : `${receipt.totalAmount.toLocaleString()} ${receipt.currency}`;
-  const secondarySettlementLabel = isRespite
-    ? `${receipt.totalAmount.toLocaleString()} RESPITE`
-    : null;
+    : `${safeTotal.toLocaleString()} ${receipt.currency || 'CerCoins'}`;
+  const secondarySettlementLabel = isRespite ? `${safeTotal.toLocaleString()} RESPITE` : null;
 
-  const totalItemUnits = receipt.items.reduce((sum, i) => sum + i.quantity, 0);
-  const isBatchOrder = receipt.items.length > 1 || totalItemUnits > 1;
+  const totalItemUnits = safeItems.reduce((sum, i) => sum + (Number(i?.quantity) || 1), 0);
+  const isBatchOrder = safeItems.length > 1 || totalItemUnits > 1;
 
   const handleDownload = () => {
     soundEngine.playUiClick();
@@ -133,11 +136,14 @@ export const BoutiqueReceiptCard: React.FC<BoutiqueReceiptCardProps> = ({
           <div className="rounded-xl bg-[#F6F7F9] border border-[#ECEEF2] px-4 py-3.5 space-y-2.5 text-xs tabular-nums">
             {/* Itemized Product List */}
             <div className="space-y-2 pb-2.5 border-b border-[#E5E7EB] max-h-[184px] overflow-y-auto pr-0.5">
-              {receipt.items.map((item, idx) => {
+              {safeItems.map((item, idx) => {
+                const safeSubtotal = Number.isFinite(Number(item?.subtotal))
+                  ? Number(item.subtotal)
+                  : 0;
                 const linePriceLabel = isRespite
-                  ? `$${respiteToUsd(item.subtotal).toFixed(2)}`
-                  : `${item.subtotal.toLocaleString()} ${receipt.currency}`;
-                const subMeta = [item.category, item.variant, `Qty ${item.quantity}`]
+                  ? `$${respiteToUsd(safeSubtotal).toFixed(2)}`
+                  : `${safeSubtotal.toLocaleString()} ${receipt.currency || 'CerCoins'}`;
+                const subMeta = [item?.category, item?.variant, `Qty ${Number(item?.quantity) || 1}`]
                   .filter(Boolean)
                   .join(' · ');
                 return (
@@ -192,10 +198,10 @@ export const BoutiqueReceiptCard: React.FC<BoutiqueReceiptCardProps> = ({
             <div className="flex items-center justify-between gap-2">
               <span className="text-[#6B7280]">Service Fee</span>
               <span className="font-medium text-[#111111]">
-                {receipt.serviceFeeAmount > 0
+                {safeFee > 0
                   ? isRespite
-                    ? `$${respiteToUsd(receipt.serviceFeeAmount).toFixed(2)} USD`
-                    : `${receipt.serviceFeeAmount.toLocaleString()} ${receipt.currency}`
+                    ? `$${respiteToUsd(safeFee).toFixed(2)} USD`
+                    : `${safeFee.toLocaleString()} ${receipt.currency || 'CerCoins'}`
                   : 'Free / Covered'}
               </span>
             </div>

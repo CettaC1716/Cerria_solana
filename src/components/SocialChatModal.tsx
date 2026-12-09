@@ -534,8 +534,9 @@ export const SocialChatModal: React.FC<SocialChatModalProps> = ({
           return true;
         })
         .map((rec) => {
-          const totalUnits = rec.items.reduce((s, i) => s + i.quantity, 0);
-          const firstItem = rec.items[0];
+          const safeItems = Array.isArray(rec.items) ? rec.items : [];
+          const totalUnits = safeItems.reduce((s, i) => s + (Number(i?.quantity) || 1), 0);
+          const firstItem = safeItems[0];
           const title =
             rec.items.length === 1 && firstItem
               ? `Order Receipt — ${firstItem.name}`
@@ -1597,13 +1598,13 @@ export const SocialChatModal: React.FC<SocialChatModalProps> = ({
                 {openLetter.kind === 'certificate' ? (
                   (() => {
                     const isTransferInvoice =
-                      openLetter.payload.documentType === 'respite_transfer_invoice';
+                      openLetter.payload?.documentType === 'respite_transfer_invoice';
                     const isBoutiqueReceipt =
-                      openLetter.payload.documentType === 'boutique_receipt' ||
+                      openLetter.payload?.documentType === 'boutique_receipt' ||
                       (!isTransferInvoice &&
-                        !openLetter.payload.deedTokenId &&
-                        openLetter.payload.documentType !== 'ownership_deed' &&
-                        !openLetter.title.toLowerCase().includes('real estate'));
+                        !openLetter.payload?.deedTokenId &&
+                        openLetter.payload?.documentType !== 'ownership_deed' &&
+                        !(openLetter.title || '').toLowerCase().includes('real estate'));
                     if (isBoutiqueReceipt) {
                       return (
                         <BoutiqueReceiptCard

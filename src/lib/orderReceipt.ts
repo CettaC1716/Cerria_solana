@@ -100,7 +100,14 @@ export function loadOrderReceiptsForAccount(accountKey: string): CerriaOrderRece
     if (!Array.isArray(parsed)) return [];
     return parsed.filter(
       (r): r is CerriaOrderReceipt =>
-        Boolean(r && typeof r === 'object' && typeof r.orderNumber === 'string'),
+        Boolean(
+          r &&
+            typeof r === 'object' &&
+            typeof r.orderNumber === 'string' &&
+            Array.isArray(r.items) &&
+            typeof r.totalAmount === 'number' &&
+            Number.isFinite(r.totalAmount),
+        ),
     );
   } catch {
     return [];
@@ -144,7 +151,11 @@ export function buildOrderReceiptFromLetter(letter: CerriaLetter): CerriaOrderRe
       : [
           {
             itemId: p.itemId,
-            name: p.itemName || letter.title.replace(/^Order Receipt\s*[—-]\s*/i, '').replace(/^Certificate of Ownership\s*[—-]\s*/i, ''),
+            name:
+              p.itemName ||
+              (letter.title || 'Cerria Order')
+                .replace(/^Order Receipt\s*[—-]\s*/i, '')
+                .replace(/^Certificate of Ownership\s*[—-]\s*/i, ''),
             category: p.assetKind || 'Boutique Item',
             quantity: 1,
             unitPrice: subtotalAmount || totalAmount,
