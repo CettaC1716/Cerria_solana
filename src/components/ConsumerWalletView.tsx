@@ -1,6 +1,10 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
+  Activity,
+  ArrowDownLeft,
   ArrowRight,
+  ArrowUpRight,
+  Award,
   Check,
   ChevronRight,
   Copy,
@@ -8,21 +12,26 @@ import {
   Loader2,
   RefreshCw,
   ShieldCheck,
+  TrendingDown,
+  TrendingUp,
   Wallet,
 } from 'lucide-react';
 import {
+  fetchCoinGeckoSolanaWalletIntel,
   fetchSolanaOhlcv,
   fetchSolanaTokenCheck,
   fetchSolanaWalletPortfolio,
   isValidSolanaMintAddress,
   type CoinGeckoFullTokenCheck,
   type CoinGeckoOhlcvCandle,
+  type CoinGeckoSolanaWalletIntel,
   type SolanaWalletHolding,
   type SolanaWalletPortfolio,
 } from '../lib/coingecko';
 import {
   formatShortSolanaAddress,
   getSolscanAccountUrl,
+  getSolscanTxUrl,
   getVerifiedXStockMeta,
 } from '../lib/solanaConfig';
 import { evaluateFullTokenCheckSafety } from '../lib/tokenSafetyScore';
@@ -32,8 +41,22 @@ import { CoinGeckoAttributionBadge } from './CoinGeckoAttributionBadge';
 
 export interface ConsumerWalletViewProps {
   connectedWalletAddress?: string | null;
+  initialInspectAddress?: string | null;
   onConnectWallet?: () => void;
   onSelectTokenForTrade: (mint: string, poolAddress?: string | null, symbol?: string) => void;
+}
+
+type MainnetIntelSubTab = 'pnl' | 'trades' | 'transfers';
+
+function formatRelativeIso(iso: string | null | undefined): string {
+  if (!iso) return 'recent';
+  const ms = Date.parse(iso);
+  if (!Number.isFinite(ms)) return 'recent';
+  const diffSec = Math.max(0, Math.floor((Date.now() - ms) / 1000));
+  if (diffSec < 60) return `${diffSec}s ago`;
+  if (diffSec < 3600) return `${Math.floor(diffSec / 60)}m ago`;
+  if (diffSec < 86400) return `${Math.floor(diffSec / 3600)}h ago`;
+  return `${Math.floor(diffSec / 86400)}d ago`;
 }
 
 const ALLOCATION_COLORS = ['#8b7eff', '#67e8f9', '#6e5dff', '#34d399', '#f5b13d', '#f0616d'];
@@ -168,6 +191,7 @@ const MiniSparkline: React.FC<{ candles: CoinGeckoOhlcvCandle[] }> = ({ candles 
 
 export const ConsumerWalletView: React.FC<ConsumerWalletViewProps> = ({
   connectedWalletAddress,
+  initialInspectAddress,
   onConnectWallet,
   onSelectTokenForTrade,
 }) => {
@@ -178,6 +202,9 @@ export const ConsumerWalletView: React.FC<ConsumerWalletViewProps> = ({
   const [addressInput, setAddressInput] = useState('');
   const [activeWallet, setActiveWallet] = useState(normalizedConnected);
   const [portfolio, setPortfolio] = useState<SolanaWalletPortfolio | null>(null);
+  const [walletIntel, setWalletIntel] = useState<CoinGeckoSolanaWalletIntel | null>(null);
+  const [intelLoading, setIntelLoading] = useState(false);
+  const [intelTab, setIntelTab] = useState<MainnetIntelSubTab>('pnl');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [copiedAddr, setCopiedAddr] = useState(false);
@@ -214,9 +241,22 @@ export const ConsumerWalletView: React.FC<ConsumerWalletViewProps> = ({
         setAddressInput(clean);
       }
       setLoading(true);
+      setIntelLoading(true);
       setError(null);
       setExpandedMint(null);
       setShowMoreRows(false);
+
+      // Fire CoinGecko Mainnet Onchain Wallets API intel in parallel (non-blocking)
+      void fetchCoinGeckoSolanaWalletIntel(clean)
+        .then((intelData) => {
+          setWalletIntel(intelData);
+        })
+        .catch(() => {
+          setWalletIntel(null);
+        })
+        .finally(() => {
+          setIntelLoading(false);
+        });
 
       try {
         const data = await fetchSolanaWalletPortfolio(clean);
@@ -239,15 +279,24 @@ export const ConsumerWalletView: React.FC<ConsumerWalletViewProps> = ({
   );
 
   useEffect(() => {
+    const inspectClean =
+      initialInspectAddress && isValidSolanaMintAddress(initialInspectAddress.trim())
+        ? initialInspectAddress.trim()
+        : '';
+    if (inspectClean) {
+      void loadWallet(inspectClean, { syncInput: true });
+      return;
+    }
     if (normalizedConnected) {
       setAddressInput('');
       void loadWallet(normalizedConnected);
     } else {
       setActiveWallet('');
       setPortfolio(null);
+      setWalletIntel(null);
       setError(null);
     }
-  }, [normalizedConnected, loadWallet]);
+  }, [initialInspectAddress, normalizedConnected, loadWallet]);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -974,6 +1023,360 @@ export const ConsumerWalletView: React.FC<ConsumerWalletViewProps> = ({
               {showMoreRows && <div>{secondaryHoldings.map(renderHoldingRow)}</div>}
             </>
           )}
+        </div>
+
+        {/* CoinGecko Onchain Wallets API — Solana Mainnet PnL, DEX Trades & Transfers */}
+        <div className="border border-indigo-300/15 rounded-2xl overflow-hidden bg-[#1a1c36]">
+          <div className="px-5 py-4 border-b border-indigo-300/10 bg-[#15172e] flex flex-wrap items-center justify-between gap-3">
+            <div className="space-y-0.5">
+              <div className="flex flex-wrap items-center gap-2">
+                <Award className="w-4 h-4 text-[#67e8f9]" aria-hidden="true" />
+                <span className="text-sm font-bold text-white">
+                  Solana Mainnet Wallet Analytics
+                </span>
+                <span className="px-2 py-0.5 rounded-full text-[10px] font-mono bg-cyan-500/12 text-[#67e8f9] border border-cyan-400/25">
+                  CoinGecko Onchain Wallets API
+                </span>
+              </div>
+              <p className="text-xs text-[#8c92b8]">
+                Realized &amp; unrealized PnL, recent Solana DEX trades, and token transfers for{' '}
+                <code className="font-mono text-[#c7cbef]">
+                  {formatShortSolanaAddress(activeWallet, 5, 5)}
+                </code>
+              </p>
+            </div>
+            {intelLoading && (
+              <span className="inline-flex items-center gap-1.5 text-xs text-[#67e8f9]">
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                Loading CoinGecko Wallet Data...
+              </span>
+            )}
+          </div>
+
+          <div className="p-5 space-y-4">
+            {walletIntel &&
+            !walletIntel.pnl.available &&
+            !walletIntel.trades.available &&
+            !walletIntel.balances.available &&
+            (walletIntel.pnl.reason === 'pro_tier_required' ||
+              walletIntel.pnl.reason === 'upstream_plan_restricted') ? (
+              <div className="rounded-xl border border-amber-400/30 bg-amber-500/10 p-4 text-xs text-amber-100/90">
+                <strong className="text-amber-200">CoinGecko Analyst/Pro Tier Required:</strong>{' '}
+                {walletIntel.pnl.message ||
+                  'Configure a CoinGecko Analyst/Pro API key to unlock Solana Mainnet Wallet PnL, DEX Trades, and Transfers.'}
+              </div>
+            ) : (
+              <>
+                {/* Mainnet PnL & Activity KPI Strip */}
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div className="rounded-xl bg-[#15172e] border border-indigo-300/12 p-3.5">
+                    <div className="text-[11px] text-[#8c92b8]">All-Time Solana PnL</div>
+                    <div
+                      className={`mt-1 text-xl font-bold font-mono tabular-nums flex items-center gap-1.5 ${
+                        !walletIntel?.pnl.available
+                          ? 'text-white'
+                          : walletIntel.pnl.totalPnlUsd >= 0
+                            ? 'text-emerald-400'
+                            : 'text-rose-400'
+                      }`}
+                    >
+                      {walletIntel?.pnl.available ? (
+                        <>
+                          {walletIntel.pnl.totalPnlUsd >= 0 ? (
+                            <TrendingUp className="w-4 h-4 shrink-0" />
+                          ) : (
+                            <TrendingDown className="w-4 h-4 shrink-0" />
+                          )}
+                          <span>{formatSignedUsd(walletIntel.pnl.totalPnlUsd)}</span>
+                        </>
+                      ) : (
+                        '—'
+                      )}
+                    </div>
+                    <div className="mt-1 text-[11px] font-mono tabular-nums text-[#8c92b8]">
+                      {walletIntel?.pnl.available
+                        ? `Realized ${formatSignedUsd(walletIntel.pnl.totalRealizedPnlUsd)} · Unreal ${formatSignedUsd(walletIntel.pnl.totalUnrealizedPnlUsd)}`
+                        : 'No Mainnet PnL history'}
+                    </div>
+                  </div>
+
+                  <div className="rounded-xl bg-[#15172e] border border-indigo-300/12 p-3.5">
+                    <div className="text-[11px] text-[#8c92b8]">Token Win Rate</div>
+                    <div className="mt-1 text-xl font-bold font-mono tabular-nums text-white">
+                      {walletIntel?.pnl.available && walletIntel.pnl.winRatePct !== null
+                        ? `${walletIntel.pnl.winRatePct.toFixed(0)}%`
+                        : '—'}
+                    </div>
+                    <div className="mt-1 text-[11px] font-mono tabular-nums text-[#8c92b8]">
+                      {walletIntel?.pnl.available
+                        ? `${walletIntel.pnl.winCount}W / ${walletIntel.pnl.lossCount}L across ${walletIntel.pnl.totalTokens} tokens`
+                        : 'Traded token performance'}
+                    </div>
+                  </div>
+
+                  <div className="rounded-xl bg-[#15172e] border border-indigo-300/12 p-3.5">
+                    <div className="text-[11px] text-[#8c92b8]">Mainnet Portfolio (CoinGecko)</div>
+                    <div className="mt-1 text-xl font-bold font-mono tabular-nums text-[#67e8f9]">
+                      {walletIntel?.balances.available
+                        ? formatCompactUsd(walletIntel.balances.totalValueUsd)
+                        : '—'}
+                    </div>
+                    <div className="mt-1 text-[11px] font-mono tabular-nums text-[#8c92b8]">
+                      {walletIntel?.balances.available
+                        ? `${walletIntel.balances.holdingsCount} Mainnet SPL tokens · ${walletIntel.trades.trades.length} recent swaps`
+                        : 'Mainnet SPL holdings'}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Sub-tabs: PnL | DEX Trades | Transfers */}
+                <div className="flex flex-wrap items-center gap-2 border-b border-indigo-300/10 pb-2.5">
+                  {(
+                    [
+                      { id: 'pnl', label: `Token PnL (${walletIntel?.pnl.tokenStats.length ?? 0})` },
+                      {
+                        id: 'trades',
+                        label: `DEX Trades (${walletIntel?.trades.trades.length ?? 0})`,
+                      },
+                      {
+                        id: 'transfers',
+                        label: `Transfers (${walletIntel?.transfers.transfers.length ?? 0})`,
+                      },
+                    ] as const
+                  ).map((t) => (
+                    <button
+                      key={t.id}
+                      type="button"
+                      onClick={() => {
+                        soundEngine.playUiClick();
+                        setIntelTab(t.id);
+                      }}
+                      className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                        intelTab === t.id
+                          ? 'bg-[#6e5dff] text-white'
+                          : 'bg-[#15172e] text-[#a2a8d3] hover:text-white hover:bg-[#232752]'
+                      }`}
+                    >
+                      {t.label}
+                    </button>
+                  ))}
+                </div>
+
+                {/* Sub-tab 1: Token PnL */}
+                {intelTab === 'pnl' && (
+                  <div className="space-y-2">
+                    {!walletIntel || walletIntel.pnl.tokenStats.length === 0 ? (
+                      <div className="py-8 text-center text-xs text-[#8c92b8] rounded-xl bg-[#15172e] border border-indigo-300/10">
+                        {intelLoading
+                          ? 'Loading Solana Mainnet token PnL...'
+                          : 'No Solana Mainnet token PnL records for this address yet. Paste any active Mainnet trader address above to inspect their PnL.'}
+                      </div>
+                    ) : (
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                        {walletIntel.pnl.tokenStats.slice(0, 12).map((stat) => {
+                          const isPos = stat.totalPnlUsd >= 0;
+                          const canTrade = isValidSolanaMintAddress(stat.address);
+                          return (
+                            <div
+                              key={`${stat.address}-${stat.symbol}`}
+                              className="rounded-xl bg-[#15172e] border border-indigo-300/12 p-3 flex items-center justify-between gap-3"
+                            >
+                              <div className="min-w-0">
+                                <div className="flex items-center gap-2">
+                                  <span className="text-xs font-bold text-white truncate">
+                                    {stat.symbol}
+                                  </span>
+                                  <span className="text-[11px] text-[#8c92b8] truncate">
+                                    {stat.name}
+                                  </span>
+                                </div>
+                                <div className="mt-0.5 text-[10.5px] font-mono tabular-nums text-[#8c92b8]">
+                                  {stat.totalBuyCount}B ({formatCompactUsd(stat.totalBuyUsd)}) ·{' '}
+                                  {stat.totalSellCount}S ({formatCompactUsd(stat.totalSellUsd)})
+                                </div>
+                              </div>
+                              <div className="flex items-center gap-2 shrink-0">
+                                <div className="text-right font-mono tabular-nums">
+                                  <div
+                                    className={`text-xs font-bold ${
+                                      isPos ? 'text-emerald-400' : 'text-rose-400'
+                                    }`}
+                                  >
+                                    {formatSignedUsd(stat.totalPnlUsd)}
+                                  </div>
+                                  <div className="text-[10px] text-[#8c92b8]">
+                                    Realized {formatSignedUsd(stat.realizedPnlUsd)}
+                                  </div>
+                                </div>
+                                {canTrade && (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      soundEngine.playUiClick();
+                                      onSelectTokenForTrade(stat.address, null, stat.symbol);
+                                    }}
+                                    className="p-1.5 rounded-lg bg-indigo-500/20 hover:bg-indigo-500/35 text-indigo-200 transition-colors cursor-pointer"
+                                    title={`Trade ${stat.symbol}`}
+                                  >
+                                    <ArrowRight className="w-3.5 h-3.5" />
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {/* Sub-tab 2: Recent DEX Trades */}
+                {intelTab === 'trades' && (
+                  <div className="space-y-2">
+                    {!walletIntel || walletIntel.trades.trades.length === 0 ? (
+                      <div className="py-8 text-center text-xs text-[#8c92b8] rounded-xl bg-[#15172e] border border-indigo-300/10">
+                        {intelLoading
+                          ? 'Loading recent Solana DEX trades...'
+                          : 'No recent Solana Mainnet DEX trades returned for this wallet.'}
+                      </div>
+                    ) : (
+                      <div className="space-y-2">
+                        {walletIntel.trades.trades.slice(0, 15).map((trade) => {
+                          const isBuy = trade.kind === 'buy';
+                          return (
+                            <div
+                              key={trade.id}
+                              className="rounded-xl bg-[#15172e] border border-indigo-300/12 px-3.5 py-2.5 flex items-center justify-between gap-3"
+                            >
+                              <div className="min-w-0 flex items-center gap-2.5">
+                                <span
+                                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold uppercase shrink-0 ${
+                                    isBuy
+                                      ? 'bg-emerald-500/15 text-emerald-300'
+                                      : 'bg-rose-500/15 text-rose-300'
+                                  }`}
+                                >
+                                  <Activity className="w-3 h-3" />
+                                  {isBuy ? 'Buy' : 'Sell'}
+                                </span>
+                                <div className="min-w-0">
+                                  <div className="text-xs font-mono text-white truncate">
+                                    {trade.poolDex
+                                      ? trade.poolDex.replace(/_/g, ' ')
+                                      : 'Solana DEX'}
+                                    <span className="text-[#8c92b8] ml-2 text-[11px]">
+                                      {formatRelativeIso(trade.blockTimestamp)}
+                                    </span>
+                                  </div>
+                                  <div className="text-[10.5px] font-mono tabular-nums text-[#8c92b8] truncate">
+                                    {trade.fromTokenAmount !== null
+                                      ? formatBalance(trade.fromTokenAmount)
+                                      : '—'}{' '}
+                                    ({trade.fromTokenAddress ? formatShortSolanaAddress(trade.fromTokenAddress, 3, 3) : '—'})
+                                    {' → '}
+                                    {trade.toTokenAmount !== null
+                                      ? formatBalance(trade.toTokenAmount)
+                                      : '—'}{' '}
+                                    ({trade.toTokenAddress ? formatShortSolanaAddress(trade.toTokenAddress, 3, 3) : '—'})
+                                  </div>
+                                </div>
+                              </div>
+                              <div className="text-right shrink-0">
+                                <div className="text-xs font-bold font-mono tabular-nums text-white">
+                                  {formatCompactUsd(trade.volumeUsd)}
+                                </div>
+                                {trade.txHash && (
+                                  <a
+                                    href={getSolscanTxUrl(trade.txHash, 'mainnet-beta')}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="inline-flex items-center gap-1 text-[10px] font-mono text-[#67e8f9] hover:underline"
+                                  >
+                                    Solscan <ExternalLink className="w-2.5 h-2.5" />
+                                  </a>
+                                )}
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {/* Sub-tab 3: Token Transfers */}
+                {intelTab === 'transfers' && (
+                  <div className="space-y-2">
+                    {!walletIntel || walletIntel.transfers.transfers.length === 0 ? (
+                      <div className="py-8 text-center text-xs text-[#8c92b8] rounded-xl bg-[#15172e] border border-indigo-300/10">
+                        {intelLoading
+                          ? 'Loading recent Solana token transfers...'
+                          : 'No recent Solana Mainnet token transfers returned for this wallet.'}
+                      </div>
+                    ) : (
+                      <div className="space-y-2">
+                        {walletIntel.transfers.transfers.slice(0, 15).map((tr) => {
+                          const isIn = tr.direction === 'in';
+                          return (
+                            <div
+                              key={tr.id}
+                              className="rounded-xl bg-[#15172e] border border-indigo-300/12 px-3.5 py-2.5 flex items-center justify-between gap-3"
+                            >
+                              <div className="min-w-0 flex items-center gap-2.5">
+                                <span
+                                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold uppercase shrink-0 ${
+                                    isIn
+                                      ? 'bg-emerald-500/15 text-emerald-300'
+                                      : 'bg-amber-500/15 text-amber-300'
+                                  }`}
+                                >
+                                  {isIn ? (
+                                    <ArrowDownLeft className="w-3 h-3" />
+                                  ) : (
+                                    <ArrowUpRight className="w-3 h-3" />
+                                  )}
+                                  {isIn ? 'In' : 'Out'}
+                                </span>
+                                <div className="min-w-0">
+                                  <div className="text-xs font-semibold text-white truncate">
+                                    {tr.symbol}{' '}
+                                    <span className="font-normal text-[#8c92b8] text-[11px] ml-1">
+                                      {formatRelativeIso(tr.blockTimestamp)}
+                                    </span>
+                                  </div>
+                                  <div className="text-[10.5px] font-mono text-[#8c92b8] truncate">
+                                    {isIn
+                                      ? `From ${tr.fromAddress ? formatShortSolanaAddress(tr.fromAddress, 4, 4) : '—'}`
+                                      : `To ${tr.toAddress ? formatShortSolanaAddress(tr.toAddress, 4, 4) : '—'}`}
+                                  </div>
+                                </div>
+                              </div>
+                              <div className="text-right shrink-0">
+                                <div className="text-xs font-bold font-mono tabular-nums text-white">
+                                  {isIn ? '+' : '-'}
+                                  {tr.amount !== null ? formatBalance(tr.amount) : '—'} {tr.symbol}
+                                </div>
+                                {tr.txHash && (
+                                  <a
+                                    href={getSolscanTxUrl(tr.txHash, 'mainnet-beta')}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="inline-flex items-center gap-1 text-[10px] font-mono text-[#67e8f9] hover:underline"
+                                  >
+                                    Solscan <ExternalLink className="w-2.5 h-2.5" />
+                                  </a>
+                                )}
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </>
+            )}
+          </div>
         </div>
         </>
         )}

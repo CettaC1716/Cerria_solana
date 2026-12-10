@@ -44,6 +44,10 @@ export const SUPPORTED_COINGECKO_ACTIONS = [
   'token_prices',
   'tokens_multi',
   'wallet_portfolio',
+  'wallet_balances',
+  'wallet_pnl',
+  'wallet_trades',
+  'wallet_transfers',
   'token',
   'token_info',
   'token_check',
@@ -73,6 +77,10 @@ const CACHE_TTL_POLICY: Record<CoinGeckoProxyAction, { ttlSec: number; swrSec: n
   token_prices: { ttlSec: 20, swrSec: 45 },
   tokens_multi: { ttlSec: 60, swrSec: 120 },
   wallet_portfolio: { ttlSec: 30, swrSec: 60 },
+  wallet_balances: { ttlSec: 30, swrSec: 60 },
+  wallet_pnl: { ttlSec: 60, swrSec: 120 },
+  wallet_trades: { ttlSec: 20, swrSec: 45 },
+  wallet_transfers: { ttlSec: 30, swrSec: 60 },
   token: { ttlSec: 30, swrSec: 60 },
   token_info: { ttlSec: 120, swrSec: 300 },
   token_check: { ttlSec: 30, swrSec: 60 },
@@ -1108,6 +1116,117 @@ export async function executeCoinGeckoAction(
         },
       };
     }
+  }
+
+  if (
+    action === 'wallet_balances' ||
+    action === 'wallet_pnl' ||
+    action === 'wallet_trades' ||
+    action === 'wallet_transfers'
+  ) {
+    const address = url.searchParams.get('address')?.trim();
+    if (!isValidSolanaAddress(address)) {
+      return badRequest('Invalid Solana wallet address');
+    }
+
+    // CoinGecko Onchain Wallets API (Solana) requires Analyst/Pro tier
+    if (routing.tier !== 'pro') {
+      return {
+        status: 200,
+        cacheControl: buildCacheControlHeader(action, false),
+        body: {
+          source: 'coingecko',
+          tier: routing.tier,
+          degraded: true,
+          available: false,
+          reason: 'pro_tier_required',
+          message:
+            'CoinGecko Onchain Solana Wallet Data (balances, PnL, trades, transfers) requires Analyst/Pro API tier.',
+          data: null,
+        },
+      };
+    }
+
+    let target = '';
+    let cacheKey = '';
+
+    if (action === 'wallet_balances') {
+      target = `${routing.onchainBaseUrl}/wallets/${encodeURIComponent(address)}/balances?networks=solana`;
+      cacheKey = `wallet_balances:${routing.tier}:${address}`;
+    } else if (action === 'wallet_pnl') {
+      const VALID_PNL_SORTS = new Set([
+        'realized_pnl_usd_desc',
+        'unrealized_pnl_usd_desc',
+        'total_buy_usd_desc',
+        'total_sell_usd_desc',
+      ]);
+      const rawSort = url.searchParams.get('sort')?.trim() || 'realized_pnl_usd_desc';
+      const sort = VALID_PNL_SORTS.has(rawSort) ? rawSort : 'realized_pnl_usd_desc';
+      const perPageRaw = Number.parseInt(url.searchParams.get('per_page') || '50', 10);
+      const perPage = Number.isFinite(perPageRaw) ? Math.min(100, Math.max(1, perPageRaw)) : 50;
+      target = `${routing.onchainBaseUrl}/wallets/${encodeURIComponent(address)}/pnl?networks=solana&sort=${encodeURIComponent(sort)}&per_page=${perPage}`;
+      cacheKey = `wallet_pnl:${routing.tier}:${address}:${sort}:${perPage}`;
+    } else if (action === 'wallet_trades') {
+      target = `${routing.onchainBaseUrl}/networks/solana/wallets/${encodeURIComponent(address)}/trades`;
+      cacheKey = `wallet_trades:${routing.tier}:${address}`;
+    } else {
+      target = `${routing.onchainBaseUrl}/networks/solana/wallets/${encodeURIComponent(address)}/transfers`;
+      cacheKey = `wallet_transfers:${routing.tier}:${address}`;
+    }
+
+    const outcome = await fetchUpstreamCached({
+      cacheKey,
+      url: target,
+      headers: routing.onchainHeaders,
+      ttlSec: policy.ttlSec,
+      source: 'coingecko',
+      options,
+    });
+
+    if (
+      !outcome.ok &&
+      (outcome.status === 401 ||
+        outcome.status === 403 ||
+        outcome.errorCode === 10010 ||
+        outcome.errorCode === 10011)
+    ) {
+      return {
+        status: 200,
+        cacheControl: 'public, s-maxage=60, stale-while-revalidate=120',
+        body: {
+          source: 'coingecko',
+          tier: routing.tier,
+          degraded: true,
+          available: false,
+          reason: 'upstream_plan_restricted',
+          message: 'CoinGecko Onchain Wallet Data endpoint is not enabled for the configured API key.',
+          data: null,
+        },
+      };
+    }
+
+    if (!outcome.ok) {
+      return {
+        status: outcome.status,
+        cacheControl: 'no-store',
+        body: { error: outcome.error, errorCode: outcome.errorCode },
+      };
+    }
+
+    return {
+      status: 200,
+      cacheControl: buildCacheControlHeader(action, outcome.stale),
+      body: {
+        source: outcome.source,
+        tier: routing.tier,
+        degraded: false,
+        available: true,
+        stale: outcome.stale,
+        cached: outcome.cached,
+        ...(outcome.warning ? { warning: outcome.warning } : {}),
+        data: outcome.data,
+      },
+    };
   }
 
   if (action === 'token') {

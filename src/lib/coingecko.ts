@@ -1578,3 +1578,562 @@ export async function fetchSolanaWalletPortfolio(
   });
 }
 
+// ---------------------------------------------------------------------------
+// CoinGecko Onchain Wallets API — Solana (Balances, PnL, DEX Trades, Transfers)
+// https://docs.coingecko.com/reference/onchain-wallets-overview
+// ---------------------------------------------------------------------------
+
+export interface CoinGeckoSolanaWalletBalanceItem {
+  network: string;
+  address: string;
+  tokenType: string;
+  name: string;
+  symbol: string;
+  decimals: number;
+  coingeckoCoinId: string | null;
+  balanceRaw: string;
+  balance: number;
+  priceUsd: number | null;
+  valueUsd: number | null;
+  change24hPct: number | null;
+  totalReserveInUsd: number | null;
+}
+
+export interface CoinGeckoSolanaWalletBalancesResult {
+  available: boolean;
+  reason?: string;
+  message?: string;
+  walletAddress: string;
+  totalValueUsd: number;
+  holdingsCount: number;
+  lastUpdatedAt: string | null;
+  balances: CoinGeckoSolanaWalletBalanceItem[];
+}
+
+export interface CoinGeckoSolanaWalletPnlTokenStat {
+  network: string;
+  address: string;
+  name: string;
+  symbol: string;
+  decimals: number;
+  realizedPnlUsd: number;
+  unrealizedPnlUsd: number | null;
+  totalPnlUsd: number;
+  averageBuyPriceUsd: number | null;
+  averageSellPriceUsd: number | null;
+  totalBuyCount: number;
+  totalSellCount: number;
+  totalBuyTokenAmount: number;
+  totalSellTokenAmount: number;
+  totalBuyUsd: number;
+  totalSellUsd: number;
+}
+
+export interface CoinGeckoSolanaWalletPnlResult {
+  available: boolean;
+  reason?: string;
+  message?: string;
+  walletAddress: string;
+  totalRealizedPnlUsd: number;
+  totalUnrealizedPnlUsd: number;
+  totalPnlUsd: number;
+  totalTokens: number;
+  winCount: number;
+  lossCount: number;
+  winRatePct: number | null;
+  tokenStats: CoinGeckoSolanaWalletPnlTokenStat[];
+}
+
+export interface CoinGeckoSolanaWalletTrade {
+  id: string;
+  poolAddress: string | null;
+  poolDex: string | null;
+  blockNumber: number | null;
+  blockTimestamp: string | null;
+  txHash: string | null;
+  txFromAddress: string | null;
+  kind: 'buy' | 'sell';
+  fromTokenAddress: string | null;
+  toTokenAddress: string | null;
+  fromTokenAmount: number | null;
+  toTokenAmount: number | null;
+  priceFromInUsd: number | null;
+  priceToInUsd: number | null;
+  volumeUsd: number | null;
+  isAnomalous: boolean;
+}
+
+export interface CoinGeckoSolanaWalletTradesResult {
+  available: boolean;
+  reason?: string;
+  message?: string;
+  walletAddress: string;
+  trades: CoinGeckoSolanaWalletTrade[];
+}
+
+export interface CoinGeckoSolanaWalletTransfer {
+  id: string;
+  blockNumber: number | null;
+  txHash: string | null;
+  direction: 'in' | 'out';
+  tokenAddress: string | null;
+  amountRaw: string;
+  amount: number | null;
+  blockTimestamp: string | null;
+  fromAddress: string | null;
+  toAddress: string | null;
+  name: string;
+  symbol: string;
+  decimals: number;
+}
+
+export interface CoinGeckoSolanaWalletTransfersResult {
+  available: boolean;
+  reason?: string;
+  message?: string;
+  walletAddress: string;
+  transfers: CoinGeckoSolanaWalletTransfer[];
+}
+
+export interface CoinGeckoSolanaWalletIntel {
+  walletAddress: string;
+  balances: CoinGeckoSolanaWalletBalancesResult;
+  pnl: CoinGeckoSolanaWalletPnlResult;
+  trades: CoinGeckoSolanaWalletTradesResult;
+  transfers: CoinGeckoSolanaWalletTransfersResult;
+}
+
+function asRecord(val: unknown): Record<string, unknown> | null {
+  return val && typeof val === 'object' && !Array.isArray(val)
+    ? (val as Record<string, unknown>)
+    : null;
+}
+
+function asString(val: unknown, fallback = ''): string {
+  return typeof val === 'string' ? val : fallback;
+}
+
+/**
+ * Fetches Solana Mainnet token balances via CoinGecko Onchain Wallets API.
+ */
+export async function fetchCoinGeckoSolanaWalletBalances(
+  walletAddress: string,
+): Promise<CoinGeckoSolanaWalletBalancesResult> {
+  const clean = walletAddress.trim();
+  if (!SOLANA_BASE58_REGEX.test(clean)) {
+    throw new Error('Invalid Solana wallet address');
+  }
+
+  return cachedRequest(`cg_wallet_balances:${clean}`, 30_000, async () => {
+    const { ok, status, json } = await fetchProxyJson(
+      `/api/coingecko?action=wallet_balances&address=${encodeURIComponent(clean)}`,
+    );
+    if (!ok) {
+      throw new Error(
+        typeof json?.error === 'string'
+          ? json.error
+          : `Unable to load CoinGecko wallet balances (${status})`,
+      );
+    }
+    if (json?.available === false || json?.degraded) {
+      return {
+        available: false,
+        reason: asString(json?.reason, 'unavailable'),
+        message: asString(json?.message, 'CoinGecko Onchain Wallet Balances unavailable.'),
+        walletAddress: clean,
+        totalValueUsd: 0,
+        holdingsCount: 0,
+        lastUpdatedAt: null,
+        balances: [],
+      };
+    }
+
+    const payload = asRecord(json?.data);
+    const dataNode = asRecord(payload?.data) ?? payload;
+    const attrs = asRecord(dataNode?.attributes) ?? dataNode ?? {};
+    const networks = Array.isArray(attrs.networks) ? attrs.networks : [];
+    const solNet =
+      networks
+        .map(asRecord)
+        .find((n) => n && asString(n.network).toLowerCase() === 'solana') ?? null;
+
+    const rawBalances = Array.isArray(attrs.balances) ? attrs.balances : [];
+    const balances: CoinGeckoSolanaWalletBalanceItem[] = [];
+    for (const item of rawBalances) {
+      const b = asRecord(item);
+      if (!b) continue;
+      const network = asString(b.network, 'solana');
+      if (network.toLowerCase() !== 'solana') continue;
+      const address = asString(b.address);
+      const balance = toFiniteNumber(b.balance) ?? 0;
+      const priceUsd = toFiniteNumber(b.price_usd);
+      const valueUsd =
+        toFiniteNumber(b.value_usd) ?? (priceUsd !== null ? balance * priceUsd : null);
+      balances.push({
+        network,
+        address,
+        tokenType: asString(b.token_type, 'spl'),
+        name: asString(b.name) || asString(b.symbol) || 'Solana Token',
+        symbol: asString(b.symbol).toUpperCase() || 'TOKEN',
+        decimals: Math.max(0, Math.round(toFiniteNumber(b.decimals) ?? 6)),
+        coingeckoCoinId: asString(b.coingecko_coin_id) || null,
+        balanceRaw: asString(b.balance_raw, '0'),
+        balance,
+        priceUsd,
+        valueUsd,
+        change24hPct: toFiniteNumber(b.h24_price_change_percentage),
+        totalReserveInUsd: toFiniteNumber(b.total_reserve_in_usd),
+      });
+    }
+
+    balances.sort((a, b) => (b.valueUsd ?? -1) - (a.valueUsd ?? -1));
+
+    const computedTotal = balances.reduce((acc, item) => acc + (item.valueUsd ?? 0), 0);
+    const totalValueUsd = toFiniteNumber(solNet?.value_usd) ?? computedTotal;
+    const holdingsCount = Math.round(toFiniteNumber(solNet?.holdings) ?? balances.length);
+    const lastUpdatedAt = asString(solNet?.last_updated_at) || null;
+
+    return {
+      available: true,
+      walletAddress: clean,
+      totalValueUsd,
+      holdingsCount,
+      lastUpdatedAt,
+      balances,
+    };
+  });
+}
+
+/**
+ * Fetches Solana Mainnet realized & unrealized PnL via CoinGecko Onchain Wallets API.
+ */
+export async function fetchCoinGeckoSolanaWalletPnl(
+  walletAddress: string,
+  sort:
+    | 'realized_pnl_usd_desc'
+    | 'unrealized_pnl_usd_desc'
+    | 'total_buy_usd_desc'
+    | 'total_sell_usd_desc' = 'realized_pnl_usd_desc',
+): Promise<CoinGeckoSolanaWalletPnlResult> {
+  const clean = walletAddress.trim();
+  if (!SOLANA_BASE58_REGEX.test(clean)) {
+    throw new Error('Invalid Solana wallet address');
+  }
+
+  return cachedRequest(`cg_wallet_pnl:${clean}:${sort}`, 60_000, async () => {
+    const { ok, status, json } = await fetchProxyJson(
+      `/api/coingecko?action=wallet_pnl&address=${encodeURIComponent(clean)}&sort=${encodeURIComponent(sort)}&per_page=50`,
+    );
+    if (!ok) {
+      throw new Error(
+        typeof json?.error === 'string'
+          ? json.error
+          : `Unable to load CoinGecko wallet PnL (${status})`,
+      );
+    }
+    if (json?.available === false || json?.degraded) {
+      return {
+        available: false,
+        reason: asString(json?.reason, 'unavailable'),
+        message: asString(json?.message, 'CoinGecko Onchain Wallet PnL unavailable.'),
+        walletAddress: clean,
+        totalRealizedPnlUsd: 0,
+        totalUnrealizedPnlUsd: 0,
+        totalPnlUsd: 0,
+        totalTokens: 0,
+        winCount: 0,
+        lossCount: 0,
+        winRatePct: null,
+        tokenStats: [],
+      };
+    }
+
+    const payload = asRecord(json?.data);
+    const dataNode = asRecord(payload?.data) ?? payload;
+    const attrs = asRecord(dataNode?.attributes) ?? dataNode ?? {};
+    const networks = Array.isArray(attrs.networks) ? attrs.networks : [];
+    const solNet =
+      networks
+        .map(asRecord)
+        .find((n) => n && asString(n.network).toLowerCase() === 'solana') ?? null;
+
+    const totalRealizedPnlUsd =
+      toFiniteNumber(solNet?.realized_pnl_usd) ??
+      toFiniteNumber(attrs.total_realized_pnl_usd) ??
+      0;
+    const totalUnrealizedPnlUsd =
+      toFiniteNumber(solNet?.unrealized_pnl_usd) ??
+      toFiniteNumber(attrs.total_unrealized_pnl_usd) ??
+      0;
+    const totalTokens = Math.round(
+      toFiniteNumber(solNet?.tokens) ?? toFiniteNumber(attrs.total_tokens) ?? 0,
+    );
+
+    const rawStats = Array.isArray(attrs.token_stats) ? attrs.token_stats : [];
+    const tokenStats: CoinGeckoSolanaWalletPnlTokenStat[] = [];
+    let winCount = 0;
+    let lossCount = 0;
+
+    for (const item of rawStats) {
+      const s = asRecord(item);
+      if (!s) continue;
+      const network = asString(s.network, 'solana');
+      if (network.toLowerCase() !== 'solana') continue;
+      const realized = toFiniteNumber(s.realized_pnl_usd) ?? 0;
+      const unrealized = toFiniteNumber(s.unrealized_pnl_usd);
+      const totalPnl = realized + (unrealized ?? 0);
+      if (totalPnl > 0.01) winCount += 1;
+      else if (totalPnl < -0.01) lossCount += 1;
+
+      tokenStats.push({
+        network,
+        address: asString(s.address),
+        name: asString(s.name) || asString(s.symbol) || 'Solana Token',
+        symbol: asString(s.symbol).toUpperCase() || 'TOKEN',
+        decimals: Math.max(0, Math.round(toFiniteNumber(s.decimals) ?? 6)),
+        realizedPnlUsd: realized,
+        unrealizedPnlUsd: unrealized,
+        totalPnlUsd: totalPnl,
+        averageBuyPriceUsd: toFiniteNumber(s.average_buy_price_usd),
+        averageSellPriceUsd: toFiniteNumber(s.average_sell_price_usd),
+        totalBuyCount: Math.max(0, Math.round(toFiniteNumber(s.total_buy_count) ?? 0)),
+        totalSellCount: Math.max(0, Math.round(toFiniteNumber(s.total_sell_count) ?? 0)),
+        totalBuyTokenAmount: toFiniteNumber(s.total_buy_token_amount) ?? 0,
+        totalSellTokenAmount: toFiniteNumber(s.total_sell_token_amount) ?? 0,
+        totalBuyUsd: toFiniteNumber(s.total_buy_usd) ?? 0,
+        totalSellUsd: toFiniteNumber(s.total_sell_usd) ?? 0,
+      });
+    }
+
+    const decidedCount = winCount + lossCount;
+    const winRatePct = decidedCount > 0 ? (winCount / decidedCount) * 100 : null;
+
+    return {
+      available: true,
+      walletAddress: asString(attrs.wallet_address, clean),
+      totalRealizedPnlUsd,
+      totalUnrealizedPnlUsd,
+      totalPnlUsd: totalRealizedPnlUsd + totalUnrealizedPnlUsd,
+      totalTokens: totalTokens || tokenStats.length,
+      winCount,
+      lossCount,
+      winRatePct,
+      tokenStats,
+    };
+  });
+}
+
+/**
+ * Fetches recent Solana DEX trades executed by a wallet via CoinGecko Onchain Wallets API.
+ */
+export async function fetchCoinGeckoSolanaWalletTrades(
+  walletAddress: string,
+): Promise<CoinGeckoSolanaWalletTradesResult> {
+  const clean = walletAddress.trim();
+  if (!SOLANA_BASE58_REGEX.test(clean)) {
+    throw new Error('Invalid Solana wallet address');
+  }
+
+  return cachedRequest(`cg_wallet_trades:${clean}`, 20_000, async () => {
+    const { ok, status, json } = await fetchProxyJson(
+      `/api/coingecko?action=wallet_trades&address=${encodeURIComponent(clean)}`,
+    );
+    if (!ok) {
+      throw new Error(
+        typeof json?.error === 'string'
+          ? json.error
+          : `Unable to load CoinGecko wallet trades (${status})`,
+      );
+    }
+    if (json?.available === false || json?.degraded) {
+      return {
+        available: false,
+        reason: asString(json?.reason, 'unavailable'),
+        message: asString(json?.message, 'CoinGecko Onchain Wallet Trades unavailable.'),
+        walletAddress: clean,
+        trades: [],
+      };
+    }
+
+    const payload = asRecord(json?.data);
+    const list = Array.isArray(payload?.data)
+      ? payload.data
+      : Array.isArray(json?.data)
+        ? (json.data as unknown[])
+        : [];
+
+    const trades: CoinGeckoSolanaWalletTrade[] = [];
+    for (let i = 0; i < list.length; i += 1) {
+      const row = asRecord(list[i]);
+      if (!row) continue;
+      const attrs = asRecord(row.attributes) ?? row;
+      const rawKind = asString(attrs.kind, 'buy').toLowerCase();
+      trades.push({
+        id: asString(row.id) || `trade-${i}`,
+        poolAddress: asString(attrs.pool_address) || null,
+        poolDex: asString(attrs.pool_dex) || null,
+        blockNumber: toFiniteNumber(attrs.block_number),
+        blockTimestamp: asString(attrs.block_timestamp) || null,
+        txHash: asString(attrs.tx_hash) || null,
+        txFromAddress: asString(attrs.tx_from_address) || null,
+        kind: rawKind === 'sell' ? 'sell' : 'buy',
+        fromTokenAddress: asString(attrs.from_token_address) || null,
+        toTokenAddress: asString(attrs.to_token_address) || null,
+        fromTokenAmount: toFiniteNumber(attrs.from_token_amount),
+        toTokenAmount: toFiniteNumber(attrs.to_token_amount),
+        priceFromInUsd: toFiniteNumber(attrs.price_from_in_usd),
+        priceToInUsd: toFiniteNumber(attrs.price_to_in_usd),
+        volumeUsd: toFiniteNumber(attrs.volume_in_usd) ?? toFiniteNumber(attrs.volume_usd),
+        isAnomalous: Boolean(attrs.is_anomalous),
+      });
+    }
+
+    return {
+      available: true,
+      walletAddress: clean,
+      trades,
+    };
+  });
+}
+
+/**
+ * Fetches recent Solana token transfers for a wallet via CoinGecko Onchain Wallets API.
+ */
+export async function fetchCoinGeckoSolanaWalletTransfers(
+  walletAddress: string,
+): Promise<CoinGeckoSolanaWalletTransfersResult> {
+  const clean = walletAddress.trim();
+  if (!SOLANA_BASE58_REGEX.test(clean)) {
+    throw new Error('Invalid Solana wallet address');
+  }
+
+  return cachedRequest(`cg_wallet_transfers:${clean}`, 30_000, async () => {
+    const { ok, status, json } = await fetchProxyJson(
+      `/api/coingecko?action=wallet_transfers&address=${encodeURIComponent(clean)}`,
+    );
+    if (!ok) {
+      throw new Error(
+        typeof json?.error === 'string'
+          ? json.error
+          : `Unable to load CoinGecko wallet transfers (${status})`,
+      );
+    }
+    if (json?.available === false || json?.degraded) {
+      return {
+        available: false,
+        reason: asString(json?.reason, 'unavailable'),
+        message: asString(json?.message, 'CoinGecko Onchain Wallet Transfers unavailable.'),
+        walletAddress: clean,
+        transfers: [],
+      };
+    }
+
+    const payload = asRecord(json?.data);
+    const list = Array.isArray(payload?.data)
+      ? payload.data
+      : Array.isArray(json?.data)
+        ? (json.data as unknown[])
+        : [];
+
+    const transfers: CoinGeckoSolanaWalletTransfer[] = [];
+    for (let i = 0; i < list.length; i += 1) {
+      const row = asRecord(list[i]);
+      if (!row) continue;
+      const attrs = asRecord(row.attributes) ?? row;
+      const dir = asString(attrs.direction, 'in').toLowerCase();
+      transfers.push({
+        id: asString(row.id) || `transfer-${i}`,
+        blockNumber: toFiniteNumber(attrs.block_number),
+        txHash: asString(attrs.tx_hash) || null,
+        direction: dir === 'out' ? 'out' : 'in',
+        tokenAddress: asString(attrs.token_address) || null,
+        amountRaw: asString(attrs.amount_raw, '0'),
+        amount: toFiniteNumber(attrs.amount),
+        blockTimestamp: asString(attrs.block_timestamp) || null,
+        fromAddress: asString(attrs.from_address) || null,
+        toAddress: asString(attrs.to_address) || null,
+        name: asString(attrs.name) || asString(attrs.symbol) || 'Solana Token',
+        symbol: asString(attrs.symbol).toUpperCase() || 'TOKEN',
+        decimals: Math.max(0, Math.round(toFiniteNumber(attrs.decimals) ?? 6)),
+      });
+    }
+
+    return {
+      available: true,
+      walletAddress: clean,
+      transfers,
+    };
+  });
+}
+
+/**
+ * Fetches full Solana Mainnet wallet intelligence (Balances, PnL, DEX Trades, Transfers) in parallel.
+ */
+export async function fetchCoinGeckoSolanaWalletIntel(
+  walletAddress: string,
+): Promise<CoinGeckoSolanaWalletIntel> {
+  const clean = walletAddress.trim();
+  const [balRes, pnlRes, tradesRes, transfersRes] = await Promise.allSettled([
+    fetchCoinGeckoSolanaWalletBalances(clean),
+    fetchCoinGeckoSolanaWalletPnl(clean),
+    fetchCoinGeckoSolanaWalletTrades(clean),
+    fetchCoinGeckoSolanaWalletTransfers(clean),
+  ]);
+
+  return {
+    walletAddress: clean,
+    balances:
+      balRes.status === 'fulfilled'
+        ? balRes.value
+        : {
+            available: false,
+            reason: 'fetch_error',
+            message: balRes.reason instanceof Error ? balRes.reason.message : 'Unable to fetch balances',
+            walletAddress: clean,
+            totalValueUsd: 0,
+            holdingsCount: 0,
+            lastUpdatedAt: null,
+            balances: [],
+          },
+    pnl:
+      pnlRes.status === 'fulfilled'
+        ? pnlRes.value
+        : {
+            available: false,
+            reason: 'fetch_error',
+            message: pnlRes.reason instanceof Error ? pnlRes.reason.message : 'Unable to fetch PnL',
+            walletAddress: clean,
+            totalRealizedPnlUsd: 0,
+            totalUnrealizedPnlUsd: 0,
+            totalPnlUsd: 0,
+            totalTokens: 0,
+            winCount: 0,
+            lossCount: 0,
+            winRatePct: null,
+            tokenStats: [],
+          },
+    trades:
+      tradesRes.status === 'fulfilled'
+        ? tradesRes.value
+        : {
+            available: false,
+            reason: 'fetch_error',
+            message: tradesRes.reason instanceof Error ? tradesRes.reason.message : 'Unable to fetch trades',
+            walletAddress: clean,
+            trades: [],
+          },
+    transfers:
+      transfersRes.status === 'fulfilled'
+        ? transfersRes.value
+        : {
+            available: false,
+            reason: 'fetch_error',
+            message:
+              transfersRes.reason instanceof Error ? transfersRes.reason.message : 'Unable to fetch transfers',
+            walletAddress: clean,
+            transfers: [],
+          },
+  };
+}
+
+

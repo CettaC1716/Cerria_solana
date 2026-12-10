@@ -85,6 +85,7 @@ import {
 } from './CerriaMarketplaceView';
 import { CoinGeckoAttributionBadge } from './CoinGeckoAttributionBadge';
 import { ConsumerWalletView } from './ConsumerWalletView';
+import { SolanaWalletIntelDrawer } from './SolanaWalletIntelDrawer';
 import { JupiterIntegratedWidget } from './JupiterIntegratedWidget';
 import { TokenLogo } from './TokenLogo';
 
@@ -406,6 +407,11 @@ export const DexMarketplaceModal: React.FC<DexMarketplaceModalProps> = ({
     initialMarketplaceSection ?? 'city_token',
   );
   const [bottomTab, setBottomTab] = useState<DexBottomTab>('swaps');
+  const [inspectedWallet, setInspectedWallet] = useState<{
+    address: string;
+    label?: string;
+  } | null>(null);
+  const [walletTabInspectAddress, setWalletTabInspectAddress] = useState<string | null>(null);
   const [assetCategory, setAssetCategory] = useState<AssetCategoryId>('xstocks');
   const [activePair, setActivePair] = useState<DexPresetPairId>('tslax_usdc');
   const [timeframe, setTimeframe] = useState<DexTimeframeId>('1H');
@@ -1044,19 +1050,20 @@ export const DexMarketplaceModal: React.FC<DexMarketplaceModalProps> = ({
               <th className="py-2.5 px-3 font-medium">Side</th>
               <th className="py-2.5 px-3 font-medium">Price (USD)</th>
               <th className="py-2.5 px-3 font-medium">Size (USD)</th>
+              <th className="py-2.5 px-3 font-medium">Trader (PnL)</th>
               <th className="py-2.5 pl-3 text-right font-medium">Solscan Tx</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-indigo-300/8">
             {tradesLoading ? (
               <tr>
-                <td colSpan={5} className="py-8 text-center text-xs text-[#8c92b8]">
+                <td colSpan={6} className="py-8 text-center text-xs text-[#8c92b8]">
                   Loading live Solana swaps from CoinGecko Onchain...
                 </td>
               </tr>
             ) : livePoolTrades.length === 0 ? (
               <tr>
-                <td colSpan={5} className="py-8 text-center text-xs text-[#8c92b8]">
+                <td colSpan={6} className="py-8 text-center text-xs text-[#8c92b8]">
                   No recent swaps returned for this pool right now. Click Refresh to check again.
                 </td>
               </tr>
@@ -1096,6 +1103,29 @@ export const DexMarketplaceModal: React.FC<DexMarketplaceModalProps> = ({
                           {formatCompactUsd(volUsd)}
                         </span>
                       </div>
+                    </td>
+                    <td className="py-2.5 px-3 whitespace-nowrap">
+                      {trade.txFromAddress && isValidSolanaAddress(trade.txFromAddress) ? (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            soundEngine.playUiClick();
+                            setInspectedWallet({
+                              address: trade.txFromAddress!,
+                              label: `Live Swap Trader (${isBuy ? 'Buyer' : 'Seller'})`,
+                            });
+                          }}
+                          className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-indigo-500/15 hover:bg-indigo-500/30 border border-indigo-400/25 hover:border-[#67e8f9]/50 font-mono text-[11px] text-[#c7cbef] hover:text-[#67e8f9] transition-colors cursor-pointer"
+                          title={`Inspect wallet PnL & holdings via CoinGecko API: ${trade.txFromAddress}`}
+                        >
+                          <span>{formatShortSolanaAddress(trade.txFromAddress, 4, 4)}</span>
+                          <span className="text-[9px] font-sans font-semibold uppercase text-[#67e8f9]">
+                            PnL
+                          </span>
+                        </button>
+                      ) : (
+                        <span className="font-mono text-[11px] text-[#8c92b8]">—</span>
+                      )}
                     </td>
                     <td className="py-2.5 pl-3 text-right whitespace-nowrap font-mono text-[11px] text-[#8c92b8]">
                       {trade.txHash ? (
@@ -1229,6 +1259,62 @@ export const DexMarketplaceModal: React.FC<DexMarketplaceModalProps> = ({
             </div>
           ))}
         </div>
+
+        {/* Interactive Top Holders — Smart Money PnL Inspector */}
+        {activeTokenCheck.topHolders.length > 0 && (
+          <div className="rounded-xl bg-[#15172e] border border-indigo-300/12 p-3.5 space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="text-xs font-semibold text-white flex items-center gap-2">
+                <span>Top Token Holders</span>
+                <span className="px-2 py-0.5 rounded-full text-[10px] font-mono bg-cyan-500/12 text-[#67e8f9] border border-cyan-400/25">
+                  Smart Money Inspector
+                </span>
+              </div>
+              <span className="text-[11px] text-[#8c92b8]">
+                Click any holder to check Mainnet PnL & DEX trades via CoinGecko Wallet API
+              </span>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              {activeTokenCheck.topHolders.slice(0, 8).map((holder) => {
+                const validAddr = isValidSolanaAddress(holder.address);
+                return (
+                  <button
+                    key={`${holder.rank}-${holder.address}`}
+                    type="button"
+                    disabled={!validAddr}
+                    onClick={() => {
+                      if (!validAddr) return;
+                      soundEngine.playUiClick();
+                      setInspectedWallet({
+                        address: holder.address,
+                        label: `Top Holder #${holder.rank}${
+                          holder.percentage !== null ? ` (${holder.percentage.toFixed(2)}%)` : ''
+                        }`,
+                      });
+                    }}
+                    className="w-full text-left px-3 py-2 rounded-lg bg-[#1b1e3b] hover:bg-[#232752] border border-indigo-300/12 hover:border-[#67e8f9]/45 transition-colors flex items-center justify-between gap-2 cursor-pointer disabled:opacity-50"
+                  >
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5 text-xs">
+                        <span className="font-mono text-[10px] text-[#8c92b8]">#{holder.rank}</span>
+                        <span className="font-mono font-semibold text-white truncate">
+                          {holder.label || formatShortSolanaAddress(holder.address, 4, 4)}
+                        </span>
+                      </div>
+                      <div className="text-[10px] font-mono tabular-nums text-[#8c92b8]">
+                        {holder.percentage !== null ? `${holder.percentage.toFixed(2)}% supply` : 'Holder'}
+                        {holder.valueUsd !== null ? ` · ${formatCompactUsd(holder.valueUsd)}` : ''}
+                      </div>
+                    </div>
+                    <span className="shrink-0 px-2 py-0.5 rounded bg-indigo-500/20 text-[10px] font-semibold text-[#67e8f9]">
+                      Inspect PnL →
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
       </div>
     );
   };
@@ -1944,6 +2030,7 @@ export const DexMarketplaceModal: React.FC<DexMarketplaceModalProps> = ({
               connectedWalletAddress={
                 walletConnected && isValidSolanaAddress(playerNearAccount) ? playerNearAccount : null
               }
+              initialInspectAddress={walletTabInspectAddress}
               onConnectWallet={onConnectWallet}
               onSelectTokenForTrade={(mint, pool, sym) => {
                 selectSolanaMint(mint, pool, sym);
@@ -2851,6 +2938,20 @@ export const DexMarketplaceModal: React.FC<DexMarketplaceModalProps> = ({
           )}
         </div>
       </div>
+
+      <SolanaWalletIntelDrawer
+        walletAddress={inspectedWallet?.address ?? null}
+        contextLabel={inspectedWallet?.label ?? null}
+        onClose={() => setInspectedWallet(null)}
+        onSelectTokenForTrade={(mint, pool, sym) => {
+          selectSolanaMint(mint, pool, sym);
+          setTopTab('trade');
+        }}
+        onOpenInWalletTab={(addr) => {
+          setWalletTabInspectAddress(addr);
+          setTopTab('wallet');
+        }}
+      />
     </div>
   );
 };
