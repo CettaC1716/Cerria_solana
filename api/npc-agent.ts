@@ -161,8 +161,9 @@ export interface NpcAgentResponsePayload {
 }
 
 const GEMINI_MODEL_CANDIDATES = [
-  'gemini-3.5-flash-lite',
   'gemini-flash-lite-latest',
+  'gemini-3.5-flash-lite',
+  'gemini-3.1-flash-lite',
 ] as const;
 
 /** Unified Cerria anchor: 1 RESPITE = $0.01 USD (100 RESPITE = $1.00 USDC). */

@@ -276,9 +276,82 @@ const VALID_CLOSENESS_BANDS: ReadonlySet<ClosenessBand> = new Set([
 ]);
 
 const GEMINI_MODEL_CANDIDATES = [
+  'gemini-flash-lite-latest',
+  'gemini-3.5-flash-lite',
   'gemini-3.1-flash-lite',
-  'gemini-4-hydrogen',
 ] as const;
+
+interface ResidentMarketPulse {
+  solUsd: number;
+  solChange24h: number | null;
+  jupUsd: number | null;
+  bonkUsd: number | null;
+  marketMood: 'Calm' | 'Moving Up' | 'Busy Day' | 'Cooling Down';
+}
+
+const RESIDENT_MARKET_CACHE_TTL_MS = 60_000;
+let cachedResidentMarketPulse: { pulse: ResidentMarketPulse; ts: number } | null = null;
+
+async function fetchResidentMarketPulse(): Promise<ResidentMarketPulse | null> {
+  const now = Date.now();
+  if (cachedResidentMarketPulse && now - cachedResidentMarketPulse.ts < RESIDENT_MARKET_CACHE_TTL_MS) {
+    return cachedResidentMarketPulse.pulse;
+  }
+  try {
+    const apiKey = (process.env.COINGECKO_API_KEY || '').trim();
+    const isPro = Boolean(apiKey && process.env.COINGECKO_API_TIER === 'pro');
+    const baseUrl = isPro
+      ? 'https://pro-api.coingecko.com/api/v3'
+      : 'https://api.coingecko.com/api/v3';
+    const headers: Record<string, string> = { Accept: 'application/json' };
+    if (apiKey) {
+      headers[isPro ? 'x-cg-pro-api-key' : 'x-cg-demo-api-key'] = apiKey;
+    }
+    const resp = await fetch(
+      `${baseUrl}/simple/price?ids=solana,jupiter-exchange-solana,bonk&vs_currencies=usd&include_24hr_change=true`,
+      { headers, signal: AbortSignal.timeout(2500) },
+    );
+    if (!resp.ok) return cachedResidentMarketPulse?.pulse ?? null;
+    const data = (await resp.json()) as Record<
+      string,
+      { usd?: number; usd_24h_change?: number }
+    >;
+    const solUsd = Number(data?.solana?.usd);
+    if (!Number.isFinite(solUsd) || solUsd <= 0) {
+      return cachedResidentMarketPulse?.pulse ?? null;
+    }
+    const solChange24h = Number.isFinite(data?.solana?.usd_24h_change)
+      ? Number(data.solana.usd_24h_change)
+      : null;
+    const changes = Object.values(data)
+      .map((v) => v?.usd_24h_change)
+      .filter((n): n is number => typeof n === 'number' && Number.isFinite(n));
+    const avgChange =
+      changes.length > 0 ? changes.reduce((sum, n) => sum + n, 0) / changes.length : 0;
+    const maxAbs = changes.length > 0 ? Math.max(...changes.map((n) => Math.abs(n))) : 0;
+    const marketMood: ResidentMarketPulse['marketMood'] =
+      avgChange >= 3
+        ? 'Moving Up'
+        : avgChange <= -3
+          ? 'Cooling Down'
+          : maxAbs >= 7
+            ? 'Busy Day'
+            : 'Calm';
+    const pulse: ResidentMarketPulse = {
+      solUsd,
+      solChange24h,
+      jupUsd: Number.isFinite(data?.['jupiter-exchange-solana']?.usd)
+        ? Number(data['jupiter-exchange-solana'].usd)
+        : null,
+      bonkUsd: Number.isFinite(data?.bonk?.usd) ? Number(data.bonk.usd) : null,
+      marketMood,
+    };
+    cachedResidentMarketPulse = { pulse, ts: now };
+    return pulse;
+  } catch {
+    return cachedResidentMarketPulse?.pulse ?? null;
+  }
+}
 
 const SERVER_NPC_PERSONAS: Record<NpcId, NpcServerPersonaData> = {
   "hana": {
@@ -2156,17 +2229,29 @@ export async function handleNpcChatRequest(
     };
   }
 
-  const systemText = buildNpcChatSystemInstruction(pack, {
-    closenessBand,
-    canLongConversation,
-    playerName,
-    situation: body?.situation,
-    capabilities: body?.capabilities,
-    eventContext: body?.eventContext,
-    recentOpenings,
-    mode,
-    preferIndonesian,
-  });
+  const liveMarketPulse = options.fetchImpl ? null : await fetchResidentMarketPulse();
+  const marketGroundingBlock = liveMarketPulse
+    ? `\n\nLIVE CITY MARKET PULSE (CoinGecko, Mood: ${liveMarketPulse.marketMood}): SOL $${liveMarketPulse.solUsd.toFixed(2)}${
+        liveMarketPulse.solChange24h != null
+          ? ` (${liveMarketPulse.solChange24h >= 0 ? '+' : ''}${liveMarketPulse.solChange24h.toFixed(1)}% 24h)`
+          : ''
+      }${liveMarketPulse.jupUsd != null ? `, JUP $${liveMarketPulse.jupUsd.toFixed(3)}` : ''}${
+        liveMarketPulse.bonkUsd != null ? `, BONK $${liveMarketPulse.bonkUsd.toFixed(6)}` : ''
+      }. Keep everyday conversation warm and natural (do not bring up prices out of nowhere), but if the player asks about Solana, SOL, JUP, BONK, the market, or how the city economy feels today, react naturally in character using these live CoinGecko numbers in plain everyday language (never give financial advice or execute trades).`
+    : '';
+
+  const systemText =
+    buildNpcChatSystemInstruction(pack, {
+      closenessBand,
+      canLongConversation,
+      playerName,
+      situation: body?.situation,
+      capabilities: body?.capabilities,
+      eventContext: body?.eventContext,
+      recentOpenings,
+      mode,
+      preferIndonesian,
+    }) + marketGroundingBlock;
 
   const contents: Array<{ role: 'user' | 'model'; parts: Array<{ text: string }> }> = [];
 
