@@ -2778,6 +2778,289 @@ function sendJson(res: ServerResponse, status: number, payload: unknown): void {
   res.end(JSON.stringify(payload));
 }
 
+async function handleCollectionPassMarketplaceSync(
+  body: Record<string, unknown>,
+): Promise<{ status: number; payload: Record<string, unknown> }> {
+  const actorWallet =
+    typeof body.actorWalletAddress === 'string' ? body.actorWalletAddress.trim() : '';
+  if (actorWallet && !isValidSolanaAddress(actorWallet)) {
+    return { status: 400, payload: { ok: false, error: 'Invalid actorWalletAddress.' } };
+  }
+  const cfg = getSupabaseServerConfig();
+  if (!cfg) {
+    return { status: 200, payload: { ok: true, persisted: false, mode: 'local_only' } };
+  }
+  const sbHeaders = {
+    'Content-Type': 'application/json',
+    apikey: cfg.serviceKey,
+    Authorization: `Bearer ${cfg.serviceKey}`,
+  };
+  const ROW_ID = 'cerria_collection_pass_marketplace_v1';
+  const upsertListing =
+    body.upsertListing && typeof body.upsertListing === 'object'
+      ? (body.upsertListing as Record<string, unknown>)
+      : null;
+  const removedListingId =
+    typeof body.removedListingId === 'string' ? body.removedListingId.trim() : '';
+  const txSignature =
+    typeof body.txSignature === 'string' && body.txSignature.trim()
+      ? body.txSignature.trim().slice(0, 96)
+      : 'cerria-pass-marketplace-sync';
+  const network =
+    body.network === 'mainnet-beta' || body.network === 'devnet'
+      ? body.network
+      : 'devnet';
+
+  try {
+    const fetchUrl = `${cfg.url}/rest/v1/cerria_gamepass_nfts?token_id=eq.${encodeURIComponent(ROW_ID)}&select=ownership_history&limit=1`;
+    const existingResp = await fetch(fetchUrl, { headers: sbHeaders, signal: AbortSignal.timeout(8000) });
+    let remoteListings: Array<Record<string, unknown>> = [];
+    if (existingResp.ok) {
+      const rows = (await existingResp.json().catch(() => [])) as Array<{
+        ownership_history?: unknown;
+      }>;
+      if (Array.isArray(rows[0]?.ownership_history)) {
+        remoteListings = rows[0].ownership_history as Array<Record<string, unknown>>;
+      }
+    }
+
+    const byKey = new Map<string, Record<string, unknown>>();
+    for (const item of remoteListings) {
+      if (!item || typeof item !== 'object') continue;
+      const id = String(item.listingId || item.serialId || '').trim();
+      if (!id) continue;
+      if (removedListingId && (id === removedListingId || String(item.serialId || '').trim() === removedListingId)) {
+        continue;
+      }
+      byKey.set(id, item);
+    }
+    if (upsertListing) {
+      const id = String(upsertListing.listingId || upsertListing.serialId || '').trim();
+      if (id && id !== removedListingId) {
+        byKey.set(id, upsertListing);
+      }
+    }
+    const mergedListings = Array.from(byKey.values()).slice(0, 60);
+    const treasuryLabel =
+      (process.env.SOLANA_TREASURY_WALLET || process.env.VITE_SOLANA_TREASURY_WALLET || '').trim() ||
+      'CerriaSolanaCitizen';
+
+    const upsertResp = await fetch(`${cfg.url}/rest/v1/cerria_gamepass_nfts?on_conflict=token_id`, {
+      method: 'POST',
+      headers: {
+        ...sbHeaders,
+        Prefer: 'resolution=merge-duplicates,return=minimal',
+      },
+      body: JSON.stringify({
+        token_id: ROW_ID,
+        owner_wallet_address: actorWallet || treasuryLabel,
+        embedded_wallet_address: treasuryLabel,
+        treasury_respite: 0,
+        total_earned_respite: 0,
+        total_paid_out_respite: 0,
+        pending_payout_respite: 0,
+        active_access_key: 'cerria_collection_pass_marketplace',
+        ownership_history: mergedListings,
+        network,
+        tx_signature: txSignature,
+        updated_at: new Date().toISOString(),
+      }),
+      signal: AbortSignal.timeout(8000),
+    });
+    if (!upsertResp.ok) {
+      const errTxt = await upsertResp.text().catch(() => '');
+      return {
+        status: 500,
+        payload: {
+          ok: false,
+          error: `Collection Pass marketplace sync failed (${upsertResp.status}): ${errTxt.slice(0, 140)}`,
+        },
+      };
+    }
+    return {
+      status: 200,
+      payload: { ok: true, persisted: true, listings: mergedListings },
+    };
+  } catch (err) {
+    return {
+      status: 500,
+      payload: {
+        ok: false,
+        error: err instanceof Error ? err.message : 'Collection Pass marketplace sync failed.',
+      },
+    };
+  }
+}
+
+async function handleFishMarketplaceSync(
+  body: Record<string, unknown>,
+): Promise<{ status: number; payload: Record<string, unknown> }> {
+  const actorWallet =
+    typeof body.actorWalletAddress === 'string' ? body.actorWalletAddress.trim() : '';
+  if (actorWallet && !isValidSolanaAddress(actorWallet)) {
+    return { status: 400, payload: { ok: false, error: 'Invalid actorWalletAddress.' } };
+  }
+  const cfg = getSupabaseServerConfig();
+  if (!cfg) {
+    return { status: 200, payload: { ok: true, persisted: false, mode: 'local_only' } };
+  }
+  const sbHeaders = {
+    'Content-Type': 'application/json',
+    apikey: cfg.serviceKey,
+    Authorization: `Bearer ${cfg.serviceKey}`,
+  };
+  const upsertListing =
+    body.upsertListing && typeof body.upsertListing === 'object'
+      ? (body.upsertListing as Record<string, unknown>)
+      : null;
+  const removedListingId =
+    typeof body.removedListingId === 'string' ? body.removedListingId.trim() : '';
+  const txSignature =
+    typeof body.txSignature === 'string' && body.txSignature.trim()
+      ? body.txSignature.trim().slice(0, 96)
+      : 'cerria-fish-marketplace-sync';
+  const network =
+    body.network === 'mainnet-beta' || body.network === 'devnet'
+      ? body.network
+      : 'devnet';
+  const FISH_ROW_ID = 'cerria_fish_nft_marketplace_v1';
+
+  try {
+    // 1. Update dedicated `cerria_fish_listings` table when available
+    if (removedListingId) {
+      await fetch(
+        `${cfg.url}/rest/v1/cerria_fish_listings?listing_id=eq.${encodeURIComponent(removedListingId.slice(0, 96))}`,
+        {
+          method: 'DELETE',
+          headers: { ...sbHeaders, Prefer: 'return=minimal' },
+          signal: AbortSignal.timeout(6000),
+        },
+      ).catch(() => undefined);
+    }
+    if (upsertListing) {
+      const listingId = String(upsertListing.listingId || '').trim().slice(0, 96);
+      const sellerWallet = String(
+        upsertListing.sellerNearAccount || upsertListing.sellerAccount || actorWallet || '',
+      ).trim();
+      if (listingId && sellerWallet) {
+        await fetch(`${cfg.url}/rest/v1/cerria_fish_listings?on_conflict=listing_id`, {
+          method: 'POST',
+          headers: { ...sbHeaders, Prefer: 'resolution=merge-duplicates,return=minimal' },
+          body: JSON.stringify({
+            listing_id: listingId,
+            token_id: String(upsertListing.nftTokenId || listingId).slice(0, 96),
+            seller_wallet_address: sellerWallet,
+            seller_display_name: String(
+              upsertListing.caughtByAccount || upsertListing.sellerDisplayName || 'Citizen Angler',
+            ).slice(0, 48),
+            species_id: String(upsertListing.speciesId || 'fish').slice(0, 64),
+            species_name: String(upsertListing.speciesName || upsertListing.fishName || 'Fish NFT').slice(0, 64),
+            water_zone: String(upsertListing.waterZoneLabel || 'East Beach Shoreline').slice(0, 64),
+            rarity: String(upsertListing.rarity || 'Common'),
+            weight_kg: Math.max(0.01, Math.min(500, Number(upsertListing.weightKg) || 1)),
+            length_cm: Math.max(1, Math.min(1000, Number(upsertListing.lengthCm) || 30)),
+            price_respite: Math.max(1, Math.min(100_000, Math.round(Number(upsertListing.priceRespite) || 1))),
+            tx_signature: String(upsertListing.nearTxHash || txSignature).slice(0, 96),
+            listed_at: String(upsertListing.listedAtIso || new Date().toISOString()),
+          }),
+          signal: AbortSignal.timeout(6000),
+        }).catch(() => undefined);
+      }
+    }
+
+    // 2. Also keep the `cerria_gamepass_nfts` fallback row in sync
+    const fetchUrl = `${cfg.url}/rest/v1/cerria_gamepass_nfts?token_id=eq.${encodeURIComponent(FISH_ROW_ID)}&select=ownership_history&limit=1`;
+    const existingResp = await fetch(fetchUrl, { headers: sbHeaders, signal: AbortSignal.timeout(6000) });
+    let remoteListings: Array<Record<string, unknown>> = [];
+    if (existingResp.ok) {
+      const rows = (await existingResp.json().catch(() => [])) as Array<{
+        ownership_history?: unknown;
+      }>;
+      if (Array.isArray(rows[0]?.ownership_history)) {
+        remoteListings = rows[0].ownership_history as Array<Record<string, unknown>>;
+      }
+    }
+    const byId = new Map<string, Record<string, unknown>>();
+    for (const item of remoteListings) {
+      if (!item || typeof item !== 'object') continue;
+      const id = String(item.listingId || '').trim();
+      if (!id || id === removedListingId) continue;
+      byId.set(id, item);
+    }
+    if (upsertListing) {
+      const id = String(upsertListing.listingId || '').trim();
+      if (id && id !== removedListingId) {
+        byId.set(id, upsertListing);
+      }
+    }
+    const mergedListings = Array.from(byId.values()).slice(0, 80);
+    const treasuryLabel =
+      (process.env.SOLANA_TREASURY_WALLET || process.env.VITE_SOLANA_TREASURY_WALLET || '').trim() ||
+      'CerriaSolanaCitizen';
+    await fetch(`${cfg.url}/rest/v1/cerria_gamepass_nfts?on_conflict=token_id`, {
+      method: 'POST',
+      headers: { ...sbHeaders, Prefer: 'resolution=merge-duplicates,return=minimal' },
+      body: JSON.stringify({
+        token_id: FISH_ROW_ID,
+        owner_wallet_address: actorWallet || treasuryLabel,
+        embedded_wallet_address: treasuryLabel,
+        treasury_respite: 0,
+        total_earned_respite: 0,
+        total_paid_out_respite: 0,
+        pending_payout_respite: 0,
+        active_access_key: 'cerria_fish_nft_marketplace',
+        ownership_history: mergedListings,
+        network,
+        tx_signature: txSignature,
+        updated_at: new Date().toISOString(),
+      }),
+      signal: AbortSignal.timeout(6000),
+    }).catch(() => undefined);
+
+    return { status: 200, payload: { ok: true, persisted: true, listings: mergedListings } };
+  } catch (err) {
+    return {
+      status: 500,
+      payload: {
+        ok: false,
+        error: err instanceof Error ? err.message : 'Fish marketplace sync failed.',
+      },
+    };
+  }
+}
+
+async function handleMarkLetterRead(
+  body: Record<string, unknown>,
+): Promise<{ status: number; payload: Record<string, unknown> }> {
+  const letterId = typeof body.letterId === 'string' ? body.letterId.trim() : '';
+  if (!letterId || letterId.length > 120) {
+    return { status: 400, payload: { ok: false, error: 'Invalid letterId.' } };
+  }
+  const cfg = getSupabaseServerConfig();
+  if (!cfg) {
+    return { status: 200, payload: { ok: true, persisted: false } };
+  }
+  try {
+    const resp = await fetch(
+      `${cfg.url}/rest/v1/cerria_letters?id=eq.${encodeURIComponent(letterId)}`,
+      {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          apikey: cfg.serviceKey,
+          Authorization: `Bearer ${cfg.serviceKey}`,
+          Prefer: 'return=minimal',
+        },
+        body: JSON.stringify({ is_read: true }),
+        signal: AbortSignal.timeout(6000),
+      },
+    );
+    return { status: 200, payload: { ok: resp.ok, persisted: resp.ok } };
+  } catch {
+    return { status: 200, payload: { ok: false, persisted: false } };
+  }
+}
+
 export async function handleSolanaRequest(
   req: IncomingMessage,
   res: ServerResponse,
@@ -3122,6 +3405,24 @@ export async function handleSolanaRequest(
 
   if (action === 'devnet_airdrop') {
     const out = await handleDevnetAirdrop(body);
+    sendJson(res, out.status, out.payload);
+    return;
+  }
+
+  if (action === 'collection_pass_marketplace_sync') {
+    const out = await handleCollectionPassMarketplaceSync(body);
+    sendJson(res, out.status, out.payload);
+    return;
+  }
+
+  if (action === 'fish_marketplace_sync') {
+    const out = await handleFishMarketplaceSync(body);
+    sendJson(res, out.status, out.payload);
+    return;
+  }
+
+  if (action === 'mark_letter_read') {
+    const out = await handleMarkLetterRead(body);
     sendJson(res, out.status, out.payload);
     return;
   }

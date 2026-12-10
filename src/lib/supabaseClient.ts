@@ -1736,7 +1736,37 @@ export async function syncFishMarketplaceListingsToSupabase(params: {
   try {
     let persisted = false;
 
-    if (params.removedListingId) {
+    // 1. Prefer server-side `/api/solana` (`service_role`) so strict Supabase RLS on
+    //    `cerria_fish_listings` / `cerria_gamepass_nfts` never blocks cross-account visibility.
+    try {
+      const upsertTarget =
+        !params.removedListingId && params.listings.length > 0 ? params.listings[0] : null;
+      const apiResp = await fetch('/api/solana', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'fish_marketplace_sync',
+          actorWalletAddress: cleanActor,
+          upsertListing: upsertTarget,
+          removedListingId: params.removedListingId || undefined,
+          txSignature: txSig || undefined,
+          network: SOLANA_CONFIG.cluster,
+        }),
+      });
+      if (apiResp.ok) {
+        const apiJson = (await apiResp.json().catch(() => null)) as {
+          ok?: boolean;
+          persisted?: boolean;
+        } | null;
+        if (apiJson?.ok && apiJson.persisted) {
+          persisted = true;
+        }
+      }
+    } catch {
+      // Fallback to direct Supabase client write below
+    }
+
+    if (!persisted && params.removedListingId) {
       await supabase
         .from('cerria_fish_listings')
         .delete()
@@ -1744,7 +1774,7 @@ export async function syncFishMarketplaceListingsToSupabase(params: {
     }
 
     const boundedListings = params.listings.slice(0, 60);
-    if (boundedListings.length > 0) {
+    if (!persisted && boundedListings.length > 0) {
       const upsertRows = boundedListings.map((item) => ({
         listing_id: item.listingId.slice(0, 96),
         token_id: item.nftTokenId.slice(0, 96),
@@ -1926,41 +1956,78 @@ export async function syncCollectionPassMarketplaceListingsToSupabase(params: {
   const txSig = params.txSignature || params.transaction?.tx_signature || '';
   const defaultTreasuryLabel = SOLANA_CONFIG.treasuryWallet || 'CerriaSolanaCitizen';
   try {
-    const { data: existingRow } = await supabase
-      .from('cerria_gamepass_nfts')
-      .select('ownership_history')
-      .eq('token_id', COLLECTION_PASS_MARKETPLACE_ROW_ID)
-      .maybeSingle();
-    const remoteListings = Array.isArray(existingRow?.ownership_history)
-      ? (existingRow.ownership_history as unknown as CollectionPassMarketListing[])
-      : [];
+    // 1. Prefer server-side `/api/solana` (`service_role`) so strict Supabase RLS on
+    //    `cerria_gamepass_nfts` never silently drops cross-account Collection Pass listings.
+    let persistedViaServer = false;
+    try {
+      const apiResp = await fetch('/api/solana', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'collection_pass_marketplace_sync',
+          actorWalletAddress: cleanActor,
+          upsertListing: params.upsertListing ?? null,
+          removedListingId: params.removedListingId ?? null,
+          txSignature: txSig || undefined,
+          network: SOLANA_CONFIG.cluster,
+        }),
+      });
+      if (apiResp.ok) {
+        const apiJson = (await apiResp.json().catch(() => null)) as {
+          ok?: boolean;
+          persisted?: boolean;
+          listings?: CollectionPassMarketListing[];
+        } | null;
+        if (apiJson?.ok && apiJson.persisted) {
+          persistedViaServer = true;
+          if (Array.isArray(apiJson.listings)) {
+            saveCollectionPassMarketListings(apiJson.listings);
+          }
+        }
+      }
+    } catch {
+      // Fall back to direct Supabase client below
+    }
 
-    const mergedListings = mergeCollectionPassMarketListings({
-      remoteListings,
-      localListings: params.listings,
-      upsertListing: params.upsertListing,
-      removedListingId: params.removedListingId,
-      maxItems: 60,
-    });
-    saveCollectionPassMarketListings(mergedListings);
+    let upsertError: unknown = null;
+    if (!persistedViaServer) {
+      const { data: existingRow } = await supabase
+        .from('cerria_gamepass_nfts')
+        .select('ownership_history')
+        .eq('token_id', COLLECTION_PASS_MARKETPLACE_ROW_ID)
+        .maybeSingle();
+      const remoteListings = Array.isArray(existingRow?.ownership_history)
+        ? (existingRow.ownership_history as unknown as CollectionPassMarketListing[])
+        : [];
 
-    const { error } = await supabase.from('cerria_gamepass_nfts').upsert(
-      {
-        token_id: COLLECTION_PASS_MARKETPLACE_ROW_ID,
-        owner_wallet_address: cleanActor || defaultTreasuryLabel,
-        embedded_wallet_address: defaultTreasuryLabel,
-        treasury_respite: 0,
-        total_earned_respite: 0,
-        total_paid_out_respite: 0,
-        pending_payout_respite: 0,
-        active_access_key: 'cerria_collection_pass_marketplace',
-        ownership_history: mergedListings,
-        network: SOLANA_CONFIG.cluster,
-        tx_signature: (txSig || 'cerria-pass-marketplace-sync').slice(0, 96),
-        updated_at: new Date().toISOString(),
-      },
-      { onConflict: 'token_id' },
-    );
+      const mergedListings = mergeCollectionPassMarketListings({
+        remoteListings,
+        localListings: params.listings,
+        upsertListing: params.upsertListing,
+        removedListingId: params.removedListingId,
+        maxItems: 60,
+      });
+      saveCollectionPassMarketListings(mergedListings);
+
+      const { error } = await supabase.from('cerria_gamepass_nfts').upsert(
+        {
+          token_id: COLLECTION_PASS_MARKETPLACE_ROW_ID,
+          owner_wallet_address: cleanActor || defaultTreasuryLabel,
+          embedded_wallet_address: defaultTreasuryLabel,
+          treasury_respite: 0,
+          total_earned_respite: 0,
+          total_paid_out_respite: 0,
+          pending_payout_respite: 0,
+          active_access_key: 'cerria_collection_pass_marketplace',
+          ownership_history: mergedListings,
+          network: SOLANA_CONFIG.cluster,
+          tx_signature: (txSig || 'cerria-pass-marketplace-sync').slice(0, 96),
+          updated_at: new Date().toISOString(),
+        },
+        { onConflict: 'token_id' },
+      );
+      upsertError = error;
+    }
     if (params.transaction && cleanActor.length >= 2) {
       await logMarketTransactionToSupabase({
         merchant_id: 'beach_house',
@@ -1975,7 +2042,7 @@ export async function syncCollectionPassMarketplaceListingsToSupabase(params: {
         tx_signature: txSig,
       });
     }
-    return !error;
+    return persistedViaServer || !upsertError;
   } catch {
     return false;
   }
@@ -3170,6 +3237,38 @@ export async function createLetterForAccount(params: {
   }
 }
 
+const LOCAL_READ_LETTER_IDS_KEY = 'cerria_read_letter_ids_v1';
+
+function readLocalReadLetterIdSet(): Set<string> {
+  if (typeof window === 'undefined') return new Set();
+  try {
+    const raw = window.localStorage.getItem(LOCAL_READ_LETTER_IDS_KEY);
+    if (!raw) return new Set();
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return new Set();
+    return new Set(parsed.filter((v): v is string => typeof v === 'string' && v.length > 0));
+  } catch {
+    return new Set();
+  }
+}
+
+function recordLocalReadLetterId(letterId: string): void {
+  if (typeof window === 'undefined' || !letterId) return;
+  try {
+    const set = readLocalReadLetterIdSet();
+    set.add(letterId);
+    const bounded = Array.from(set).slice(-300);
+    window.localStorage.setItem(LOCAL_READ_LETTER_IDS_KEY, JSON.stringify(bounded));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function isLetterLocallyRead(letterId: string): boolean {
+  if (!letterId) return false;
+  return readLocalReadLetterIdSet().has(letterId);
+}
+
 export async function fetchLettersForAccount(
   accountId: string,
   limit = 50,
@@ -3177,6 +3276,7 @@ export async function fetchLettersForAccount(
   const cleanAccount = sanitizeAccountId(accountId);
   if (!supabase || cleanAccount.length < 2) return [];
   const accountCandidates = Array.from(new Set([cleanAccount, cleanAccount.toLowerCase()]));
+  const localReadIds = readLocalReadLetterIdSet();
   try {
     const { data, error } = await supabase
       .from('cerria_letters')
@@ -3196,7 +3296,7 @@ export async function fetchLettersForAccount(
         title: row.title,
         payload,
         txHash: row.tx_hash,
-        isRead: Boolean(row.is_read),
+        isRead: Boolean(row.is_read) || localReadIds.has(row.id),
         decisionState,
         createdAt: row.created_at,
       };
@@ -3207,7 +3307,23 @@ export async function fetchLettersForAccount(
 }
 
 export async function markLetterRead(letterId: string): Promise<boolean> {
-  if (!supabase || !letterId) return false;
+  if (!letterId) return false;
+  recordLocalReadLetterId(letterId);
+  if (letterId.startsWith('local-receipt:')) return true;
+  try {
+    const apiResp = await fetch('/api/solana', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'mark_letter_read', letterId }),
+    });
+    if (apiResp.ok) {
+      const json = (await apiResp.json().catch(() => null)) as { ok?: boolean } | null;
+      if (json?.ok) return true;
+    }
+  } catch {
+    // Fallback to direct Supabase client below
+  }
+  if (!supabase) return true;
   try {
     const { error } = await supabase
       .from('cerria_letters')

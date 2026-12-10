@@ -47,6 +47,7 @@ import {
 import {
   createLetterForAccount,
   fetchLettersForAccount,
+  isLetterLocallyRead,
   markLetterRead,
   searchPlayerProfiles,
   updateLetterDecision,
@@ -567,7 +568,7 @@ export const SocialChatModal: React.FC<SocialChatModalProps> = ({
               explorerUrl: rec.explorerUrl,
             },
             txHash: rec.technicalRef || null,
-            isRead: false,
+            isRead: isLetterLocallyRead(`local-receipt:${rec.orderNumber}`),
             decisionState: null,
             createdAt: rec.createdAtIso,
           };
@@ -605,14 +606,21 @@ export const SocialChatModal: React.FC<SocialChatModalProps> = ({
     if (!letter.isRead) {
       setLetters((prev) => {
         const next = prev.map((l) => (l.id === letter.id ? { ...l, isRead: true } : l));
-        onUnreadLettersCountChange?.(
-          next.filter((l) => !l.isRead && l.kind !== 'friend_request').length,
-        );
+        const nextUnread = next.filter((l) => !l.isRead && l.kind !== 'friend_request');
+        onUnreadLettersCountChange?.(nextUnread.length);
+        if (typeof window !== 'undefined') {
+          window.dispatchEvent(
+            new CustomEvent('cerria-letters-read-updated', {
+              detail: {
+                unreadCount: nextUnread.length,
+                latestUnread: nextUnread[0] ?? null,
+              },
+            }),
+          );
+        }
         return next;
       });
-      if (!letter.id.startsWith('local-receipt:')) {
-        void markLetterRead(letter.id);
-      }
+      void markLetterRead(letter.id);
     }
   };
 

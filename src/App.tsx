@@ -4691,6 +4691,11 @@ export default function App() {
     ) {
       void refreshFishMarketplaceFromChainAndDb();
     }
+    if (!isDexModalOpen) return;
+    const pollId = window.setInterval(() => {
+      void refreshFishMarketplaceFromChainAndDb();
+    }, 20_000);
+    return () => window.clearInterval(pollId);
   }, [
     activeSpecialModal,
     isDexModalOpen,
@@ -7527,10 +7532,22 @@ export default function App() {
         }
       }
     };
+    const handleLettersReadUpdated = (event: Event) => {
+      const detail = (
+        event as CustomEvent<{ unreadCount?: number; latestUnread?: CerriaLetter | null }>
+      ).detail;
+      if (!detail) return;
+      if (typeof detail.unreadCount === 'number') {
+        setUnreadLetterCount(detail.unreadCount);
+      }
+      setLatestUnreadLetter(detail.latestUnread ?? null);
+    };
+    window.addEventListener('cerria-letters-read-updated', handleLettersReadUpdated);
     void loadUnreadLetters();
     const intervalId = window.setInterval(loadUnreadLetters, 60000);
     return () => {
       cancelled = true;
+      window.removeEventListener('cerria-letters-read-updated', handleLettersReadUpdated);
       window.clearInterval(intervalId);
     };
   }, [letterAccount, isSocialChatVisible, isSmartphoneOsOpen]);
@@ -15486,6 +15503,9 @@ export default function App() {
     },
     onUnreadLettersCountChange: (count: number) => {
       setUnreadLetterCount(count);
+      if (count <= 0) {
+        setLatestUnreadLetter(null);
+      }
     },
     onAcceptTradeOfferLetter: async (letter: CerriaLetter): Promise<boolean> => {
       const listingId = letter.payload.tradeListingId?.trim();
