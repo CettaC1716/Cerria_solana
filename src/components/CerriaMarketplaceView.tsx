@@ -12,6 +12,7 @@ import {
   Store,
   Tag,
   TrendingUp,
+  X,
 } from 'lucide-react';
 import { soundEngine } from '../game/audio';
 import {
@@ -312,24 +313,32 @@ export const CerriaMarketplaceView: React.FC<CerriaMarketplaceViewProps> = ({
     [rawCityTx],
   );
 
+  const selectedFishListing = useMemo(() => {
+    if (!selectedFishListingId) return null;
+    return fishMarketListings.find((l) => l.listingId === selectedFishListingId) ?? null;
+  }, [fishMarketListings, selectedFishListingId]);
+
+  const selectedPassListing = useMemo(() => {
+    if (!selectedPassListingId) return null;
+    return collectionPassListings.find((l) => l.listingId === selectedPassListingId) ?? null;
+  }, [collectionPassListings, selectedPassListingId]);
+
   const featuredFishListing = useMemo(() => {
-    if (selectedFishListingId) {
-      const match = fishMarketListings.find((l) => l.listingId === selectedFishListingId);
-      if (match) return match;
-    }
+    if (selectedFishListing) return selectedFishListing;
     return otherFishListings[0] ?? fishMarketListings[0] ?? null;
-  }, [fishMarketListings, otherFishListings, selectedFishListingId]);
+  }, [fishMarketListings, otherFishListings, selectedFishListing]);
 
   const featuredPassListing = useMemo(() => {
-    if (selectedPassListingId) {
-      const match = collectionPassListings.find((l) => l.listingId === selectedPassListingId);
-      if (match) return match;
-    }
+    if (selectedPassListing) return selectedPassListing;
     return otherPassListings[0] ?? collectionPassListings[0] ?? null;
-  }, [collectionPassListings, otherPassListings, selectedPassListingId]);
+  }, [collectionPassListings, otherPassListings, selectedPassListing]);
 
-  // Build real price spline points from city marketplace trades / listed prices
+  // Build real price spline points from city marketplace trades / listed prices,
+  // adapting dynamically to the currently previewed listed NFT so players see its price growth curve.
   const splineHistory = useMemo(() => {
+    const activePreviewPass = activeSection === 'collection_pass' ? selectedPassListing : null;
+    const activePreviewFish = activeSection === 'fish_nfts' ? selectedFishListing : null;
+
     const txValues = cityFeedTx
       .slice(0, 12)
       .reverse()
@@ -339,12 +348,55 @@ export const CerriaMarketplaceView: React.FC<CerriaMarketplaceViewProps> = ({
       activeSection === 'collection_pass'
         ? collectionPassListings.map((l) => l.priceRespite)
         : fishMarketListings.map((l) => l.priceRespite);
-    const pointsRaw =
-      txValues.length >= 3
-        ? txValues
-        : listedValues.length >= 2
-          ? [25, ...listedValues.slice(0, 6)]
-          : [22, 25, 29, 27, 34, 38, Math.max(25, Math.round(respiteRatePerSol / 500))];
+
+    let pointsRaw: number[];
+    let baseRefPrice: number;
+    let subjectLabel: string | null = null;
+    let isRealSeries = txValues.length >= 3 || listedValues.length >= 1;
+
+    if (activePreviewPass) {
+      const mintBase = 25;
+      const ask = Math.max(1, Math.round(activePreviewPass.priceRespite));
+      baseRefPrice = mintBase;
+      subjectLabel = `${activePreviewPass.serialId} vs 25 R mint`;
+      const otherPrices = collectionPassListings
+        .filter((l) => l.listingId !== activePreviewPass.listingId)
+        .map((l) => l.priceRespite)
+        .slice(0, 4);
+      pointsRaw =
+        otherPrices.length >= 1
+          ? [mintBase, ...otherPrices, ask]
+          : [mintBase, Math.round((mintBase + ask) / 2), ask];
+      isRealSeries = true;
+    } else if (activePreviewFish) {
+      const stdBase = Math.max(
+        5,
+        getFishSpeciesRespiteStandardPrice(activePreviewFish.speciesId) ?? 15,
+      );
+      const ask = Math.max(1, Math.round(activePreviewFish.priceRespite));
+      baseRefPrice = stdBase;
+      subjectLabel = `${activePreviewFish.speciesName} vs ${stdBase} R base`;
+      const sameOrOther = fishMarketListings
+        .filter((l) => l.listingId !== activePreviewFish.listingId)
+        .map((l) => l.priceRespite)
+        .slice(0, 4);
+      pointsRaw =
+        sameOrOther.length >= 1
+          ? [stdBase, ...sameOrOther, ask]
+          : [stdBase, Math.round((stdBase + ask) / 2), ask];
+      isRealSeries = true;
+    } else if (txValues.length >= 3) {
+      pointsRaw = txValues;
+      baseRefPrice = pointsRaw[0];
+    } else if (listedValues.length >= 1) {
+      const baseVal = activeSection === 'collection_pass' ? 25 : Math.max(10, listedValues[0]);
+      pointsRaw = [baseVal, ...listedValues.slice(0, 6)];
+      baseRefPrice = baseVal;
+    } else {
+      pointsRaw = [22, 25, 29, 27, 34, 38, Math.max(25, Math.round(respiteRatePerSol / 500))];
+      baseRefPrice = pointsRaw[0];
+      isRealSeries = false;
+    }
 
     const minVal = Math.min(...pointsRaw);
     const maxVal = Math.max(...pointsRaw);
@@ -375,6 +427,9 @@ export const CerriaMarketplaceView: React.FC<CerriaMarketplaceViewProps> = ({
     const avgPrice = Math.round(
       pointsRaw.reduce((acc, v) => acc + v, 0) / Math.max(1, pointsRaw.length),
     );
+    const latestVal = pointsRaw[pointsRaw.length - 1];
+    const deltaPct =
+      baseRefPrice > 0 ? Math.round(((latestVal - baseRefPrice) / baseRefPrice) * 100) : 0;
 
     return {
       w,
@@ -384,10 +439,20 @@ export const CerriaMarketplaceView: React.FC<CerriaMarketplaceViewProps> = ({
       areaPath,
       peakPt,
       avgPrice,
-      latestVal: pointsRaw[pointsRaw.length - 1],
-      isRealSeries: txValues.length >= 3 || listedValues.length >= 2,
+      latestVal,
+      deltaPct,
+      subjectLabel,
+      isRealSeries,
     };
-  }, [activeSection, cityFeedTx, collectionPassListings, fishMarketListings, respiteRatePerSol]);
+  }, [
+    activeSection,
+    cityFeedTx,
+    collectionPassListings,
+    fishMarketListings,
+    respiteRatePerSol,
+    selectedFishListing,
+    selectedPassListing,
+  ]);
 
   const openFishPreview = (spec: Fish3dPreviewSpec) => {
     setPreview3dFish(spec);
@@ -1478,27 +1543,41 @@ export const CerriaMarketplaceView: React.FC<CerriaMarketplaceViewProps> = ({
       <aside className="min-h-0 overflow-y-auto p-5 bg-gradient-to-b from-[#23204a] via-[#171834] to-[#121326] space-y-5 flex flex-col justify-between">
         {/* TOP BLOCK: CONTEXTUAL FEATURED / WALLET VAULT / EXCHANGE */}
         <div className="space-y-4">
-          <div className="flex items-center justify-between">
+          <div className="flex items-center justify-between gap-2">
             <h3 className="text-sm font-bold text-white">
               {activeSection === 'city_token'
                 ? 'Get City Token'
                 : activeSection === 'collection_pass'
-                  ? passportRecord
-                    ? 'Your Collection Pass'
-                    : myPassListing
-                      ? 'Your Active Listing'
-                      : 'Featured Pass'
-                  : featuredFishListing
-                    ? 'Featured Fish NFT'
-                    : 'Fish NFT Vault'}
+                  ? selectedPassListing
+                    ? 'Listing Preview'
+                    : 'Your Owned NFTs'
+                  : selectedFishListing
+                    ? 'Listing Preview'
+                    : 'Your Owned NFTs'}
             </h3>
-            <span className="text-[11px] font-mono text-[#a5b4fc]">
-              {activeSection === 'city_token'
-                ? 'RESPITE'
-                : activeSection === 'collection_pass'
-                  ? '1 Pass / Wallet'
-                  : 'Verified 3D'}
-            </span>
+            {(activeSection === 'collection_pass' && selectedPassListing) ||
+            (activeSection === 'fish_nfts' && selectedFishListing) ? (
+              <button
+                type="button"
+                aria-label="Close listing preview"
+                title="Close preview and view your owned NFTs"
+                onClick={() => {
+                  soundEngine.playUiClick();
+                  setSelectedPassListingId(null);
+                  setSelectedFishListingId(null);
+                }}
+                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-white/[0.08] hover:bg-white/[0.16] text-[11px] font-semibold text-[#c7cbef] hover:text-white cursor-pointer transition-colors"
+              >
+                <X className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>My NFTs</span>
+              </button>
+            ) : (
+              <span className="text-[11px] font-mono text-[#a5b4fc]">
+                {activeSection === 'city_token'
+                  ? 'RESPITE'
+                  : `${(passportRecord || myPassListing ? 1 : 0) + caughtFishBucket.length + myFishListings.length} owned`}
+              </span>
+            )}
           </div>
 
           {/* A. City Token Quick Swap Box */}
@@ -1675,9 +1754,95 @@ export const CerriaMarketplaceView: React.FC<CerriaMarketplaceViewProps> = ({
             </div>
           )}
 
-          {/* B. Collection Pass Inspector / Vault */}
+          {/* B. Collection Pass Inspector / Selected Listing Preview & Owned NFT Vault */}
           {activeSection === 'collection_pass' &&
-            (passportRecord ? (
+            (selectedPassListing ? (
+              <div className="p-4 rounded-2xl bg-[#181a34]/90 border border-[#8b7eff]/35 space-y-3.5">
+                <div className="rounded-xl bg-[#04070D] p-2.5 border border-indigo-300/12">
+                  <CitizenPassportCardArtwork
+                    compact
+                    displayName={selectedPassListing.sellerDisplayName}
+                    avatarUrl={selectedPassListing.avatarUrl}
+                    roleLabel={selectedPassListing.roleLabel}
+                    serialId={selectedPassListing.serialId}
+                    netWorthUsd={respiteToUsd(selectedPassListing.priceRespite)}
+                    fxRate={1}
+                    displayCurrency={selectedPassListing.displayCurrency}
+                    theme={selectedPassListing.theme}
+                    isVerified
+                    showAchievementBadge={selectedPassListing.showAchievementBadge}
+                    achievementTitle={selectedPassListing.achievementTitle}
+                  />
+                </div>
+                <div className="grid grid-cols-2 gap-y-1.5 text-xs tabular-nums">
+                  <span className="text-[#8c92b8]">Serial ID</span>
+                  <span className="text-right font-mono font-semibold text-white">
+                    {selectedPassListing.serialId}
+                  </span>
+                  <span className="text-[#8c92b8]">Seller</span>
+                  <span className="text-right font-medium text-[#c7cbef] truncate">
+                    {selectedPassListing.sellerDisplayName ||
+                      formatWalletOrHandle(selectedPassListing.sellerWallet)}
+                  </span>
+                  <span className="text-[#8c92b8]">Ask Price</span>
+                  <span className="text-right font-mono font-bold text-[#c4b5fd]">
+                    {selectedPassListing.priceRespite} RESPITE
+                  </span>
+                  <span className="text-[#8c92b8]">Est. Value</span>
+                  <span className="text-right font-mono text-[#8c92b8]">
+                    ${respiteToUsd(selectedPassListing.priceRespite).toFixed(2)} ·{' '}
+                    {respiteToSol(selectedPassListing.priceRespite, effectiveSolUsd).toFixed(4)} SOL
+                  </span>
+                </div>
+                {Boolean(cleanSelfNorm) &&
+                normalizePassportAccountKey(selectedPassListing.sellerWallet) === cleanSelfNorm ? (
+                  <button
+                    type="button"
+                    disabled={passBusyId === selectedPassListing.listingId || !onUnlistCollectionPass}
+                    onClick={async () => {
+                      if (!onUnlistCollectionPass) return;
+                      soundEngine.playUiClick();
+                      setPassBusyId(selectedPassListing.listingId);
+                      try {
+                        const res = await onUnlistCollectionPass(selectedPassListing);
+                        const ok = typeof res === 'boolean' ? res : res.ok;
+                        if (ok) {
+                          setSelectedPassListingId(null);
+                          setPassFeedback({
+                            ok: true,
+                            text: `Reclaimed ${selectedPassListing.serialId} back into your Backpack.`,
+                          });
+                        }
+                      } finally {
+                        setPassBusyId(null);
+                      }
+                    }}
+                    className="w-full h-10 rounded-xl bg-[#23264a] hover:bg-rose-500/20 border border-indigo-300/15 text-white text-xs font-bold cursor-pointer transition-colors"
+                  >
+                    {passBusyId === selectedPassListing.listingId
+                      ? 'Cancelling Listing...'
+                      : 'Cancel Listing & Reclaim Pass'}
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={!walletConnected && !onBuyCollectionPass}
+                    onClick={() => {
+                      soundEngine.playUiClick();
+                      setActivePayCheckout({
+                        kind: 'collection_pass',
+                        listing: selectedPassListing,
+                        mode: !walletConnected ? 'qr' : 'direct',
+                      });
+                    }}
+                    className="w-full h-10 rounded-xl bg-[#6e5dff] hover:bg-[#7d6eff] disabled:opacity-45 text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+                  >
+                    <span>Buy for {selectedPassListing.priceRespite} RESPITE ·</span>
+                    <SolanaPayWordmark className="text-[10.5px]" />
+                  </button>
+                )}
+              </div>
+            ) : passportRecord ? (
               <div className="p-4 rounded-2xl bg-[#181a34]/90 border border-indigo-300/15 space-y-3.5">
                 <div className="rounded-xl bg-[#04070D] p-2.5 border border-indigo-300/12">
                   <CitizenPassportCardArtwork
@@ -1902,9 +2067,89 @@ export const CerriaMarketplaceView: React.FC<CerriaMarketplaceViewProps> = ({
               </div>
             ))}
 
-          {/* C. Featured Fish NFT Inspector */}
-          {activeSection === 'fish_nfts' &&
-            (featuredFishListing ? (
+          {/* C. Fish NFT Selected Preview vs Your Owned Fish NFTs List */}
+          {activeSection === 'fish_nfts' && !selectedFishListing && (
+            <div className="p-4 rounded-2xl bg-[#181a34]/90 border border-indigo-300/15 space-y-3">
+              <div className="flex items-center justify-between text-xs">
+                <span className="font-semibold text-[#c7cbef]">Your Owned Fish &amp; Listings</span>
+                <span className="font-mono text-[11px] text-[#8c92b8]">
+                  {caughtFishBucket.length + myFishListings.length} total
+                </span>
+              </div>
+              {caughtFishBucket.length === 0 && myFishListings.length === 0 ? (
+                <div className="text-xs text-[#8c92b8] leading-relaxed">
+                  No Fish NFTs in your bucket yet. Catch fish at the harbor or click any listed Fish
+                  NFT on the left to preview &amp; check its price chart.
+                </div>
+              ) : (
+                <div className="space-y-2 max-h-[260px] overflow-y-auto pr-0.5">
+                  {myFishListings.map((item) => (
+                    <button
+                      key={`own-list-${item.listingId}`}
+                      type="button"
+                      onClick={() => {
+                        soundEngine.playUiClick();
+                        setSelectedFishListingId(item.listingId);
+                      }}
+                      className="w-full px-3 py-2 rounded-xl bg-[#111326] hover:bg-[#1d2040] border border-emerald-400/20 flex items-center justify-between gap-2 text-left cursor-pointer transition-colors"
+                    >
+                      <div className="min-w-0">
+                        <div className="text-xs font-bold text-white truncate">
+                          {item.speciesName}
+                        </div>
+                        <div className="text-[10.5px] text-emerald-300/85">
+                          Listed · {item.priceRespite} RESPITE
+                        </div>
+                      </div>
+                      <span className="text-[10px] font-mono text-[#a5b4fc] shrink-0">Preview</span>
+                    </button>
+                  ))}
+                  {caughtFishBucket.slice(0, 8).map((fish) => (
+                    <div
+                      key={`own-bucket-${fish.id}`}
+                      className="px-3 py-2 rounded-xl bg-[#111326] border border-indigo-300/12 flex items-center justify-between gap-2"
+                    >
+                      <div className="min-w-0">
+                        <div className="text-xs font-semibold text-white truncate">
+                          {fish.speciesName}
+                        </div>
+                        <div className="text-[10.5px] text-[#8c92b8]">
+                          {fish.rarity} · {fish.weightKg.toFixed(2)} kg
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          soundEngine.playUiClick();
+                          setFishSubTab('bucket');
+                        }}
+                        className="px-2.5 py-1 rounded-lg bg-[#6e5dff]/20 hover:bg-[#6e5dff]/35 text-[10.5px] font-semibold text-[#c4b5fd] cursor-pointer shrink-0"
+                      >
+                        List
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+              {passportRecord || myPassListing ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    soundEngine.playUiClick();
+                    setSelectedPassListingId(null);
+                    onChangeSection('collection_pass');
+                  }}
+                  className="w-full px-3 py-2 rounded-xl bg-white/[0.04] hover:bg-white/[0.08] border border-indigo-300/15 flex items-center justify-between text-xs text-[#c7cbef] cursor-pointer transition-colors"
+                >
+                  <span>1 Collection Pass owned</span>
+                  <span className="font-mono text-[10.5px] text-[#a5b4fc]">View →</span>
+                </button>
+              ) : null}
+            </div>
+          )}
+
+          {/* C2. Featured Fish NFT Selected Listing Preview */}
+          {activeSection === 'fish_nfts' && selectedFishListing && featuredFishListing && (
               <div className="p-4 rounded-2xl bg-[#181a34]/90 border border-indigo-300/15 space-y-3.5">
                 <div className="relative aspect-[4/3] rounded-xl overflow-hidden bg-[#111326] border border-indigo-300/10">
                   <Fish3dThumbnail
@@ -2029,24 +2274,7 @@ export const CerriaMarketplaceView: React.FC<CerriaMarketplaceViewProps> = ({
                   </button>
                 </div>
               </div>
-            ) : (
-              <div className="p-4 rounded-2xl bg-[#181a34]/90 border border-indigo-300/15 space-y-3">
-                <div className="text-xs text-[#8c92b8] leading-relaxed">
-                  You have {caughtFishBucket.length} fish in your bucket ready to certify and trade
-                  for RESPITE.
-                </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    soundEngine.playUiClick();
-                    setFishSubTab('bucket');
-                  }}
-                  className="w-full h-9 rounded-xl bg-[#6e5dff] hover:bg-[#7d6eff] text-white text-xs font-bold cursor-pointer transition-colors"
-                >
-                  Mint From My Bucket
-                </button>
-              </div>
-            ))}
+            )}
         </div>
 
         {/* BOTTOM BLOCK: PRICE HISTORY SPLINE CARD (Inspired by right-bottom reference chart) */}
@@ -2056,18 +2284,31 @@ export const CerriaMarketplaceView: React.FC<CerriaMarketplaceViewProps> = ({
               <TrendingUp className="w-3.5 h-3.5 text-[#8b7eff]" aria-hidden="true" />
               <span>Price History</span>
             </div>
-            <span className="text-[11px] font-mono text-[#c4b5fd] tabular-nums">
-              Avg {splineHistory.avgPrice} R
-            </span>
+            <div className="flex items-center gap-1.5">
+              <span
+                className={`px-1.5 py-0.5 rounded-md text-[10.5px] font-mono font-bold tabular-nums ${
+                  splineHistory.deltaPct >= 0
+                    ? 'bg-emerald-500/15 text-emerald-300'
+                    : 'bg-rose-500/15 text-rose-300'
+                }`}
+              >
+                {splineHistory.deltaPct >= 0 ? `+${splineHistory.deltaPct}%` : `${splineHistory.deltaPct}%`}
+              </span>
+              <span className="text-[11px] font-mono text-[#c4b5fd] tabular-nums">
+                Avg {splineHistory.avgPrice} R
+              </span>
+            </div>
           </div>
 
           <div className="flex items-baseline justify-between text-[11px] tabular-nums">
-            <span className="text-[#8c92b8]">
-              {fishSalesStats && fishSalesStats.totalSalesCount > 0
-                ? `${fishSalesStats.totalSalesCount} settled trades`
-                : splineHistory.isRealSeries
-                  ? 'Live market curve'
-                  : 'Reference curve'}
+            <span className="text-[#8c92b8] truncate">
+              {splineHistory.subjectLabel
+                ? splineHistory.subjectLabel
+                : fishSalesStats && fishSalesStats.totalSalesCount > 0
+                  ? `${fishSalesStats.totalSalesCount} settled trades`
+                  : splineHistory.isRealSeries
+                    ? 'Live market curve'
+                    : 'Reference curve'}
             </span>
             {fishSalesStats?.topSale ? (
               <span className="font-mono text-[#67e8f9] font-semibold">
