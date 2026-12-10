@@ -7868,7 +7868,7 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
             const bp = solidBenchProps[bi];
             if (
               preSteerExemptSeat &&
-              Math.hypot(bp.x - preSteerExemptSeat.x, bp.z - preSteerExemptSeat.z) <= 1.45
+              Math.hypot(bp.x - preSteerExemptSeat.x, bp.z - preSteerExemptSeat.z) <= 1.65
             ) {
               continue;
             }
@@ -8117,7 +8117,7 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
               const bp = solidBenchProps[bi];
               if (
                 exemptSeat &&
-                Math.hypot(bp.x - exemptSeat.x, bp.z - exemptSeat.z) <= 1.35
+                Math.hypot(bp.x - exemptSeat.x, bp.z - exemptSeat.z) <= 1.65
               ) {
                 continue;
               }

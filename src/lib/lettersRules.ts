@@ -193,6 +193,45 @@ export function canReplyToLetter(
   return !isLetterReadOnly(letter.kind);
 }
 
+export const LARGE_TRANSFER_LETTER_USD_THRESHOLD = 25;
+export const LARGE_TRANSFER_LETTER_SOL_THRESHOLD = 0.25;
+export const LARGE_TRANSFER_LETTER_RESPITE_THRESHOLD = 2500;
+
+/**
+ * Decides whether a P2P transfer warrants a formal Letter in the recipient's
+ * Inbox. Everyday small transfers without a personal note belong in Wallet
+ * Activity + a lightweight toast rather than cluttering Letters.
+ */
+export function shouldCreateTransferLetter(params: {
+  amount: number;
+  currency?: string | null;
+  note?: string | null;
+  amountUsd?: number | null;
+}): boolean {
+  if (String(params.note || '').trim().length > 0) {
+    return true;
+  }
+  const amt = Number(params.amount);
+  if (!Number.isFinite(amt) || amt <= 0) {
+    return false;
+  }
+  const usd = Number(params.amountUsd);
+  if (Number.isFinite(usd) && usd > 0) {
+    return usd >= LARGE_TRANSFER_LETTER_USD_THRESHOLD;
+  }
+  const currency = String(params.currency || '').trim().toUpperCase();
+  if (currency === 'SOL') {
+    return amt >= LARGE_TRANSFER_LETTER_SOL_THRESHOLD;
+  }
+  if (currency === 'USDC') {
+    return amt >= LARGE_TRANSFER_LETTER_USD_THRESHOLD;
+  }
+  if (currency === 'RESPITE') {
+    return amt >= LARGE_TRANSFER_LETTER_RESPITE_THRESHOLD;
+  }
+  return false;
+}
+
 export function getLetterReplyRecipientAccount(
   letter: Pick<CerriaLetter, 'payload'>,
 ): string | null {

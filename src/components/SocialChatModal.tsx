@@ -1626,9 +1626,6 @@ export const SocialChatModal: React.FC<SocialChatModalProps> = ({
                       );
                     }
                     const transferNote = String(openLetter.payload.transferNote || '').trim();
-                    const shortTxRef = openLetter.txHash
-                      ? `RECEIPT #${openLetter.txHash.slice(0, 4).toUpperCase()}…${openLetter.txHash.slice(-4).toUpperCase()}`
-                      : 'OFFICIAL RECEIPT';
                     const formatFriendlyHandle = (raw?: string | null): string => {
                       const clean = String(raw || '').trim();
                       if (!clean) return '';
@@ -1637,10 +1634,206 @@ export const SocialChatModal: React.FC<SocialChatModalProps> = ({
                       }
                       const lower = clean.toLowerCase();
                       if (lower === 'cerria-city' || lower === 'cerria-treasury') {
-                        return 'Cerria City Bank';
+                        return 'Cerria Treasury';
                       }
                       return clean;
                     };
+                    if (isTransferInvoice) {
+                      const transferCurrency = openLetter.payload.priceCurrency || 'SOL';
+                      return (
+                        <div
+                          data-letter-paper="true"
+                          className={`rounded-2xl border p-4 space-y-3 ${
+                            isPhoneGlassMode
+                              ? 'bg-[#141a22] border-white/[0.10] text-white'
+                              : 'bg-white border-slate-200/90 text-slate-900 shadow-sm'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span
+                              className={`text-[10px] font-semibold uppercase tracking-[0.14em] ${
+                                isPhoneGlassMode ? 'text-emerald-300/90' : 'text-emerald-700'
+                              }`}
+                            >
+                              Transfer Received
+                            </span>
+                            <span
+                              className={`text-[10.5px] ${
+                                isPhoneGlassMode ? 'text-white/45' : 'text-slate-400'
+                              }`}
+                            >
+                              {formattedDate}
+                            </span>
+                          </div>
+
+                          {typeof openLetter.payload.priceAmount === 'number' && (
+                            <div className="py-1">
+                              <div className="text-[22px] font-bold tracking-tight">
+                                +{openLetter.payload.priceAmount.toLocaleString()}{' '}
+                                <span
+                                  className={`text-[13px] font-semibold ${
+                                    isPhoneGlassMode ? 'text-white/60' : 'text-slate-500'
+                                  }`}
+                                >
+                                  {transferCurrency}
+                                </span>
+                              </div>
+                              <div
+                                className={`text-[11px] mt-0.5 ${
+                                  isPhoneGlassMode ? 'text-white/55' : 'text-slate-500'
+                                }`}
+                              >
+                                From <strong className="font-semibold">{senderName}</strong>
+                              </div>
+                            </div>
+                          )}
+
+                          {transferNote && (
+                            <div
+                              className={`rounded-xl border px-3 py-2 text-[11.5px] leading-relaxed break-words ${
+                                isPhoneGlassMode
+                                  ? 'bg-white/[0.04] border-white/[0.08] text-white/85'
+                                  : 'bg-slate-50 border-slate-200/80 text-slate-700'
+                              }`}
+                            >
+                              &ldquo;{transferNote}&rdquo;
+                            </div>
+                          )}
+
+                          <div
+                            className={`rounded-xl border px-3 py-2 space-y-1.5 text-[11px] ${
+                              isPhoneGlassMode
+                                ? 'bg-white/[0.03] border-white/[0.07]'
+                                : 'bg-slate-50/70 border-slate-200/70'
+                            }`}
+                          >
+                            {openLetter.payload.senderAccount && (
+                              <div className="flex items-center justify-between gap-2">
+                                <span
+                                  className={
+                                    isPhoneGlassMode ? 'text-white/45' : 'text-slate-500'
+                                  }
+                                >
+                                  Sender
+                                </span>
+                                <span className="font-mono text-[10.5px] truncate max-w-[170px]">
+                                  {formatFriendlyHandle(openLetter.payload.senderAccount)}
+                                </span>
+                              </div>
+                            )}
+                            <div className="flex items-center justify-between gap-2">
+                              <span
+                                className={
+                                  isPhoneGlassMode ? 'text-white/45' : 'text-slate-500'
+                                }
+                              >
+                                Recipient
+                              </span>
+                              <span className="font-mono text-[10.5px] truncate max-w-[170px]">
+                                {formatFriendlyHandle(
+                                  openLetter.payload.buyerAccount || openLetter.recipientAccount,
+                                )}
+                              </span>
+                            </div>
+                            {openLetter.txHash && (
+                              <div className="flex items-center justify-between gap-2 pt-1 border-t border-white/[0.06]">
+                                <span
+                                  className={
+                                    isPhoneGlassMode ? 'text-white/45' : 'text-slate-500'
+                                  }
+                                >
+                                  Reference
+                                </span>
+                                <a
+                                  href={getSolscanTxUrl(openLetter.txHash)}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className={`inline-flex items-center gap-1 text-[10.5px] font-medium hover:underline ${
+                                    isPhoneGlassMode ? 'text-sky-300' : 'text-slate-600'
+                                  }`}
+                                >
+                                  View details ↗
+                                </a>
+                              </div>
+                            )}
+                          </div>
+
+                          {replyAllowed && replyRecipientAccount && (
+                            <div className="pt-1">
+                              {!isReplyComposerOpen ? (
+                                <div className="flex flex-col gap-1.5">
+                                  <button
+                                    type="button"
+                                    data-letter-reply-open="true"
+                                    onClick={() => {
+                                      soundEngine.playUiClick();
+                                      setReplyStatus('idle');
+                                      setIsReplyComposerOpen(true);
+                                    }}
+                                    className={`w-full py-2 px-3 rounded-xl text-[11px] font-semibold cursor-pointer transition-colors ${
+                                      isPhoneGlassMode
+                                        ? 'bg-white text-slate-900 hover:bg-slate-100'
+                                        : 'bg-slate-900 hover:bg-slate-800 text-white'
+                                    }`}
+                                  >
+                                    Say Thanks to {senderName}
+                                  </button>
+                                  {replyStatus === 'sent' && (
+                                    <span className="text-center text-[10.5px] font-semibold text-emerald-500">
+                                      Reply sent to {senderName}.
+                                    </span>
+                                  )}
+                                </div>
+                              ) : (
+                                <div className="space-y-2">
+                                  <textarea
+                                    rows={2}
+                                    value={replyDraft}
+                                    onChange={(e) => setReplyDraft(e.target.value)}
+                                    placeholder={`Write a quick note to ${senderName}...`}
+                                    className={`w-full rounded-xl border focus:outline-none px-3 py-2 text-xs resize-none ${
+                                      isPhoneGlassMode
+                                        ? 'bg-white/[0.06] border-white/[0.12] text-white placeholder:text-white/35'
+                                        : 'bg-white border-slate-300 text-slate-900 placeholder:text-slate-400'
+                                    }`}
+                                  />
+                                  <div className="flex items-center justify-end gap-2">
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        soundEngine.playUiClick();
+                                        setIsReplyComposerOpen(false);
+                                        setReplyStatus('idle');
+                                      }}
+                                      className={`px-3 py-1 rounded-lg text-[10.5px] font-semibold cursor-pointer ${
+                                        isPhoneGlassMode
+                                          ? 'bg-white/[0.08] hover:bg-white/[0.14] text-white/80'
+                                          : 'bg-slate-100 hover:bg-slate-200 text-slate-700'
+                                      }`}
+                                    >
+                                      Cancel
+                                    </button>
+                                    <button
+                                      type="button"
+                                      disabled={replyStatus === 'sending' || !replyDraft.trim()}
+                                      data-letter-reply-send="true"
+                                      onClick={() => void handleSendLetterReply()}
+                                      className={`px-3.5 py-1 rounded-lg disabled:opacity-45 text-[10.5px] font-semibold cursor-pointer ${
+                                        isPhoneGlassMode
+                                          ? 'bg-white text-slate-900 hover:bg-slate-100'
+                                          : 'bg-slate-900 hover:bg-slate-800 text-white'
+                                      }`}
+                                    >
+                                      {replyStatus === 'sending' ? 'Sending...' : 'Send'}
+                                    </button>
+                                  </div>
+                                </div>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    }
                     return (
                   <div
                     data-letter-paper="true"
@@ -1654,22 +1847,16 @@ export const SocialChatModal: React.FC<SocialChatModalProps> = ({
                       {/* Header Crest */}
                       <div className="text-center border-b border-amber-800/15 pb-2.5">
                         <div className="text-[8.5px] font-extrabold uppercase tracking-[0.22em] text-amber-800/75">
-                          {isTransferInvoice
-                            ? `${CERRIA_CITY_NAME} · Official Transfer Receipt`
-                            : `${CERRIA_CITY_NAME} Land & Asset Registry`}
+                          {`${CERRIA_CITY_NAME} Land & Asset Registry`}
                         </div>
                         <div
                           className="text-[15px] font-black tracking-tight text-slate-900 mt-0.5"
                           style={{ fontFamily: 'Georgia, serif' }}
                         >
-                          {isTransferInvoice
-                            ? 'RESPITE Transfer Invoice'
-                            : 'Certificate of Ownership'}
+                          Certificate of Ownership
                         </div>
                         <div className="inline-flex items-center gap-1.5 mt-1 px-2 py-0.5 rounded-full bg-amber-100/90 border border-amber-300/80 text-[9.5px] font-mono font-bold text-amber-900">
-                          {isTransferInvoice ? (
-                            <span>{shortTxRef}</span>
-                          ) : openLetter.payload.deedTokenId ? (
+                          {openLetter.payload.deedTokenId ? (
                             <span>
                               DEED #{String(openLetter.payload.deedTokenId).replace(/^.*-0*/, '')}
                             </span>
@@ -1683,48 +1870,7 @@ export const SocialChatModal: React.FC<SocialChatModalProps> = ({
                         </div>
                       </div>
 
-                      {/* Structured Official Invoice / Deed Ledger */}
-                      {isTransferInvoice ? (
-                        <div className="rounded-xl bg-white/85 border border-stone-200/90 px-3 py-2.5 space-y-1.5 text-[11px]">
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="text-stone-500 font-medium">From</span>
-                            <span className="font-extrabold text-slate-900 text-right">
-                              {senderName}
-                            </span>
-                          </div>
-                          {openLetter.payload.senderAccount && (
-                            <div className="flex items-center justify-between gap-2">
-                              <span className="text-stone-500 font-medium">Account</span>
-                              <span className="font-semibold text-slate-700 text-right truncate max-w-[168px]">
-                                {formatFriendlyHandle(openLetter.payload.senderAccount)}
-                              </span>
-                            </div>
-                          )}
-                          <div className="border-t border-dashed border-stone-200" />
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="text-stone-500 font-medium">To</span>
-                            <span className="font-semibold text-slate-700 text-right truncate max-w-[168px]">
-                              {formatFriendlyHandle(
-                                openLetter.payload.buyerAccount || openLetter.recipientAccount,
-                              )}
-                            </span>
-                          </div>
-                          {typeof openLetter.payload.priceAmount === 'number' && (
-                            <>
-                              <div className="border-t border-dashed border-stone-200" />
-                              <div className="flex items-center justify-between gap-2 pt-0.5">
-                                <span className="text-stone-600 font-bold uppercase text-[9.5px] tracking-wider">
-                                  Amount Received
-                                </span>
-                                <span className="px-2 py-0.5 rounded-full bg-violet-100 border border-violet-300 text-violet-900 font-mono font-black text-[11px]">
-                                  +{openLetter.payload.priceAmount.toLocaleString()}{' '}
-                                  {openLetter.payload.priceCurrency || 'RESPITE'}
-                                </span>
-                              </div>
-                            </>
-                          )}
-                        </div>
-                      ) : (
+                      {/* Structured Official Deed Ledger */}
                         <div className="rounded-xl bg-white/85 border border-stone-200/90 px-3 py-2.5 space-y-1.5 text-[11px]">
                           <div className="flex items-center justify-between gap-2">
                             <span className="text-stone-500 font-medium">Property / Asset</span>
@@ -1764,18 +1910,6 @@ export const SocialChatModal: React.FC<SocialChatModalProps> = ({
                             </>
                           )}
                         </div>
-                      )}
-
-                      {isTransferInvoice && transferNote && (
-                        <div className="rounded-xl bg-amber-50/90 border border-amber-200 border-l-[3px] border-l-violet-600 px-3 py-2">
-                          <div className="text-[8.5px] font-extrabold uppercase tracking-[0.14em] text-violet-700 mb-0.5">
-                            Note from Sender
-                          </div>
-                          <div className="text-[11px] italic text-slate-800 leading-relaxed break-words">
-                            &ldquo;{transferNote}&rdquo;
-                          </div>
-                        </div>
-                      )}
 
                       {/* Signature, Receipt Link & Embossed Gold Sakura Wax Seal */}
                       <div className="flex items-end justify-between gap-2 pt-0.5">
@@ -1784,10 +1918,10 @@ export const SocialChatModal: React.FC<SocialChatModalProps> = ({
                             className="text-[12.5px] italic font-bold text-slate-800 leading-none"
                             style={{ fontFamily: 'Georgia, serif' }}
                           >
-                            {isTransferInvoice ? 'Cerria City Bank' : 'Hana · Cerria Registrar'}
+                            Hana · Cerria Registrar
                           </div>
                           <div className="w-28 border-t border-stone-400/70 pt-0.5 text-[8.5px] uppercase tracking-wider text-stone-500 font-semibold">
-                            {isTransferInvoice ? 'Verified Transfer' : 'Verified Proof of Title'}
+                            Verified Proof of Title
                           </div>
                           <div className="flex items-center gap-2 flex-wrap">
                             {openLetter.txHash && (
@@ -1855,64 +1989,6 @@ export const SocialChatModal: React.FC<SocialChatModalProps> = ({
                           </g>
                         </svg>
                       </div>
-
-                      {isTransferInvoice && replyAllowed && replyRecipientAccount && (
-                        <div className="pt-2 border-t border-amber-800/15">
-                          {!isReplyComposerOpen ? (
-                            <div className="flex flex-col gap-1.5">
-                              <button
-                                type="button"
-                                data-letter-reply-open="true"
-                                onClick={() => {
-                                  soundEngine.playUiClick();
-                                  setReplyStatus('idle');
-                                  setIsReplyComposerOpen(true);
-                                }}
-                                className="w-full py-2 px-3 rounded-full bg-slate-900 hover:bg-slate-800 text-white text-[11px] font-bold cursor-pointer transition-colors"
-                              >
-                                Reply / Say Thanks to {senderName}
-                              </button>
-                              {replyStatus === 'sent' && (
-                                <span className="text-center text-[10.5px] font-semibold text-emerald-700">
-                                  Reply sent to {senderName}.
-                                </span>
-                              )}
-                            </div>
-                          ) : (
-                            <div className="space-y-2">
-                              <textarea
-                                rows={2}
-                                value={replyDraft}
-                                onChange={(e) => setReplyDraft(e.target.value)}
-                                placeholder={`Write a thank-you note to ${senderName}...`}
-                                className="w-full rounded-xl bg-white border border-stone-300 focus:border-slate-500 focus:outline-none px-3 py-2 text-xs text-slate-900 placeholder:text-stone-400 resize-none"
-                              />
-                              <div className="flex items-center justify-end gap-2">
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    soundEngine.playUiClick();
-                                    setIsReplyComposerOpen(false);
-                                    setReplyStatus('idle');
-                                  }}
-                                  className="px-3 py-1 rounded-full bg-stone-200/80 hover:bg-stone-300 text-slate-700 text-[10.5px] font-semibold cursor-pointer"
-                                >
-                                  Cancel
-                                </button>
-                                <button
-                                  type="button"
-                                  disabled={replyStatus === 'sending' || !replyDraft.trim()}
-                                  data-letter-reply-send="true"
-                                  onClick={() => void handleSendLetterReply()}
-                                  className="px-3.5 py-1 rounded-full bg-slate-900 hover:bg-slate-800 disabled:opacity-45 text-white text-[10.5px] font-bold cursor-pointer"
-                                >
-                                  {replyStatus === 'sending' ? 'Sending...' : 'Send Reply'}
-                                </button>
-                              </div>
-                            </div>
-                          )}
-                        </div>
-                      )}
                     </div>
                   </div>
                     );

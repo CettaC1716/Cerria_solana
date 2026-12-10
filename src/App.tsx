@@ -741,6 +741,7 @@ import {
   hydratePlayerPersistenceFromSupabase,
   PROFILE_PERSISTENCE_DIRTY_EVENT,
 } from './lib/playerPersistenceBridge';
+import { shouldCreateTransferLetter } from './lib/lettersRules';
 import {
   MIN_USERNAME_LENGTH,
   MAX_USERNAME_LENGTH,
@@ -9908,16 +9909,44 @@ export default function App() {
     [],
   );
 
+  const seenIncomingTransferIdsRef = useRef<Set<string>>(new Set());
+  const incomingTransferSeededAccountRef = useRef<string | null>(null);
   const refreshWalletTransactions = useCallback(async () => {
     setIsLoadingWalletTransactions(true);
     try {
       const activeAccount = hudRef.current.nearWalletId || playerUid || null;
       const rows = await fetchMarketTransactionsFromSupabase(activeAccount, 50);
       setWalletTransactions(rows);
+      const normalizedAccount = String(activeAccount || '').trim().toLowerCase();
+      if (normalizedAccount) {
+        const incomingRows = rows.filter(
+          (row) =>
+            row.action_type === 'RECEIVE_SOL' || row.action_type === 'RECEIVE_RESPITE',
+        );
+        if (incomingTransferSeededAccountRef.current !== normalizedAccount) {
+          seenIncomingTransferIdsRef.current = new Set(incomingRows.map((row) => row.id));
+          incomingTransferSeededAccountRef.current = normalizedAccount;
+        } else {
+          const newestIncoming = incomingRows.find(
+            (row) => !seenIncomingTransferIdsRef.current.has(row.id),
+          );
+          for (const row of incomingRows) {
+            seenIncomingTransferIdsRef.current.add(row.id);
+          }
+          if (newestIncoming) {
+            const currency = String(newestIncoming.currency || 'SOL').toUpperCase();
+            const amountNum = Number(newestIncoming.amount) || 0;
+            showLocalSystemToast(
+              `Received +${amountNum.toLocaleString()} ${currency} · Saved in Wallet Activity`,
+              'success',
+            );
+          }
+        }
+      }
     } finally {
       setIsLoadingWalletTransactions(false);
     }
-  }, [playerUid]);
+  }, [playerUid, showLocalSystemToast]);
 
   const refreshOnChainDeedLedger = useCallback(async (tokenIdOverride?: string) => {
     const cleanToken = (tokenIdOverride || hudRef.current.nearGamepassTokenId || '').trim();
@@ -14706,31 +14735,40 @@ export default function App() {
               : `Received +${amt} SOL from ${senderDisplay} (${formatShortSolanaAddress(senderId)})`,
             nearTxHash: res.txHash,
           });
-          void createLetterForAccount({
-            recipientAccount: targetWallet,
-            kind: "certificate",
-            title: `Received +${amt} SOL`,
-            txHash: res.txHash,
-            payload: {
-              documentType: "respite_transfer_invoice",
-              senderName: senderDisplay,
-              senderAccount: senderId,
-              sellerName: senderDisplay,
-              sellerAccount: senderId,
-              buyerAccount: targetWallet,
-              itemName: `+${amt.toLocaleString()} RESPITE Transfer`,
-              priceAmount: amt,
-              priceCurrency: "RESPITE",
-              transferNote: cleanNote || undefined,
-              body: cleanNote
-                ? `${senderDisplay} sent you +${amt.toLocaleString()} RESPITE on-chain with note: "${cleanNote}"`
-                : `${senderDisplay} sent you +${amt.toLocaleString()} RESPITE on-chain.`,
-            },
-          });
+          if (
+            shouldCreateTransferLetter({
+              amount: amt,
+              currency: "SOL",
+              note: cleanNote,
+              amountUsd: amt * liveSolUsdPrice,
+            })
+          ) {
+            void createLetterForAccount({
+              recipientAccount: targetWallet,
+              kind: "certificate",
+              title: `Received +${amt} SOL`,
+              txHash: res.txHash,
+              payload: {
+                documentType: "respite_transfer_invoice",
+                senderName: senderDisplay,
+                senderAccount: senderId,
+                sellerName: senderDisplay,
+                sellerAccount: senderId,
+                buyerAccount: targetWallet,
+                itemName: `+${amt.toLocaleString()} SOL Transfer`,
+                priceAmount: amt,
+                priceCurrency: "SOL",
+                transferNote: cleanNote || undefined,
+                body: cleanNote
+                  ? `${senderDisplay} sent you +${amt.toLocaleString()} SOL with note: "${cleanNote}"`
+                  : `${senderDisplay} sent you +${amt.toLocaleString()} SOL.`,
+              },
+            });
+          }
         }
         setRespiteTransferStatus({
           type: "success",
-          text: `Sent ${amt} RESPITE to ${targetWallet}`,
+          text: `Sent ${amt} SOL to ${formatShortSolanaAddress(targetWallet)}`,
           txHash: res.txHash,
         });
         setRespiteTransferRecipient("");

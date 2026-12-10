@@ -16271,10 +16271,18 @@ export function stepCityAmbientNpcSchedule(
       baseDwellYaw !== undefined
         ? baseDwellYaw + gazeOffset
         : input.yaw + Math.sin(elapsedSec * 0.45) * 0.004;
+
+    // Standing up from a bench/chair: step cleanly forward in front of the seat when the sit dwell
+    // completes so on the very next walking frame the NPC's capsule is already clear of the bench OBB.
+    const standForwardOnExit = isSittingNow && nextPause <= 0;
+    const standYaw = baseDwellYaw ?? input.yaw;
+    const outX = standForwardOnExit ? input.x + Math.cos(standYaw) * 1.18 : input.x;
+    const outZ = standForwardOnExit ? input.z - Math.sin(standYaw) * 1.18 : input.z;
+
     return {
-      x: input.x,
-      z: input.z,
-      yaw: desiredYaw,
+      x: outX,
+      z: outZ,
+      yaw: standForwardOnExit ? standYaw : desiredYaw,
       speedMps: 0,
       isMoving: false,
       isSitting: isSittingNow,
@@ -16295,8 +16303,8 @@ export function stepCityAmbientNpcSchedule(
       navWaypointIndex: 0,
       navPathGoalKey: nextPause > 0 ? navPathGoalKey : '',
       stuckTimer: 0,
-      lastProgressX: input.x,
-      lastProgressZ: input.z,
+      lastProgressX: outX,
+      lastProgressZ: outZ,
       avoidSide: 0,
       avoidTimer: 0,
       seatOverride: nextPause > 0 ? activeDwellOverride : null,
@@ -16400,8 +16408,22 @@ export function stepCityAmbientNpcSchedule(
   const baseArrivalRadius =
     preset.arrivalRadiusM ?? (targetGoalActivity === 'sit_relax' ? 1.85 : 1.15);
   const arrivalRadius = Math.max(baseArrivalRadius, moveSpeed * dt);
+  const isSitGoal = targetGoalActivity === 'sit_relax';
+  // For seated bench/chair targets, approach the walkable space in FRONT of the seat (along goalYaw)
+  // so NPCs never walk straight into the backrest from behind and get wedged in the bench collider.
+  const sitYaw = isSitGoal && goalYaw !== undefined ? goalYaw : null;
+  const sitFrontX = sitYaw !== null ? goalX + Math.cos(sitYaw) * 1.18 : goalX;
+  const sitFrontZ = sitYaw !== null ? goalZ - Math.sin(sitYaw) * 1.18 : goalZ;
+  const isInFrontOfSeat =
+    sitYaw !== null
+      ? (input.x - goalX) * Math.cos(sitYaw) + (input.z - goalZ) * -Math.sin(sitYaw) >= -0.15
+      : true;
+  const reachedGoal =
+    sitYaw !== null
+      ? distToFinal <= arrivalRadius && (isInFrontOfSeat || distToFinal <= 0.85)
+      : distToFinal <= arrivalRadius;
 
-  if (distToFinal <= arrivalRadius) {
+  if (reachedGoal) {
     const nextIdx = (safeIdx + 1) % waypoints.length;
     const dwellDuration = targetWp.durationSec ?? preset.pauseSecAtWaypoint;
     return {
@@ -16430,9 +16452,10 @@ export function stepCityAmbientNpcSchedule(
   }
 
   // Steer via A* pathfinder (preferring sidewalks & Zebra Crosswalks when using pedestrianGrid)
-  let steerX = goalX;
-  let steerZ = goalZ;
-  const isSitGoal = targetGoalActivity === 'sit_relax';
+  const navGoalX = sitFrontX;
+  const navGoalZ = sitFrontZ;
+  let steerX = navGoalX;
+  let steerZ = navGoalZ;
   if (input.navGrid) {
     const goalKey = `${safeIdx}:${goalX.toFixed(1)},${goalZ.toFixed(1)}`;
     const movedSinceCheck = Math.hypot(input.x - lastProgressX, input.z - lastProgressZ);
@@ -16552,7 +16575,7 @@ export function stepCityAmbientNpcSchedule(
         input.onReplan?.();
         // When recovering from a corner snag (stuckTriggered), disable diagonal/string-pull smoothing
         // so the NPC follows the safe center of stairs/corridors instead of clipping railing corners again.
-        const res = findPathAStar(input.navGrid, input.x, input.z, goalX, goalZ, {
+        const res = findPathAStar(input.navGrid, input.x, input.z, navGoalX, navGoalZ, {
           allowDiagonal: !stuckTriggered,
           maxIterations: 22500,
           smoothPath: !stuckTriggered,
@@ -16560,7 +16583,7 @@ export function stepCityAmbientNpcSchedule(
         navPath =
           res.waypoints.length > 0
             ? res.waypoints
-            : [{ x: goalX, z: goalZ }];
+            : [{ x: navGoalX, z: navGoalZ }];
         navWaypointIndex = 0;
         navPathGoalKey = goalKey;
         if (stuckTriggered) {

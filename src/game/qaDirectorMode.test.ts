@@ -278,6 +278,61 @@ test('stepCityAmbientNpcSchedule escalates past blocked waypoint after repeated 
   assert.ok(stepped.pauseTimer >= 0.5);
 });
 
+test('stepCityAmbientNpcSchedule steps forward off bench on stand-up and avoids snapping through backrest from behind', () => {
+  const seatPreset: CityAmbientNpcPreset = {
+    ...CITY_AMBIENT_NPC_PRESETS[0],
+    id: 'test_npc_bench_clearance',
+    speedMps: 1.4,
+    waypoints: [
+      { x: -46.6, z: -2.0, yaw: 0.0, durationSec: 10, activity: 'sit_relax', label: 'Park Bench' },
+      { x: -55.0, z: -2.0, durationSec: 5, activity: 'walk_patrol', label: 'Behind Bench Walk' },
+    ],
+  };
+
+  // 1. Standing up when pauseTimer expires: steps +1.18m forward along yaw=0 (+X)
+  //    so on the next walking frame the NPC is already clear of the bench collider.
+  const stoodUp = stepCityAmbientNpcSchedule({
+    preset: seatPreset,
+    x: -46.6,
+    z: -2.0,
+    yaw: 0.0,
+    waypointIdx: 1,
+    pauseTimer: 0.05,
+    dt: 0.1,
+    elapsedSec: 20.0,
+  });
+  assert.equal(stoodUp.pauseTimer, 0);
+  assert.ok(stoodUp.x > -45.5, `Expected stand-up x > -45.5 (in front of bench), got ${stoodUp.x}`);
+  assert.ok(Math.abs(stoodUp.z - -2.0) < 0.01);
+
+  const walkOff = stepCityAmbientNpcSchedule({
+    preset: seatPreset,
+    x: stoodUp.x,
+    z: stoodUp.z,
+    yaw: stoodUp.yaw,
+    waypointIdx: stoodUp.waypointIdx,
+    pauseTimer: stoodUp.pauseTimer,
+    dt: 0.1,
+    elapsedSec: 20.1,
+  });
+  assert.equal(walkOff.isSitting, false);
+  assert.equal(walkOff.isMoving, true);
+
+  // 2. Approaching the bench from 1.6m BEHIND the backrest (-X side while seat faces +X):
+  //    must NOT snap into sitting through the backrest.
+  const behindApproach = stepCityAmbientNpcSchedule({
+    preset: seatPreset,
+    x: -48.2,
+    z: -2.0,
+    yaw: 0.0,
+    waypointIdx: 0,
+    pauseTimer: 0,
+    dt: 0.1,
+    elapsedSec: 25.0,
+  });
+  assert.equal(behindApproach.isSitting, false);
+});
+
 test('Shop Building QA diagnostics verify all 16 lots x 3 building forms fit strictly within standards', () => {
   const emptyStore = createEmptyLotRentalStore();
   assert.equal(CITY_RENTAL_LOTS.length, 16);

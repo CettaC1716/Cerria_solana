@@ -1285,7 +1285,7 @@ export function resolveAmbientNpcExemptSeatPoint(
   const prevAct = prevWp?.activity ?? preset.activity;
   const prevGoal =
     seatOverride && seatOverride.wpIdx === prevIdx ? seatOverride : prevWp;
-  if (prevAct === 'sit_relax' && Math.hypot(npcX - prevGoal.x, npcZ - prevGoal.z) <= 1.25) {
+  if (prevAct === 'sit_relax' && Math.hypot(npcX - prevGoal.x, npcZ - prevGoal.z) <= 1.55) {
     return { x: prevGoal.x, z: prevGoal.z };
   }
   return null;

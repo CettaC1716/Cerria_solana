@@ -13,6 +13,7 @@ import {
   letterNeedsAnswer,
   normalizeLetterDecisionState,
   normalizeLetterKind,
+  shouldCreateTransferLetter,
   type CerriaLetter,
 } from './lettersRules';
 
@@ -174,5 +175,21 @@ describe('lettersRules (official inbox email model)', () => {
       'alex_cerria',
     );
     assert.equal(getLetterKindLabel('announcement'), 'City Notice');
+  });
+
+  it('skips Letters for small everyday transfers without a note, and sends Letters only for noted or large transfers', () => {
+    assert.equal(shouldCreateTransferLetter({ amount: 0.01, currency: 'SOL', amountUsd: 1.5 }), false);
+    assert.equal(shouldCreateTransferLetter({ amount: 50, currency: 'RESPITE', amountUsd: 0.5 }), false);
+    assert.equal(shouldCreateTransferLetter({ amount: 0.01, currency: 'SOL', note: '   ', amountUsd: 1.5 }), false);
+
+    // Personal note always warrants a Letter
+    assert.equal(
+      shouldCreateTransferLetter({ amount: 0.01, currency: 'SOL', note: 'Coffee treat!', amountUsd: 1.5 }),
+      true,
+    );
+    // Large transfer warrants a Letter
+    assert.equal(shouldCreateTransferLetter({ amount: 0.25, currency: 'SOL', amountUsd: 35 }), true);
+    assert.equal(shouldCreateTransferLetter({ amount: 2500, currency: 'RESPITE' }), true);
+    assert.equal(shouldCreateTransferLetter({ amount: 0.3, currency: 'SOL' }), true);
   });
 });

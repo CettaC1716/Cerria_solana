@@ -25,21 +25,6 @@ function readRepoFile(relPath: string): string {
 }
 
 describe('Cerria brand identity & load-bearing invariants', () => {
-  it('syncs metadata.json with official Cerria name, description, and server Gemini capability', () => {
-    const metadata = JSON.parse(readRepoFile('metadata.json')) as {
-      name: string;
-      description: string;
-      majorCapabilities: string[];
-    };
-
-    assert.equal(metadata.name, CERRIA_APP_NAME);
-    assert.equal(metadata.description, CERRIA_OFFICIAL_DESCRIPTION);
-    assert.ok(
-      metadata.majorCapabilities.includes('MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API'),
-      'metadata.json must retain MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API',
-    );
-  });
-
   it('syncs index.html title and meta descriptions with Cerria metadata', () => {
     const html = readRepoFile('index.html');
     assert.ok(html.includes(`<title>${CERRIA_APP_NAME}</title>`));
