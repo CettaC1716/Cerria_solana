@@ -2286,8 +2286,8 @@ export async function handleNpcChatRequest(
     try {
       const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${modelId}:generateContent`;
       const isGemini4 = modelId.startsWith('gemini-4');
-      // Gemini 4 thinking tokens count toward maxOutputTokens, so allocate ample budget
-      // and avoid passing deprecated temperature/topP/topK parameters.
+      // Gemini 3.x / 4.x thinking tokens count toward maxOutputTokens, so use MINIMAL thinking
+      // and allocate ample output token budget (1024) so JSON responses are never truncated.
       const generationConfig: Record<string, unknown> = isGemini4
         ? {
             maxOutputTokens: 1024,
@@ -2296,8 +2296,9 @@ export async function handleNpcChatRequest(
           }
         : {
             temperature: 0.75,
-            maxOutputTokens: canLongConversation ? 400 : 280,
+            maxOutputTokens: 1024,
             responseMimeType: 'application/json',
+            thinkingConfig: { thinkingLevel: 'MINIMAL' },
           };
       const response = await fetchFn(endpoint, {
         method: 'POST',

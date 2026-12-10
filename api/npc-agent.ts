@@ -624,12 +624,14 @@ export async function handleNpcAgentRequest(
           generationConfig: tradeContext
             ? {
                 temperature: 0.4,
-                maxOutputTokens: 320,
+                maxOutputTokens: 1024,
                 responseMimeType: 'application/json',
+                thinkingConfig: { thinkingLevel: 'MINIMAL' },
               }
             : {
                 temperature: 0.65,
-                maxOutputTokens: 320,
+                maxOutputTokens: 1024,
+                thinkingConfig: { thinkingLevel: 'MINIMAL' },
               },
         }),
       });
