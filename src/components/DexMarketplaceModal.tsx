@@ -429,6 +429,10 @@ export const DexMarketplaceModal: React.FC<DexMarketplaceModalProps> = ({
 
   // Active Solana Token Chart + Full Safety Check + Live Pool Swaps
   const [liveCandles, setLiveCandles] = useState<CandleDatum[]>([]);
+  const [chartViewMode, setChartViewMode] = useState<'candles' | 'geckoterminal'>('candles');
+  const [chartVisibleCount, setChartVisibleCount] = useState<number>(48);
+  const [chartPanOffset, setChartPanOffset] = useState<number>(0);
+  const chartDragRef = useRef<{ startX: number; startOffset: number } | null>(null);
   const [ohlcvLoading, setOhlcvLoading] = useState<boolean>(false);
   const [ohlcvError, setOhlcvError] = useState<string | null>(null);
   const [ohlcvPoolAddress, setOhlcvPoolAddress] = useState<string | null>(null);
@@ -633,7 +637,7 @@ export const DexMarketplaceModal: React.FC<DexMarketplaceModalProps> = ({
       pool: activeSolanaSpec.poolAddress ?? undefined,
       timeframe: tfCfg.timeframe,
       aggregate: tfCfg.aggregate,
-      limit: tfCfg.limit,
+      limit: Math.max(tfCfg.limit, 120),
     });
 
     void Promise.all([tokenCheckPromise, ohlcvPromise])
@@ -659,6 +663,8 @@ export const DexMarketplaceModal: React.FC<DexMarketplaceModalProps> = ({
         });
 
         setLiveCandles(mappedCandles);
+        setChartPanOffset(0);
+        setChartVisibleCount(Math.min(Math.max(24, mappedCandles.length), 48));
         setOhlcvPoolAddress(ohlcvRes.poolAddress ?? checkDetail?.topPoolAddress ?? null);
         setOhlcvStale(ohlcvRes.stale);
         setOhlcvLoading(false);
@@ -757,7 +763,41 @@ export const DexMarketplaceModal: React.FC<DexMarketplaceModalProps> = ({
     return evaluateFullTokenCheckSafety(adjusted);
   }, [activeTokenCheck, activeSolanaSpec, matchedPoolMeta]);
 
-  const candles = liveCandles;
+  const candles = useMemo(() => {
+    const total = liveCandles.length;
+    if (total === 0) return [];
+    const visibleCount = Math.max(12, Math.min(total, chartVisibleCount));
+    const maxOffset = Math.max(0, total - visibleCount);
+    const clampedOffset = Math.max(0, Math.min(maxOffset, chartPanOffset));
+    const endIdx = total - clampedOffset;
+    const startIdx = Math.max(0, endIdx - visibleCount);
+    return liveCandles.slice(startIdx, endIdx).map((c, i) => ({ ...c, index: i }));
+  }, [liveCandles, chartVisibleCount, chartPanOffset]);
+
+  const canZoomIn = liveCandles.length > 14 && chartVisibleCount > 14;
+  const canZoomOut = liveCandles.length > 14 && chartVisibleCount < liveCandles.length;
+  const isChartZoomedOrPanned =
+    chartPanOffset > 0 ||
+    (liveCandles.length > 0 && chartVisibleCount !== Math.min(Math.max(24, liveCandles.length), 48));
+
+  const adjustChartZoom = (direction: 'in' | 'out') => {
+    const total = liveCandles.length;
+    if (total <= 14) return;
+    setChartVisibleCount((prev) => {
+      const next =
+        direction === 'in'
+          ? Math.max(14, Math.round(prev * 0.72))
+          : Math.min(total, Math.round(prev * 1.4));
+      return next;
+    });
+    setHoveredCandleIdx(null);
+  };
+
+  const resetChartZoom = () => {
+    setChartPanOffset(0);
+    setChartVisibleCount(Math.min(Math.max(24, liveCandles.length), 48));
+    setHoveredCandleIdx(null);
+  };
 
   const chartStats = useMemo(() => {
     const first = candles[0];
@@ -948,12 +988,30 @@ export const DexMarketplaceModal: React.FC<DexMarketplaceModalProps> = ({
     if (!chartSvgRef.current || candles.length === 0) return;
     const rect = chartSvgRef.current.getBoundingClientRect();
     if (rect.width <= 0) return;
+    if (chartDragRef.current) {
+      const dxPx = e.clientX - chartDragRef.current.startX;
+      const pxPerCandle = Math.max(4, (rect.width * (plotW / svgW)) / Math.max(1, candles.length));
+      const deltaCandles = Math.round(dxPx / pxPerCandle);
+      const maxOffset = Math.max(0, liveCandles.length - Math.min(liveCandles.length, chartVisibleCount));
+      setChartPanOffset(Math.max(0, Math.min(maxOffset, chartDragRef.current.startOffset + deltaCandles)));
+      return;
+    }
     const xSvg = ((e.clientX - rect.left) / rect.width) * svgW;
     const idx = Math.floor((xSvg - padLeft) / stepX);
     if (idx >= 0 && idx < candles.length) {
       setHoveredCandleIdx(idx);
     } else {
       setHoveredCandleIdx(null);
+    }
+  };
+
+  const handleChartWheel = (e: React.WheelEvent<SVGSVGElement>) => {
+    if (liveCandles.length <= 14) return;
+    e.preventDefault();
+    if (e.deltaY < 0) {
+      adjustChartZoom('in');
+    } else if (e.deltaY > 0) {
+      adjustChartZoom('out');
     }
   };
 
@@ -2235,33 +2293,95 @@ export const DexMarketplaceModal: React.FC<DexMarketplaceModalProps> = ({
                             )}
                           </div>
 
-                          {/* Timeframe Switcher */}
-                          <div className="flex items-center gap-1 p-0.5 rounded-xl bg-[#1a1c36] border border-indigo-300/12">
-                            {(['5m', '15m', '1H', '1D', 'All'] as const).map((tf) => (
+                          {/* Timeframe + Zoom + Pro Chart Controls */}
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            {chartViewMode === 'candles' && (
+                              <div className="flex items-center gap-0.5 p-0.5 rounded-xl bg-[#1a1c36] border border-indigo-300/12">
+                                <button
+                                  type="button"
+                                  title="Zoom Out (or scroll down on chart)"
+                                  disabled={!canZoomOut}
+                                  onClick={() => adjustChartZoom('out')}
+                                  className="px-2 py-1 rounded-lg text-[11px] font-bold text-[#c7cbef] hover:text-white hover:bg-white/[0.08] disabled:opacity-35 cursor-pointer transition-colors"
+                                >
+                                  −
+                                </button>
+                                <button
+                                  type="button"
+                                  title="Zoom In (or scroll up on chart)"
+                                  disabled={!canZoomIn}
+                                  onClick={() => adjustChartZoom('in')}
+                                  className="px-2 py-1 rounded-lg text-[11px] font-bold text-[#c7cbef] hover:text-white hover:bg-white/[0.08] disabled:opacity-35 cursor-pointer transition-colors"
+                                >
+                                  +
+                                </button>
+                                {isChartZoomedOrPanned && (
+                                  <button
+                                    type="button"
+                                    title="Reset zoom & pan"
+                                    onClick={resetChartZoom}
+                                    className="px-1.5 py-1 rounded-lg text-[10px] font-semibold text-[#a5b4fc] hover:text-white hover:bg-white/[0.08] cursor-pointer transition-colors"
+                                  >
+                                    Reset
+                                  </button>
+                                )}
+                              </div>
+                            )}
+                            {ohlcvPoolAddress && (
                               <button
-                                key={tf}
                                 type="button"
-                                data-dex-tf={tf}
                                 onClick={() => {
                                   soundEngine.playUiClick();
-                                  setTimeframe(tf);
-                                  setHoveredCandleIdx(null);
+                                  setChartViewMode((m) =>
+                                    m === 'candles' ? 'geckoterminal' : 'candles',
+                                  );
                                 }}
-                                className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                                  timeframe === tf
-                                    ? 'bg-[#6e5dff] text-white'
-                                    : 'text-[#8c92b8] hover:text-white'
+                                className={`px-2.5 py-1 rounded-xl text-[11px] font-semibold border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                                  chartViewMode === 'geckoterminal'
+                                    ? 'bg-emerald-500/20 border-emerald-400/40 text-emerald-200'
+                                    : 'bg-[#1a1c36] border-indigo-300/15 text-[#c7cbef] hover:text-white'
                                 }`}
                               >
-                                {tf}
+                                {chartViewMode === 'geckoterminal' ? 'Simple Chart' : 'Pro Chart'}
                               </button>
-                            ))}
+                            )}
+                            {chartViewMode === 'candles' && (
+                              <div className="flex items-center gap-1 p-0.5 rounded-xl bg-[#1a1c36] border border-indigo-300/12">
+                                {(['5m', '15m', '1H', '1D', 'All'] as const).map((tf) => (
+                                  <button
+                                    key={tf}
+                                    type="button"
+                                    data-dex-tf={tf}
+                                    onClick={() => {
+                                      soundEngine.playUiClick();
+                                      setTimeframe(tf);
+                                      setHoveredCandleIdx(null);
+                                    }}
+                                    className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                                      timeframe === tf
+                                        ? 'bg-[#6e5dff] text-white'
+                                        : 'text-[#8c92b8] hover:text-white'
+                                    }`}
+                                  >
+                                    {tf}
+                                  </button>
+                                ))}
+                              </div>
+                            )}
                           </div>
                         </div>
 
-                        {/* Interactive Candlestick + Volume SVG */}
+                        {/* Interactive Candlestick + Volume SVG or Official GeckoTerminal Pro Chart */}
                         <div className="relative rounded-2xl bg-[#14162c] border border-indigo-300/14 overflow-hidden">
-                          {ohlcvLoading && candles.length === 0 ? (
+                          {chartViewMode === 'geckoterminal' && ohlcvPoolAddress ? (
+                            <iframe
+                              title={`GeckoTerminal live chart for ${activeSolanaSpec?.symbol || 'Solana pool'}`}
+                              src={`https://www.geckoterminal.com/solana/pools/${encodeURIComponent(ohlcvPoolAddress)}?embed=1&info=0&swaps=0&grayscale=0&light_chart=0`}
+                              className="w-full h-[310px] sm:h-[340px] border-0 bg-[#14162c]"
+                              loading="lazy"
+                              allow="clipboard-write"
+                            />
+                          ) : ohlcvLoading && candles.length === 0 ? (
                             <div className="h-[265px] sm:h-[295px] flex flex-col items-center justify-center gap-2 text-xs text-[#8c92b8]">
                               <Loader2 className="w-5 h-5 text-[#8b7eff] animate-spin" aria-hidden="true" />
                               <span>Loading live CoinGecko OHLCV candles...</span>
@@ -2281,8 +2401,21 @@ export const DexMarketplaceModal: React.FC<DexMarketplaceModalProps> = ({
                             <svg
                               ref={chartSvgRef}
                               viewBox={`0 0 ${svgW} ${svgH}`}
+                              onWheel={handleChartWheel}
+                              onMouseDown={(e) => {
+                                chartDragRef.current = {
+                                  startX: e.clientX,
+                                  startOffset: chartPanOffset,
+                                };
+                              }}
                               onMouseMove={handleChartPointerMove}
-                              onMouseLeave={() => setHoveredCandleIdx(null)}
+                              onMouseUp={() => {
+                                chartDragRef.current = null;
+                              }}
+                              onMouseLeave={() => {
+                                chartDragRef.current = null;
+                                setHoveredCandleIdx(null);
+                              }}
                               className="w-full h-[265px] sm:h-[295px] block select-none cursor-crosshair"
                             >
                               {/* Horizontal Gridlines & Y-Axis */}
