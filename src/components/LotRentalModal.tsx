@@ -51,6 +51,7 @@ import {
 } from '../lib/solanaConfig';
 import { fetchSolanaSimplePrices } from '../lib/coingecko';
 import { buildCerriaBlinkShareUrl } from '../lib/solanaPay';
+import { SolanaPayCheckoutModal } from './SolanaPayCheckoutModal';
 import {
   clearWalletPinUnlockSession,
   DEFAULT_WALLET_PIN_SESSION_DURATION,
@@ -71,10 +72,16 @@ export interface LotRentalModalProps {
   store: LotRentalStore;
   /** Trimmed account id of the local player ('' when playing as a guest). */
   accountId: string;
+  /** Optional display name for checkout receipts. */
+  accountDisplayName?: string;
   /** Owned merchant / real-estate catalog item ids (e.g. shop_glass_corner_3story). */
   ownedMerchantItemIds: readonly string[];
   /** Connected wallet RESPITE balance for instant atomic settlement in the Storefront Tablet. */
   respiteBalance?: number;
+  /** Connected wallet SOL balance for Atomic Swap-and-Pay lot rentals. */
+  solBalance?: number;
+  /** Connected wallet USDC balance for Atomic Swap-and-Pay lot rentals. */
+  usdcBalance?: number;
   /** Optional live CoinGecko SOL/USD spot price. */
   solUsdPrice?: number;
   /** Currently previewed ShopBuildingFormId projected onto the 3D kiosk hologram. */
@@ -86,8 +93,14 @@ export interface LotRentalModalProps {
   /** Opens the Wallet Selector when an unauthenticated player wants to rent in production mode. */
   onConnectWallet?: () => void;
   onClose: () => void;
-  onRent: () => Promise<LotRentActionResult> | LotRentActionResult | void;
-  onExtend: () => Promise<LotRentActionResult> | LotRentActionResult | void;
+  onRent: (paymentOptions?: {
+    currency?: 'RESPITE' | 'SOL' | 'USDC';
+    qrReceipt?: { txHash: string; explorerUrl?: string; payer?: string };
+  }) => Promise<LotRentActionResult> | LotRentActionResult | void;
+  onExtend: (paymentOptions?: {
+    currency?: 'RESPITE' | 'SOL' | 'USDC';
+    qrReceipt?: { txHash: string; explorerUrl?: string; payer?: string };
+  }) => Promise<LotRentActionResult> | LotRentActionResult | void;
   onEnd: () => void;
   /** Starts constructing the chosen shop building on this lot. */
   onPlaceBuilding: (formId: string) => void;
@@ -140,8 +153,11 @@ export const LotRentalModal: React.FC<LotRentalModalProps> = ({
   lotId,
   store,
   accountId,
+  accountDisplayName,
   ownedMerchantItemIds,
   respiteBalance = 0,
+  solBalance = 0,
+  usdcBalance = 0,
   solUsdPrice: solUsdPriceProp,
   previewBuildingFormId,
   onPreviewBuildingForm,
@@ -348,6 +364,72 @@ export const LotRentalModal: React.FC<LotRentalModalProps> = ({
         setWalletConfirmSubmitting(false);
       }
     };
+
+    if (!qaFreeSimActive) {
+      return (
+        <SolanaPayCheckoutModal
+          isOpen={true}
+          onClose={() => setPendingWalletConfirm(null)}
+          title={
+            isExtend
+              ? `Extend Lease · Lot ${spec.shortCode}`
+              : `Rent Commercial Lot ${spec.shortCode}`
+          }
+          actionLabel={
+            isExtend
+              ? `Commercial Lease Extension · Lot ${spec.shortCode}`
+              : `Commercial Lot ${spec.shortCode} · ${commercialConfig.rentTermDays}d Lease`
+          }
+          deliveryLabel={`${spec.facingRoadLabel} · ${spec.width}m × ${spec.depth}m Commercial Plot`}
+          badgeNote={`${commercialConfig.rentTermDays} days · ${commercialConfig.gracePeriodDays}d grace`}
+          priceRespite={rentFee}
+          allowRespite={true}
+          recipientLabel="Cerria City Commercial Hub"
+          accountDisplayName={accountDisplayName || 'Cerria Citizen'}
+          accountWalletAddress={accountId}
+          walletConnected={Boolean(accountId)}
+          onConnectWallet={() => {
+            setPendingWalletConfirm(null);
+            onConnectWallet?.();
+          }}
+          respiteBalance={respiteBalance}
+          solBalance={solBalance}
+          usdcBalance={usdcBalance}
+          solUsdPrice={effectiveSolUsd}
+          memoPayload={`lot:${spec.shortCode}:${isExtend ? 'extend' : 'rent'}`}
+          onConfirmDirect={async (selectedCurrency) => {
+            const res = isExtend
+              ? await onExtend({ currency: selectedCurrency })
+              : await onRent({ currency: selectedCurrency });
+            if (res && 'ok' in res && !res.ok) {
+              return { ok: false, error: res.error || 'Could not complete lot lease payment.' };
+            }
+            soundEngine.playPickup();
+            return {
+              ok: true,
+              txHash: res && 'txHash' in res ? res.txHash : undefined,
+              explorerUrl: res && 'explorerUrl' in res ? res.explorerUrl : undefined,
+            };
+          }}
+          onQrPaymentConfirmed={async (qr) => {
+            const res = isExtend
+              ? await onExtend({
+                  currency: qr.currency,
+                  qrReceipt: { txHash: qr.txHash, explorerUrl: qr.explorerUrl, payer: qr.payer },
+                })
+              : await onRent({
+                  currency: qr.currency,
+                  qrReceipt: { txHash: qr.txHash, explorerUrl: qr.explorerUrl, payer: qr.payer },
+                });
+            if (res && 'ok' in res && !res.ok) {
+              return { ok: false, error: res.error || 'Could not activate lot lease after QR payment.' };
+            }
+            soundEngine.playPickup();
+            return { ok: true, txHash: qr.txHash, explorerUrl: qr.explorerUrl };
+          }}
+        />
+      );
+    }
 
     return (
       <div
@@ -820,25 +902,25 @@ export const LotRentalModal: React.FC<LotRentalModalProps> = ({
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-[392px] max-h-[86vh] flex flex-col rounded-[28px] bg-gradient-to-b from-[#171d2c]/86 via-[#111622]/84 to-[#0c101a]/88 border border-white/22 shadow-[inset_0_1px_0_rgba(255,255,255,0.16),0_24px_70px_rgba(0,0,0,0.58)] text-white overflow-hidden"
+        className="w-full max-w-[384px] max-h-[86vh] flex flex-col rounded-[28px] bg-[#11161d]/94 backdrop-blur-2xl border border-white/[0.12] shadow-[0_24px_70px_rgba(0,0,0,0.62)] text-white overflow-hidden"
       >
-        {/* Top Frosted Header (Cerria OS App Sheet Style) */}
-        <div className="flex items-center justify-between gap-3 px-5 pt-4 pb-3.5 border-b border-white/10 bg-white/[0.03] shrink-0">
+        {/* Top Header (Aligned with CERRIA OS Smartphone UI) */}
+        <div className="flex items-center justify-between gap-3 px-5 pt-4 pb-3.5 border-b border-white/[0.08] bg-white/[0.02] shrink-0">
           <div className="flex items-center gap-3 min-w-0">
-            <div className="w-10 h-10 rounded-2xl bg-gradient-to-br from-emerald-400/25 via-cyan-400/20 to-sky-500/20 border border-white/20 shadow-[inset_0_1px_0_rgba(255,255,255,0.22)] flex items-center justify-center shrink-0">
-              <Store className="w-5 h-5 text-cyan-200" aria-hidden="true" />
+            <div className="w-10 h-10 rounded-2xl bg-white/[0.07] border border-white/[0.10] flex items-center justify-center shrink-0">
+              <Store className="w-5 h-5 text-white/90" aria-hidden="true" />
             </div>
             <div className="min-w-0">
               <h2 className="text-[15px] font-bold tracking-tight text-white truncate">
                 {flagshipMeta ? flagshipMeta.name : `Commercial Lot ${spec.shortCode}`}
               </h2>
-              <div className="mt-0.5 flex items-center gap-1.5 text-[11.5px] text-white/60 truncate">
+              <div className="mt-0.5 flex items-center gap-1.5 text-[11.5px] text-white/55 truncate">
                 <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${statusMeta.dotClass}`} />
                 <span className={`font-medium ${statusMeta.textClass}`}>{statusMeta.label}</span>
-                <span className="text-white/30" aria-hidden="true">
+                <span className="text-white/25" aria-hidden="true">
                   ·
                 </span>
-                <MapPin className="w-3 h-3 text-white/45 shrink-0" aria-hidden="true" />
+                <MapPin className="w-3 h-3 text-white/40 shrink-0" aria-hidden="true" />
                 <span className="truncate">{spec.facingRoadLabel}</span>
               </div>
             </div>
@@ -848,7 +930,7 @@ export const LotRentalModal: React.FC<LotRentalModalProps> = ({
             aria-label="Close lot rental panel"
             data-lot-rental-close="true"
             onClick={handleClose}
-            className="w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 border border-white/15 flex items-center justify-center text-white/80 hover:text-white transition-colors cursor-pointer shrink-0"
+            className="w-8 h-8 rounded-full bg-white/[0.08] hover:bg-white/[0.16] border border-white/[0.10] flex items-center justify-center text-white/75 hover:text-white transition-colors cursor-pointer shrink-0"
           >
             <X className="w-4 h-4" aria-hidden="true" />
           </button>
@@ -910,32 +992,32 @@ export const LotRentalModal: React.FC<LotRentalModalProps> = ({
                 </div>
               )}
 
-              <div className="rounded-2xl bg-white/[0.05] border border-white/12 p-4 space-y-3">
+              <div className="rounded-2xl bg-white/[0.04] border border-white/[0.08] p-4 space-y-3">
                 <div className="flex items-center justify-between text-xs">
-                  <span className="text-white/55">Plot Footprint</span>
+                  <span className="text-white/50">Plot Footprint</span>
                   <span className="font-semibold text-white">
                     {spec.width}m × {spec.depth}m Commercial
                   </span>
                 </div>
-                <div className="h-px bg-white/10" />
+                <div className="h-px bg-white/[0.07]" />
                 <div className="flex items-center justify-between text-xs">
-                  <span className="text-white/55">Lease Term</span>
+                  <span className="text-white/50">Lease Term</span>
                   <span className="font-semibold text-white">
                     {commercialConfig.rentTermDays} days · {commercialConfig.gracePeriodDays}d grace
                   </span>
                 </div>
-                <div className="h-px bg-white/10" />
+                <div className="h-px bg-white/[0.07]" />
                 <div className="flex items-center justify-between text-xs">
-                  <span className="text-white/55">Rental Fee</span>
+                  <span className="text-white/50">Rental Fee</span>
                   {qaFreeSimActive ? (
                     <span className="font-semibold text-emerald-300">Free (QA Mode)</span>
                   ) : (
                     <div className="text-right tabular-nums">
-                      <div className="font-bold text-amber-300">
-                        {commercialConfig.rentPriceRespite.toLocaleString()} RESPITE
+                      <div className="font-bold text-white">
+                        ${respiteToUsd(commercialConfig.rentPriceRespite).toFixed(2)} USD
                       </div>
-                      <div className="text-[10px] text-white/55">
-                        ≈ ${respiteToUsd(commercialConfig.rentPriceRespite).toFixed(2)} USD ·{' '}
+                      <div className="text-[10.5px] text-white/50">
+                        {commercialConfig.rentPriceRespite.toLocaleString()} RESPITE ·{' '}
                         {respiteToSol(commercialConfig.rentPriceRespite, effectiveSolUsd).toFixed(4)}{' '}
                         SOL
                       </div>
@@ -944,26 +1026,20 @@ export const LotRentalModal: React.FC<LotRentalModalProps> = ({
                 </div>
                 {!qaFreeSimActive && accountId && (
                   <>
-                    <div className="h-px bg-white/10" />
+                    <div className="h-px bg-white/[0.07]" />
                     <div className="flex items-center justify-between text-xs">
-                      <span className="text-white/55">Your Balance</span>
-                      <span
-                        className={`font-mono font-semibold tabular-nums ${
-                          respiteBalance >= commercialConfig.rentPriceRespite
-                            ? 'text-emerald-300'
-                            : 'text-rose-300'
-                        }`}
-                      >
-                        {respiteBalance.toLocaleString()} RESPITE
+                      <span className="text-white/50">Payment Methods</span>
+                      <span className="font-medium text-emerald-300/95">
+                        SOL · USDC · RESPITE · QR
                       </span>
                     </div>
                   </>
                 )}
               </div>
 
-              <p className="text-xs leading-relaxed text-white/60">
-                Rent this plot to scan your wallet for owned Shop Building NFTs, preview them live
-                on the kiosk hologram, and construct your storefront.
+              <p className="text-xs leading-relaxed text-white/55">
+                Rent this plot to preview your owned Shop Buildings live on the lot and open your
+                own storefront. Payment auto-converts at checkout.
               </p>
 
               {accountId || qaFreeSimActive ? (
@@ -975,11 +1051,11 @@ export const LotRentalModal: React.FC<LotRentalModalProps> = ({
                       soundEngine.playUiClick();
                       setPendingWalletConfirm({ mode: 'rent' });
                     }}
-                    className="w-full py-3 rounded-2xl bg-gradient-to-r from-emerald-400 to-cyan-400 hover:brightness-110 active:scale-[0.99] text-slate-950 text-sm font-extrabold tracking-tight shadow-[0_10px_28px_rgba(16,185,129,0.28)] transition-all cursor-pointer"
+                    className="w-full py-3 rounded-2xl bg-white hover:bg-slate-100 active:scale-[0.99] text-slate-950 text-sm font-bold tracking-tight shadow-[0_8px_24px_rgba(0,0,0,0.35)] transition-all cursor-pointer"
                   >
                     {qaFreeSimActive
                       ? `Rent Lot ${spec.shortCode} — Free (QA)`
-                      : `Rent Lot ${spec.shortCode} — ${commercialConfig.rentPriceRespite.toLocaleString()} RESPITE (≈ $${respiteToUsd(commercialConfig.rentPriceRespite).toFixed(2)} · ${respiteToSol(commercialConfig.rentPriceRespite, effectiveSolUsd).toFixed(4)} SOL)`}
+                      : `Rent Lot ${spec.shortCode} · $${respiteToUsd(commercialConfig.rentPriceRespite).toFixed(2)}`}
                   </button>
                   <div className="flex items-center justify-end gap-2 px-1">
                     <a
@@ -993,9 +1069,9 @@ export const LotRentalModal: React.FC<LotRentalModalProps> = ({
                       })}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="px-2.5 py-1 rounded-full bg-white/10 hover:bg-white/18 border border-white/15 text-[10px] font-semibold text-emerald-200 transition-colors"
+                      className="px-2.5 py-1 rounded-full bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.10] text-[10.5px] font-medium text-white/75 hover:text-white transition-colors"
                     >
-                      Share Blink ↗
+                      Share Payment Link ↗
                     </a>
                   </div>
                 </div>
@@ -1008,12 +1084,12 @@ export const LotRentalModal: React.FC<LotRentalModalProps> = ({
                       soundEngine.playUiClick();
                       onConnectWallet?.();
                     }}
-                    className="w-full py-3 rounded-2xl bg-gradient-to-r from-sky-400 to-cyan-400 hover:brightness-110 active:scale-[0.99] text-slate-950 text-sm font-extrabold tracking-tight shadow-[0_10px_28px_rgba(56,189,248,0.28)] transition-all cursor-pointer"
+                    className="w-full py-3 rounded-2xl bg-white hover:bg-slate-100 active:scale-[0.99] text-slate-950 text-sm font-bold tracking-tight transition-all cursor-pointer"
                   >
-                    Connect Wallet to Rent ({commercialConfig.rentPriceRespite.toLocaleString()} RESPITE)
+                    Sign In to Rent · ${respiteToUsd(commercialConfig.rentPriceRespite).toFixed(2)}
                   </button>
-                  <p className="text-center text-[11px] text-white/50">
-                    Sign in with Google or connect a Solana wallet to lease this plot
+                  <p className="text-center text-[11px] text-white/45">
+                    Sign in with Google or connect an account to lease this plot
                   </p>
                 </div>
               )}

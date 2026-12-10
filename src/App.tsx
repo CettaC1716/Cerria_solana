@@ -3515,209 +3515,265 @@ export default function App() {
       (qaDirectorAvailable && qaDirectorState.enabled && qaHasHouseOwnership),
   );
 
-  // Commercial Lot Rental Actions: Production (Server Quote + On-Chain RESPITE) vs QA Free Simulation
-  const handleRentLotAction = useCallback(async (): Promise<LotRentActionResult> => {
-    if (!selectedRentalLotId) {
-      return { ok: false, error: 'No commercial lot selected.' };
-    }
-    if (FLAGSHIP_RESERVED_LOT_IDS.has(selectedRentalLotId)) {
-      return {
-        ok: false,
-        error: 'This lot already has a permanent flagship building and cannot be rented.',
-      };
-    }
-    if (qaFreeBuyActive) {
-      qaShopDirtyRef.current = true;
-      const acct = (hud.nearWalletId || playerUid || 'qa_tester').trim();
-      const res = startSimulatedLotRental({
-        store: lotRentalStore,
+  // Commercial Lot Rental Actions: Production (Server Quote + Atomic Pay SOL/USDC/RESPITE/QR) vs QA Free Simulation
+  const handleRentLotAction = useCallback(
+    async (paymentOptions?: {
+      currency?: 'RESPITE' | 'SOL' | 'USDC';
+      qrReceipt?: { txHash: string; explorerUrl?: string; payer?: string };
+    }): Promise<LotRentActionResult> => {
+      if (!selectedRentalLotId) {
+        return { ok: false, error: 'No commercial lot selected.' };
+      }
+      if (FLAGSHIP_RESERVED_LOT_IDS.has(selectedRentalLotId)) {
+        return {
+          ok: false,
+          error: 'This lot already has a permanent flagship building and cannot be rented.',
+        };
+      }
+      if (qaFreeBuyActive) {
+        qaShopDirtyRef.current = true;
+        const acct = (hud.nearWalletId || playerUid || 'qa_tester').trim();
+        const res = startSimulatedLotRental({
+          store: lotRentalStore,
+          lotId: selectedRentalLotId,
+          accountId: acct,
+        });
+        if (!res.ok) return { ok: false, error: res.error };
+        setLotRentalStore(res.store);
+        return { ok: true };
+      }
+
+      const acct = (hud.nearWalletId || playerUid || '').trim();
+      const qrReceipt = paymentOptions?.qrReceipt;
+      if (!acct && !qrReceipt) {
+        return { ok: false, error: 'Sign in or connect a wallet to rent this commercial lot.' };
+      }
+      const actorForQuote = acct || qrReceipt?.payer || 'guest';
+      const quoteRes = await requestLotRentQuote({
         lotId: selectedRentalLotId,
-        accountId: acct,
+        playerAccount: actorForQuote,
       });
-      if (!res.ok) return { ok: false, error: res.error };
-      setLotRentalStore(res.store);
-      return { ok: true };
-    }
+      if (!quoteRes.ok) {
+        return { ok: false, error: quoteRes.error };
+      }
+      const { quote, config } = quoteRes;
+      const payCurrency = paymentOptions?.currency ?? 'RESPITE';
 
-    const acct = (hud.nearWalletId || playerUid || '').trim();
-    if (!acct) {
-      return { ok: false, error: 'Wallet sign-in is required to rent this commercial lot.' };
-    }
-    const quoteRes = await requestLotRentQuote({
-      lotId: selectedRentalLotId,
-      playerAccount: acct,
-    });
-    if (!quoteRes.ok) {
-      return { ok: false, error: quoteRes.error };
-    }
-    const { quote, config } = quoteRes;
-    if (respiteBalance < quote.amountRespite) {
-      return {
-        ok: false,
-        error: `Insufficient RESPITE balance (${respiteBalance.toLocaleString()} / ${quote.amountRespite} RESPITE).`,
-      };
-    }
+      let resolvedTxHash = qrReceipt?.txHash || '';
+      let resolvedExplorerUrl = qrReceipt?.explorerUrl || '';
+      let resolvedActor = acct || qrReceipt?.payer || '';
 
-    const quotedRentSol = (quote as { amountSol?: unknown }).amountSol;
-    const rentLamports =
-      typeof quotedRentSol === 'number' && Number.isFinite(quotedRentSol) && quotedRentSol > 0
-        ? solToLamports(quotedRentSol)
-        : respiteToLamports(quote.amountRespite, liveSolUsdPrice);
-    const quotedRentUsd = (quote as { amountUsd?: unknown }).amountUsd;
-    const rentAmountUsd =
-      typeof quotedRentUsd === 'number' && Number.isFinite(quotedRentUsd) && quotedRentUsd > 0
-        ? quotedRentUsd
-        : respiteToUsd(quote.amountRespite);
+      if (!qrReceipt) {
+        if (payCurrency === 'RESPITE' && respiteBalance < quote.amountRespite) {
+          return {
+            ok: false,
+            error: `Insufficient RESPITE balance (${respiteBalance.toLocaleString()} / ${quote.amountRespite} RESPITE).`,
+          };
+        }
 
-    const txRes = await executeSolanaMarketAction({
-      signerAccountId: acct,
-      methodName: 'rent_commercial_lot',
-      args: {
-        lot_id: quote.lotId,
-        amount: String(Math.floor(quote.amountRespite)),
-        term_days: Math.floor(quote.termDays),
-        grace_period_days: Math.floor(config.gracePeriodDays),
-        expires_at_ms: Math.floor(quote.expiresAtMs),
-        signature_hex: quote.signatureHex,
-      },
-      lamports: rentLamports,
-      tokenAmountUi: quote.amountRespite,
-      tokenSymbol: 'RESPITE',
-      amountUsd: rentAmountUsd,
-    });
-    if (!txRes.ok || !txRes.txHash) {
-      return {
-        ok: false,
-        error: txRes.error || lastWalletActionErrorRef.current || 'Wallet transaction was cancelled or failed.',
-      };
-    }
+        const quotedRentSol = (quote as { amountSol?: unknown }).amountSol;
+        const rentLamports =
+          typeof quotedRentSol === 'number' && Number.isFinite(quotedRentSol) && quotedRentSol > 0
+            ? solToLamports(quotedRentSol)
+            : respiteToLamports(quote.amountRespite, liveSolUsdPrice);
+        const quotedRentUsd = (quote as { amountUsd?: unknown }).amountUsd;
+        const rentAmountUsd =
+          typeof quotedRentUsd === 'number' && Number.isFinite(quotedRentUsd) && quotedRentUsd > 0
+            ? quotedRentUsd
+            : respiteToUsd(quote.amountRespite);
 
-    qaShopDirtyRef.current = false;
-    const resolvedActor = txRes.signerAccountId || hudRef.current.nearWalletId || acct;
-    const nextRespite = Math.max(0, respiteBalance - quote.amountRespite);
-    setRespiteBalance(nextRespite);
+        const txRes = await executeSolanaMarketAction({
+          signerAccountId: acct,
+          methodName: 'rent_commercial_lot',
+          args: {
+            lot_id: quote.lotId,
+            amount: String(Math.floor(quote.amountRespite)),
+            term_days: Math.floor(quote.termDays),
+            grace_period_days: Math.floor(config.gracePeriodDays),
+            expires_at_ms: Math.floor(quote.expiresAtMs),
+            signature_hex: quote.signatureHex,
+            payment_currency: payCurrency,
+          },
+          lamports: payCurrency === 'SOL' ? rentLamports : 0n,
+          tokenAmountUi:
+            payCurrency === 'RESPITE'
+              ? quote.amountRespite
+              : payCurrency === 'USDC'
+                ? rentAmountUsd
+                : Number(rentLamports) / 1e9,
+          tokenSymbol: payCurrency,
+          amountUsd: rentAmountUsd,
+        });
+        if (!txRes.ok || !txRes.txHash) {
+          return {
+            ok: false,
+            error:
+              txRes.error ||
+              lastWalletActionErrorRef.current ||
+              'Payment was cancelled or could not be completed.',
+          };
+        }
+        resolvedTxHash = txRes.txHash;
+        resolvedExplorerUrl = txRes.explorerUrl || '';
+        resolvedActor = txRes.signerAccountId || hudRef.current.nearWalletId || acct;
+        if (payCurrency === 'RESPITE') {
+          const nextRespite = Math.max(0, respiteBalance - quote.amountRespite);
+          setRespiteBalance(nextRespite);
+        }
+      }
 
-    setLotRentalStore((prev) => {
-      const applied = applyPaidLotRentalRecord({
-        store: prev,
+      qaShopDirtyRef.current = false;
+      setLotRentalStore((prev) => {
+        const applied = applyPaidLotRentalRecord({
+          store: prev,
+          lotId: selectedRentalLotId,
+          accountId: resolvedActor,
+          amountRespite: quote.amountRespite,
+          termDays: quote.termDays,
+          gracePeriodDays: config.gracePeriodDays,
+        });
+        return applied.ok ? applied.store : prev;
+      });
+      return { ok: true, txHash: resolvedTxHash, explorerUrl: resolvedExplorerUrl };
+    },
+    [
+      executeSolanaMarketAction,
+      hud.nearWalletId,
+      liveSolUsdPrice,
+      lotRentalStore,
+      playerUid,
+      qaFreeBuyActive,
+      respiteBalance,
+      selectedRentalLotId,
+    ],
+  );
+
+  const handleExtendLotAction = useCallback(
+    async (paymentOptions?: {
+      currency?: 'RESPITE' | 'SOL' | 'USDC';
+      qrReceipt?: { txHash: string; explorerUrl?: string; payer?: string };
+    }): Promise<LotRentActionResult> => {
+      if (!selectedRentalLotId) {
+        return { ok: false, error: 'No commercial lot selected.' };
+      }
+      if (qaFreeBuyActive) {
+        qaShopDirtyRef.current = true;
+        const acct = (hud.nearWalletId || playerUid || 'qa_tester').trim();
+        const res = extendSimulatedLotRental({
+          store: lotRentalStore,
+          lotId: selectedRentalLotId,
+          accountId: acct,
+        });
+        if (!res.ok) return { ok: false, error: res.error };
+        setLotRentalStore(res.store);
+        return { ok: true };
+      }
+
+      const acct = (hud.nearWalletId || playerUid || '').trim();
+      const qrReceipt = paymentOptions?.qrReceipt;
+      if (!acct && !qrReceipt) {
+        return { ok: false, error: 'Sign in or connect a wallet to extend this commercial lot.' };
+      }
+      const actorForQuote = acct || qrReceipt?.payer || 'guest';
+      const quoteRes = await requestLotRentQuote({
         lotId: selectedRentalLotId,
-        accountId: resolvedActor,
-        amountRespite: quote.amountRespite,
-        termDays: quote.termDays,
-        gracePeriodDays: config.gracePeriodDays,
+        playerAccount: actorForQuote,
       });
-      return applied.ok ? applied.store : prev;
-    });
-    return { ok: true, txHash: txRes.txHash, explorerUrl: txRes.explorerUrl };
-  }, [
-    executeSolanaMarketAction,
-    hud.nearWalletId,
-    liveSolUsdPrice,
-    lotRentalStore,
-    playerUid,
-    qaFreeBuyActive,
-    respiteBalance,
-    selectedRentalLotId,
-  ]);
+      if (!quoteRes.ok) {
+        return { ok: false, error: quoteRes.error };
+      }
+      const { quote } = quoteRes;
+      const payCurrency = paymentOptions?.currency ?? 'RESPITE';
 
-  const handleExtendLotAction = useCallback(async (): Promise<LotRentActionResult> => {
-    if (!selectedRentalLotId) {
-      return { ok: false, error: 'No commercial lot selected.' };
-    }
-    if (qaFreeBuyActive) {
-      qaShopDirtyRef.current = true;
-      const acct = (hud.nearWalletId || playerUid || 'qa_tester').trim();
-      const res = extendSimulatedLotRental({
-        store: lotRentalStore,
-        lotId: selectedRentalLotId,
-        accountId: acct,
+      let resolvedTxHash = qrReceipt?.txHash || '';
+      let resolvedExplorerUrl = qrReceipt?.explorerUrl || '';
+      let resolvedActor = acct || qrReceipt?.payer || '';
+
+      if (!qrReceipt) {
+        if (payCurrency === 'RESPITE' && respiteBalance < quote.amountRespite) {
+          return {
+            ok: false,
+            error: `Insufficient RESPITE balance (${respiteBalance.toLocaleString()} / ${quote.amountRespite} RESPITE).`,
+          };
+        }
+
+        const quotedExtendSol = (quote as { amountSol?: unknown }).amountSol;
+        const extendLamports =
+          typeof quotedExtendSol === 'number' &&
+          Number.isFinite(quotedExtendSol) &&
+          quotedExtendSol > 0
+            ? solToLamports(quotedExtendSol)
+            : respiteToLamports(quote.amountRespite, liveSolUsdPrice);
+        const quotedExtendUsd = (quote as { amountUsd?: unknown }).amountUsd;
+        const extendAmountUsd =
+          typeof quotedExtendUsd === 'number' &&
+          Number.isFinite(quotedExtendUsd) &&
+          quotedExtendUsd > 0
+            ? quotedExtendUsd
+            : respiteToUsd(quote.amountRespite);
+
+        const txRes = await executeSolanaMarketAction({
+          signerAccountId: acct,
+          methodName: 'rent_commercial_lot',
+          args: {
+            lot_id: quote.lotId,
+            amount: String(Math.floor(quote.amountRespite)),
+            term_days: Math.floor(quote.termDays),
+            expires_at_ms: Math.floor(quote.expiresAtMs),
+            signature_hex: quote.signatureHex,
+            payment_currency: payCurrency,
+          },
+          lamports: payCurrency === 'SOL' ? extendLamports : 0n,
+          tokenAmountUi:
+            payCurrency === 'RESPITE'
+              ? quote.amountRespite
+              : payCurrency === 'USDC'
+                ? extendAmountUsd
+                : Number(extendLamports) / 1e9,
+          tokenSymbol: payCurrency,
+          amountUsd: extendAmountUsd,
+        });
+        if (!txRes.ok || !txRes.txHash) {
+          return {
+            ok: false,
+            error:
+              txRes.error ||
+              lastWalletActionErrorRef.current ||
+              'Payment was cancelled or could not be completed.',
+          };
+        }
+        resolvedTxHash = txRes.txHash;
+        resolvedExplorerUrl = txRes.explorerUrl || '';
+        resolvedActor = txRes.signerAccountId || hudRef.current.nearWalletId || acct;
+        if (payCurrency === 'RESPITE') {
+          const nextRespite = Math.max(0, respiteBalance - quote.amountRespite);
+          setRespiteBalance(nextRespite);
+        }
+      }
+
+      qaShopDirtyRef.current = false;
+      setLotRentalStore((prev) => {
+        const applied = applyPaidLotRentalExtension({
+          store: prev,
+          lotId: selectedRentalLotId,
+          accountId: resolvedActor,
+          termDays: quote.termDays,
+        });
+        return applied.ok ? applied.store : prev;
       });
-      if (!res.ok) return { ok: false, error: res.error };
-      setLotRentalStore(res.store);
-      return { ok: true };
-    }
-
-    const acct = (hud.nearWalletId || playerUid || '').trim();
-    if (!acct) {
-      return { ok: false, error: 'Wallet sign-in is required to extend this commercial lot.' };
-    }
-    const quoteRes = await requestLotRentQuote({
-      lotId: selectedRentalLotId,
-      playerAccount: acct,
-    });
-    if (!quoteRes.ok) {
-      return { ok: false, error: quoteRes.error };
-    }
-    const { quote } = quoteRes;
-    if (respiteBalance < quote.amountRespite) {
-      return {
-        ok: false,
-        error: `Insufficient RESPITE balance (${respiteBalance.toLocaleString()} / ${quote.amountRespite} RESPITE).`,
-      };
-    }
-
-    const quotedExtendSol = (quote as { amountSol?: unknown }).amountSol;
-    const extendLamports =
-      typeof quotedExtendSol === 'number' &&
-      Number.isFinite(quotedExtendSol) &&
-      quotedExtendSol > 0
-        ? solToLamports(quotedExtendSol)
-        : respiteToLamports(quote.amountRespite, liveSolUsdPrice);
-    const quotedExtendUsd = (quote as { amountUsd?: unknown }).amountUsd;
-    const extendAmountUsd =
-      typeof quotedExtendUsd === 'number' &&
-      Number.isFinite(quotedExtendUsd) &&
-      quotedExtendUsd > 0
-        ? quotedExtendUsd
-        : respiteToUsd(quote.amountRespite);
-
-    const txRes = await executeSolanaMarketAction({
-      signerAccountId: acct,
-      methodName: 'rent_commercial_lot',
-      args: {
-        lot_id: quote.lotId,
-        amount: String(Math.floor(quote.amountRespite)),
-        term_days: Math.floor(quote.termDays),
-        expires_at_ms: Math.floor(quote.expiresAtMs),
-        signature_hex: quote.signatureHex,
-      },
-      lamports: extendLamports,
-      tokenAmountUi: quote.amountRespite,
-      tokenSymbol: 'RESPITE',
-      amountUsd: extendAmountUsd,
-    });
-    if (!txRes.ok || !txRes.txHash) {
-      return {
-        ok: false,
-        error: txRes.error || lastWalletActionErrorRef.current || 'Wallet transaction was cancelled or failed.',
-      };
-    }
-
-    qaShopDirtyRef.current = false;
-    const resolvedActor = txRes.signerAccountId || hudRef.current.nearWalletId || acct;
-    const nextRespite = Math.max(0, respiteBalance - quote.amountRespite);
-    setRespiteBalance(nextRespite);
-
-    setLotRentalStore((prev) => {
-      const applied = applyPaidLotRentalExtension({
-        store: prev,
-        lotId: selectedRentalLotId,
-        accountId: resolvedActor,
-        termDays: quote.termDays,
-      });
-      return applied.ok ? applied.store : prev;
-    });
-    return { ok: true, txHash: txRes.txHash, explorerUrl: txRes.explorerUrl };
-  }, [
-    executeSolanaMarketAction,
-    hud.nearWalletId,
-    liveSolUsdPrice,
-    lotRentalStore,
-    playerUid,
-    qaFreeBuyActive,
-    respiteBalance,
-    selectedRentalLotId,
-  ]);
+      return { ok: true, txHash: resolvedTxHash, explorerUrl: resolvedExplorerUrl };
+    },
+    [
+      executeSolanaMarketAction,
+      hud.nearWalletId,
+      liveSolUsdPrice,
+      lotRentalStore,
+      playerUid,
+      qaFreeBuyActive,
+      respiteBalance,
+      selectedRentalLotId,
+    ],
+  );
 
   const handleEndLotAction = useCallback(() => {
     if (!selectedRentalLotId) return;
@@ -21600,8 +21656,11 @@ export default function App() {
         lotId={selectedRentalLotId}
         store={lotRentalStore}
         accountId={(hud.nearWalletId || playerUid || '').trim()}
+        accountDisplayName={playerDisplayName}
         ownedMerchantItemIds={effectiveOwnedMerchantItemIds}
         respiteBalance={respiteBalance}
+        solBalance={Number(nearTestnetBalance) || 0}
+        usdcBalance={usdcBalance}
         solUsdPrice={liveSolUsdPrice}
         previewBuildingFormId={
           selectedRentalLotId ? previewBuildingFormByLotId[selectedRentalLotId] ?? null : null
