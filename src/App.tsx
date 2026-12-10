@@ -151,11 +151,14 @@ import wardrobeStudioBackdropUrl from './assets/images/wardrobe_dressing_room_st
 // synchronous boot bundle and isolates each modal in its own Suspense boundary
 // so the 3D arena canvas and HUD never suspend while a modal chunk loads.
 // ============================================================================
+const registeredLazyModalLoaders: Array<() => Promise<unknown>> = [];
+
 function lazyNamedModal<
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   TModule extends Record<string, any>,
   TKey extends keyof TModule,
 >(loader: () => Promise<TModule>, exportName: TKey) {
+  registeredLazyModalLoaders.push(loader);
   const LazyComp = lazy(async () => {
     const mod = await loader();
     return { default: mod[exportName] as ComponentType<ComponentProps<TModule[TKey]>> };
@@ -178,6 +181,7 @@ function lazyDeferredModal<
   exportName: TKey,
   isActive: (props: ComponentProps<TModule[TKey]>) => boolean,
 ) {
+  registeredLazyModalLoaders.push(loader);
   const LazyComp = lazy(async () => {
     const mod = await loader();
     return { default: mod[exportName] as ComponentType<ComponentProps<TModule[TKey]>> };
@@ -1490,11 +1494,41 @@ export default function App() {
     void import('./components/WardrobeStudioModal');
     void preloadAndDecodeSingleImage(wardrobeStudioBackdropUrl);
     void loadExternalWardrobeCatalogs();
-    // Prefetch the Shop Catalog modal chunk during idle time so opening any store has zero chunk stall.
-    const idleTimer = window.setTimeout(() => {
-      void import('./components/ShopStorefrontTabletModal');
-    }, 900);
-    return () => window.clearTimeout(idleTimer);
+    // Gently warm up all lazy modal chunks during idle time so opening any building/modal
+    // (Solana Building, CoinGecko Pavilion, Shop Catalog, DEX, etc.) is instant and immune
+    // to mid-session Vercel deployment chunk skew.
+    let cancelled = false;
+    const timers: number[] = [];
+    const scheduleWarmup = () => {
+      registeredLazyModalLoaders.forEach((loader, idx) => {
+        const t = window.setTimeout(() => {
+          if (cancelled) return;
+          void loader().catch(() => {
+            // ignore transient network errors during background prefetch
+          });
+        }, 650 + idx * 240);
+        timers.push(t);
+      });
+    };
+    const idleApi = window as unknown as {
+      requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+      cancelIdleCallback?: (id: number) => void;
+    };
+    let idleId: number | null = null;
+    if (typeof idleApi.requestIdleCallback === 'function') {
+      idleId = idleApi.requestIdleCallback(scheduleWarmup, { timeout: 2500 });
+    } else {
+      timers.push(window.setTimeout(scheduleWarmup, 900));
+    }
+    return () => {
+      cancelled = true;
+      if (idleId !== null && typeof idleApi.cancelIdleCallback === 'function') {
+        idleApi.cancelIdleCallback(idleId);
+      }
+      for (const t of timers) {
+        window.clearTimeout(t);
+      }
+    };
   }, [isPreloadComplete]);
   const [walletConnectInput, setWalletConnectInput] = useState<string>(() => {
     if (typeof window !== 'undefined') {

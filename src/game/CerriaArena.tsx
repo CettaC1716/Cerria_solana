@@ -2,6 +2,10 @@ import React, { useEffect, useRef } from 'react';
 import * as THREE from 'three';
 import { registerGltfDecoderRenderer } from './cerriaGltfDecoders';
 import {
+  readPlayerSessionCheckpoint,
+  savePlayerSessionCheckpoint,
+} from '../lib/sessionCheckpoint';
+import {
   FISHING_CLUB_LODGE_SPEC,
   HIDDEN_FOREST_EXIT_GATE,
   HIDDEN_FOREST_ORIGIN_Y,
@@ -11440,6 +11444,49 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
     let savedOutdoorCafePos: { x: number; z: number; yaw: number } | null = null;
     let savedOutdoorCasinoPos: { x: number; z: number; yaw: number } | null = null;
     let savedOutdoorHiddenForestPos: { x: number; z: number; yaw: number } | null = null;
+    const flushPlayerSessionCheckpoint = () => {
+      if (!playerUnit || !playerUnit.alive) return;
+      const activeMode = worldModeRef.current;
+      if (activeMode !== 'lobby' && activeMode !== 'safezone') return;
+      if (npcCameraMode === 'landing_tour' || npcCameraMode === 'character_select') return;
+      let saveX = playerUnit.x;
+      let saveZ = playerUnit.z;
+      let saveYaw = playerUnit.yaw;
+      if (
+        (npcCameraMode === 'house_interior' || npcCameraMode === 'house_visit') &&
+        savedOutdoorHousePos
+      ) {
+        saveX = savedOutdoorHousePos.x;
+        saveZ = savedOutdoorHousePos.z;
+        saveYaw = savedOutdoorHousePos.yaw;
+      } else if (npcCameraMode === 'cafe_interior' && savedOutdoorCafePos) {
+        saveX = savedOutdoorCafePos.x;
+        saveZ = savedOutdoorCafePos.z;
+        saveYaw = savedOutdoorCafePos.yaw;
+      } else if (npcCameraMode === 'casino_interior' && savedOutdoorCasinoPos) {
+        saveX = savedOutdoorCasinoPos.x;
+        saveZ = savedOutdoorCasinoPos.z;
+        saveYaw = savedOutdoorCasinoPos.yaw;
+      } else if (npcCameraMode === 'hidden_forest_hollow' && savedOutdoorHiddenForestPos) {
+        saveX = savedOutdoorHiddenForestPos.x;
+        saveZ = savedOutdoorHiddenForestPos.z;
+        saveYaw = savedOutdoorHiddenForestPos.yaw;
+      } else if (playerUnit.isSitting && activeSeatedSpot) {
+        const standPos = getLobbySeatStandUpPos(activeSeatedSpot);
+        saveX = standPos.x;
+        saveZ = standPos.z;
+        saveYaw = activeSeatedSpot.yaw;
+      }
+      savePlayerSessionCheckpoint({
+        x: saveX,
+        z: saveZ,
+        yaw: saveYaw,
+        worldMode: activeMode,
+      });
+    };
+    const checkpointIntervalId = window.setInterval(flushPlayerSessionCheckpoint, 2500);
+    window.addEventListener('pagehide', flushPlayerSessionCheckpoint);
+    window.addEventListener('beforeunload', flushPlayerSessionCheckpoint);
     let cafeWorkShiftActive = Boolean(initialMpAppSync?.isWorkingCafeShift);
     let activeCafeOrderLabel = initialMpAppSync?.activeCafeOrderLabel ?? '';
     let activeCafeOrderAccent = initialMpAppSync?.activeCafeOrderAccent ?? '#b8ff3c';
@@ -15709,9 +15756,16 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
           startZ = REAL_ESTATE_CATALOG_TRIGGER.z;
           startYaw = Math.PI;
         } else {
-          startX = LOBBY_SAFEZONE_BOUNDS.spawnX;
-          startZ = LOBBY_SAFEZONE_BOUNDS.spawnZ;
-          startYaw = Math.PI;
+          const resumed = readPlayerSessionCheckpoint('lobby');
+          if (resumed) {
+            startX = resumed.x;
+            startZ = resumed.z;
+            startYaw = resumed.yaw;
+          } else {
+            startX = LOBBY_SAFEZONE_BOUNDS.spawnX;
+            startZ = LOBBY_SAFEZONE_BOUNDS.spawnZ;
+            startYaw = Math.PI;
+          }
         }
       } else if (initWorldMode === 'safezone') {
         const devParkSpawn =
@@ -15747,9 +15801,16 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
           startZ = -58.8;
           startYaw = Math.PI * 0.65;
         } else {
-          startX = SAFEZONE_CITY_HALTE_SPAWN.x;
-          startZ = SAFEZONE_CITY_HALTE_SPAWN.z;
-          startYaw = SAFEZONE_CITY_HALTE_SPAWN.yaw;
+          const resumed = readPlayerSessionCheckpoint('safezone');
+          if (resumed) {
+            startX = resumed.x;
+            startZ = resumed.z;
+            startYaw = resumed.yaw;
+          } else {
+            startX = SAFEZONE_CITY_HALTE_SPAWN.x;
+            startZ = SAFEZONE_CITY_HALTE_SPAWN.z;
+            startYaw = SAFEZONE_CITY_HALTE_SPAWN.yaw;
+          }
         }
       } else if (initWorldMode === 'warzone' || deployedFromLobbyRef.current || startTeam === 'red') {
         const padSpawn = pickRandomTeamShieldedCratePadSpawn(startTeam);
@@ -46747,6 +46808,9 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
       cityLightingAndTraffic.dispose();
       blitzGrassSystem.dispose();
       blitzExplosionSystem.dispose();
+      window.clearInterval(checkpointIntervalId);
+      window.removeEventListener('pagehide', flushPlayerSessionCheckpoint);
+      window.removeEventListener('beforeunload', flushPlayerSessionCheckpoint);
       window.removeEventListener(NPC_PORTRAIT_REQUEST_EVENT, handleNpcPortraitRequestEvent);
       window.removeEventListener(PLAYER_PORTRAIT_REQUEST_EVENT, handlePlayerPortraitRequestEvent);
       npcPortraitStudio.dispose();

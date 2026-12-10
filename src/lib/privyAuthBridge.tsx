@@ -14,6 +14,7 @@ import {
   normalizePrivyAppId,
 } from './privyAuthConfig';
 import { SOLANA_CONFIG, isValidSolanaAddress } from './solanaConfig';
+import { broadcastSignedSolanaTransaction } from './solanaClient';
 import type { SolanaPrivyChainId } from './solanaTypes';
 
 export interface SafePrivyLinkedAccount {
@@ -404,15 +405,34 @@ function createHeadlessPrivyController(
           throw new Error('No connected Solana wallet available to send transaction.');
         }
         const chain = options?.chain ?? SOLANA_CONFIG.privyChainId;
-        const { signature } = await signAndSendTransaction({
+        if (options?.sponsor) {
+          const { signature } = await signAndSendTransaction({
+            transaction,
+            wallet,
+            chain,
+            options: { sponsor: true },
+          });
+          return {
+            signature,
+            signatureBase58: bs58.encode(signature),
+            address: wallet.address.trim(),
+          };
+        }
+        // Sign ONLY inside Privy's modal, then broadcast through our backend `/api/solana`
+        // RPC proxy (multi-RPC failover) instead of Privy's browser-side public Devnet RPC
+        // which frequently fails with opaque "Something went wrong." errors on rate-limit/WS drops.
+        const { signedTransaction } = await signTransaction({
           transaction,
           wallet,
           chain,
-          options: options?.sponsor ? { sponsor: true } : undefined,
+        });
+        const cluster = chain === 'solana:mainnet' ? 'mainnet-beta' : 'devnet';
+        const signatureBase58 = await broadcastSignedSolanaTransaction(signedTransaction, {
+          cluster,
         });
         return {
-          signature,
-          signatureBase58: bs58.encode(signature),
+          signature: bs58.decode(signatureBase58),
+          signatureBase58,
           address: wallet.address.trim(),
         };
       },

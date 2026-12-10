@@ -833,6 +833,31 @@ export function classifyExternalSolanaWalletError(
  * via Wallet Standard (`solana:signAndSendTransaction`) or the active injected browser
  * Solana wallet (Phantom / Solflare / Backpack).
  */
+/**
+ * Broadcasts an already-signed wire-serialized Solana transaction through the
+ * backend `/api/solana` RPC proxy (with automatic multi-RPC failover), avoiding
+ * browser-side public Devnet RPC rate limits (`429`) and WebSocket drops.
+ */
+export async function broadcastSignedSolanaTransaction(
+  signedWireBytes: Uint8Array,
+  options?: { cluster?: SolanaCluster; skipPreflight?: boolean },
+): Promise<string> {
+  const cluster = options?.cluster ?? SOLANA_CONFIG.cluster;
+  return callSolanaRpcProxyFirst<string>(
+    'sendTransaction',
+    [
+      bytesToBase64(signedWireBytes),
+      {
+        encoding: 'base64',
+        skipPreflight: Boolean(options?.skipPreflight),
+        preflightCommitment: 'confirmed',
+        maxRetries: 3,
+      },
+    ],
+    { cluster },
+  );
+}
+
 export async function signAndSendTransactionWithExternalSolanaWallet(
   serializedTx: Uint8Array | string,
   options?: {
