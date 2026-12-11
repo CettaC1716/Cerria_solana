@@ -12,7 +12,7 @@ export const LIGHTING_HYGIENE_LIMITS = {
   maxActiveLaserPointLights: 2,
   laserPointLightMaxDistSq: 48 * 48,
   maxHouseInteriorPointLights: 2,
-  maxCafeInteriorPointLights: 2,
+  maxCafeInteriorPointLights: 5,
   defaultShadowMapRes: 1024,
   shadowUpdateMaxIntervalFrames: 12,
   portraitShadowUpdateMaxIntervalFrames: 24,

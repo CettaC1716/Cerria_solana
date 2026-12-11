@@ -768,7 +768,7 @@ function seededRand(seed: number): () => number {
   };
 }
 
-export function createHerringboneParquetTexture(repeatX = 6, repeatY = 5): THREE.CanvasTexture {
+export function createHerringboneParquetTexture(repeatX = 0.9, repeatY = 0.9): THREE.CanvasTexture {
   const S = 512;
   const c = document.createElement('canvas');
   c.width = S;
@@ -776,46 +776,76 @@ export function createHerringboneParquetTexture(repeatX = 6, repeatY = 5): THREE
   const ctx = c.getContext('2d');
   if (ctx) {
     const rnd = seededRand(81294);
-    ctx.fillStyle = '#bc8447';
+    // Warm sunlit honey-oak base matching exterior Glasshouse Cafe 3D chevron floor 1:1
+    ctx.fillStyle = '#d6a264';
     ctx.fillRect(0, 0, S, S);
-    const tones = ['#c89356', '#b77f42', '#d39f63', '#ae773c', '#c18a4e'];
-    const stripW = 32;
-    const plankL = 96;
-    ctx.save();
-    for (let row = -6; row < 22; row++) {
-      for (let col = -6; col < 22; col++) {
-        const isA = (row + col) % 2 === 0;
-        const px = col * stripW;
-        const py = row * stripW;
+    const tones = ['#e4b880', '#d7a467', '#dfae72', '#ca9458', '#e0b177'];
+    // Exact 4-column x 8-row periodic herringbone chevron grid (colW = 128, rowH = 64 -> 100% seamless wrap in X & Y)
+    const cols = 4;
+    const colW = S / cols; // 128px
+    const rowH = colW * 0.5; // 64px
+
+    for (let col = -1; col <= cols; col++) {
+      const x0 = col * colW;
+      const x1 = x0 + colW;
+      const slopesDown = ((col % 2) + 2) % 2 === 0;
+      for (let row = -3; row <= 11; row++) {
+        const y0 = row * rowH;
+        const p0y = slopesDown ? y0 : y0 + colW;
+        const p1y = slopesDown ? y0 + colW : y0;
+        const p2y = p1y + rowH;
+        const p3y = p0y + rowH;
+
+        const wrapCol = ((col % cols) + cols) % cols;
+        const wrapRow = ((row % 8) + 8) % 8;
+        const toneIdx = (wrapCol * 3 + wrapRow * 2) % tones.length;
+
         ctx.save();
-        ctx.translate(px, py);
-        ctx.rotate(isA ? Math.PI / 4 : -Math.PI / 4);
-        ctx.fillStyle = tones[Math.abs(row * 7 + col * 13) % tones.length];
-        ctx.fillRect(0, 0, plankL, stripW - 1);
-        ctx.strokeStyle = '#6f461f';
-        ctx.lineWidth = 2;
-        ctx.strokeRect(0.5, 0.5, plankL - 1, stripW - 1.5);
-        // Subtle cathedral & streak grain inside each parquet strip
+        ctx.beginPath();
+        ctx.moveTo(x0, p0y);
+        ctx.lineTo(x1, p1y);
+        ctx.lineTo(x1, p2y);
+        ctx.lineTo(x0, p3y);
+        ctx.closePath();
+
+        ctx.fillStyle = tones[toneIdx];
+        ctx.fill();
+
+        // Subtle warm wood grain lines clipped cleanly inside each herringbone plank
+        ctx.clip();
         for (let g = 0; g < 3; g++) {
-          ctx.strokeStyle = g % 2 === 0 ? 'rgba(104,64,26,0.22)' : 'rgba(246,214,165,0.16)';
-          ctx.lineWidth = 1.1;
-          const gy = 6 + g * 8 + (rnd() - 0.5) * 3;
+          const frac = 0.22 + g * 0.28 + (rnd() - 0.5) * 0.06;
+          ctx.strokeStyle = g % 2 === 0 ? 'rgba(166,112,54,0.16)' : 'rgba(255,235,198,0.18)';
+          ctx.lineWidth = 1.2;
           ctx.beginPath();
-          ctx.moveTo(4, gy);
-          ctx.bezierCurveTo(plankL * 0.33, gy + 2, plankL * 0.66, gy - 2, plankL - 4, gy);
+          ctx.moveTo(x0, p0y + rowH * frac);
+          ctx.lineTo(x1, p1y + rowH * frac);
           ctx.stroke();
         }
         ctx.restore();
+
+        // Delicate warm sunlit bevel seam (no harsh dark brown cross-hatch outlines)
+        ctx.beginPath();
+        ctx.moveTo(x0, p0y);
+        ctx.lineTo(x1, p1y);
+        ctx.lineTo(x1, p2y);
+        ctx.lineTo(x0, p3y);
+        ctx.closePath();
+        ctx.strokeStyle = 'rgba(156,108,56,0.28)';
+        ctx.lineWidth = 1.6;
+        ctx.stroke();
       }
     }
-    ctx.restore();
   }
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
   tex.repeat.set(repeatX, repeatY);
-  tex.anisotropy = 4;
+  tex.generateMipmaps = true;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.magFilter = THREE.LinearFilter;
+  tex.anisotropy = 8;
   return tex;
 }
 
@@ -1159,68 +1189,131 @@ export function createRattanCaneTexture(): THREE.CanvasTexture {
 }
 
 export function createChalkboardMenuTexture(): THREE.CanvasTexture {
+  const W = 1280;
+  const H = 528;
   const c = document.createElement('canvas');
-  c.width = 512;
-  c.height = 256;
+  c.width = W;
+  c.height = H;
   const ctx = c.getContext('2d');
   if (ctx) {
-    const grad = ctx.createLinearGradient(0, 0, 512, 256);
-    grad.addColorStop(0, '#21272a');
-    grad.addColorStop(0.5, '#2b3236');
-    grad.addColorStop(1, '#1d2225');
+    // Rich matte slate chalkboard background
+    const grad = ctx.createLinearGradient(0, 0, W, H);
+    grad.addColorStop(0, '#1e2428');
+    grad.addColorStop(0.5, '#272f34');
+    grad.addColorStop(1, '#1b2023');
     ctx.fillStyle = grad;
-    ctx.fillRect(0, 0, 512, 256);
+    ctx.fillRect(0, 0, W, H);
 
-    ctx.strokeStyle = 'rgba(240, 238, 228, 0.35)';
-    ctx.lineWidth = 3;
-    ctx.strokeRect(14, 14, 484, 228);
-
-    ctx.fillStyle = '#f3efe0';
-    ctx.font = 'italic bold 30px Georgia, serif';
-    ctx.textAlign = 'center';
-    ctx.fillText('Menu', 256, 46);
-
-    ctx.strokeStyle = 'rgba(243, 239, 224, 0.45)';
+    // Subtle double chalk border with generous margins
+    ctx.strokeStyle = 'rgba(243, 239, 224, 0.42)';
+    ctx.lineWidth = 4;
+    ctx.strokeRect(26, 24, W - 52, H - 48);
+    ctx.strokeStyle = 'rgba(243, 239, 224, 0.18)';
     ctx.lineWidth = 1.5;
+    ctx.strokeRect(36, 34, W - 72, H - 68);
+
+    // Centered Menu header
+    ctx.fillStyle = '#f7f2e3';
+    ctx.font = 'italic bold 58px Georgia, serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'alphabetic';
+    ctx.fillText('Menu', W * 0.5, 108);
+
+    // Ornamental divider line under title
+    ctx.strokeStyle = 'rgba(242, 207, 126, 0.55)';
+    ctx.lineWidth = 2.5;
     ctx.beginPath();
-    ctx.moveTo(185, 56);
-    ctx.lineTo(327, 56);
+    ctx.moveTo(410, 128);
+    ctx.lineTo(626, 128);
+    ctx.moveTo(654, 128);
+    ctx.lineTo(870, 128);
     ctx.stroke();
 
-    ctx.font = 'bold 17px sans-serif';
+    ctx.fillStyle = '#f2cf7e';
+    ctx.beginPath();
+    ctx.moveTo(640, 120);
+    ctx.lineTo(648, 128);
+    ctx.lineTo(640, 136);
+    ctx.lineTo(632, 128);
+    ctx.closePath();
+    ctx.fill();
+
+    // Subtle vertical center divider between Drinks and Pastries & Bites
+    ctx.strokeStyle = 'rgba(243, 239, 224, 0.22)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(W * 0.5, 166);
+    ctx.lineTo(W * 0.5, H - 56);
+    ctx.stroke();
+
+    // Left column: DRINKS (exact match to CAFE_MENU_ITEMS drinks, no CerBuck prices)
+    const leftX = 112;
     ctx.textAlign = 'left';
-    const leftItems = [
-      ['Espresso', '3 CerBucks'],
-      ['Caramel Latte', '10 CerBucks'],
-      ['Hot Choco Mocha', '6 CerBucks'],
-      ['Botanical Iced', '3 CerBucks'],
+    ctx.fillStyle = '#f2cf7e';
+    ctx.font = 'bold 26px sans-serif';
+    ctx.fillText('DRINKS', leftX, 186);
+
+    ctx.strokeStyle = 'rgba(242, 207, 126, 0.36)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(leftX, 198);
+    ctx.lineTo(leftX + 124, 198);
+    ctx.stroke();
+
+    const drinkItems = [
+      'Double Espresso',
+      'Caramel Latte',
+      'Botanical Iced Latte',
+      'Hot Choco Mocha',
     ];
-    leftItems.forEach(([name, price], i) => {
-      const y = 94 + i * 36;
-      ctx.fillStyle = '#e7e2d3';
-      ctx.fillText(name, 36, y);
-      ctx.fillStyle = '#facc15';
-      ctx.fillText(price, 200, y);
+    ctx.font = '600 32px Georgia, serif';
+    drinkItems.forEach((name, i) => {
+      const y = 252 + i * 58;
+      ctx.fillStyle = '#f2cf7e';
+      ctx.beginPath();
+      ctx.arc(leftX + 8, y - 10, 4.2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#f3efe0';
+      ctx.fillText(name, leftX + 28, y);
     });
 
-    const rightItems = [
-      ['Pastries', ''],
-      ['Butter Croissant', '3 CerBucks'],
-      ['Cinnamon Roll', '6 CerBucks'],
-      ['Club Sandwich', '10 CerBucks'],
+    // Right column: PASTRIES & BITES (exact match to CAFE_MENU_ITEMS pastries, no CerBuck prices)
+    const rightX = 708;
+    ctx.fillStyle = '#9be5c4';
+    ctx.font = 'bold 26px sans-serif';
+    ctx.fillText('PASTRIES & BITES', rightX, 186);
+
+    ctx.strokeStyle = 'rgba(155, 229, 196, 0.36)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(rightX, 198);
+    ctx.lineTo(rightX + 248, 198);
+    ctx.stroke();
+
+    const pastryItems = [
+      'Butter Croissant',
+      'Cinnamon Roll',
+      'Glazed Donut',
+      'Blueberry Muffin',
+      'Club Sandwich',
     ];
-    rightItems.forEach(([name, price], i) => {
-      const y = 94 + i * 36;
-      ctx.fillStyle = i === 0 ? '#a7f3d0' : '#e7e2d3';
-      ctx.fillText(name, 286, y);
-      if (price) {
-        ctx.fillStyle = '#facc15';
-        ctx.fillText(price, 434, y);
-      }
+    ctx.font = '600 30px Georgia, serif';
+    pastryItems.forEach((name, i) => {
+      const y = 244 + i * 48;
+      ctx.fillStyle = '#9be5c4';
+      ctx.beginPath();
+      ctx.arc(rightX + 8, y - 9, 4.0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#f3efe0';
+      ctx.fillText(name, rightX + 28, y);
     });
   }
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
+  tex.generateMipmaps = true;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.magFilter = THREE.LinearFilter;
+  tex.anisotropy = 8;
   return tex;
 }
 
@@ -1511,6 +1604,20 @@ export function buildDualGroupEspressoMachine(styler: CafeAssetStyler, scale = 1
       clearcoat: 0.26,
     });
   }
+  // Customer-facing rear brushed-brass nameplate bar & recessed back panel trim
+  addPart(g, styler, makeRoundedBoxGeo(0.64, 0.16, 0.018, 0.006, 2), '#b8c4d2', [0, 0.22, -0.258], [0, 0, 0], 0.002, {
+    tex: metal,
+    tintTex: true,
+    metalness: 0.58,
+    roughness: 0.28,
+    clearcoat: 0.35,
+  });
+  addPart(g, styler, makeRoundedBoxGeo(0.32, 0.042, 0.014, 0.004, 2), '#d4a64a', [0, 0.24, -0.268], [0, 0, 0], 0.002, {
+    tex: metal,
+    metalness: 0.76,
+    roughness: 0.24,
+    clearcoat: 0.42,
+  });
   // Cup-warmer top tray & brushed tubular guard rail
   addPart(g, styler, makeRoundedBoxGeo(0.82, 0.04, 0.44, 0.014, 3), '#94a3b8', [0, 0.41, -0.02], [0, 0, 0], 0.004, {
     tex: metal,
@@ -1593,25 +1700,95 @@ export function buildCurvedBakeryDisplayCase(styler: CafeAssetStyler, flutedTex?
     clearcoat: 0.4,
   });
 
-  // Rounded stainless side pillars + top light hood
-  for (const sx of [-W * 0.49, W * 0.49]) {
-    addPart(g, styler, makeRoundedBoxGeo(0.036, 0.62, D * 0.96, 0.012, 2), '#94a3b8', [sx, 0.54, 0], [0, 0, 0], 0.003, {
-      metalness: 0.52,
-      clearcoat: 0.35,
-    });
+  // Curved quarter-cylinder geometry parameters (shared 1:1 between front glass canopy & trimmed side frames!)
+  const yCenter = 0.25;
+  const zBack = -D * 0.5; // -0.34
+  const zCenter = -0.24;
+  const arcR = D * 0.5 - zCenter; // 0.58 -> touches front edge z = +0.34 at y = 0.25 and crest z = -0.24 at y = 0.83
+  const arcSegs = 22;
+
+  // Build trimmed curved side frame (extruded quarter-arch stainless rim) + flush curved side glass panel
+  const frameRimThick = 0.028;
+  const sideFrameShape = new THREE.Shape();
+  sideFrameShape.moveTo(zBack, yCenter);
+  sideFrameShape.lineTo(zCenter + arcR, yCenter);
+  for (let i = 1; i <= arcSegs; i++) {
+    const theta = (i / arcSegs) * (Math.PI * 0.5);
+    sideFrameShape.lineTo(zCenter + Math.cos(theta) * arcR, yCenter + Math.sin(theta) * arcR);
   }
-  addPart(g, styler, makeRoundedBoxGeo(W, 0.048, 0.34, 0.016, 3), '#cbd5e1', [0, 0.85, -D * 0.22], [0, 0, 0], 0.004, {
+  sideFrameShape.lineTo(zBack, yCenter + arcR);
+  sideFrameShape.closePath();
+
+  const innerR = arcR - 0.032;
+  const sideWindowHole = new THREE.Path();
+  const minInnerAngle = 0.06;
+  sideWindowHole.moveTo(zBack + 0.032, yCenter + 0.032);
+  sideWindowHole.lineTo(zBack + 0.032, yCenter + innerR);
+  sideWindowHole.lineTo(zCenter, yCenter + innerR);
+  for (let i = arcSegs; i >= 0; i--) {
+    const theta = minInnerAngle + (i / arcSegs) * (Math.PI * 0.5 - minInnerAngle);
+    sideWindowHole.lineTo(zCenter + Math.cos(theta) * innerR, yCenter + Math.sin(theta) * innerR);
+  }
+  sideWindowHole.closePath();
+  sideFrameShape.holes.push(sideWindowHole);
+
+  const sideFrameGeo = new THREE.ExtrudeGeometry(sideFrameShape, {
+    depth: frameRimThick,
+    bevelEnabled: true,
+    bevelThickness: 0.004,
+    bevelSize: 0.004,
+    bevelSegments: 2,
+    curveSegments: 16,
+  });
+  sideFrameGeo.translate(0, 0, -frameRimThick * 0.5);
+  sideFrameGeo.rotateY(-Math.PI / 2);
+
+  // Matching curved side glass pane fitted cleanly inside the stainless arch frame
+  const sideGlassShape = new THREE.Shape();
+  sideGlassShape.moveTo(zBack + 0.026, yCenter + 0.026);
+  sideGlassShape.lineTo(zCenter + Math.cos(0.04) * (arcR - 0.022), yCenter + 0.026);
+  for (let i = 1; i <= arcSegs; i++) {
+    const theta = 0.04 + (i / arcSegs) * (Math.PI * 0.5 - 0.04);
+    sideGlassShape.lineTo(
+      zCenter + Math.cos(theta) * (arcR - 0.022),
+      yCenter + Math.sin(theta) * (arcR - 0.022),
+    );
+  }
+  sideGlassShape.lineTo(zBack + 0.026, yCenter + arcR - 0.022);
+  sideGlassShape.closePath();
+  const sideGlassGeo = new THREE.ShapeGeometry(sideGlassShape, 16);
+  sideGlassGeo.rotateY(-Math.PI / 2);
+
+  for (const sx of [-W * 0.5 + 0.016, W * 0.5 - 0.016]) {
+    addPart(g, styler, sideFrameGeo, '#94a3b8', [sx, 0, 0], [0, 0, 0], 0.003, {
+      tex: metal,
+      tintTex: true,
+      metalness: 0.54,
+      roughness: 0.28,
+      clearcoat: 0.38,
+    });
+    const sideGlassMesh = new THREE.Mesh(sideGlassGeo, styler.clearGlassMat);
+    sideGlassMesh.position.set(sx, 0, 0);
+    sideGlassMesh.castShadow = false;
+    sideGlassMesh.receiveShadow = false;
+    sideGlassMesh.raycast = () => {};
+    g.add(sideGlassMesh);
+  }
+
+  // Sleek stainless top light hood spanning strictly from rear edge (z = -0.34) to top crest of curved glass (z = -0.22)
+  addPart(g, styler, makeRoundedBoxGeo(W, 0.042, 0.145, 0.014, 3), '#cbd5e1', [0, yCenter + arcR + 0.012, -0.275], [0, 0, 0], 0.004, {
     tex: metal,
-    metalness: 0.52,
-    clearcoat: 0.4,
+    metalness: 0.54,
+    roughness: 0.26,
+    clearcoat: 0.42,
   });
 
-  // Smooth curved quarter-cylinder front glass canopy
-  const curvedGlassGeo = new THREE.CylinderGeometry(D * 0.85, D * 0.85, W - 0.04, 22, 1, true, 0, Math.PI * 0.46);
+  // Smooth curved quarter-cylinder front glass canopy flush with the trimmed side arches
+  const curvedGlassGeo = new THREE.CylinderGeometry(arcR, arcR, W - 0.032, arcSegs, 1, true, 0, Math.PI * 0.5);
   curvedGlassGeo.rotateZ(Math.PI / 2);
   const curvedGlassMesh = new THREE.Mesh(curvedGlassGeo, styler.clearGlassMat);
   curvedGlassMesh.name = 'CafeBakeryDisplayCaseGlass';
-  curvedGlassMesh.position.set(0, 0.25, -D * 0.36);
+  curvedGlassMesh.position.set(0, yCenter, zCenter);
   curvedGlassMesh.castShadow = false;
   curvedGlassMesh.receiveShadow = false;
   curvedGlassMesh.raycast = () => {};
@@ -1627,21 +1804,24 @@ export function buildCurvedBakeryDisplayCase(styler: CafeAssetStyler, flutedTex?
   // 3 Illuminated Pastry Shelves with Sculpted Golden Croissants, Glazed Cinnamon Rolls & Domed Muffins
   const pastryColors = ['#e09f4e', '#d97706', '#9a4612', '#f59e0b'];
   const shelfHeights = [0.27, 0.47, 0.66];
-  const shelfDepths = [0.46, 0.40, 0.32];
+  const shelfDepths = [0.46, 0.39, 0.29];
+  const shelfOffsetsZ = [-0.06, -0.075, -0.105];
   shelfHeights.forEach((sy, sIdx) => {
     const sd = shelfDepths[sIdx];
-    addPart(g, styler, makeRoundedBoxGeo(W - 0.08, 0.022, sd, 0.008, 2), '#f1f5f9', [0, sy, -0.06], [0, 0, 0], 0.002, {
+    const sz = shelfOffsetsZ[sIdx];
+    addPart(g, styler, makeRoundedBoxGeo(W - 0.08, 0.022, sd, 0.008, 2), '#f1f5f9', [0, sy, sz], [0, 0, 0], 0.002, {
       metalness: 0.25,
       roughness: 0.28,
       clearcoat: 0.45,
     });
+    const pz = sz + 0.015;
     for (let p = 0; p < 5; p++) {
       const px = -W * 0.36 + p * (W * 0.18);
       const col = pastryColors[(sIdx + p) % pastryColors.length];
       if ((sIdx + p) % 3 === 0) {
         // Sculpted Multi-Ring Crescent Croissant
         const croisGrp = new THREE.Group();
-        croisGrp.position.set(px, sy + 0.028, -0.02);
+        croisGrp.position.set(px, sy + 0.028, pz);
         croisGrp.rotation.y = (p % 2 === 0 ? 0.25 : -0.25);
         g.add(croisGrp);
         for (let seg = -2; seg <= 2; seg++) {
@@ -1660,14 +1840,14 @@ export function buildCurvedBakeryDisplayCase(styler: CafeAssetStyler, flutedTex?
         }
       } else if ((sIdx + p) % 3 === 1) {
         // Swirled Glazed Cinnamon Roll
-        addPart(g, styler, new THREE.CylinderGeometry(0.048, 0.052, 0.042, 16), col, [px, sy + 0.032, -0.02], [0, 0, 0], 0.003, { roughness: 0.55 });
-        addPart(g, styler, new THREE.TorusGeometry(0.025, 0.009, 8, 16), '#fef3c7', [px, sy + 0.054, -0.02], [Math.PI / 2, 0, 0], 0.002, {
+        addPart(g, styler, new THREE.CylinderGeometry(0.048, 0.052, 0.042, 16), col, [px, sy + 0.032, pz], [0, 0, 0], 0.003, { roughness: 0.55 });
+        addPart(g, styler, new THREE.TorusGeometry(0.025, 0.009, 8, 16), '#fef3c7', [px, sy + 0.054, pz], [Math.PI / 2, 0, 0], 0.002, {
           clearcoat: 0.65,
           roughness: 0.25,
         });
       } else {
         // Domed Artisan Brioche Muffin
-        addPart(g, styler, makeTurnedLatheGeo([[0, 0], [0.036, 0], [0.044, 0.035], [0.048, 0.046], [0.036, 0.064], [0, 0.068]], 16), col, [px, sy + 0.011, -0.02], [0, 0, 0], 0.003, {
+        addPart(g, styler, makeTurnedLatheGeo([[0, 0], [0.036, 0], [0.044, 0.035], [0.048, 0.046], [0.036, 0.064], [0, 0.068]], 16), col, [px, sy + 0.011, pz], [0, 0, 0], 0.003, {
           roughness: 0.52,
           clearcoat: 0.22,
         });
@@ -1747,19 +1927,15 @@ export function buildHangingChalkboardMenu(
     metalness: 0.02,
   });
   if (styler.preserveTextures === false) {
-    // Crisp 3D chalk header & 2-column menu/price strips so Zero-Draw-Call vertex-color baking keeps legible chalkboard detail
+    // Crisp 3D chalk header & clean 2-column menu strips without price bars for Zero-Draw-Call exterior view
     addPart(g, styler, makeRoundedBoxGeo(0.56, 0.065, 0.006, 0.002, 1), '#f3efe0', [0, height * 0.34, 0.020], [0, 0, 0], 0);
-    addPart(g, styler, makeRoundedBoxGeo(0.76, 0.014, 0.006, 0.002, 1), '#d4af37', [0, height * 0.24, 0.020], [0, 0, 0], 0);
+    addPart(g, styler, makeRoundedBoxGeo(0.76, 0.014, 0.006, 0.002, 1), '#f2cf7e', [0, height * 0.24, 0.020], [0, 0, 0], 0);
     for (let row = 0; row < 4; row++) {
       const ry = height * 0.09 - row * (height * 0.145);
-      // Left coffee column (item + gold price)
-      addPart(g, styler, makeRoundedBoxGeo(width * 0.26, 0.036, 0.006, 0.002, 1), '#e7e2d3', [-width * 0.28, ry, 0.020], [0, 0, 0], 0);
-      addPart(g, styler, makeRoundedBoxGeo(width * 0.09, 0.036, 0.006, 0.002, 1), '#facc15', [-width * 0.07, ry, 0.020], [0, 0, 0], 0);
-      // Right pastry column (item + gold price)
-      addPart(g, styler, makeRoundedBoxGeo(width * 0.26, 0.036, 0.006, 0.002, 1), row === 0 ? '#a7f3d0' : '#e7e2d3', [width * 0.17, ry, 0.020], [0, 0, 0], 0);
-      if (row > 0) {
-        addPart(g, styler, makeRoundedBoxGeo(width * 0.09, 0.036, 0.006, 0.002, 1), '#facc15', [width * 0.38, ry, 0.020], [0, 0, 0], 0);
-      }
+      // Left drinks column
+      addPart(g, styler, makeRoundedBoxGeo(width * 0.32, 0.034, 0.006, 0.002, 1), row === 0 ? '#f2cf7e' : '#e7e2d3', [-width * 0.23, ry, 0.020], [0, 0, 0], 0);
+      // Right pastries column
+      addPart(g, styler, makeRoundedBoxGeo(width * 0.32, 0.034, 0.006, 0.002, 1), row === 0 ? '#9be5c4' : '#e7e2d3', [width * 0.23, ry, 0.020], [0, 0, 0], 0);
     }
   }
   for (const cx of [-width * 0.38, width * 0.38]) {
@@ -1991,7 +2167,7 @@ export function buildRoundOakBistroTable(
   return g;
 }
 
-/** Tufted Caramel Leather Banquette with Puffed Crowned Cushion & High-Segment Bolsters */
+/** Tailored Caramel Leather Café Banquette Sofa with Beveled Cushion, Reclined Panel Backrest & Walnut Plinth */
 export function buildTuftedLeatherBanquette(
   styler: CafeAssetStyler,
   length = 2.65,
@@ -1999,48 +2175,87 @@ export function buildTuftedLeatherBanquette(
 ): THREE.Group {
   const g = new THREE.Group();
   const { oak, leather } = getSharedTextures();
-  const leatherHex = '#b86c3c';
-  const leatherLightHex = '#c97b49';
+  const leatherMainHex = '#b56838';
+  const leatherSeatHex = '#c57745';
+  const leatherSeamHex = '#7c4321';
 
-  // Chamfered oak plinth base
-  addPart(g, styler, makeRoundedBoxGeo(length, 0.24, 0.62, 0.022, 3), '#9a6838', [0, 0.12, 0], [0, 0, 0], 0.005, {
+  // 1. Recessed dark walnut toe-kick plinth + warm oak seat frame apron
+  addPart(g, styler, makeRoundedBoxGeo(length - 0.08, 0.14, 0.50, 0.016, 2), '#5c381c', [0, 0.07, -0.02], [0, 0, 0], 0.004, {
+    tex: oak,
+    roughness: 0.62,
+  });
+  addPart(g, styler, makeRoundedBoxGeo(length, 0.11, 0.58, 0.018, 2), '#8e5c30', [0, 0.195, 0.0], [0, 0, 0], 0.004, {
     tex: oak,
     roughness: 0.56,
     clearcoat: 0.18,
   });
-  // Puffed crowned caramel leather cushion seat (`Je` from Hana's House!)
+
+  // 2. Smoothly beveled tailored caramel leather seat cushion with soft rounded front bullnose
   addPart(
     g,
     styler,
-    makePuffedCushionGeo(length + 0.02, 0.18, 0.64, 0.055, 0.028),
-    leatherLightHex,
-    [0, 0.33, 0.02],
+    makePuffedCushionGeo(length - 0.02, 0.155, 0.58, 0.042, 0.018),
+    leatherSeatHex,
+    [0, 0.325, 0.03],
     [0, 0, 0],
-    0.005,
-    { tex: leather, roughness: 0.46, sheen: 0.28, sheenRoughness: 0.45 },
+    0.004,
+    { tex: leather, roughness: 0.44, sheen: 0.28, sheenRoughness: 0.44 },
   );
-  // Smooth vertical channel-tufted backrest bolsters
-  const flutes = Math.max(6, Math.round(length * 3.8));
-  const fluteW = (length - 0.06) / flutes;
-  for (let i = 0; i < flutes; i++) {
-    const fx = -length * 0.5 + 0.03 + (i + 0.5) * fluteW;
-    addPart(
-      g,
-      styler,
-      new THREE.CapsuleGeometry(fluteW * 0.48, 0.54, 6, 12),
-      i % 2 === 0 ? leatherHex : leatherLightHex,
-      [fx, 0.72, -0.22],
-      [0, 0, 0],
-      0.004,
-      { tex: leather, roughness: 0.46, sheen: 0.26, sheenRoughness: 0.48 },
-    );
+
+  // 3. Continuous tailored reclined leather backrest (replaces pill-shaped capsules with sleek boutique sofa upholstery!)
+  const backTilt = -0.10;
+  const backGroup = new THREE.Group();
+  backGroup.position.set(0, 0.65, -0.21);
+  backGroup.rotation.x = backTilt;
+  g.add(backGroup);
+
+  // Main continuous softly rounded leather backrest cushion
+  addPart(
+    backGroup,
+    styler,
+    makeRoundedBoxGeo(length - 0.06, 0.52, 0.13, 0.036, 3),
+    leatherMainHex,
+    [0, 0, 0],
+    [0, 0, 0],
+    0.004,
+    { tex: leather, roughness: 0.44, sheen: 0.28, sheenRoughness: 0.46 },
+  );
+
+  // Subtle horizontal lumbar bolster seam + refined vertical stitched panels & recessed upholstery buttons
+  const panelCount = Math.max(4, Math.round(length * 2.1));
+  const innerW = length - 0.14;
+  const panelW = innerW / panelCount;
+  const seamGeo = makeRoundedBoxGeo(0.010, 0.44, 0.012, 0.003, 1);
+  for (let i = 1; i < panelCount; i++) {
+    const sx = -innerW * 0.5 + i * panelW;
+    addPart(backGroup, styler, seamGeo, leatherSeamHex, [sx, 0, 0.061], [0, 0, 0], 0, {
+      roughness: 0.62,
+    });
   }
-  // Rounded oak surround trim panel
-  addPart(g, styler, makeRoundedBoxGeo(length + 0.04, 0.92, 0.085, 0.024, 3), '#7a4e26', [0, 0.48, -0.31], [0, 0, 0], 0.004, {
+  const btnGeo = new THREE.SphereGeometry(0.014, 10, 8);
+  btnGeo.scale(1, 1, 0.45);
+  for (let i = 0; i < panelCount; i++) {
+    const bx = -innerW * 0.5 + (i + 0.5) * panelW;
+    addPart(backGroup, styler, btnGeo, leatherSeamHex, [bx, 0.04, 0.064], [0, 0, 0], 0, {
+      roughness: 0.52,
+    });
+  }
+
+  // 4. Tailored oak back panel + slim oak end-cap trim rails framing both sides cleanly
+  addPart(g, styler, makeRoundedBoxGeo(length + 0.04, 0.90, 0.072, 0.020, 3), '#764a24', [0, 0.46, -0.30], [0, 0, 0], 0.004, {
     tex: oak,
-    roughness: 0.58,
+    roughness: 0.56,
     clearcoat: 0.16,
   });
+  const endCapGeo = makeRoundedBoxGeo(0.052, 0.52, 0.58, 0.016, 2);
+  for (const side of [-1, 1]) {
+    addPart(g, styler, endCapGeo, '#85542b', [side * (length * 0.5 - 0.004), 0.34, 0.01], [0, 0, 0], 0.003, {
+      tex: oak,
+      roughness: 0.56,
+      clearcoat: 0.16,
+    });
+  }
+
   g.scale.setScalar(scale);
   return g;
 }
@@ -2185,46 +2400,117 @@ export function buildCeramicFloralPotBase(
   return g;
 }
 
-/** Hanging Macrame Woven Basket Planter with 16 Arched Folded Fern Fronds */
+/** Hanging Macrame Woven Basket Planter with Exact Converging Ropes, Iron Rib Clamp & 22 Layered Fern Fronds */
 export function buildHangingMacrameFern(styler: CafeAssetStyler, dropLen = 0.72, scale = 1.0): THREE.Group {
   const g = new THREE.Group();
-  const { leaf } = getSharedTextures();
+  const { leaf, stoneware } = getSharedTextures();
 
-  addPart(g, styler, new THREE.CylinderGeometry(0.012, 0.012, 0.24, 8), '#4a3726', [0, dropLen + 0.10, 0], [0, 0, 0], 0.002);
+  // Exact geometry: basket rim sits at y = 0.06, 4 macrame cords converge cleanly to gather knot at cradleTopY,
+  // and a vertical iron suspension chain/rod reaches exact ceiling clamp at y = safeDrop!
+  const safeDrop = Math.max(0.46, dropLen);
+  const rimY = 0.06;
+  const rimR = 0.185;
+  const cradleTopY = Math.min(safeDrop - 0.12, 0.46);
+  const rodLen = Math.max(0.08, safeDrop - cradleTopY);
+
+  // Forged iron ceiling collar & hanging ring clamped flush at y = safeDrop
+  addPart(g, styler, new THREE.CylinderGeometry(0.034, 0.038, 0.032, 12), '#1e2126', [0, safeDrop, 0], [0, 0, 0], 0.002, {
+    metalness: 0.55,
+    roughness: 0.38,
+  });
+  addPart(g, styler, new THREE.TorusGeometry(0.024, 0.006, 8, 14), '#252930', [0, safeDrop - 0.028, 0], [0, 0, 0], 0, {
+    metalness: 0.55,
+    roughness: 0.38,
+  });
+  // Vertical iron suspension rod from ceiling ring down to gathered macrame knot
+  addPart(g, styler, new THREE.CylinderGeometry(0.007, 0.007, rodLen, 8), '#262a30', [0, cradleTopY + rodLen * 0.5, 0], [0, 0, 0], 0, {
+    metalness: 0.5,
+    roughness: 0.4,
+  });
+  // Gathered macrame rope knot collar at cradleTopY
+  addPart(g, styler, new THREE.TorusGeometry(0.022, 0.009, 8, 12), '#c5a474', [0, cradleTopY, 0], [Math.PI / 2, 0, 0], 0, {
+    roughness: 0.84,
+  });
+
+  // 4 mathematically exact converging macrame cords from basket rim (rimR, rimY) -> knot (0, cradleTopY)
+  const cordDy = cradleTopY - rimY;
+  const cordLen = Math.hypot(rimR, cordDy);
+  const cordUp = new THREE.Vector3(0, 1, 0);
+  const cordDir = new THREE.Vector3();
+  const cordQuat = new THREE.Quaternion();
+  const cordEuler = new THREE.Euler();
+  const cordGeo = new THREE.CylinderGeometry(0.0065, 0.0065, cordLen, 7);
   for (let i = 0; i < 4; i++) {
     const ang = (i / 4) * Math.PI * 2 + Math.PI / 4;
-    const mx = Math.cos(ang) * 0.11;
-    const mz = Math.sin(ang) * 0.11;
+    const bx = Math.cos(ang) * rimR;
+    const bz = Math.sin(ang) * rimR;
+    cordDir.set(-bx, cordDy, -bz).normalize();
+    cordQuat.setFromUnitVectors(cordUp, cordDir);
+    cordEuler.setFromQuaternion(cordQuat, 'XYZ');
     addPart(
       g,
       styler,
-      new THREE.CylinderGeometry(0.008, 0.008, dropLen, 7),
-      '#b89464',
-      [mx, dropLen * 0.48, mz],
-      [Math.sin(ang) * 0.22, 0, -Math.cos(ang) * 0.22],
-      0.002,
+      cordGeo,
+      '#c8a778',
+      [bx * 0.5, rimY + cordDy * 0.5, bz * 0.5],
+      [cordEuler.x, cordEuler.y, cordEuler.z],
+      0,
+      { roughness: 0.86 },
     );
   }
-  // Turned terracotta/wicker basket bowl
-  const basketGeo = makeTurnedLatheGeo([
-    [0.0, -0.14],
-    [0.10, -0.13],
-    [0.18, -0.05],
-    [0.20, 0.04],
-    [0.19, 0.06],
-    [0.175, 0.03],
-  ], 20);
-  addPart(g, styler, basketGeo, '#a67442', [0, 0.04, 0], [0, 0, 0], 0.004, { roughness: 0.72 });
 
-  // 16 Radiating sculpted cascading fern fronds (curved 3D V-fold geometry radiating 360 deg via YXZ)
-  const fernPalette = ['#4b923f', '#5ea64f', '#3b7a32'];
-  for (let i = 0; i < 16; i++) {
-    const ang = (i / 16) * Math.PI * 2;
-    const pitch = i % 2 === 0 ? 1.12 : 1.44;
-    const frondGeo = makeCurvedBotanicalLeafGeo(0.46, 0.16, {
+  // Turned terracotta/woven ceramic planter bowl with rolled lip + dark soil fill
+  const basketGeo = makeTurnedLatheGeo([
+    [0.0, -0.15],
+    [0.105, -0.145],
+    [0.165, -0.09],
+    [0.195, 0.0],
+    [0.205, 0.06],
+    [0.192, 0.075],
+    [0.174, 0.055],
+    [0.162, 0.01],
+  ], 24);
+  addPart(g, styler, basketGeo, '#b07846', [0, 0.01, 0], [0, 0, 0], 0.004, {
+    tex: stoneware,
+    tintTex: true,
+    roughness: 0.62,
+    clearcoat: 0.16,
+  });
+  addPart(g, styler, new THREE.CylinderGeometry(0.172, 0.165, 0.032, 18), '#3d2a1c', [0, 0.055, 0], [0, 0, 0], 0, {
+    roughness: 0.94,
+  });
+
+  // 22 Lush Layered Cascading Fern Fronds (8 fuller upright crown fronds + 14 gracefully trailing outer fronds)
+  const fernPalette = ['#4b923f', '#5ca64c', '#3c7a32', '#64b254'];
+  for (let i = 0; i < 8; i++) {
+    const ang = (i / 8) * Math.PI * 2 + 0.18;
+    const crownGeo = makeCurvedBotanicalLeafGeo(0.32, 0.14, {
+      fold: 0.28,
+      arch: 0.28,
+      rise: 0.16,
+      roll: (i % 2 === 0 ? 1 : -1) * 0.08,
+      notched: true,
+      seed: i + 10.3,
+    });
+    addPart(
+      g,
+      styler,
+      crownGeo,
+      fernPalette[i % fernPalette.length],
+      [Math.cos(ang) * 0.06, 0.075, Math.sin(ang) * 0.06],
+      [0.62 + (i % 2) * 0.14, -ang + Math.PI / 2, 0],
+      0,
+      { tex: leaf, roughness: 0.46, doubleSided: true, botanicalWindRole: 'leaf' },
+      'YXZ',
+    );
+  }
+  for (let i = 0; i < 14; i++) {
+    const ang = (i / 14) * Math.PI * 2;
+    const pitch = i % 2 === 0 ? 1.14 : 1.48;
+    const frondGeo = makeCurvedBotanicalLeafGeo(0.44 + (i % 3) * 0.04, 0.15, {
       fold: 0.26,
-      arch: 0.34,
-      rise: 0.12,
+      arch: 0.36,
+      rise: 0.11,
       roll: (i % 2 === 0 ? 1 : -1) * 0.10,
       notched: true,
       seed: i,
@@ -2233,11 +2519,11 @@ export function buildHangingMacrameFern(styler: CafeAssetStyler, dropLen = 0.72,
       g,
       styler,
       frondGeo,
-      fernPalette[i % fernPalette.length],
-      [Math.cos(ang) * 0.14, 0.08, Math.sin(ang) * 0.14],
+      fernPalette[(i + 1) % fernPalette.length],
+      [Math.cos(ang) * 0.135, 0.068, Math.sin(ang) * 0.135],
       [pitch, -ang + Math.PI / 2, 0],
       0,
-      { tex: leaf, roughness: 0.48, doubleSided: true, botanicalWindRole: 'leaf' },
+      { tex: leaf, roughness: 0.46, doubleSided: true, botanicalWindRole: 'leaf' },
       'YXZ',
     );
   }
@@ -2427,20 +2713,34 @@ export function buildCompleteEspressoBarAssembly(
   }
 
   // Props ON Front Counter (y = 1.01m, human-scaled to barista avatar):
-  // 1) Rounded POS Touchscreen Cash Register
-  addPart(g, styler, makeRoundedBoxGeo(0.30, 0.08, 0.26, 0.016, 2), '#1f242c', [-1.85, 1.05, FRONT_Z + 0.06], [0, 0, 0], 0.003, { clearcoat: 0.25 });
-  addPart(g, styler, makeRoundedBoxGeo(0.28, 0.22, 0.04, 0.014, 2), '#111827', [-1.85, 1.22, FRONT_Z + 0.03], [0.28, 0, 0], 0.003, { clearcoat: 0.35 });
-  addPart(g, styler, makeRoundedBoxGeo(0.23, 0.16, 0.012, 0.004, 2), '#38bdf8', [-1.85, 1.22, FRONT_Z + 0.05], [0.28, 0, 0], 0, {
+  // 1) Rounded POS Touchscreen Cash Register (oriented toward the barista behind the counter at -Z!)
+  const posGrp = new THREE.Group();
+  posGrp.position.set(-1.85, 1.01, FRONT_Z + 0.02);
+  posGrp.rotation.y = Math.PI;
+  // Compact matte-black base / cash drawer
+  addPart(posGrp, styler, makeRoundedBoxGeo(0.29, 0.07, 0.25, 0.015, 2), '#1f242c', [0, 0.035, 0], [0, 0, 0], 0.003, { clearcoat: 0.25 });
+  // Angled support stand neck
+  addPart(posGrp, styler, makeRoundedBoxGeo(0.075, 0.13, 0.055, 0.012, 2), '#181c22', [0, 0.125, -0.028], [0.24, 0, 0], 0.003, {
+    metalness: 0.35,
+    roughness: 0.4,
+  });
+  // Tilted touchscreen monitor housing facing upward toward barista (+Z local -> -Z world)
+  addPart(posGrp, styler, makeRoundedBoxGeo(0.28, 0.21, 0.034, 0.012, 2), '#111827', [0, 0.22, 0.012], [-0.34, 0, 0], 0.003, { clearcoat: 0.35 });
+  // Illuminated barista touchscreen panel
+  addPart(posGrp, styler, makeRoundedBoxGeo(0.235, 0.16, 0.010, 0.004, 2), '#38bdf8', [0, 0.22, 0.028], [-0.34, 0, 0], 0, {
     emissiveHex: '#0ea5e9',
     emissiveIntensity: 0.48,
   });
+  g.add(posGrp);
 
-  // 2) Dual-Group Espresso Machine + Commercial Grinder + Stacked Paper Cups
+  // 2) Dual-Group Espresso Machine + Commercial Grinder (oriented 180 deg toward the barista behind the counter at -Z) + Stacked Paper Cups
   const frontEsp = buildDualGroupEspressoMachine(styler, 0.92);
-  frontEsp.position.set(-0.48, 1.01, FRONT_Z - 0.02);
+  frontEsp.position.set(-0.48, 1.01, FRONT_Z + 0.08);
+  frontEsp.rotation.y = Math.PI;
   g.add(frontEsp);
   const frontGrinder = buildCommercialCoffeeGrinder(styler, 0.86);
-  frontGrinder.position.set(0.24, 1.01, FRONT_Z + 0.02);
+  frontGrinder.position.set(0.24, 1.01, FRONT_Z + 0.04);
+  frontGrinder.rotation.y = Math.PI;
   g.add(frontGrinder);
   for (let s = 0; s < 3; s++) {
     addPart(g, styler, new THREE.CylinderGeometry(0.042, 0.032, 0.19, 14), '#f5ead6', [-1.25 + s * 0.11, 1.105, FRONT_Z + 0.11], [0, 0, 0], 0.002, { tex: stoneware });
@@ -3314,69 +3614,69 @@ export function buildStandaloneArcadeCabinet(styler: CafeAssetStyler, scale = 1.
     });
   }
 
-  // Cyan Outer T-Molding Perimeter Trim + Magenta Inner Accent Trim along both Side Cheeks
-  const cyanTrimProfile: [number, number][] = [
-    [-0.303, 0.03],
-    [-0.303, 1.645],
-    [-0.272, 1.675],
-    [0.14, 1.804],
-    [0.225, 1.804],
-    [0.225, 1.616],
-    [0.056, 1.546],
-    [0.166, 0.944],
-    [0.376, 0.884],
-    [0.355, 0.696],
-    [0.195, 0.618],
-    [0.195, 0.03],
-    [0.175, 0.03],
-    [0.175, 0.625],
-    [0.335, 0.706],
-    [0.354, 0.870],
-    [0.146, 0.932],
-    [0.034, 1.556],
-    [0.204, 1.626],
-    [0.204, 1.784],
-    [0.138, 1.784],
-    [-0.282, 1.638],
-    [-0.282, 0.03],
+  // Clean Slim Cyan T-Molding Edge Strips strictly tracing outer front & top silhouette segments (zero concave self-intersection!)
+  const trimSegments: Array<[[number, number], [number, number]]> = [
+    [[0.14, 1.80], [0.22, 1.80]],
+    [[0.22, 1.80], [0.22, 1.62]],
+    [[0.22, 1.62], [0.05, 1.55]],
+    [[0.05, 1.55], [0.16, 0.94]],
+    [[0.16, 0.94], [0.37, 0.88]],
+    [[0.37, 0.88], [0.35, 0.70]],
+    [[0.35, 0.70], [0.19, 0.62]],
+    [[0.19, 0.62], [0.19, 0.03]],
   ];
-  const cyanTrimGeo = makeExtrudedSideProfileGeo(cyanTrimProfile, 0.070, 0.003);
-  for (const side of [-1, 1]) {
-    addPart(g, styler, cyanTrimGeo, COL_CYAN_NEON, [side * 0.362, 0, 0], [0, 0, 0], 0.002, {
-      emissiveHex: '#06b6d4',
-      emissiveIntensity: 0.42,
-      roughness: 0.25,
-    });
+  for (const [[z0, y0], [z1, y1]] of trimSegments) {
+    const dz = z1 - z0;
+    const dy = y1 - y0;
+    const segLen = Math.hypot(dz, dy) + 0.010;
+    const angleX = Math.atan2(dz, dy);
+    const barGeo = makeRoundedBoxGeo(0.070, segLen, 0.014, 0.004, 1);
+    for (const side of [-1, 1]) {
+      addPart(
+        g,
+        styler,
+        barGeo,
+        COL_CYAN_NEON,
+        [side * 0.362, (y0 + y1) * 0.5, (z0 + z1) * 0.5 + 0.003],
+        [angleX, 0, 0],
+        0,
+        {
+          emissiveHex: '#06b6d4',
+          emissiveIntensity: 0.42,
+          roughness: 0.25,
+        },
+      );
+    }
   }
 
-  // Side Graphic Decal ("Side Graphic Decal Tampak Samping" - Diagonal Cyan & Magenta geometric stripes on left & right outer faces)
+  // Side Graphic Decals strictly bounded INSIDE the lower cabinet cheek (z in [-0.26 .. +0.15], zero overhang past front edge!)
   const sideCyanStripeProfile: [number, number][] = [
-    [0.24, 0.56],
-    [0.31, 0.68],
-    [-0.27, 0.96],
-    [-0.27, 0.79],
+    [0.15, 0.44],
+    [0.15, 0.54],
+    [-0.25, 0.76],
+    [-0.25, 0.64],
   ];
   const sideMagentaStripeProfile: [number, number][] = [
-    [0.19, 0.48],
-    [0.23, 0.54],
-    [-0.27, 0.77],
-    [-0.27, 0.71],
+    [0.15, 0.36],
+    [0.15, 0.41],
+    [-0.25, 0.61],
+    [-0.25, 0.56],
   ];
-  const sideCyanStripeGeo = makeExtrudedSideProfileGeo(sideCyanStripeProfile, 0.008, 0.001);
-  const sideMagentaStripeGeo = makeExtrudedSideProfileGeo(sideMagentaStripeProfile, 0.008, 0.001);
+  const sideCyanStripeGeo = makeExtrudedSideProfileGeo(sideCyanStripeProfile, 0.004, 0.001);
+  const sideMagentaStripeGeo = makeExtrudedSideProfileGeo(sideMagentaStripeProfile, 0.004, 0.001);
   for (const side of [-1, 1]) {
-    addPart(g, styler, sideCyanStripeGeo, COL_CYAN_NEON, [side * 0.395, 0, 0], [0, 0, 0], 0.002, {
+    addPart(g, styler, sideCyanStripeGeo, COL_CYAN_NEON, [side * 0.396, 0, 0], [0, 0, 0], 0, {
       emissiveHex: '#0891b2',
       emissiveIntensity: 0.38,
       roughness: 0.28,
     });
-    addPart(g, styler, sideMagentaStripeGeo, COL_MAGENTA_NEON, [side * 0.395, 0, 0], [0, 0, 0], 0.002, {
+    addPart(g, styler, sideMagentaStripeGeo, COL_MAGENTA_NEON, [side * 0.396, 0, 0], [0, 0, 0], 0, {
       emissiveHex: '#db2777',
       emissiveIntensity: 0.38,
       roughness: 0.28,
     });
     // Lower rear side service latch detail shown on Side Profile Elevation
-    addPart(g, styler, makeRoundedBoxGeo(0.010, 0.075, 0.058, 0.002, 1), '#151820', [side * 0.395, 0.11, -0.18], [0, 0, 0], 0.002);
+    addPart(g, styler, makeRoundedBoxGeo(0.008, 0.075, 0.058, 0.002, 1), '#151820', [side * 0.396, 0.11, -0.18], [0, 0, 0], 0.002);
   }
 
   // 3. Central Cabinet Body Core (x in [-0.33, +0.33])
@@ -3773,19 +4073,34 @@ export function buildLShapedGlasshouseArchitecture(
   }
 
   if (cfg.includeCourtyardNotchPatio) {
+    // Trim courtyard patio & doorway threshold strictly OUTSIDE xJunction and zRecessed so zero outdoor sidewalk tiles intrude inside the glass knee wall!
     const patioHost = cfg.courtyardPatioParent ?? parent;
-    const patioW = Math.abs(xOpposite - xJunction) + 0.35;
-    const patioD = Math.abs(cfg.zWingTip - cfg.zRecessed) + 0.35;
-    const patioMidX = (xJunction + xOpposite) * 0.5;
-    const patioMidZ = (cfg.zRecessed + cfg.zWingTip) * 0.5;
-    addPart(patioHost, styler, makeRoundedBoxGeo(patioW, 0.08, patioD, 0.02, 2), '#d6cfc2', [patioMidX, cfg.floorY - 0.04, patioMidZ], [0, 0, 0], 0, {
+    const xClear = xJunction - sx * 0.14;
+    const xOuter = xOpposite - sx * 0.16;
+    const zClear = cfg.zRecessed + dir * 0.14;
+    const zOuter = cfg.zWingTip + dir * 0.16;
+    const patioW = Math.max(0.5, Math.abs(xOuter - xClear));
+    const patioD = Math.max(0.5, Math.abs(zOuter - zClear));
+    const patioMidX = (xClear + xOuter) * 0.5;
+    const patioMidZ = (zClear + zOuter) * 0.5;
+    addPart(patioHost, styler, makeRoundedBoxGeo(patioW, 0.07, patioD, 0.018, 2), '#d6cfc2', [patioMidX, cfg.floorY - 0.045, patioMidZ], [0, 0, 0], 0, {
       tex: flagstoneTex,
       roughness: 0.86,
     });
-    addPart(patioHost, styler, makeRoundedBoxGeo(3.4, 0.048, 1.35, 0.018, 2), '#cfc6b6', [cfg.doorX, cfg.floorY + 0.025, cfg.zRecessed + dir * 0.72], [0, 0, 0], 0, {
-      tex: flagstoneTex,
-      roughness: 0.84,
-    });
+    const maxMatHalfW = Math.max(0.65, Math.min(1.18, Math.abs(xJunction - cfg.doorX) - 0.18));
+    addPart(
+      patioHost,
+      styler,
+      makeRoundedBoxGeo(maxMatHalfW * 2, 0.036, 1.18, 0.014, 2),
+      '#cfc6b6',
+      [cfg.doorX, cfg.floorY - 0.006, cfg.zRecessed + dir * 0.78],
+      [0, 0, 0],
+      0,
+      {
+        tex: flagstoneTex,
+        roughness: 0.84,
+      },
+    );
   }
 
   // Continuous Seamless Monolithic L-Shaped Honey-Oak Herringbone Parquet Floor
@@ -3804,7 +4119,7 @@ export function buildLShapedGlasshouseArchitecture(
   });
   rawFloorGeo.rotateX(-Math.PI / 2);
   const seamlessParquetGeo = applyBoxProjectedUvs(rawFloorGeo, 0.65);
-  addPart(parent, styler, seamlessParquetGeo, '#c89254', [0, cfg.floorY + 0.01, 0], [0, 0, 0], 0, {
+  addPart(parent, styler, seamlessParquetGeo, '#d6a264', [0, cfg.floorY + 0.01, 0], [0, 0, 0], 0, {
     tex: cfg.parquetTex,
     roughness: 0.48,
     clearcoat: 0.14,
@@ -3830,7 +4145,7 @@ export function buildLShapedGlasshouseArchitecture(
       (px >= wingMinX && px <= wingMaxX && pz >= wingMinZ && pz <= wingMaxZ);
 
     const shadeBuckets: [number[], number[], number[]] = [[], [], []];
-    const shadeHexes = ['#dca567', '#be8448', '#d09658'] as const;
+    const shadeHexes = ['#e4b880', '#ca9458', '#d9a76b'] as const;
     const colPitch = 0.78;
     const rowPitch = 0.39;
     const halfLen = 0.50;
@@ -4111,18 +4426,22 @@ export function buildLShapedGlasshouseArchitecture(
 
     const leafW = cfg.doorHalfW - 0.08;
     const leafCenterX = -side * leafW * 0.5;
-    addPart(leafPivot, styler, makeRoundedBoxGeo(Math.max(0.16, leafW - 0.15), 0.72, 0.058, 0.015, 2), COL_BRONZE, [leafCenterX, 0.36, 0], [0, 0, 0], 0.004);
+    const kickH = Math.min(cfg.kneeH, 0.72);
+    const handleY = Math.min(1.32, cfg.eavesY * 0.40);
+    const doorGlassH = Math.max(0.4, cfg.eavesY - 0.25 - kickH);
+    const doorGlassY = kickH + doorGlassH * 0.5;
+    addPart(leafPivot, styler, makeRoundedBoxGeo(Math.max(0.16, leafW - 0.15), kickH, 0.058, 0.015, 2), COL_BRONZE, [leafCenterX, kickH * 0.5, 0], [0, 0, 0], 0.004);
     addPart(leafPivot, styler, makeRoundedBoxGeo(0.09, cfg.eavesY - 0.16, 0.07, 0.015, 2), COL_BRONZE_DARK, [leafCenterX - side * (leafW * 0.5 - 0.04), (cfg.eavesY - 0.16) * 0.5, 0], [0, 0, 0], 0.004);
     addPart(leafPivot, styler, makeRoundedBoxGeo(0.09, cfg.eavesY - 0.16, 0.07, 0.015, 2), COL_BRONZE_DARK, [leafCenterX + side * (leafW * 0.5 - 0.04), (cfg.eavesY - 0.16) * 0.5, 0], [0, 0, 0], 0.004);
     addPart(leafPivot, styler, makeRoundedBoxGeo(Math.max(0.16, leafW - 0.15), 0.11, 0.062, 0.015, 2), COL_BRONZE_DARK, [leafCenterX, cfg.eavesY - 0.20, 0], [0, 0, 0], 0.004);
-    addPart(leafPivot, styler, new THREE.CylinderGeometry(0.018, 0.018, 0.34, 8), '#d4af37', [leafCenterX - side * (leafW * 0.36), 1.32, dir * 0.055], [0, 0, 0], 0.003, {
+    addPart(leafPivot, styler, new THREE.CylinderGeometry(0.018, 0.018, 0.30, 8), '#d4af37', [leafCenterX - side * (leafW * 0.36), handleY, dir * 0.055], [0, 0, 0], 0.003, {
       metalness: 0.75,
       roughness: 0.24,
     });
     const dPaneId = `cafe_door_leaf_${side > 0 ? 'r' : 'l'}`;
-    const dPane = new THREE.Mesh(prepFrostGeo(new THREE.PlaneGeometry(leafW - 0.18, cfg.eavesY - 0.98)), archGlassMat);
+    const dPane = new THREE.Mesh(prepFrostGeo(new THREE.PlaneGeometry(leafW - 0.18, doorGlassH)), archGlassMat);
     dPane.name = `CafeConservatoryDoorPane_${dPaneId}`;
-    dPane.position.set(leafCenterX, 1.92, 0);
+    dPane.position.set(leafCenterX, doorGlassY, 0);
     dPane.castShadow = false;
     dPane.receiveShadow = false;
     dPane.renderOrder = 2;
@@ -4156,12 +4475,15 @@ export function buildLShapedGlasshouseArchitecture(
     );
   };
 
-  const SEGS = 10;
+  const SEGS = 24;
   for (let s = 0; s < SEGS; s++) {
-    const u0 = s / SEGS;
-    const u1 = (s + 1) / SEGS;
-    const y0 = vaultY(u0);
-    const y1 = vaultY(u1);
+    // Uniform angular parameterization (u = sin(theta)) gives buttery-smooth round barrel-vault curvature right down to the eaves!
+    const a0 = (s / SEGS) * (Math.PI * 0.5);
+    const a1 = ((s + 1) / SEGS) * (Math.PI * 0.5);
+    const u0 = Math.sin(a0);
+    const u1 = Math.sin(a1);
+    const y0 = cfg.floorY + cfg.eavesY + (cfg.ridgeY - cfg.eavesY) * Math.cos(a0);
+    const y1 = cfg.floorY + cfg.eavesY + (cfg.ridgeY - cfg.eavesY) * Math.cos(a1);
 
     // Main Hall — Courtyard slope
     const zC0 = RIDGE_Z + dir * u0 * halfMainD;
@@ -4210,13 +4532,16 @@ export function buildLShapedGlasshouseArchitecture(
   });
   parent.add(roofGlassMesh);
 
-  // Curved Glazed Barrel-Vault Gable End Caps
+  // Curved Glazed Barrel-Vault Gable End Caps (angle-parameterized round arch!)
   const addBarrelGableEnd = (isWingGable: boolean) => {
     const pts: THREE.Vector2[] = [];
     const halfSpan = isWingGable ? halfWingW : halfMainD;
-    for (let s = 0; s <= 18; s++) {
-      const t = (s / 18) * 2 - 1;
-      pts.push(new THREE.Vector2(t * halfSpan, vaultY(Math.abs(t)) - (cfg.floorY + cfg.eavesY)));
+    const gableSegs = 36;
+    for (let s = 0; s <= gableSegs; s++) {
+      const ang = -Math.PI * 0.5 + (s / gableSegs) * Math.PI;
+      const t = Math.sin(ang);
+      const yRel = (cfg.ridgeY - cfg.eavesY) * Math.cos(ang);
+      pts.push(new THREE.Vector2(t * halfSpan, yRel));
     }
     const gShape = new THREE.Shape(pts);
     gShape.closePath();
@@ -4243,16 +4568,17 @@ export function buildLShapedGlasshouseArchitecture(
     parent.add(gablePane);
 
     const arcPts: THREE.Vector3[] = [];
-    for (let s = 0; s <= 18; s++) {
-      const t = (s / 18) * 2 - 1;
-      const y = vaultY(Math.abs(t));
+    for (let s = 0; s <= gableSegs; s++) {
+      const ang = -Math.PI * 0.5 + (s / gableSegs) * Math.PI;
+      const t = Math.sin(ang);
+      const y = cfg.floorY + cfg.eavesY + (cfg.ridgeY - cfg.eavesY) * Math.cos(ang);
       if (isWingGable) {
         arcPts.push(new THREE.Vector3(RIDGE_X + t * halfWingW, y, cfg.zWingTip));
       } else {
         arcPts.push(new THREE.Vector3(xOpposite, y, RIDGE_Z + t * halfMainD));
       }
     }
-    addPart(parent, styler, new THREE.TubeGeometry(new THREE.CatmullRomCurve3(arcPts), 20, 0.062, 8, false), COL_BRONZE_DARK, [0, 0, 0], [0, 0, 0], 0.005);
+    addPart(parent, styler, new THREE.TubeGeometry(new THREE.CatmullRomCurve3(arcPts), 40, 0.062, 10, false), COL_BRONZE_DARK, [0, 0, 0], [0, 0, 0], 0.005);
     const gableBaseY = cfg.floorY + cfg.eavesY + 0.132;
     for (const frac of [-0.5, 0, 0.5]) {
       const h = Math.max(0.08, vaultY(Math.abs(frac)) - gableBaseY);
@@ -4267,21 +4593,24 @@ export function buildLShapedGlasshouseArchitecture(
   addBarrelGableEnd(false);
 
   const addVaultArchRib = (points: THREE.Vector3[], rad = 0.048) => {
-    addPart(parent, styler, new THREE.TubeGeometry(new THREE.CatmullRomCurve3(points), 16, rad, 8, false), COL_BRONZE, [0, 0, 0], [0, 0, 0], 0.004, {
+    addPart(parent, styler, new THREE.TubeGeometry(new THREE.CatmullRomCurve3(points), 32, rad, 10, false), COL_BRONZE, [0, 0, 0], [0, 0, 0], 0.004, {
       metalness: 0.25,
     });
   };
 
-  // Main Hall transverse arch ribs along X (from Wing junction xJunction to xOpposite)
+  // Main Hall transverse arch ribs along X (smooth angular steps from ridge to eaves!)
+  const ribSteps = 20;
   const mainRibCount = Math.max(3, Math.round(Math.abs(xOpposite - xJunction) / 2.6));
   for (let i = 0; i < mainRibCount; i++) {
     const rx = xJunction + (i / mainRibCount) * (xOpposite - xJunction);
     const cPts: THREE.Vector3[] = [];
     const bPts: THREE.Vector3[] = [];
-    for (let s = 0; s <= 10; s++) {
-      const u = s / 10;
-      cPts.push(new THREE.Vector3(rx, vaultY(u), RIDGE_Z + dir * u * halfMainD));
-      bPts.push(new THREE.Vector3(rx, vaultY(u), RIDGE_Z - dir * u * halfMainD));
+    for (let s = 0; s <= ribSteps; s++) {
+      const ang = (s / ribSteps) * (Math.PI * 0.5);
+      const u = Math.sin(ang);
+      const y = cfg.floorY + cfg.eavesY + (cfg.ridgeY - cfg.eavesY) * Math.cos(ang);
+      cPts.push(new THREE.Vector3(rx, y, RIDGE_Z + dir * u * halfMainD));
+      bPts.push(new THREE.Vector3(rx, y, RIDGE_Z - dir * u * halfMainD));
     }
     addVaultArchRib(cPts);
     addVaultArchRib(bPts);
@@ -4292,10 +4621,12 @@ export function buildLShapedGlasshouseArchitecture(
     const rz = cfg.zWingTip + (cfg.zRecessed - cfg.zWingTip) * (i / wingRibCount);
     const ePts: THREE.Vector3[] = [];
     const wPts: THREE.Vector3[] = [];
-    for (let s = 0; s <= 10; s++) {
-      const u = s / 10;
-      ePts.push(new THREE.Vector3(inwardX(u), vaultY(u), rz));
-      wPts.push(new THREE.Vector3(outerX(u), vaultY(u), rz));
+    for (let s = 0; s <= ribSteps; s++) {
+      const ang = (s / ribSteps) * (Math.PI * 0.5);
+      const u = Math.sin(ang);
+      const y = cfg.floorY + cfg.eavesY + (cfg.ridgeY - cfg.eavesY) * Math.cos(ang);
+      ePts.push(new THREE.Vector3(inwardX(u), y, rz));
+      wPts.push(new THREE.Vector3(outerX(u), y, rz));
     }
     addVaultArchRib(ePts);
     addVaultArchRib(wPts);
@@ -4304,10 +4635,12 @@ export function buildLShapedGlasshouseArchitecture(
   // Mitered Hip & Valley Curved Rafters at exact L-junction
   const hipPts: THREE.Vector3[] = [];
   const valleyPts: THREE.Vector3[] = [];
-  for (let s = 0; s <= 10; s++) {
-    const u = s / 10;
-    hipPts.push(new THREE.Vector3(outerX(u), vaultY(u), RIDGE_Z - dir * u * halfMainD));
-    valleyPts.push(new THREE.Vector3(inwardX(u), vaultY(u), RIDGE_Z + dir * u * halfMainD));
+  for (let s = 0; s <= ribSteps; s++) {
+    const ang = (s / ribSteps) * (Math.PI * 0.5);
+    const u = Math.sin(ang);
+    const y = cfg.floorY + cfg.eavesY + (cfg.ridgeY - cfg.eavesY) * Math.cos(ang);
+    hipPts.push(new THREE.Vector3(outerX(u), y, RIDGE_Z - dir * u * halfMainD));
+    valleyPts.push(new THREE.Vector3(inwardX(u), y, RIDGE_Z + dir * u * halfMainD));
   }
   addVaultArchRib(hipPts, 0.060);
   addVaultArchRib(valleyPts, 0.060);

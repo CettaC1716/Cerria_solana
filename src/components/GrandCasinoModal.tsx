@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { soundEngine } from '../game/audio';
 import {
   CasinoCloseBadgeSvg,
@@ -15,6 +15,7 @@ import type { PlayerLevelProgress } from '../game/cerriaCafeRules';
 import { CasinoBlackjackInteractivePanel } from './CasinoBlackjackInteractivePanel';
 import { CasinoRouletteInteractivePanel } from './CasinoRouletteInteractivePanel';
 import { CasinoSlotMachinesPanel } from './CasinoSlotMachinesPanel';
+import { CasinoWinBanner, type CasinoWinBannerPayload } from './CasinoWinBanner';
 
 export type CasinoTab = 'slots' | 'roulette' | 'blackjack' | 'cashier' | 'bar';
 
@@ -117,14 +118,53 @@ export const GrandCasinoModal: React.FC<GrandCasinoModalProps> = ({
   const activeStation: CasinoTab = initialTab;
   const activeSlotMeta = CASINO_SLOT_VARIANT_META[slotVariant];
 
-  // Table stations start in non-blocking right-docked side mode and expand into Focus Mode when dealing/spinning
-  const [tableViewMode, setTableViewMode] = useState<'side' | 'focus'>('side');
+  // Table stations open directly into the full 3D perspective board popup over the camera-focused 3D table
+  const [tableViewMode, setTableViewMode] = useState<'side' | 'focus'>('focus');
+
+  // Shared Grand Casino top Win Banner (brief animated celebration that never lingers after round end)
+  const [winBanner, setWinBanner] = useState<CasinoWinBannerPayload | null>(null);
+  const winBannerIdRef = useRef<number>(0);
+  const closeGuardRef = useRef<(() => void) | null>(null);
+
+  const handleRegisterCloseGuard = useCallback((handler: (() => void) | null) => {
+    closeGuardRef.current = handler;
+  }, []);
+
+  const handleGuardedClose = useCallback(() => {
+    if (closeGuardRef.current) {
+      closeGuardRef.current();
+      return;
+    }
+    soundEngine.playUiCancel();
+    onClose();
+  }, [onClose]);
+
+  const handleShowWinBanner = useCallback(
+    (payload: Omit<CasinoWinBannerPayload, 'id'>) => {
+      if (payload.payoutCerbuck <= 0) return;
+      winBannerIdRef.current += 1;
+      setWinBanner({ ...payload, id: winBannerIdRef.current });
+    },
+    [],
+  );
+
+  const handleClearWinBanner = useCallback(() => {
+    setWinBanner(null);
+  }, []);
 
   useEffect(() => {
     if (isOpen) {
-      setTableViewMode('side');
+      setTableViewMode('focus');
+    } else {
+      setWinBanner(null);
+      closeGuardRef.current = null;
     }
   }, [isOpen, initialTab]);
+
+  useEffect(() => {
+    setWinBanner(null);
+    closeGuardRef.current = null;
+  }, [activeStation, slotVariant]);
 
   // Cashier & Lounge Bar feedback
   const [cashierStatusMsg, setCashierStatusMsg] = useState<string>(
@@ -139,13 +179,12 @@ export const GrandCasinoModal: React.FC<GrandCasinoModalProps> = ({
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.code === 'Escape') {
         e.preventDefault();
-        soundEngine.playUiClick();
-        onClose();
+        handleGuardedClose();
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [isOpen, onClose]);
+  }, [isOpen, handleGuardedClose]);
 
   if (!isOpen) return null;
 
@@ -193,7 +232,13 @@ export const GrandCasinoModal: React.FC<GrandCasinoModalProps> = ({
     }
     const bonusCerbuck = 25 + Math.min(50, levelProgress.level * 5);
     soundEngine.playCasinoJackpotFanfare(false);
-    onSettleTableGame(bonusCerbuck, 15, `CASHIER CAGE VIP VOUCHER +${bonusCerbuck} CerBucks!`);
+    onSettleTableGame(bonusCerbuck, 15);
+    handleShowWinBanner({
+      tier: 'standard',
+      title: 'VIP VOUCHER!',
+      subtitle: 'Salon Privé Vault',
+      payoutCerbuck: bonusCerbuck,
+    });
     setCashierStatusMsg(`ISSUED +${bonusCerbuck} CerBucks COMPLIMENTARY VIP VOUCHER!`);
   };
 
@@ -216,148 +261,157 @@ export const GrandCasinoModal: React.FC<GrandCasinoModalProps> = ({
       return;
     }
     soundEngine.playOrderBell();
-    onSettleTableGame(0, drink.xpReward, `ENJOYED ${drink.name.toUpperCase()} (+${drink.xpReward} XP)`);
+    onSettleTableGame(0, drink.xpReward);
     setBarStatusMsg(`SERVED ${drink.name.toUpperCase()} · +${drink.xpReward} XP!`);
   };
 
-  // Floating 3D Perspective Grand Royale Slot Cabinet stage over dimmed glassmorphism backdrop
+  // Floating 3D Perspective Grand Royale Slot Cabinet stage over live camera-focused 3D slot cabinet
   if (activeStation === 'slots') {
     return (
-      <div
-        data-grand-casino-modal="true"
-        data-casino-active-station={activeStation}
-        role="dialog"
-        aria-modal="true"
-        aria-label={headerConfig.title}
-        className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 select-none pointer-events-auto overflow-y-auto"
-        onClick={(e) => {
-          if (e.target === e.currentTarget) {
-            soundEngine.playUiCancel();
-            onClose();
-          }
-        }}
-      >
-        <div aria-hidden="true" className="casino-glassmorph-scrim fixed inset-0 pointer-events-none" />
+      <>
         <div
-          className="relative z-10 w-full max-w-[1180px] my-auto"
-          onClick={(e) => e.stopPropagation()}
+          data-grand-casino-modal="true"
+          data-casino-active-station={activeStation}
+          role="dialog"
+          aria-modal="true"
+          aria-label={headerConfig.title}
+          className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 select-none pointer-events-auto overflow-y-auto"
         >
-          <CasinoSlotMachinesPanel
-            variant={slotVariant}
-            isActive={isOpen && activeStation === 'slots'}
-            cerbuckBalance={cerbuckBalance}
-            onClose={onClose}
-            onDebitCerbuck={onDebitStake}
-            onSettleCerbuck={onSettleTableGame}
-            onSettleClassicEvaluation={onSettleSlots}
+          <div
+            aria-hidden="true"
+            className="fixed inset-0 pointer-events-none bg-black/40 transition-opacity duration-300"
           />
+          <div
+            className="casino-board-popup-enter relative z-10 w-full max-w-[1160px] my-auto"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <CasinoSlotMachinesPanel
+              variant={slotVariant}
+              isActive={isOpen && activeStation === 'slots'}
+              cerbuckBalance={cerbuckBalance}
+              onClose={onClose}
+              onDebitCerbuck={onDebitStake}
+              onSettleCerbuck={onSettleTableGame}
+              onSettleClassicEvaluation={onSettleSlots}
+              onShowWinBanner={handleShowWinBanner}
+              onClearWinBanner={handleClearWinBanner}
+            />
+          </div>
         </div>
-      </div>
+        <CasinoWinBanner banner={winBanner} onDismiss={handleClearWinBanner} />
+      </>
     );
   }
 
   if (activeStation === 'roulette') {
     const isFocus = tableViewMode === 'focus';
     return (
-      <div
-        data-grand-casino-modal="true"
-        data-casino-active-station={activeStation}
-        role="dialog"
-        aria-modal={isFocus ? 'true' : 'false'}
-        aria-label={headerConfig.title}
-        className={
-          isFocus
-            ? 'fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 select-none pointer-events-auto overflow-y-auto overflow-x-hidden'
-            : 'fixed inset-0 z-50 flex items-center justify-end p-3 sm:p-5 select-none pointer-events-none overflow-hidden'
-        }
-        onClick={(e) => {
-          if (isFocus && e.target === e.currentTarget) {
-            soundEngine.playUiCancel();
-            onClose();
-          }
-        }}
-      >
-        {isFocus && (
-          <div aria-hidden="true" className="casino-glassmorph-scrim fixed inset-0 pointer-events-none" />
-        )}
+      <>
         <div
+          data-grand-casino-modal="true"
+          data-casino-active-station={activeStation}
+          role="dialog"
+          aria-modal={isFocus ? 'true' : 'false'}
+          aria-label={headerConfig.title}
           className={
             isFocus
-              ? 'relative z-10 w-full max-w-[1360px] my-auto pointer-events-auto'
-              : 'relative z-10 w-full max-w-[398px] max-h-[calc(100vh-28px)] my-auto pointer-events-auto'
+              ? 'fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 select-none pointer-events-auto overflow-y-auto overflow-x-hidden'
+              : 'fixed inset-0 z-50 flex items-center justify-end p-3 sm:p-5 select-none pointer-events-none overflow-hidden'
           }
-          onClick={(e) => e.stopPropagation()}
         >
-          <CasinoRouletteInteractivePanel
-            isActive={isOpen && activeStation === 'roulette'}
-            cerbuckBalance={cerbuckBalance}
-            viewMode={tableViewMode}
-            onViewModeChange={setTableViewMode}
-            onClose={onClose}
-            onDebitStake={onDebitStake}
-            onSettleTableGame={onSettleTableGame}
-          />
+          {isFocus && (
+            <div
+              aria-hidden="true"
+              className="fixed inset-0 pointer-events-none bg-black/38 transition-opacity duration-300"
+            />
+          )}
+          <div
+            className={
+              isFocus
+                ? 'casino-board-popup-enter relative z-10 w-full max-w-[1240px] my-auto pointer-events-auto'
+                : 'relative z-10 w-full max-w-[398px] max-h-[calc(100vh-28px)] my-auto pointer-events-auto'
+            }
+            onClick={(e) => e.stopPropagation()}
+          >
+            <CasinoRouletteInteractivePanel
+              isActive={isOpen && activeStation === 'roulette'}
+              cerbuckBalance={cerbuckBalance}
+              viewMode={tableViewMode}
+              onViewModeChange={setTableViewMode}
+              onClose={onClose}
+              onRegisterCloseGuard={handleRegisterCloseGuard}
+              onDebitStake={onDebitStake}
+              onSettleTableGame={onSettleTableGame}
+              onShowWinBanner={handleShowWinBanner}
+              onClearWinBanner={handleClearWinBanner}
+            />
+          </div>
         </div>
-      </div>
+        <CasinoWinBanner banner={winBanner} onDismiss={handleClearWinBanner} />
+      </>
     );
   }
 
   if (activeStation === 'blackjack') {
     const isFocus = tableViewMode === 'focus';
     return (
-      <div
-        data-grand-casino-modal="true"
-        data-casino-active-station={activeStation}
-        role="dialog"
-        aria-modal={isFocus ? 'true' : 'false'}
-        aria-label={headerConfig.title}
-        className={
-          isFocus
-            ? 'fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 select-none pointer-events-auto overflow-y-auto overflow-x-hidden'
-            : 'fixed inset-0 z-50 flex items-center justify-end p-3 sm:p-5 select-none pointer-events-none overflow-hidden'
-        }
-        onClick={(e) => {
-          if (isFocus && e.target === e.currentTarget) {
-            soundEngine.playUiCancel();
-            onClose();
-          }
-        }}
-      >
-        {isFocus && (
-          <div aria-hidden="true" className="casino-glassmorph-scrim fixed inset-0 pointer-events-none" />
-        )}
+      <>
         <div
+          data-grand-casino-modal="true"
+          data-casino-active-station={activeStation}
+          role="dialog"
+          aria-modal={isFocus ? 'true' : 'false'}
+          aria-label={headerConfig.title}
           className={
             isFocus
-              ? 'relative z-10 w-full max-w-[1260px] my-auto pointer-events-auto'
-              : 'relative z-10 w-full max-w-[398px] max-h-[calc(100vh-28px)] my-auto pointer-events-auto'
+              ? 'fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 select-none pointer-events-auto overflow-y-auto overflow-x-hidden'
+              : 'fixed inset-0 z-50 flex items-center justify-end p-3 sm:p-5 select-none pointer-events-none overflow-hidden'
           }
-          onClick={(e) => e.stopPropagation()}
         >
-          <CasinoBlackjackInteractivePanel
-            isActive={isOpen && activeStation === 'blackjack'}
-            cerbuckBalance={cerbuckBalance}
-            viewMode={tableViewMode}
-            onViewModeChange={setTableViewMode}
-            onClose={onClose}
-            onDebitStake={onDebitStake}
-            onSettleTableGame={onSettleTableGame}
-          />
+          {isFocus && (
+            <div
+              aria-hidden="true"
+              className="fixed inset-0 pointer-events-none bg-black/38 transition-opacity duration-300"
+            />
+          )}
+          <div
+            className={
+              isFocus
+                ? 'casino-board-popup-enter relative z-10 w-full max-w-[1240px] my-auto pointer-events-auto'
+                : 'relative z-10 w-full max-w-[398px] max-h-[calc(100vh-28px)] my-auto pointer-events-auto'
+            }
+            onClick={(e) => e.stopPropagation()}
+          >
+            <CasinoBlackjackInteractivePanel
+              isActive={isOpen && activeStation === 'blackjack'}
+              cerbuckBalance={cerbuckBalance}
+              viewMode={tableViewMode}
+              onViewModeChange={setTableViewMode}
+              onClose={onClose}
+              onRegisterCloseGuard={handleRegisterCloseGuard}
+              onDebitStake={onDebitStake}
+              onSettleTableGame={onSettleTableGame}
+              onShowWinBanner={handleShowWinBanner}
+              onClearWinBanner={handleClearWinBanner}
+            />
+          </div>
         </div>
-      </div>
+        <CasinoWinBanner banner={winBanner} onDismiss={handleClearWinBanner} />
+      </>
     );
   }
 
   // Cashier & Lounge Bar: cohesive right-docked Art Deco Emerald & Gold non-blocking side panels
   return (
-    <div
-      data-grand-casino-modal="true"
-      data-casino-active-station={activeStation}
-      role="dialog"
-      aria-modal="false"
-      aria-label={headerConfig.title}
-      className="fixed inset-0 z-50 flex items-center justify-end p-3 sm:p-5 select-none pointer-events-none overflow-hidden"
-    >
+    <>
+      <div
+        data-grand-casino-modal="true"
+        data-casino-active-station={activeStation}
+        role="dialog"
+        aria-modal="false"
+        aria-label={headerConfig.title}
+        className="fixed inset-0 z-50 flex items-center justify-end p-3 sm:p-5 select-none pointer-events-none overflow-hidden"
+      >
       <div
         className="relative z-10 w-full max-w-[412px] max-h-[calc(100vh-28px)] flex flex-col rounded-2xl casino-artdeco-panel text-white overflow-hidden pointer-events-auto"
         onClick={(e) => e.stopPropagation()}
@@ -520,6 +574,8 @@ export const GrandCasinoModal: React.FC<GrandCasinoModalProps> = ({
         </div>
       </div>
     </div>
+    <CasinoWinBanner banner={winBanner} onDismiss={handleClearWinBanner} />
+    </>
   );
 };
 

@@ -7193,6 +7193,7 @@ export async function loadAllRealBlitzAssets(
     (gltf) => {
       if (gltf?.scene) {
         gltf.scene.userData.useMixamoLocomotionSuite = true;
+        gltf.scene.userData.recessBakedOutfitSkinOnSpawn = true;
       }
       return gltf;
     },
@@ -7704,6 +7705,49 @@ export function registerCustomPelvisAnimationClip(
     registeredCustomPelvisClips.delete(clipName);
     loadedCustomPelvisClips.delete(clipName);
   }
+}
+
+let casinoStaffWorkAnimsPromise: Promise<void> | null = null;
+
+/**
+ * Lazily preloads and registers existing PelvisRoot action clips from `/assets/animations/action/`
+ * used by Grand Casino staff NPCs (dealers, croupier, cashier) without adding to initial boot time.
+ */
+export function preloadCasinoStaffWorkAnimations(): Promise<void> {
+  if (casinoStaffWorkAnimsPromise) return casinoStaffWorkAnimsPromise;
+  const entries: ReadonlyArray<{ url: string; clipName: string }> = [
+    {
+      url: '/assets/animations/action/E290423C__action_dj_turntable.glb',
+      clipName: 'casino_dealer_work.001',
+    },
+    {
+      url: '/assets/animations/action/1EB166FC__talking_01.glb',
+      clipName: 'casino_staff_talk.001',
+    },
+  ];
+  const loader = new GLTFLoader();
+  casinoStaffWorkAnimsPromise = Promise.all(
+    entries.map(async ({ url, clipName }) => {
+      if (registeredCustomPelvisClips.has(clipName) || loadedCustomPelvisClips.has(clipName)) {
+        return;
+      }
+      try {
+        const res = await fetch(url);
+        if (!res.ok) return;
+        const buf = await res.arrayBuffer();
+        const gltf = await loader.parseAsync(buf, '');
+        const firstClip = gltf.animations?.[0];
+        if (!firstClip) return;
+        const cloned = firstClip.clone();
+        cloned.name = clipName;
+        loadedCustomPelvisClips.set(clipName, cloned);
+        registerCustomPelvisAnimationClip(clipName, cloned, gltf.scene ?? null);
+      } catch {
+        // Non-fatal: casino staff seamlessly fall back to preloaded cafe-work-anims.glb clips
+      }
+    }),
+  ).then(() => undefined);
+  return casinoStaffWorkAnimsPromise;
 }
 let inFlightLoadedBlitzAssetsPromise: Promise<LoadedBlitzAssets> | null = null;
 let sharedChimneyPuffGeo: THREE.BufferGeometry | null = null;
@@ -20134,6 +20178,7 @@ function updateBlitzBaseDollBodySkinTrim<K extends keyof BlitzBodySkinActiveTrim
   let openFootSkinMinY = Infinity;
   let openFootSkinMaxY = -Infinity;
   let openFootSkinMaxZ = -Infinity;
+  let hasHeelsInstepSkin = false;
   const openFootSkinMeshes: THREE.Mesh[] = [];
   let activeFootwearMaxY = -Infinity;
   let activeFootwearLowZ = -Infinity;
@@ -20143,8 +20188,12 @@ function updateBlitzBaseDollBodySkinTrim<K extends keyof BlitzBodySkinActiveTrim
     if (!(node as THREE.Mesh).isMesh) return;
     const mesh = node as THREE.Mesh;
     const lower = (mesh.name || '').toLowerCase();
-    if (lower.includes('openfootskin')) {
+    const isBuiltInHeelsInstep = lower.includes('heels_instep') && mesh.visible;
+    if (lower.includes('openfootskin') || isBuiltInHeelsInstep) {
       openFootSkinMeshes.push(mesh);
+      if (isBuiltInHeelsInstep) {
+        hasHeelsInstepSkin = true;
+      }
       if (!lower.includes('outline')) {
         const osPos = mesh.geometry?.getAttribute('position') as THREE.BufferAttribute | undefined;
         if (osPos && osPos.count > 0) {
@@ -20682,7 +20731,11 @@ function updateBlitzBaseDollBodySkinTrim<K extends keyof BlitzBodySkinActiveTrim
     }
   }
   if (hasFullOpenFootSkin) {
-    const minKeepFootY = 0.104;
+    // Built-in stiletto instep meshes (e.g. Blitz_Outfit_Heels_Instep_Mesh on cerria-female-01.glb)
+    // terminate at y=0.0967..0.1012 below Blitz_Mask_Calf's 0.1017..0.1089 ankle ring. Keeping the
+    // upper ankle collar (avgY >= 0.092) bridges Calf->Instep seamlessly inside the heel cup while
+    // removing 100% of the flat bare heel/sole below y=0.0853 so the heel never clips the stiletto.
+    const minKeepFootY = hasHeelsInstepSkin ? 0.092 : 0.104;
     for (const entry of bodySkinEntries) {
       const geo = ensurePerRigUniqueSkinGeometry(entry.mesh);
       if (entry.originalIndex) {

@@ -21,23 +21,33 @@
 }
 
 html,
-body,
-#root {
+body {
   width: 100%;
   height: 100%;
-  height: 100dvh;
   margin: 0;
   padding: 0;
   overflow: hidden;
   overscroll-behavior: none;
+  background-color: #0b0e16;
+  -webkit-tap-highlight-color: transparent;
+}
+
+#root {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  overscroll-behavior: none;
+  background-color: #0b0e16;
   -webkit-tap-highlight-color: transparent;
 }
 
 body {
   font-family: 'Barlow', sans-serif;
-  background-color: #11121a;
   color: #ffffff;
-  overflow: hidden;
   user-select: none;
   touch-action: manipulation;
 }
@@ -228,281 +238,498 @@ html.hud-blur-lite .casino-glassmorph-scrim {
     font-family: 'Playfair Display', serif;
   }
 
+  /* =========================================================================
+     GRAND CASINO — 1:1 MODERN CURVED 3D SLOT MACHINE POPUP CABINET
+     Synced directly with CASINO_SLOT_CABINET_THEMES & 3D curved blueprint geometry
+     ========================================================================= */
   .slot-perspective-stage {
     color-scheme: dark;
-    perspective: 1150px;
-    perspective-origin: 50% 44%;
-    --slot-accent-primary: #d946ef;
-    --slot-accent-secondary: #06b6d4;
-    --slot-accent-bright: #00f0ff;
-    --slot-marquee-top: #2c1445;
-    --slot-marquee-mid: #190b2a;
-    --slot-marquee-bot: #0e0619;
-    --slot-drum-mid: #1d243b;
-    --slot-drum-glow: rgba(168, 85, 247, 0.22);
+    perspective: 1300px;
+    perspective-origin: 50% 42%;
+    /* Shared 3D hardware palette (exact cerriaGrandCasinoInteriorAssets.ts hexes) */
+    --slot-gold-bright: #fae39c;
+    --slot-gold-mid: #c29b42;
+    --slot-gold-dark: #74561b;
+    --slot-charcoal-top: #343642;
+    --slot-charcoal-mid: #2a2b34;
+    --slot-charcoal-dark: #181920;
+    --slot-mullion: #202129;
+    --slot-deck-plate: #231934;
+    /* Default Bank: lucky_draw (Violet West Bank) */
+    --slot-body: #2e293d;
+    --slot-body-deep: #1b1826;
+    --slot-cheek: #353145;
+    --slot-cheek-hi: #4b4561;
+    --slot-cheek-deep: #1e1b29;
+    --slot-frame: #4c1d95;
+    --slot-frame-deep: #291054;
+    --slot-deck: #9d4edd;
+    --slot-deck-mid: #7e22ce;
+    --slot-deck-deep: #4c1d95;
+    --slot-edge: #e879f9;
+    --slot-edge-mid: #c084fc;
+    --slot-edge-soft: rgba(232, 121, 249, 0.34);
+    --slot-screen-top: #3b0764;
+    --slot-screen-mid: #251048;
+    --slot-screen-bot: #14102b;
   }
 
+  /* Bank 2: Crimson Island Bank (classic_reels) */
   .slot-perspective-stage[data-slot-bank="classic_reels"] {
-    --slot-accent-primary: #f43f5e;
-    --slot-accent-secondary: #06b6d4;
-    --slot-accent-bright: #38bdf8;
-    --slot-marquee-top: #3a1229;
-    --slot-marquee-mid: #210a19;
-    --slot-marquee-bot: #11050d;
-    --slot-drum-mid: #261a32;
-    --slot-drum-glow: rgba(244, 63, 94, 0.22);
+    --slot-body: #3a2229;
+    --slot-body-deep: #221217;
+    --slot-cheek: #442831;
+    --slot-cheek-hi: #5c3743;
+    --slot-cheek-deep: #241318;
+    --slot-frame: #881337;
+    --slot-frame-deep: #4c091e;
+    --slot-deck: #be123c;
+    --slot-deck-mid: #9f1239;
+    --slot-deck-deep: #5e0a22;
+    --slot-edge: #fb7185;
+    --slot-edge-mid: #f43f5e;
+    --slot-edge-soft: rgba(251, 113, 133, 0.34);
+    --slot-screen-top: #450a1e;
+    --slot-screen-mid: #2a0a16;
+    --slot-screen-bot: #160811;
   }
 
+  /* Bank 3: Sapphire North Bank (multi_line_3x3) */
+  .slot-perspective-stage[data-slot-bank="multi_line_3x3"] {
+    --slot-body: #1d2d3d;
+    --slot-body-deep: #101924;
+    --slot-cheek: #24364a;
+    --slot-cheek-hi: #344e69;
+    --slot-cheek-deep: #121d29;
+    --slot-frame: #075985;
+    --slot-frame-deep: #04324d;
+    --slot-deck: #0369a1;
+    --slot-deck-mid: #075985;
+    --slot-deck-deep: #082f49;
+    --slot-edge: #38bdf8;
+    --slot-edge-mid: #0ea5e9;
+    --slot-edge-soft: rgba(56, 189, 248, 0.34);
+    --slot-screen-top: #172554;
+    --slot-screen-mid: #131e3d;
+    --slot-screen-bot: #0b1224;
+  }
+
+  /* Bank 4: Emerald East Bank (fortune_wheel) */
   .slot-perspective-stage[data-slot-bank="fortune_wheel"] {
-    --slot-accent-primary: #a855f7;
-    --slot-accent-secondary: #10b981;
-    --slot-accent-bright: #34d399;
-    --slot-marquee-top: #182e2a;
-    --slot-marquee-mid: #101f21;
-    --slot-marquee-bot: #081014;
-    --slot-drum-mid: #162930;
-    --slot-drum-glow: rgba(16, 185, 129, 0.22);
+    --slot-body: #1b312a;
+    --slot-body-deep: #0f1d18;
+    --slot-cheek: #223d35;
+    --slot-cheek-hi: #31564b;
+    --slot-cheek-deep: #11211c;
+    --slot-frame: #065f46;
+    --slot-frame-deep: #033829;
+    --slot-deck: #047857;
+    --slot-deck-mid: #065f46;
+    --slot-deck-deep: #022c22;
+    --slot-edge: #34d399;
+    --slot-edge-mid: #10b981;
+    --slot-edge-soft: rgba(52, 211, 153, 0.34);
+    --slot-screen-top: #064e3b;
+    --slot-screen-mid: #0a2d24;
+    --slot-screen-bot: #071915;
   }
 
-  /* Physical 3D Brushed Gunmetal & Neon Cyan/Violet Outer Bezel Chassis */
+  /* 1. Sculpted 3D Arched Dome JACKPOT Topper (1:1 D-Arch from Blueprint & 3D Model) */
+  .slot-topper-dome-3d {
+    position: relative;
+    width: min(448px, 76%);
+    margin: 0 auto;
+    padding: 6px 10px 7px 10px;
+    border-radius: 50% 50% 14px 14px / 76% 76% 14px 14px;
+    background-color: var(--slot-frame);
+    background-image: linear-gradient(
+      180deg,
+      color-mix(in srgb, var(--slot-frame) 82%, #ffffff 18%) 0%,
+      var(--slot-frame) 42%,
+      var(--slot-frame-deep) 100%
+    );
+    border-top: 2.5px solid var(--slot-gold-bright);
+    border-left: 2.5px solid var(--slot-gold-mid);
+    border-right: 2.5px solid var(--slot-gold-mid);
+    border-bottom: 2px solid var(--slot-charcoal-dark);
+    box-shadow:
+      0 -2px 0 var(--slot-gold-dark),
+      0 12px 24px rgba(0, 0, 0, 0.72),
+      inset 0 2px 4px rgba(255, 245, 210, 0.36),
+      inset 0 -4px 8px rgba(0, 0, 0, 0.62);
+    transform: perspective(900px) rotateX(6deg);
+    transform-origin: bottom center;
+    z-index: 14;
+  }
+
+  /* Inner Royal Purple-Indigo Radial Sunburst Marquee Face (Matches 3D slotMarquee Texture) */
+  .slot-topper-face-3d {
+    border-radius: 50% 50% 10px 10px / 74% 74% 10px 10px;
+    background-color: #2e1065;
+    background-image:
+      repeating-conic-gradient(
+        from 0deg at 50% 56%,
+        rgba(250, 204, 21, 0.10) 0deg 12deg,
+        transparent 12deg 30deg
+      ),
+      radial-gradient(
+        ellipse at 50% 55%,
+        #7e22ce 0%,
+        #4c1d95 48%,
+        #1e1b4b 100%
+      );
+    border: 2px solid #d4af37;
+    box-shadow:
+      inset 0 0 0 2px var(--slot-edge-soft),
+      inset 0 4px 12px rgba(0, 0, 0, 0.72);
+  }
+
+  /* Low Flush Brushed-Gold Collar Neck Joining Dome Topper to Curved Cabinet Crown */
+  .slot-topper-neck-3d {
+    width: min(230px, 42%);
+    height: 11px;
+    margin: -3px auto -4px auto;
+    border-radius: 6px 6px 2px 2px;
+    background-color: #c29b42;
+    background-image: linear-gradient(
+      90deg,
+      #6f5116 0%,
+      #c29b42 22%,
+      #fae39c 50%,
+      #c29b42 78%,
+      #6f5116 100%
+    );
+    border-top: 1px solid #fef3c7;
+    border-bottom: 1.5px solid #202129;
+    box-shadow:
+      0 4px 10px rgba(0, 0, 0, 0.65),
+      inset 0 -2px 4px rgba(0, 0, 0, 0.45);
+    position: relative;
+    z-index: 13;
+  }
+
+  /* 2. Modern Curved 3D Cabinet Chassis & Thick Rounded Side Cheeks (Bank-Matched, Zero Pull Lever) */
   .slot-cabinet-outer-3d {
     transform: perspective(1350px) rotateX(1.8deg);
     transform-origin: bottom center;
-    border-radius: 30px;
-    padding: 8px;
-    background-color: #161b28;
+    border-radius: 30px 30px 18px 18px;
+    padding: 10px 18px 11px 18px;
+    background-color: var(--slot-body);
+    background-image:
+      linear-gradient(
+        90deg,
+        var(--slot-cheek-deep) 0%,
+        var(--slot-cheek-hi) 2.2%,
+        var(--slot-cheek) 5.5%,
+        var(--slot-body) 12%,
+        var(--slot-body-deep) 50%,
+        var(--slot-body) 88%,
+        var(--slot-cheek) 94.5%,
+        var(--slot-cheek-hi) 97.8%,
+        var(--slot-cheek-deep) 100%
+      ),
+      linear-gradient(
+        180deg,
+        var(--slot-cheek-hi) 0%,
+        var(--slot-body) 16%,
+        var(--slot-body-deep) 78%,
+        var(--slot-charcoal-dark) 100%
+      );
+    border-top: 3px solid var(--slot-gold-mid);
+    border-left: 3.5px solid var(--slot-gold-mid);
+    border-right: 3.5px solid var(--slot-gold-mid);
+    border-bottom: 4px solid var(--slot-charcoal-dark);
+    box-shadow:
+      0 0 0 1.5px var(--slot-charcoal-dark),
+      0 14px 0 -4px var(--slot-charcoal-dark),
+      0 26px 52px rgba(0, 0, 0, 0.86),
+      inset 0 2px 4px rgba(255, 245, 220, 0.22),
+      inset 0 -6px 12px rgba(0, 0, 0, 0.78);
+    position: relative;
+  }
+
+  /* Sculpted Curved Side Edge-Lighting Pipes + Rounded Cheek Extrusions (Left & Right Flanks) */
+  .slot-cabinet-outer-3d::before,
+  .slot-cabinet-outer-3d::after {
+    content: '';
+    position: absolute;
+    top: 22px;
+    bottom: 20px;
+    width: 5px;
+    border-radius: 9999px;
     background-image: linear-gradient(
       180deg,
-      #3b465c 0%,
-      #22293a 16%,
-      #141824 58%,
-      #0a0d14 100%
+      var(--slot-edge) 0%,
+      var(--slot-edge-mid) 50%,
+      var(--slot-edge) 100%
     );
-    border-top: 2.5px solid #67e8f9;
-    border-left: 2.5px solid #475569;
-    border-right: 2.5px solid #475569;
-    border-bottom: 4px solid #06080e;
     box-shadow:
-      0 0 0 2px #a855f7,
-      0 24px 55px rgba(0, 0, 0, 0.88),
-      0 0 40px rgba(168, 85, 247, 0.42),
-      0 0 30px rgba(6, 182, 212, 0.34),
-      inset 0 2px 3px rgba(255, 255, 255, 0.25),
-      inset 0 -4px 8px rgba(0, 0, 0, 0.85);
-    position: relative;
+      0 0 8px var(--slot-edge-soft),
+      inset 0 0 2px rgba(255, 255, 255, 0.75);
+    pointer-events: none;
+    z-index: 15;
   }
 
-  /* Inner Recessed Neon Rim & Dark Curved Glass Screen */
+  .slot-cabinet-outer-3d::before {
+    left: 6px;
+  }
+
+  .slot-cabinet-outer-3d::after {
+    right: 6px;
+  }
+
+  /* Inner Recessed Curved Cabinet Screen Cavity (Framed in Bank Frame Color + Gold Trim) */
   .slot-cabinet-screen {
-    border-radius: 23px;
-    background-color: #131724;
-    background-image: radial-gradient(
-      circle at 50% 35%,
-      #22283a 0%,
-      #151926 56%,
-      #0c0f18 100%
+    border-radius: 20px;
+    background-color: var(--slot-body-deep);
+    background-image: linear-gradient(
+      180deg,
+      var(--slot-body) 0%,
+      var(--slot-body-deep) 46%,
+      #12131c 100%
     );
-    border: 2px solid #38bdf8;
+    border: 2px solid var(--slot-frame);
     box-shadow:
-      0 0 0 2px var(--slot-accent-primary),
-      0 0 24px rgba(56, 189, 248, 0.35),
-      inset 0 8px 24px rgba(0, 0, 0, 0.88),
-      inset 0 -8px 22px rgba(0, 0, 0, 0.88);
+      0 0 0 1.5px var(--slot-gold-mid),
+      inset 0 10px 24px rgba(0, 0, 0, 0.82),
+      inset 0 -10px 20px rgba(0, 0, 0, 0.84),
+      inset 8px 0 16px -4px rgba(0, 0, 0, 0.65),
+      inset -8px 0 16px -4px rgba(0, 0, 0, 0.65);
     position: relative;
   }
 
-  /* Realistic Curved Arcade Glass Diagonal Glare */
+  /* Subtle Concave Glass Specular Sweep Across Curved Dual-Tier Displays */
   .slot-cabinet-screen::before {
     content: '';
     position: absolute;
     inset: 0;
-    border-radius: 21px;
-    background-image:
-      linear-gradient(
-        132deg,
-        rgba(255, 255, 255, 0.14) 0%,
-        rgba(125, 211, 252, 0.06) 18%,
-        transparent 42%
-      ),
-      linear-gradient(
-        180deg,
-        rgba(232, 121, 249, 0.05) 0%,
-        transparent 34%
-      );
+    border-radius: 18px;
+    background-image: linear-gradient(
+      136deg,
+      rgba(255, 255, 255, 0.065) 0%,
+      rgba(255, 255, 255, 0.02) 22%,
+      transparent 45%
+    );
     pointer-events: none;
     z-index: 35;
   }
 
+  @keyframes casinoBoardPopIn {
+    0% {
+      opacity: 0;
+      transform: perspective(1200px) translateY(22px) scale(0.92) rotateX(6deg);
+    }
+    100% {
+      opacity: 1;
+      transform: perspective(1200px) translateY(0) scale(1) rotateX(0deg);
+    }
+  }
+
+  .casino-board-popup-enter {
+    animation: casinoBoardPopIn 0.34s cubic-bezier(0.16, 1, 0.3, 1) 0.08s both;
+  }
+
+  /* Warm Embossed Gold Jackpot Numerals */
   .slot-magenta-gradient-text {
-    background-image: linear-gradient(180deg, #ffffff 0%, #fae8ff 24%, #f0abfc 56%, #d946ef 86%, #a855f7 100%);
-    -webkit-background-clip: text;
-    background-clip: text;
-    color: transparent;
-    -webkit-text-fill-color: transparent;
-    filter: drop-shadow(0 2px 6px rgba(192, 38, 211, 0.85));
+    color: #fae39c;
+    text-shadow:
+      0 2px 0 #5b3707,
+      0 3px 6px rgba(0, 0, 0, 0.92),
+      0 0 8px rgba(234, 179, 8, 0.24);
   }
 
+  /* Bank-Matched Recessed Side Telemetry Bay Housing */
   .slot-gilded-frame {
-    background-color: #111521;
-    background-image: linear-gradient(180deg, #192030 0%, #101520 55%, #0a0d16 100%);
-    border: 2px solid rgba(56, 189, 248, 0.65);
+    background-color: var(--slot-cheek-deep);
+    background-image: linear-gradient(
+      180deg,
+      var(--slot-cheek) 0%,
+      var(--slot-body-deep) 54%,
+      #12131c 100%
+    );
+    border: 2px solid var(--slot-gold-mid);
     box-shadow:
-      0 6px 16px rgba(0, 0, 0, 0.78),
-      0 0 16px rgba(6, 182, 212, 0.22),
-      inset 0 1px 2px rgba(255, 255, 255, 0.15),
-      inset 0 -4px 10px rgba(0, 0, 0, 0.75);
+      0 6px 14px rgba(0, 0, 0, 0.72),
+      inset 0 2px 3px rgba(255, 245, 210, 0.16),
+      inset 0 -5px 12px rgba(0, 0, 0, 0.78);
   }
 
+  /* Upper Curved Multi-Tier LED Bonus Screen (Matches 3D slotUpperBonus Panel) */
   .slot-marquee-frame {
-    background-color: #180b28;
+    background-color: var(--slot-screen-mid);
     background-image: linear-gradient(
       180deg,
-      var(--slot-marquee-top) 0%,
-      var(--slot-marquee-mid) 55%,
-      var(--slot-marquee-bot) 100%
+      var(--slot-screen-top) 0%,
+      var(--slot-screen-mid) 54%,
+      var(--slot-screen-bot) 100%
     );
-    border: 2.5px solid #e879f9;
+    border: 2.5px solid var(--slot-frame);
     box-shadow:
-      0 8px 20px rgba(0, 0, 0, 0.8),
-      0 0 32px rgba(217, 70, 239, 0.52),
-      inset 0 2px 4px rgba(255, 255, 255, 0.22),
-      inset 0 -8px 18px rgba(0, 0, 0, 0.8);
+      0 0 0 1.5px var(--slot-edge-mid),
+      0 8px 18px rgba(0, 0, 0, 0.76),
+      inset 0 3px 10px rgba(0, 0, 0, 0.7),
+      inset 0 -8px 16px rgba(0, 0, 0, 0.75);
   }
 
-  @keyframes slotBulbFlicker {
-    0% { opacity: 0.62; filter: brightness(0.92); }
-    100% { opacity: 1; filter: brightness(1.42); }
-  }
-
-  .slot-lamp-3d {
-    width: 9px;
-    height: 9px;
+  /* Horizontal Beveled Charcoal Mullion Bar Between Upper Bonus & Lower Reels (screenMullionBarGeo) */
+  .slot-mullion-bar-3d {
+    height: 10px;
+    margin: 7px 0;
     border-radius: 9999px;
-    background-color: #f0abfc;
-    background-image: radial-gradient(circle at 35% 30%, #ffffff 0%, #f0abfc 42%, #c026d3 100%);
-    border: 1px solid rgba(255, 255, 255, 0.65);
-    box-shadow: 0 0 7px 2px #d946ef, 0 2px 3px rgba(0, 0, 0, 0.8);
-    animation: slotBulbFlicker 1.35s infinite alternate ease-in-out;
-  }
-
-  .slot-lamp-3d:nth-child(even) {
-    background-color: #67e8f9;
-    background-image: radial-gradient(circle at 35% 30%, #ffffff 0%, #a5f3fc 42%, #06b6d4 100%);
-    box-shadow: 0 0 7px 2px #22d3ee, 0 2px 3px rgba(0, 0, 0, 0.8);
-    animation-delay: 0.65s;
-    animation-duration: 1.05s;
-  }
-
-  /* Mechanical Recessed Hinge Seam Between Screen & Sloped Console */
-  .slot-hinge-neck-3d {
-    width: 96%;
-    height: 7px;
-    background-color: #07090f;
-    background-image: linear-gradient(180deg, #04060a 0%, #0f172a 55%, #38bdf8 100%);
-    border-left: 3px solid #1e293b;
-    border-right: 3px solid #1e293b;
-    box-shadow: inset 0 3px 6px rgba(0, 0, 0, 0.95), 0 0 14px rgba(56, 189, 248, 0.48);
-  }
-
-  /* Steep Forward-Jutting 3D Trapezoid Console Deck */
-  .slot-tactile-console-3d {
-    transform: perspective(780px) rotateX(22deg);
-    transform-origin: top center;
-    background-color: #1c2230;
+    background-color: #202129;
     background-image: linear-gradient(
       180deg,
-      #343f54 0%,
-      #232b3b 24%,
-      #161b27 70%,
-      #0d111a 100%
+      #3a3c4a 0%,
+      #202129 48%,
+      #111218 100%
     );
-    border-top: 3px solid #38bdf8;
-    border-left: 4px solid #475569;
-    border-right: 4px solid #475569;
-    border-bottom: 2px solid #1e293b;
+    border-top: 1px solid rgba(255, 255, 255, 0.16);
+    border-bottom: 1.5px solid #090a0f;
     box-shadow:
-      inset 0 4px 8px rgba(125, 211, 252, 0.35),
-      inset 0 -10px 18px rgba(0, 0, 0, 0.85),
-      0 -6px 20px rgba(0, 0, 0, 0.78),
-      0 0 28px rgba(6, 182, 212, 0.25);
-    border-radius: 10px 10px 18px 18px;
+      0 3px 8px rgba(0, 0, 0, 0.72),
+      inset 0 1px 1px rgba(255, 255, 255, 0.14);
     position: relative;
   }
 
-  .slot-tactile-console-3d::before {
+  .slot-mullion-bar-3d::before,
+  .slot-mullion-bar-3d::after {
     content: '';
     position: absolute;
-    top: 0;
-    left: 0;
-    right: 0;
-    height: 40%;
-    background-image: linear-gradient(180deg, rgba(255, 255, 255, 0.14) 0%, transparent 100%);
-    pointer-events: none;
-    border-radius: 8px 8px 0 0;
+    top: 2px;
+    bottom: 2px;
+    width: 34px;
+    border-radius: 9999px;
+    background-color: var(--slot-gold-mid);
+    opacity: 0.85;
   }
 
-  /* Physical 3D Extruded Front Metallic Bumper Lip of the Sloped Deck */
-  .slot-console-front-lip-3d {
-    margin-top: -6px;
-    height: 16px;
-    border-radius: 0 0 20px 20px;
-    background-color: #0b0f18;
-    background-image: linear-gradient(180deg, #1e293b 0%, #0f1420 48%, #06080e 100%);
-    border-left: 4px solid #334155;
-    border-right: 4px solid #334155;
-    border-bottom: 3px solid #020408;
+  .slot-mullion-bar-3d::before {
+    left: 10px;
+  }
+
+  .slot-mullion-bar-3d::after {
+    right: 10px;
+  }
+
+  /* Recessed Charcoal Hinge Seam Joining Curved Cabinet to Cantilevered Digital Button Deck */
+  .slot-hinge-neck-3d {
+    width: 94%;
+    height: 9px;
+    background-color: #181920;
+    background-image: linear-gradient(180deg, #0b0c10 0%, #242632 55%, var(--slot-edge-mid) 100%);
+    border-left: 4px solid var(--slot-cheek-deep);
+    border-right: 4px solid var(--slot-cheek-deep);
+    box-shadow: inset 0 4px 7px rgba(0, 0, 0, 0.92);
+  }
+
+  /* 3. Cantilevered Rounded Pill-Trapezoid Digital Button Deck (Bank-Colored Bolster + Dark Plate) */
+  .slot-tactile-console-3d {
+    transform: perspective(800px) rotateX(16deg);
+    transform-origin: top center;
+    background-color: var(--slot-deck);
+    background-image: linear-gradient(
+      180deg,
+      color-mix(in srgb, var(--slot-deck) 84%, #ffffff 16%) 0%,
+      var(--slot-deck) 24%,
+      var(--slot-deck-mid) 68%,
+      var(--slot-deck-deep) 100%
+    );
+    border-top: 2.5px solid var(--slot-edge);
+    border-left: 3.5px solid var(--slot-gold-mid);
+    border-right: 3.5px solid var(--slot-gold-mid);
+    border-bottom: 3px solid var(--slot-charcoal-dark);
     box-shadow:
-      0 16px 32px rgba(0, 0, 0, 0.92),
-      0 6px 24px rgba(6, 182, 212, 0.36),
-      inset 0 2px 2px rgba(148, 163, 184, 0.35);
+      0 0 0 1.5px var(--slot-charcoal-dark),
+      inset 0 3px 6px rgba(255, 255, 255, 0.24),
+      inset 0 -8px 16px rgba(0, 0, 0, 0.72),
+      0 -4px 16px rgba(0, 0, 0, 0.72);
+    border-radius: 14px 14px 26px 26px;
+    position: relative;
+  }
+
+  /* Inner Recessed Dark Digital Control Plate (#231934 matching 3D buttonDeckPlateGeo) */
+  .slot-deck-inner-plate-3d {
+    background-color: #231934;
+    background-image: linear-gradient(
+      180deg,
+      #2b2040 0%,
+      #1c162b 58%,
+      #141020 100%
+    );
+    border: 1.5px solid var(--slot-gold-mid);
+    border-radius: 12px 12px 20px 20px;
+    box-shadow:
+      inset 0 4px 12px rgba(0, 0, 0, 0.85),
+      0 1px 2px rgba(255, 255, 255, 0.14);
+  }
+
+  /* 4. Lower Charcoal Curved Skirt Lip + Under-Deck Accent & Brushed Chrome Payout Bowl */
+  .slot-console-front-lip-3d {
+    margin-top: -5px;
+    height: 26px;
+    border-radius: 0 0 24px 24px;
+    background-color: #2a2b34;
+    background-image: linear-gradient(180deg, #353744 0%, #2a2b34 45%, #181920 100%);
+    border-top: 2px solid var(--slot-edge-mid);
+    border-left: 4px solid #1e1f27;
+    border-right: 4px solid #1e1f27;
+    border-bottom: 4px solid #101117;
+    box-shadow:
+      0 18px 34px rgba(0, 0, 0, 0.88),
+      inset 0 3px 8px var(--slot-edge-soft),
+      inset 0 -3px 6px rgba(0, 0, 0, 0.78);
     display: flex;
     align-items: center;
     justify-content: center;
-    padding: 0 24px;
+    padding: 0 28px;
     position: relative;
     z-index: 20;
   }
 
-  /* Grounded 3D Floor Shadow Under Machine */
+  /* Grounded 3D Floor Cast Shadow Under Pedestal Base */
   .slot-floor-shadow-3d {
-    width: 94%;
+    width: 92%;
     height: 18px;
-    margin-top: -5px;
+    margin-top: -4px;
     border-radius: 9999px;
     background-image: radial-gradient(
       ellipse at center,
       rgba(0, 0, 0, 0.88) 0%,
-      rgba(6, 182, 212, 0.24) 44%,
-      transparent 76%
+      rgba(0, 0, 0, 0.48) 48%,
+      transparent 78%
     );
-    filter: blur(6px);
+    filter: blur(7px);
     pointer-events: none;
   }
 
+  /* Sculpted Brushed Chrome Payout Bowl & Lip (#cbd5e1 / #e2e8f0 matching 3D payoutBowlGeo) */
   .slot-console-vent {
-    width: 100%;
-    height: 5px;
-    background-color: #00f0ff;
+    width: 44%;
+    max-width: 340px;
+    height: 11px;
+    background-color: #cbd5e1;
     background-image: linear-gradient(
-      90deg,
-      transparent 0%,
-      #00f0ff 22%,
-      #e0f2fe 50%,
-      #00f0ff 78%,
-      transparent 100%
+      180deg,
+      #1e293b 0%,
+      #cbd5e1 36%,
+      #f8fafc 60%,
+      #64748b 100%
     );
-    box-shadow: 0 0 14px #00f0ff, 0 0 28px rgba(6, 182, 212, 0.95);
-    border-radius: 9999px;
+    border: 1.5px solid #475569;
+    box-shadow:
+      inset 0 2px 3px rgba(0, 0, 0, 0.72),
+      0 2px 5px rgba(0, 0, 0, 0.65);
+    border-radius: 5px 5px 10px 10px;
   }
 
-  /* Recessed Socket Wells on Console Deck so Buttons Protrude Physically in 3D */
+  /* Recessed Button Socket Wells on Digital Deck Plate */
   .slot-btn-socket-3d {
-    padding: 4px;
-    border-radius: 16px;
-    background-color: #070a11;
-    border-top: 1px solid rgba(0, 0, 0, 0.9);
-    border-bottom: 1px solid rgba(148, 163, 184, 0.28);
-    box-shadow: inset 0 4px 8px rgba(0, 0, 0, 0.95);
+    padding: 3.5px;
+    border-radius: 15px;
+    background-color: #110d1b;
+    border-top: 1px solid rgba(0, 0, 0, 0.92);
+    border-bottom: 1px solid rgba(255, 255, 255, 0.14);
+    box-shadow: inset 0 4px 8px rgba(0, 0, 0, 0.92);
   }
 
   .slot-tactile-btn {
@@ -512,141 +739,162 @@ html.hud-blur-lite .casino-glassmorph-scrim {
   }
 
   .slot-tactile-btn:active:not(:disabled) {
-    transform: translateY(5px) scale(0.985);
+    transform: translateY(4px) scale(0.985);
   }
 
-  @keyframes slotSpinPulse {
-    0% {
-      box-shadow:
-        0 9px 0 #06371b,
-        0 14px 20px rgba(0, 0, 0, 0.88),
-        0 0 22px rgba(34, 197, 94, 0.55),
-        inset 0 3px 6px rgba(255, 255, 255, 0.82),
-        inset 0 -4px 8px rgba(0, 0, 0, 0.55);
-    }
-    100% {
-      box-shadow:
-        0 9px 0 #06371b,
-        0 16px 26px rgba(0, 0, 0, 0.92),
-        0 0 38px rgba(74, 222, 128, 0.92),
-        0 0 18px rgba(6, 182, 212, 0.65),
-        inset 0 4px 8px #ffffff,
-        inset 0 -4px 8px rgba(0, 0, 0, 0.55);
-    }
-  }
-
+  /* Prominent Tactile Beveled SPIN Button (Crisp 3D Illuminated Cap, Zero Blurry Neon) */
   .slot-btn-spin-emerald {
-    background-color: #16a34a;
-    background-image: linear-gradient(180deg, #86efac 0%, #22c55e 32%, #15803d 78%, #064e3b 100%);
-    border: 2.5px solid #a5f3fc;
+    background-color: #15803d;
+    background-image: linear-gradient(180deg, #4ade80 0%, #16a34a 26%, #15803d 74%, #064e3b 100%);
+    border: 2.5px solid #fae39c;
     transform: translateY(-2px);
-    animation: slotSpinPulse 2.2s infinite ease-in-out alternate;
+    box-shadow:
+      0 7px 0 #052e16,
+      0 12px 18px rgba(0, 0, 0, 0.82),
+      inset 0 2px 4px rgba(255, 255, 255, 0.65),
+      inset 0 -4px 8px rgba(0, 0, 0, 0.45);
+  }
+
+  .slot-btn-spin-emerald:hover:not(:disabled) {
+    filter: brightness(1.07);
   }
 
   .slot-btn-spin-emerald:active:not(:disabled) {
-    transform: translateY(6px) scale(0.98);
+    transform: translateY(4px) scale(0.985);
     box-shadow:
-      0 2px 0 #06371b,
-      0 4px 10px rgba(0, 0, 0, 0.9),
-      0 0 18px rgba(34, 197, 94, 0.6),
-      inset 0 2px 4px rgba(255, 255, 255, 0.55);
+      0 2px 0 #052e16,
+      0 4px 10px rgba(0, 0, 0, 0.88),
+      inset 0 2px 4px rgba(255, 255, 255, 0.45);
   }
 
   .slot-btn-spin-emerald:disabled {
     filter: grayscale(0.45) brightness(0.72);
     cursor: not-allowed;
     transform: translateY(4px);
-    box-shadow: 0 3px 0 #06371b, 0 4px 8px rgba(0, 0, 0, 0.8);
-    animation: none;
+    box-shadow: 0 3px 0 #052e16, 0 4px 8px rgba(0, 0, 0, 0.8);
   }
 
+  /* Sculpted Brushed-Gold Push Button (AUTO SPIN / MAX BET) */
   .slot-btn-gold {
-    background-color: #ca8a04;
-    background-image: linear-gradient(180deg, #fef08a 0%, #facc15 28%, #ca8a04 76%, #713f12 100%);
-    border: 2px solid #fef9c3;
+    background-color: #c29b42;
+    background-image: linear-gradient(180deg, #fae39c 0%, #dfae3f 30%, #b8821d 76%, #6e480c 100%);
+    border: 2px solid #fef3c7;
     transform: translateY(-1px);
     box-shadow:
-      0 7px 0 #422006,
-      0 10px 14px rgba(0, 0, 0, 0.8),
-      inset 0 2px 4px rgba(255, 255, 255, 0.9),
-      inset 0 -3px 5px rgba(69, 26, 3, 0.6);
+      0 6px 0 #422607,
+      0 9px 14px rgba(0, 0, 0, 0.78),
+      inset 0 2px 3px rgba(255, 255, 255, 0.7),
+      inset 0 -3px 5px rgba(69, 32, 4, 0.55);
+  }
+
+  .slot-btn-gold:hover:not(:disabled) {
+    filter: brightness(1.06);
   }
 
   .slot-btn-gold[data-active="true"] {
-    transform: translateY(4px);
-    box-shadow: 0 2px 0 #422006, 0 3px 6px rgba(0, 0, 0, 0.8), 0 0 16px #eab308;
-    border-color: #ffffff;
+    transform: translateY(3px);
+    box-shadow:
+      0 2px 0 #422607,
+      0 3px 6px rgba(0, 0, 0, 0.78),
+      inset 0 2px 4px rgba(255, 251, 235, 0.85);
+    border-color: #fffbeb;
   }
 
+  /* Bank-Matched Dark Metallic Slate & Brushed-Gold Utility Button (TURBO / PAYTABLE / SOUND / - +) */
   .slot-btn-steel {
-    background-color: #1e293b;
-    background-image: linear-gradient(180deg, #64748b 0%, #334155 30%, #1e293b 75%, #0f172a 100%);
-    border: 2px solid #38bdf8;
+    background-color: var(--slot-body);
+    background-image: linear-gradient(
+      180deg,
+      var(--slot-cheek-hi) 0%,
+      var(--slot-cheek) 32%,
+      var(--slot-body-deep) 78%,
+      var(--slot-charcoal-dark) 100%
+    );
+    border: 2px solid var(--slot-gold-mid);
     transform: translateY(-1px);
     box-shadow:
-      0 6px 0 #070b14,
-      0 9px 12px rgba(0, 0, 0, 0.78),
-      inset 0 2px 3px rgba(255, 255, 255, 0.45),
-      0 0 10px rgba(6, 182, 212, 0.3);
+      0 5px 0 var(--slot-charcoal-dark),
+      0 8px 12px rgba(0, 0, 0, 0.78),
+      inset 0 2px 3px rgba(255, 245, 220, 0.22),
+      inset 0 -3px 5px rgba(0, 0, 0, 0.62);
+  }
+
+  .slot-btn-steel:hover:not(:disabled) {
+    filter: brightness(1.12);
   }
 
   .slot-btn-steel[data-active="true"] {
     transform: translateY(3px);
-    box-shadow: 0 2px 0 #070b14, 0 0 16px #00f0ff;
-    border-color: #00f0ff;
-  }
-
-  /* 3D Curved Backlit White Cylindrical Reel Housing */
-  .slot-reels-viewport {
-    background-color: #ffffff;
     background-image: linear-gradient(
       180deg,
-      #dbe3ee 0%,
-      #f8fafc 16%,
-      #ffffff 38%,
-      #ffffff 62%,
-      #f8fafc 84%,
-      #dbe3ee 100%
+      var(--slot-frame) 0%,
+      var(--slot-frame-deep) 100%
     );
     box-shadow:
-      inset 0 16px 24px -10px rgba(15, 23, 42, 0.34),
-      inset 0 -16px 24px -10px rgba(15, 23, 42, 0.34),
-      0 0 26px var(--slot-drum-glow);
+      0 2px 0 var(--slot-charcoal-dark),
+      inset 0 2px 4px rgba(255, 245, 210, 0.3);
+    border-color: var(--slot-edge);
+  }
+
+  /* Deep Recessed Curved 3-Reel Ivory Drum Display (Matches 3D slotLowerReels 1:1) */
+  .slot-reels-viewport {
+    background-color: #f8f4e8;
+    background-image: linear-gradient(
+      180deg,
+      #cbd5e1 0%,
+      #fffbeb 18%,
+      #ffffff 50%,
+      #fef3c7 82%,
+      #94a3b8 100%
+    );
+    border: 3px solid var(--slot-frame);
+    box-shadow:
+      0 0 0 2px var(--slot-gold-mid),
+      0 10px 22px rgba(0, 0, 0, 0.8),
+      inset 0 22px 26px -10px rgba(15, 23, 42, 0.56),
+      inset 0 -22px 26px -10px rgba(15, 23, 42, 0.56),
+      inset 10px 0 18px -8px rgba(15, 23, 42, 0.36),
+      inset -10px 0 18px -8px rgba(15, 23, 42, 0.36);
     position: relative;
   }
 
-  /* Individual 3D White Cylindrical Drum Column Shading */
+  /* Individual 3D Curved Ivory Cylindrical Mechanical Drum Shading */
   .slot-reel-drum-3d {
     background-image:
       linear-gradient(
         180deg,
-        rgba(15, 23, 42, 0.12) 0%,
-        rgba(255, 255, 255, 0.2) 20%,
-        rgba(255, 255, 255, 0.55) 50%,
-        rgba(255, 255, 255, 0.2) 80%,
-        rgba(15, 23, 42, 0.12) 100%
+        rgba(15, 23, 42, 0.40) 0%,
+        rgba(15, 23, 42, 0.12) 14%,
+        rgba(255, 253, 244, 0.22) 32%,
+        rgba(255, 255, 255, 0.62) 50%,
+        rgba(255, 253, 244, 0.22) 68%,
+        rgba(15, 23, 42, 0.12) 86%,
+        rgba(15, 23, 42, 0.40) 100%
       ),
       linear-gradient(
         90deg,
-        rgba(148, 163, 184, 0.2) 0%,
-        rgba(255, 255, 255, 0) 16%,
-        rgba(255, 255, 255, 0) 84%,
-        rgba(148, 163, 184, 0.2) 100%
+        rgba(100, 116, 139, 0.28) 0%,
+        rgba(255, 255, 255, 0) 11%,
+        rgba(255, 255, 255, 0) 89%,
+        rgba(100, 116, 139, 0.28) 100%
       );
-    box-shadow: inset 0 0 16px rgba(15, 23, 42, 0.1);
+    box-shadow:
+      inset 0 2px 8px rgba(15, 23, 42, 0.22),
+      inset 0 -2px 8px rgba(15, 23, 42, 0.22);
   }
 
+  /* Top & Bottom Cylindrical Drum Curvature Roll-Off Shadows */
   .slot-reels-viewport::before {
     content: '';
     position: absolute;
     top: 0;
     left: 0;
     right: 0;
-    height: 24px;
+    height: 40px;
     background-image: linear-gradient(
       180deg,
-      rgba(15, 23, 42, 0.18) 0%,
-      rgba(15, 23, 42, 0.05) 58%,
+      rgba(15, 23, 42, 0.52) 0%,
+      rgba(15, 23, 42, 0.18) 48%,
       transparent 100%
     );
     z-index: 25;
@@ -659,11 +907,11 @@ html.hud-blur-lite .casino-glassmorph-scrim {
     bottom: 0;
     left: 0;
     right: 0;
-    height: 24px;
+    height: 40px;
     background-image: linear-gradient(
       0deg,
-      rgba(15, 23, 42, 0.18) 0%,
-      rgba(15, 23, 42, 0.05) 58%,
+      rgba(15, 23, 42, 0.52) 0%,
+      rgba(15, 23, 42, 0.18) 48%,
       transparent 100%
     );
     z-index: 25;
@@ -678,31 +926,49 @@ html.hud-blur-lite .casino-glassmorph-scrim {
 
   @keyframes slotSymbolWinGlow {
     0% {
-      transform: scale(1.05);
-      filter: drop-shadow(0 0 8px #f59e0b) drop-shadow(0 0 14px #06b6d4) brightness(1.08);
+      transform: scale(1.03);
+      filter: drop-shadow(0 3px 6px rgba(180, 83, 9, 0.52)) brightness(1.04);
     }
     100% {
-      transform: scale(1.16);
-      filter: drop-shadow(0 0 12px #06b6d4) drop-shadow(0 0 22px #d946ef) brightness(1.22);
+      transform: scale(1.12);
+      filter: drop-shadow(0 4px 12px rgba(217, 119, 6, 0.74)) brightness(1.14);
     }
   }
 
   .slot-symbol-win-highlight {
-    animation: slotSymbolWinGlow 0.75s infinite alternate ease-in-out;
+    animation: slotSymbolWinGlow 0.72s infinite alternate ease-in-out;
     z-index: 22;
   }
 
+  /* Slanted Mini Sub-Status Readout Bar (#181424 matching 3D subStatusBarGeo) */
   .slot-led-box {
-    background-color: #070b12;
-    background-image: linear-gradient(180deg, #05080f 0%, #0c1320 55%, #060a11 100%);
-    border-top: 2px solid #0f172a;
-    border-left: 2px solid #1e293b;
-    border-right: 2px solid #1e293b;
-    border-bottom: 2px solid #475569;
+    background-color: #181424;
+    background-image: linear-gradient(180deg, #110e1c 0%, #1c172c 55%, #130f1f 100%);
+    border-top: 2px solid var(--slot-gold-dark);
+    border-left: 2px solid var(--slot-gold-mid);
+    border-right: 2px solid var(--slot-gold-mid);
+    border-bottom: 2px solid var(--slot-gold-mid);
     box-shadow:
-      inset 0 4px 12px rgba(0, 0, 0, 0.95),
-      0 0 14px rgba(6, 182, 212, 0.2);
+      inset 0 5px 12px rgba(0, 0, 0, 0.92),
+      0 2px 6px rgba(0, 0, 0, 0.62);
   }
+
+  /* Bank-Matched Paytable Modal Housing */
+  .slot-paytable-panel-3d {
+    background-color: var(--slot-body-deep);
+    background-image: linear-gradient(
+      180deg,
+      var(--slot-body) 0%,
+      var(--slot-body-deep) 56%,
+      #10111a 100%
+    );
+    border: 2px solid var(--slot-gold-mid);
+    box-shadow:
+      0 24px 56px rgba(0, 0, 0, 0.9),
+      inset 0 2px 4px rgba(255, 245, 210, 0.18);
+  }
+
+
 
   /* =========================================================================
      BOTANICAL GLASSHOUSE CAFE — NEO-STRIKE 3D SLOT CABINET (WARM CREAM & ESPRESSO)
@@ -1533,10 +1799,90 @@ html.hud-blur-lite .casino-glassmorph-scrim {
     animation: controlHintFadeIn 450ms ease-out both;
   }
 
+  @keyframes casinoWinBannerSlideDown {
+    0% {
+      opacity: 0;
+      transform: translate3d(0, -18px, 0) scale(0.96);
+    }
+    70% {
+      opacity: 1;
+      transform: translate3d(0, 2px, 0) scale(1.01);
+    }
+    100% {
+      opacity: 1;
+      transform: translate3d(0, 0, 0) scale(1);
+    }
+  }
+
+  @keyframes casinoWinBannerSheenSweep {
+    0% {
+      opacity: 0;
+      transform: translate3d(-160%, 0, 0) skewX(-22deg);
+    }
+    25% {
+      opacity: 0.72;
+    }
+    75% {
+      opacity: 0.45;
+    }
+    100% {
+      opacity: 0;
+      transform: translate3d(320%, 0, 0) skewX(-22deg);
+    }
+  }
+
+  .casino-win-banner-surface {
+    background: linear-gradient(
+      148deg,
+      rgba(10, 44, 31, 0.96) 0%,
+      rgba(4, 22, 16, 0.98) 52%,
+      rgba(2, 11, 8, 0.98) 100%
+    );
+    border: 1px solid rgba(212, 175, 55, 0.62);
+    box-shadow:
+      0 14px 34px rgba(0, 0, 0, 0.68),
+      0 0 24px rgba(212, 175, 55, 0.18),
+      inset 0 1px 0 rgba(244, 215, 130, 0.36),
+      inset 0 -1px 0 rgba(0, 0, 0, 0.65);
+    animation: casinoWinBannerSlideDown 320ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+
+  .casino-win-banner-surface[data-win-tier='blackjack'],
+  .casino-win-banner-surface[data-win-tier='jackpot'] {
+    background: linear-gradient(
+      148deg,
+      rgba(24, 52, 34, 0.97) 0%,
+      rgba(12, 30, 20, 0.98) 46%,
+      rgba(20, 14, 4, 0.98) 100%
+    );
+    border-color: rgba(244, 215, 130, 0.85);
+    box-shadow:
+      0 16px 38px rgba(0, 0, 0, 0.72),
+      0 0 28px rgba(244, 215, 130, 0.28),
+      inset 0 1px 0 rgba(254, 240, 138, 0.48),
+      inset 0 -1px 0 rgba(0, 0, 0, 0.72);
+  }
+
+  .casino-win-banner-sheen {
+    background: linear-gradient(
+      90deg,
+      transparent 0%,
+      rgba(250, 227, 156, 0.24) 48%,
+      rgba(254, 240, 138, 0.5) 55%,
+      transparent 100%
+    );
+    animation: casinoWinBannerSheenSweep 900ms cubic-bezier(0.22, 1, 0.36, 1) 90ms both;
+  }
+
   @media (prefers-reduced-motion: reduce) {
     .mission-ink-strike-svg,
-    .control-hint-fade {
+    .control-hint-fade,
+    .casino-win-banner-surface,
+    .casino-win-banner-sheen {
       animation: none;
+    }
+    .casino-win-banner-sheen {
+      display: none;
     }
   }
 }

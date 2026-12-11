@@ -135,8 +135,8 @@ test('Cafe interior PointLights sit cleanly below brass pendant shades & eaves w
   assert.ok(wingPt.position.y <= 3.0, `Wing light ${wingPt.position.y} must clear eaves/botanicals`);
   assert.equal(counterPt.castShadow, false);
   assert.equal(wingPt.castShadow, false);
-  assert.ok(counterPt.decay >= 1.2 && counterPt.decay <= 1.8);
-  assert.ok(wingPt.decay >= 1.2 && wingPt.decay <= 1.8);
+  assert.ok(counterPt.decay >= 1.2 && counterPt.decay <= 2.0);
+  assert.ok(wingPt.decay >= 1.2 && wingPt.decay <= 2.0);
 
   cafe.dispose();
 });

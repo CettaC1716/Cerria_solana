@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { createBlitzStrokeMesh } from './cerriaShadersAndAssets';
+import { getGlobalMaxTextureAnisotropy, upgradeTextureFiltering } from './textureFiltering';
 import {
   type CafeAssetStyler,
   makeRoundedBoxGeo,
@@ -77,10 +78,11 @@ export const CASINO_CHANDELIER_SPECS: ReadonlyArray<{
   z: number;
   scale: number;
 }> = [
-  { x: 0.0, y: 5.15, z: 0.15, scale: 1.12 },
-  { x: -5.65, y: 5.14, z: -0.5, scale: 0.84 },
-  { x: 5.65, y: 5.14, z: -0.5, scale: 0.84 },
-  { x: 0.0, y: 5.14, z: -4.4, scale: 0.74 },
+  // Mounted dead-center on primary 8x6 ceiling beam intersections (dx = 2.5m, dz = 14/6 = 2.3333m)
+  { x: 0.0, y: 5.10, z: 0.0, scale: 1.12 },
+  { x: -5.0, y: 5.10, z: 0.0, scale: 0.84 },
+  { x: 5.0, y: 5.10, z: 0.0, scale: 0.84 },
+  { x: 0.0, y: 5.10, z: -14.0 / 3.0, scale: 0.74 },
 ];
 
 function makeCanvasTex(
@@ -115,43 +117,58 @@ function makeCanvasTex(
   if (repeatX !== 1 || repeatY !== 1) {
     tex.repeat.set(repeatX, repeatY);
   }
-  tex.anisotropy = 4;
+  upgradeTextureFiltering(tex, getGlobalMaxTextureAnisotropy());
   return tex;
 }
 
 export function createCasinoTexturePack(): CasinoTexturePack {
-  // 1. Seamless Deep Crushed Crimson Velvet Carpet w/ Fine Gold Square Grid & 8-Petal Rosettes (100% matte velvet pile)
+  // 1. Seamless Plush Cut-Pile Ruby-Crimson Velvet Carpet w/ Woven Yarn Tufts, Gold Grid & 8-Petal Rosettes
   const persianCarpet = makeCanvasTex(512, 512, (ctx, w, h) => {
-    ctx.fillStyle = '#43060e';
+    ctx.fillStyle = '#850d19';
     ctx.fillRect(0, 0, w, h);
 
-    // Crushed velvet pile depth patches (matte tonal nap variation, zero glare)
-    for (let i = 0; i < 110; i++) {
+    // Rich crushed velvet pile nap variation (visible plush depth under overhead point lights)
+    for (let i = 0; i < 160; i++) {
       const px = (i * 83) % w;
       const py = (i * 149) % h;
-      const rx = 24 + (i % 5) * 10;
+      const rx = 20 + (i % 6) * 9;
       const g = ctx.createRadialGradient(px, py, 2, px, py, rx);
-      g.addColorStop(0, i % 2 === 0 ? 'rgba(92, 12, 22, 0.24)' : 'rgba(34, 3, 7, 0.26)');
-      g.addColorStop(1, 'rgba(67, 6, 14, 0)');
+      g.addColorStop(0, i % 2 === 0 ? 'rgba(182, 24, 34, 0.34)' : 'rgba(68, 5, 12, 0.34)');
+      g.addColorStop(1, 'rgba(133, 13, 25, 0)');
       ctx.fillStyle = g;
       ctx.fillRect(px - rx, py - rx, rx * 2, rx * 2);
     }
 
-    // Fine dense woven cut-pile velvet fiber micro-grain
-    for (let i = 0; i < 3600; i++) {
-      ctx.fillStyle =
-        i % 3 === 0
-          ? 'rgba(128, 22, 34, 0.14)'
-          : i % 3 === 1
-            ? 'rgba(24, 2, 5, 0.18)'
-            : 'rgba(182, 134, 52, 0.045)';
-      ctx.fillRect((i * 73) % w, (i * 139) % h, 2, 1.5);
+    // Fine directional woven warp/weft backing ribs so the plush pile reads unmistakably as fabric
+    ctx.fillStyle = 'rgba(54, 4, 10, 0.16)';
+    for (let y = 0; y < h; y += 4) {
+      ctx.fillRect(0, y, w, 1);
+    }
+    ctx.fillStyle = 'rgba(196, 36, 46, 0.08)';
+    for (let x = 0; x < w; x += 6) {
+      ctx.fillRect(x, 0, 1, h);
     }
 
-    // Clean square tile framing matching reference casino carpet (2x2 squares per 512px tile)
+    // Dense cut-pile wool/velvet yarn tuft stippling (light tips + shadowed tuft roots)
+    for (let i = 0; i < 9500; i++) {
+      const tx = (i * 73 + (i % 17) * 3) % w;
+      const ty = (i * 139 + (i % 13) * 5) % h;
+      const mod = i % 5;
+      ctx.fillStyle =
+        mod === 0
+          ? 'rgba(222, 48, 56, 0.24)'
+          : mod === 1 || mod === 2
+            ? 'rgba(46, 3, 9, 0.28)'
+            : mod === 3
+              ? 'rgba(156, 18, 28, 0.22)'
+              : 'rgba(240, 192, 82, 0.11)';
+      ctx.fillRect(tx, ty, 2.2, 1.8);
+    }
+
+    // Clean square tile framing matching reference luxury casino carpet (2x2 squares per 512px tile)
     const step = 256;
-    ctx.strokeStyle = 'rgba(198, 150, 58, 0.34)';
-    ctx.lineWidth = 2.0;
+    ctx.strokeStyle = 'rgba(236, 188, 82, 0.56)';
+    ctx.lineWidth = 2.2;
     for (let i = 0; i <= w; i += step) {
       ctx.beginPath();
       ctx.moveTo(i, 0);
@@ -166,20 +183,20 @@ export function createCasinoTexturePack(): CasinoTexturePack {
     }
 
     // Subtle inner miter hairline inside each velvet carpet square
-    ctx.strokeStyle = 'rgba(198, 150, 58, 0.14)';
-    ctx.lineWidth = 1.2;
+    ctx.strokeStyle = 'rgba(236, 188, 82, 0.26)';
+    ctx.lineWidth = 1.4;
     for (let gy = 0; gy < h; gy += step) {
       for (let gx = 0; gx < w; gx += step) {
         ctx.strokeRect(gx + 14, gy + 14, step - 28, step - 28);
       }
     }
 
-    // Small antique-gold corner star pips at grid intersections
+    // Warm antique-gold corner star pips at grid intersections
     for (let gy = 0; gy <= h; gy += step) {
       for (let gx = 0; gx <= w; gx += step) {
-        ctx.fillStyle = 'rgba(212, 168, 72, 0.36)';
+        ctx.fillStyle = 'rgba(244, 200, 96, 0.58)';
         ctx.beginPath();
-        ctx.arc(gx, gy, 4.5, 0, Math.PI * 2);
+        ctx.arc(gx, gy, 4.8, 0, Math.PI * 2);
         ctx.fill();
       }
     }
@@ -189,23 +206,23 @@ export function createCasinoTexturePack(): CasinoTexturePack {
       ctx.save();
       ctx.translate(cx, cy);
 
-      // Soft deeper-velvet ring shadow behind medallion
+      // Soft deeper-crimson ring shadow behind medallion
       ctx.beginPath();
       ctx.arc(0, 0, radius + 5, 0, Math.PI * 2);
-      ctx.fillStyle = 'rgba(34, 3, 7, 0.42)';
+      ctx.fillStyle = 'rgba(84, 8, 16, 0.38)';
       ctx.fill();
 
-      // Thin outer gold circular medallion rim
+      // Warm outer gold circular medallion rim
       ctx.beginPath();
       ctx.arc(0, 0, radius, 0, Math.PI * 2);
-      ctx.strokeStyle = 'rgba(202, 154, 60, 0.36)';
-      ctx.lineWidth = 1.6;
+      ctx.strokeStyle = 'rgba(240, 192, 84, 0.58)';
+      ctx.lineWidth = 1.8;
       ctx.stroke();
 
-      // 8 delicate gold petal outlines
-      ctx.strokeStyle = 'rgba(212, 166, 70, 0.34)';
-      ctx.fillStyle = 'rgba(104, 14, 24, 0.36)';
-      ctx.lineWidth = 1.4;
+      // 8 luminous gold petal outlines
+      ctx.strokeStyle = 'rgba(246, 202, 98, 0.54)';
+      ctx.fillStyle = 'rgba(176, 24, 36, 0.42)';
+      ctx.lineWidth = 1.5;
       for (let p = 0; p < 8; p++) {
         ctx.save();
         ctx.rotate((p * Math.PI) / 4);
@@ -219,15 +236,15 @@ export function createCasinoTexturePack(): CasinoTexturePack {
       // Inner medallion ring & center dot
       ctx.beginPath();
       ctx.arc(0, 0, radius * 0.22, 0, Math.PI * 2);
-      ctx.fillStyle = '#4e0812';
+      ctx.fillStyle = '#a61422';
       ctx.fill();
-      ctx.strokeStyle = 'rgba(212, 166, 70, 0.42)';
-      ctx.lineWidth = 1.4;
+      ctx.strokeStyle = 'rgba(246, 202, 98, 0.62)';
+      ctx.lineWidth = 1.6;
       ctx.stroke();
 
       ctx.beginPath();
       ctx.arc(0, 0, radius * 0.08, 0, Math.PI * 2);
-      ctx.fillStyle = 'rgba(224, 180, 84, 0.46)';
+      ctx.fillStyle = 'rgba(252, 218, 122, 0.72)';
       ctx.fill();
 
       ctx.restore();
@@ -286,57 +303,57 @@ export function createCasinoTexturePack(): CasinoTexturePack {
     }
   }, 3, 2);
 
-  // 3. Deep Burgundy Velvet & Walnut Boiserie Wall Paneling w/ Muted Antique Gold Filigree Molding
+  // 3. Rich Toasted Champagne-Gold & Warm Honey-Walnut Boiserie Wall Paneling w/ Gilded Filigree Molding
   const creamPanelWall = makeCanvasTex(512, 512, (ctx, w, h) => {
     const grad = ctx.createLinearGradient(0, 0, 0, h);
-    grad.addColorStop(0, '#3b0e18');
-    grad.addColorStop(0.5, '#300a13');
-    grad.addColorStop(1, '#23070e');
+    grad.addColorStop(0, '#a68258');
+    grad.addColorStop(0.5, '#926f47');
+    grad.addColorStop(1, '#765634');
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, w, h);
 
-    // Soft woven velvet damask sheen variation
+    // Subtle warm woven silk damask sheen variation
     for (let i = 0; i < 140; i++) {
-      ctx.fillStyle = i % 2 === 0 ? 'rgba(18, 3, 6, 0.16)' : 'rgba(116, 30, 44, 0.10)';
+      ctx.fillStyle = i % 2 === 0 ? 'rgba(62, 38, 18, 0.12)' : 'rgba(242, 212, 160, 0.12)';
       ctx.fillRect((i * 89) % w, (i * 149) % h, 20, 12);
     }
 
-    // Recessed mahogany frame shadow & muted antique-bronze molding lines
-    ctx.strokeStyle = 'rgba(14, 4, 6, 0.62)';
+    // Recessed walnut frame shadow & rich gilded brass molding lines
+    ctx.strokeStyle = 'rgba(54, 30, 12, 0.52)';
     ctx.lineWidth = 10;
     ctx.strokeRect(20, 20, w - 40, h - 40);
-    ctx.strokeStyle = '#9c7830';
+    ctx.strokeStyle = '#c89e42';
     ctx.lineWidth = 7;
     ctx.strokeRect(28, 28, w - 56, h - 56);
-    ctx.strokeStyle = '#5c4215';
+    ctx.strokeStyle = '#75531a';
     ctx.lineWidth = 3;
     ctx.strokeRect(38, 38, w - 76, h - 76);
-    ctx.strokeStyle = '#b48c3b';
+    ctx.strokeStyle = '#dab254';
     ctx.lineWidth = 3.5;
     ctx.strokeRect(54, 54, w - 108, h - 108);
 
-    // Subdued antique bronze corner rosettes
+    // Gilded corner rosettes
     for (const [cx, cy] of [[68, 68], [w - 68, 68], [68, h - 68], [w - 68, h - 68]]) {
       ctx.beginPath();
       ctx.arc(cx, cy, 11, 0, Math.PI * 2);
-      ctx.fillStyle = '#9c7830';
+      ctx.fillStyle = '#c89e42';
       ctx.fill();
-      ctx.strokeStyle = '#573f14';
+      ctx.strokeStyle = '#6b4b15';
       ctx.lineWidth = 2;
       ctx.stroke();
       ctx.beginPath();
       ctx.arc(cx, cy, 4, 0, Math.PI * 2);
-      ctx.fillStyle = '#cfa954';
+      ctx.fillStyle = '#f0d07a';
       ctx.fill();
     }
   });
 
-  // 3b. Rich Moody Burgundy Velvet Stucco Wall Texture (restful chiaroscuro backdrop so chandeliers, felt & avatars shine!)
+  // 3b. Warm Toasted Champagne Stucco Wall Texture (sculpted by localized wall sconces & golden cove glow)
   const wallPlaster = makeCanvasTex(512, 512, (ctx, w, h) => {
     const grad = ctx.createLinearGradient(0, 0, 0, h);
-    grad.addColorStop(0, '#3e0f19');
-    grad.addColorStop(0.55, '#330c15');
-    grad.addColorStop(1, '#24070e');
+    grad.addColorStop(0, '#b59268');
+    grad.addColorStop(0.55, '#9e7a52');
+    grad.addColorStop(1, '#825f3c');
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, w, h);
 
@@ -345,8 +362,8 @@ export function createCasinoTexturePack(): CasinoTexturePack {
       const py = (i * 173) % h;
       const r = 18 + (i % 5) * 10;
       const g = ctx.createRadialGradient(px, py, 2, px, py, r);
-      g.addColorStop(0, i % 2 === 0 ? 'rgba(18, 4, 8, 0.16)' : 'rgba(110, 28, 42, 0.11)');
-      g.addColorStop(1, 'rgba(51, 12, 21, 0)');
+      g.addColorStop(0, i % 2 === 0 ? 'rgba(84, 52, 24, 0.12)' : 'rgba(246, 222, 178, 0.12)');
+      g.addColorStop(1, 'rgba(158, 122, 82, 0)');
       ctx.fillStyle = g;
       ctx.fillRect(px - r, py - r, r * 2, r * 2);
     }
@@ -417,45 +434,55 @@ export function createCasinoTexturePack(): CasinoTexturePack {
     }
   }, 1, 8);
 
-  // 4. Deep Mahogany & Smoked Wine Coffered Ceiling Rosette Tile (512x512)
+  // 4. Warm Illuminated Champagne-Cream & Gilded Walnut Coffered Ceiling Tile (512x512 single-coffer, 8x6 grid locked 1:1 to 3D ceiling beams)
   const cofferedCeiling = makeCanvasTex(512, 512, (ctx, w, h) => {
-    ctx.fillStyle = '#240c11';
+    // Dark mahogany perimeter reveal matching 3D ceiling beams (covers beam seating edge cleanly)
+    ctx.fillStyle = '#3a1914';
     ctx.fillRect(0, 0, w, h);
-    for (let r = 0; r < 2; r++) {
-      for (let c = 0; c < 2; c++) {
-        const cx = c * 256 + 14;
-        const cy = r * 256 + 14;
-        const sz = 228;
-        ctx.fillStyle = '#1b080c';
-        ctx.fillRect(cx, cy, sz, sz);
-        ctx.strokeStyle = '#8b6826';
-        ctx.lineWidth = 6;
-        ctx.strokeRect(cx + 8, cy + 8, sz - 16, sz - 16);
-        ctx.strokeStyle = '#4e3814';
-        ctx.lineWidth = 3;
-        ctx.strokeRect(cx + 22, cy + 22, sz - 44, sz - 44);
-        ctx.strokeStyle = '#a37c32';
-        ctx.lineWidth = 2.5;
-        ctx.strokeRect(cx + 34, cy + 34, sz - 68, sz - 68);
 
-        // Central dark-bronze ceiling medallion inside each coffer bay
-        const mx = cx + sz * 0.5;
-        const my = cy + sz * 0.5;
-        ctx.beginPath();
-        ctx.arc(mx, my, 40, 0, Math.PI * 2);
-        ctx.fillStyle = '#2a1015';
-        ctx.fill();
-        ctx.strokeStyle = '#8f6c28';
-        ctx.lineWidth = 4;
-        ctx.stroke();
-        ctx.beginPath();
-        ctx.arc(mx, my, 20, 0, Math.PI * 2);
-        ctx.strokeStyle = '#5c4316';
-        ctx.lineWidth = 2;
-        ctx.stroke();
-      }
-    }
-  }, 4, 3);
+    const pad = 28;
+    const sz = w - pad * 2;
+    const cx = pad;
+    const cy = pad;
+    const mx = w * 0.5;
+    const my = h * 0.5;
+
+    // Softly recessed warm cream coffer bay with subtle edge shading under beams
+    const bayGrad = ctx.createRadialGradient(mx, my, sz * 0.12, mx, my, sz * 0.72);
+    bayGrad.addColorStop(0, '#f3e5c6');
+    bayGrad.addColorStop(0.72, '#ead6ae');
+    bayGrad.addColorStop(1, '#d8be8e');
+    ctx.fillStyle = bayGrad;
+    ctx.fillRect(cx, cy, sz, sz);
+
+    // Crisp concentric gilded Beaux-Arts coffer moldings
+    ctx.strokeStyle = '#c89b3c';
+    ctx.lineWidth = 10;
+    ctx.strokeRect(cx + 14, cy + 14, sz - 28, sz - 28);
+
+    ctx.strokeStyle = '#7d5620';
+    ctx.lineWidth = 5;
+    ctx.strokeRect(cx + 34, cy + 34, sz - 68, sz - 68);
+
+    ctx.strokeStyle = '#dfb556';
+    ctx.lineWidth = 4;
+    ctx.strokeRect(cx + 52, cy + 52, sz - 104, sz - 104);
+
+    // Centered circular gilded ceiling medallion
+    ctx.beginPath();
+    ctx.arc(mx, my, 74, 0, Math.PI * 2);
+    ctx.fillStyle = '#f6e8cc';
+    ctx.fill();
+    ctx.strokeStyle = '#c89b3c';
+    ctx.lineWidth = 7;
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.arc(mx, my, 38, 0, Math.PI * 2);
+    ctx.strokeStyle = '#9c7428';
+    ctx.lineWidth = 4;
+    ctx.stroke();
+  }, 8, 6);
 
   // 5. D-Shaped Green Baize Felt w/ BLACKJACK & BACCARAT + INSURANCE + 7 Boxes (1024x512, screen_68a3f939.png)
   const blackjackFelt = makeCanvasTex(1024, 512, (ctx, w, h) => {
@@ -1068,9 +1095,13 @@ export interface CasinoTextureAtlas {
   entries: Map<THREE.Texture, CasinoAtlasEntry>;
 }
 
-export function createCasinoTextureAtlas(tex: CasinoTexturePack): CasinoTextureAtlas {
+export function createCasinoTextureAtlas(
+  tex: CasinoTexturePack,
+  maxAnisotropy = getGlobalMaxTextureAnisotropy(),
+): CasinoTextureAtlas {
   const atlasSize = 2048;
-  const pad = 4;
+  // 16px wrapped/clamped gutters per edge prevent inter-tile mipmap bleeding at steep camera angles
+  const pad = 16;
   const atlasCanvas = document.createElement('canvas');
   atlasCanvas.width = atlasSize;
   atlasCanvas.height = atlasSize;
@@ -1084,33 +1115,33 @@ export function createCasinoTextureAtlas(tex: CasinoTexturePack): CasinoTextureA
     w: number;
     h: number;
   }> = [
-    // Row 1 (y = 0, h = 392)
-    { texture: tex.persianCarpet, x: 4, y: 4, w: 384, h: 384 },
-    { texture: tex.carraraMarble, x: 396, y: 4, w: 384, h: 384 },
-    { texture: tex.creamPanelWall, x: 788, y: 4, w: 384, h: 384 },
-    { texture: tex.wallPlaster, x: 1180, y: 4, w: 384, h: 384 },
-    { texture: tex.cofferedCeiling, x: 1572, y: 4, w: 384, h: 384 },
+    // Row 1 (y = 16, h = 352, 32px separation between tiles)
+    { texture: tex.persianCarpet, x: 16, y: 16, w: 352, h: 352 },
+    { texture: tex.carraraMarble, x: 400, y: 16, w: 352, h: 352 },
+    { texture: tex.creamPanelWall, x: 784, y: 16, w: 352, h: 352 },
+    { texture: tex.wallPlaster, x: 1168, y: 16, w: 352, h: 352 },
+    { texture: tex.cofferedCeiling, x: 1552, y: 16, w: 352, h: 352 },
 
-    // Row 2 (y = 392, h = 392)
-    { texture: tex.mahoganyWood, x: 4, y: 396, w: 384, h: 384 },
-    { texture: tex.slateMansard, x: 396, y: 396, w: 384, h: 384 },
-    { texture: tex.rouletteWheelDisc, x: 788, y: 396, w: 384, h: 384 },
-    { texture: tex.archedMirrorGlass, x: 1180, y: 396, w: 192, h: 384 },
-    { texture: tex.masonryCutaway, x: 1380, y: 396, w: 256, h: 256 },
-    { texture: tex.leatherTufted, x: 1644, y: 396, w: 256, h: 256 },
+    // Row 2 (y = 400, h = 352)
+    { texture: tex.mahoganyWood, x: 16, y: 400, w: 352, h: 352 },
+    { texture: tex.slateMansard, x: 400, y: 400, w: 352, h: 352 },
+    { texture: tex.rouletteWheelDisc, x: 784, y: 400, w: 352, h: 352 },
+    { texture: tex.archedMirrorGlass, x: 1168, y: 400, w: 176, h: 352 },
+    { texture: tex.masonryCutaway, x: 1376, y: 400, w: 256, h: 256 },
+    { texture: tex.leatherTufted, x: 1664, y: 400, w: 256, h: 256 },
 
-    // Row 3 (y = 784, h = 488)
-    { texture: tex.blackjackFelt, x: 4, y: 788, w: 960, h: 480 },
-    { texture: tex.rouletteFelt, x: 972, y: 788, w: 960, h: 480 },
+    // Row 3 (y = 784, h = 480)
+    { texture: tex.blackjackFelt, x: 16, y: 784, w: 960, h: 480 },
+    { texture: tex.rouletteFelt, x: 1008, y: 784, w: 960, h: 480 },
 
-    // Row 4 (y = 1272, h = 264)
-    { texture: tex.doorSunburstTympanum, x: 4, y: 1276, w: 512, h: 256 },
-    { texture: tex.slotMarquee, x: 524, y: 1276, w: 512, h: 224 },
-    { texture: tex.slotUpperBonus, x: 1044, y: 1276, w: 384, h: 256 },
-    { texture: tex.slotLowerReels, x: 1436, y: 1276, w: 384, h: 192 },
+    // Row 4 (y = 1296, h = 256)
+    { texture: tex.doorSunburstTympanum, x: 16, y: 1296, w: 512, h: 256 },
+    { texture: tex.slotMarquee, x: 560, y: 1296, w: 512, h: 224 },
+    { texture: tex.slotUpperBonus, x: 1104, y: 1296, w: 384, h: 256 },
+    { texture: tex.slotLowerReels, x: 1520, y: 1296, w: 384, h: 192 },
 
-    // Row 5 (y = 1536, h = 136)
-    { texture: tex.giltFiligree, x: 4, y: 1540, w: 512, h: 128 },
+    // Row 5 (y = 1584, h = 128)
+    { texture: tex.giltFiligree, x: 16, y: 1584, w: 512, h: 128 },
   ];
 
   if (ctx) {
@@ -1165,10 +1196,10 @@ export function createCasinoTextureAtlas(tex: CasinoTexturePack): CasinoTextureA
 
   const atlasTexture = new THREE.CanvasTexture(atlasCanvas);
   atlasTexture.colorSpace = THREE.SRGBColorSpace;
-  // LinearFilter without mipmaps eliminates fract()-seam lines and inter-tile mip bleeding
-  atlasTexture.generateMipmaps = false;
-  atlasTexture.minFilter = THREE.LinearFilter;
+  atlasTexture.generateMipmaps = true;
+  atlasTexture.minFilter = THREE.LinearMipmapLinearFilter;
   atlasTexture.magFilter = THREE.LinearFilter;
+  atlasTexture.anisotropy = Math.max(1, Math.floor(maxAnisotropy));
   atlasTexture.wrapS = THREE.ClampToEdgeWrapping;
   atlasTexture.wrapT = THREE.ClampToEdgeWrapping;
   atlasTexture.needsUpdate = true;
@@ -1503,19 +1534,19 @@ export function buildCasinoSingleStoryCutawayHall(
     hall,
     styler,
     new RoundedBoxGeometry(W + 0.14, 0.04, D + 0.14, 2, 0.015),
-    '#3e3840',
+    '#cfc2ad',
     0,
     -0.015,
     0,
     0,
-    { tex: tex.carraraMarble, tintTex: true, roughness: 0.24, clearcoat: 0.50 },
+    { tex: tex.carraraMarble, tintTex: true, roughness: 0.22, clearcoat: 0.52 },
   );
-  // Crisp Nero-Marquina Dark Stone Outer Inlay & Antique Brass Inner Frame around Carpet
+  // Crisp Espresso-Walnut Outer Inlay & Polished Gold Inner Frame around Carpet
   addPart(
     hall,
     styler,
     new RoundedBoxGeometry(carpetW + 0.36, 0.020, carpetD + 0.36, 2, 0.006),
-    '#252126',
+    '#4a2b1c',
     0,
     -0.002,
     0,
@@ -1526,18 +1557,18 @@ export function buildCasinoSingleStoryCutawayHall(
     hall,
     styler,
     new RoundedBoxGeometry(carpetW + 0.14, 0.023, carpetD + 0.14, 2, 0.006),
-    '#b8923e',
+    '#dfb656',
     0,
     0.0,
     0,
     0,
-    { metalness: 0.82, roughness: 0.24 },
+    { metalness: 0.84, roughness: 0.22 },
   );
   addPart(
     hall,
     styler,
     new RoundedBoxGeometry(carpetW, 0.026, carpetD, 2, 0.01),
-    '#731018',
+    '#b81826',
     0,
     0.002,
     0,
@@ -2132,14 +2163,37 @@ export function buildCasinoSingleStoryCutawayHall(
         hall,
         styler,
         makeWallMoldingProfileGeo(corniceProfile, wallSpan + 0.16),
-        '#4c2517',
+        '#6a3a22',
         innerFaceX,
         4.72,
         innerFaceZ,
         0.002,
-        { roughness: 0.40 },
+        { roughness: 0.36 },
       );
       cornice.rotation.y = wallRotY;
+
+      // Recessed Warm Champagne-Gold LED Cove Light Strip tucked along cornice perimeter (+0 draw calls, baked)
+      addPart(
+        hall,
+        styler,
+        new RoundedBoxGeometry(
+          isZWall ? wallSpan - 0.12 : 0.06,
+          0.055,
+          isZWall ? 0.06 : wallSpan - 0.12,
+          1,
+          0.01,
+        ),
+        '#fff2c4',
+        isZWall ? 0 : wSpec.x < 0 ? -9.76 : 9.76,
+        4.675,
+        isZWall ? (wSpec.z < 0 ? -6.76 : 6.76) : 0,
+        0,
+        {
+          emissiveHex: '#ffd778',
+          emissiveIntensity: 1.45,
+          roughness: 0.2,
+        },
+      );
     }
   }
 
@@ -2336,23 +2390,50 @@ export function buildCasinoSingleStoryCutawayHall(
   buildWallBayPanel(-9.88, 6.18, Math.PI * 0.5, 0.96, true);
   buildWallBayPanel(9.88, 6.18, -Math.PI * 0.5, 0.96, true);
 
-  // 3. Deep Mahogany Coffered Ceiling (`y = 5.18m`) + Beveled Dark Beams + Slate Mansard Rim
+  // 3. Exact 8x6 Coffered Ceiling (`y = 5.18m`) + 1:1 Grid-Locked Mahogany Beams + Slate Mansard Rim
+  // Use exact BoxGeometry(W, 0.22, D) so bottom-face UVs map 100% linearly across [-W/2..+W/2] x [-D/2..+D/2]
   addPart(
     hall,
     styler,
-    new RoundedBoxGeometry(W + 0.4, 0.22, D + 0.4, 2, 0.02),
+    new THREE.BoxGeometry(W, 0.22, D),
     '#ffffff',
     0,
     ceilY,
     0,
-    0.003,
+    0,
     { tex: tex.cofferedCeiling, roughness: 0.56 },
   );
-  for (const bx of [-5.0, 0.0, 5.0]) {
-    addPart(hall, styler, new RoundedBoxGeometry(0.30, 0.14, D - 0.4, 2, 0.03), '#321412', bx, ceilY - 0.13, 0, 0.002);
+  // 3D mahogany beams placed on EVERY interior seam of the exact 8x6 coffer grid (dx = W/8 = 2.5m, dz = D/6 = 2.3333m)
+  // Cross-beams sit 8mm higher than longitudinal beams to eliminate coplanar z-fighting at intersections
+  const cofferCols = 8;
+  const cofferRows = 6;
+  const cofferDx = W / cofferCols;
+  const cofferDz = D / cofferRows;
+  for (let ix = 1; ix < cofferCols; ix++) {
+    const bx = -W * 0.5 + ix * cofferDx;
+    addPart(
+      hall,
+      styler,
+      new RoundedBoxGeometry(0.22, 0.145, D - 0.16, 1, 0.02),
+      '#351613',
+      bx,
+      ceilY - 0.132,
+      0,
+      0,
+    );
   }
-  for (const bz of [-3.5, 0.0, 3.5]) {
-    addPart(hall, styler, new RoundedBoxGeometry(W - 0.4, 0.14, 0.30, 2, 0.03), '#321412', 0, ceilY - 0.13, bz, 0.002);
+  for (let iz = 1; iz < cofferRows; iz++) {
+    const bz = -D * 0.5 + iz * cofferDz;
+    addPart(
+      hall,
+      styler,
+      new RoundedBoxGeometry(W - 0.16, 0.13, 0.22, 1, 0.02),
+      '#351613',
+      0,
+      ceilY - 0.125,
+      bz,
+      0,
+    );
   }
 
   const mansardSpecs: Array<{ x: number; y: number; z: number; w: number; h: number; d: number; rx?: number; rz?: number }> = [
@@ -3152,24 +3233,6 @@ function makeSmoothRoundedSideExtrude(
   return geo;
 }
 
-function makeRoundedStadiumShape(w: number, h: number, r: number): THREE.Shape {
-  const hw = w * 0.5;
-  const hh = h * 0.5;
-  const cr = Math.min(r, hw - 0.002, hh - 0.002);
-  const s = new THREE.Shape();
-  s.moveTo(-hw + cr, -hh);
-  s.lineTo(hw - cr, -hh);
-  s.quadraticCurveTo(hw, -hh, hw, -hh + cr);
-  s.lineTo(hw, hh - cr);
-  s.quadraticCurveTo(hw, hh, hw - cr, hh);
-  s.lineTo(-hw + cr, hh);
-  s.quadraticCurveTo(-hw, hh, -hw, hh - cr);
-  s.lineTo(-hw, -hh + cr);
-  s.quadraticCurveTo(-hw, -hh, -hw + cr, -hh);
-  s.closePath();
-  return s;
-}
-
 function makeNormalizedShapeGeo(shape: THREE.Shape, w: number, h: number, curveSegments = 18): THREE.BufferGeometry {
   const geo = new THREE.ShapeGeometry(shape, curveSegments);
   const pos = geo.getAttribute('position');
@@ -3182,30 +3245,71 @@ function makeNormalizedShapeGeo(shape: THREE.Shape, w: number, h: number, curveS
   return geo;
 }
 
-function makeCurvedReelScreenGeo(
+/**
+ * Parametric concave C-curve for the modern ergonomic slot cabinet front face.
+ * Covers y in [0.83 .. 1.62]m so side cheeks, LED edge lighting, upper curved screen,
+ * lower curved reel screen, and brass dividers share identical 1:1 curvature.
+ */
+function evalModernSlotFrontZ(y: number): number {
+  const t = (y - 1.225) / 0.395;
+  return 0.074 + 0.082 * t * t - 0.018 * t;
+}
+
+function evalModernSlotFrontDZDY(y: number): number {
+  const t = (y - 1.225) / 0.395;
+  return (2 * 0.082 * t - 0.018) / 0.395;
+}
+
+function makeArchedDomeTopperShape(w: number, h: number, rBottom = 0.028): THREE.Shape {
+  const hw = w * 0.5;
+  const hh = h * 0.5;
+  const archStartY = -hh + h * 0.36;
+  const s = new THREE.Shape();
+  s.moveTo(-hw + rBottom, -hh);
+  s.lineTo(hw - rBottom, -hh);
+  s.quadraticCurveTo(hw, -hh, hw, -hh + rBottom);
+  s.lineTo(hw, archStartY);
+  // Smooth continuous domed elliptical arch across the top (matches blueprint front/rear views 1:1)
+  s.bezierCurveTo(hw, hh * 0.88, hw * 0.52, hh, 0, hh);
+  s.bezierCurveTo(-hw * 0.52, hh, -hw, hh * 0.88, -hw, archStartY);
+  s.lineTo(-hw, -hh + rBottom);
+  s.quadraticCurveTo(-hw, -hh, -hw + rBottom, -hh);
+  s.closePath();
+  return s;
+}
+
+function makeConcaveCurvedScreenGeo(
   width: number,
-  radius: number,
-  halfAngleRad: number,
-  cols = 8,
-  rows = 14,
+  yMin: number,
+  yMax: number,
+  zOffset = 0,
+  cols = 10,
+  rows = 16,
+  cornerRoundness = 0.012,
 ): THREE.BufferGeometry {
   const verts: number[] = [];
   const norms: number[] = [];
   const uvs: number[] = [];
   const indices: number[] = [];
-  const zBack = radius * Math.cos(halfAngleRad);
+  const h = yMax - yMin;
 
   for (let r = 0; r <= rows; r++) {
     const v = r / rows;
-    const theta = -halfAngleRad + v * (halfAngleRad * 2);
-    const y = radius * Math.sin(theta);
-    const z = radius * Math.cos(theta) - zBack;
-    const ny = Math.sin(theta);
-    const nz = Math.cos(theta);
+    const y = yMin + v * h;
+    const zBase = evalModernSlotFrontZ(y) + zOffset;
+    const dzdy = evalModernSlotFrontDZDY(y);
+    const invLen = 1 / Math.hypot(dzdy, 1);
+    const ny = -dzdy * invLen;
+    const nz = invLen;
+    // Slight inward corner pinch for sleek rounded-screen visual silhouette
+    const edgeV = Math.abs(v - 0.5) * 2;
+    const widthShrink = edgeV > 0.88 ? Math.pow((edgeV - 0.88) / 0.12, 2) * cornerRoundness : 0;
+    const rowW = Math.max(0.05, width - widthShrink * 2);
+
     for (let c = 0; c <= cols; c++) {
       const u = c / cols;
-      const x = (u - 0.5) * width;
-      verts.push(x, y, z);
+      const x = (u - 0.5) * rowW;
+      verts.push(x, y, zBase);
       norms.push(0, ny, nz);
       uvs.push(u, v);
     }
@@ -3230,49 +3334,159 @@ function makeCurvedReelScreenGeo(
   return geo;
 }
 
+function makeCurvedBezelRimGeo(
+  width: number,
+  yMin: number,
+  yMax: number,
+  zOffset: number,
+  tubeRadius = 0.011,
+): THREE.BufferGeometry {
+  const hw = width * 0.5;
+  const pts: THREE.Vector3[] = [];
+  const vSteps = 8;
+  // Left side (bottom -> top)
+  for (let i = 0; i <= vSteps; i++) {
+    const y = yMin + (i / vSteps) * (yMax - yMin);
+    pts.push(new THREE.Vector3(-hw, y, evalModernSlotFrontZ(y) + zOffset));
+  }
+  // Top edge (left -> right)
+  const zTop = evalModernSlotFrontZ(yMax) + zOffset;
+  pts.push(new THREE.Vector3(-hw * 0.5, yMax, zTop));
+  pts.push(new THREE.Vector3(0, yMax, zTop));
+  pts.push(new THREE.Vector3(hw * 0.5, yMax, zTop));
+  // Right side (top -> bottom)
+  for (let i = vSteps; i >= 0; i--) {
+    const y = yMin + (i / vSteps) * (yMax - yMin);
+    pts.push(new THREE.Vector3(hw, y, evalModernSlotFrontZ(y) + zOffset));
+  }
+  // Bottom edge (right -> left)
+  const zBot = evalModernSlotFrontZ(yMin) + zOffset;
+  pts.push(new THREE.Vector3(hw * 0.5, yMin, zBot));
+  pts.push(new THREE.Vector3(0, yMin, zBot));
+  pts.push(new THREE.Vector3(-hw * 0.5, yMin, zBot));
+
+  const curve = new THREE.CatmullRomCurve3(pts, true, 'catmullrom', 0.25);
+  return new THREE.TubeGeometry(curve, 52, tubeRadius, 10, true);
+}
+
+function makeExtrudeRoundedPlanGeo(
+  drawPlan: (shape: THREE.Shape) => void,
+  heightY: number,
+  bevel = 0.014,
+  bevelSegments = 5,
+  curveSegments = 20,
+): THREE.BufferGeometry {
+  const shape = new THREE.Shape();
+  drawPlan(shape);
+  const innerH = Math.max(0.004, heightY - bevel * 2);
+  const geo = new THREE.ExtrudeGeometry(shape, {
+    steps: 1,
+    depth: innerH,
+    curveSegments,
+    bevelEnabled: bevel > 0,
+    bevelThickness: bevel,
+    bevelSize: bevel,
+    bevelSegments,
+  });
+  // Extrusion depth along +Z -> rotateX(-PI/2) maps shape.y -> -Z, depth -> +Y
+  geo.rotateX(-Math.PI / 2);
+  geo.translate(0, bevel, 0);
+  return geo;
+}
+
+function makeErgonomicSeatCushionGeo(
+  width: number,
+  depth: number,
+  height: number,
+): THREE.BufferGeometry {
+  const hw = width * 0.5;
+  const hd = depth * 0.5;
+  const geo = makeExtrudeRoundedPlanGeo(
+    (s) => {
+      // Rounded ergonomic saddle/bucket cushion (front at -shape.y -> +Z, back at +shape.y -> -Z)
+      const rF = 0.088;
+      const rB = 0.095;
+      s.moveTo(-hw + rF, -hd);
+      s.quadraticCurveTo(0, -hd - 0.022, hw - rF, -hd);
+      s.quadraticCurveTo(hw + 0.008, -hd, hw, -hd + rF);
+      s.lineTo(hw * 0.94, hd - rB);
+      s.quadraticCurveTo(hw * 0.92, hd, hw * 0.92 - rB, hd);
+      s.quadraticCurveTo(0, hd + 0.015, -hw * 0.92 + rB, hd);
+      s.quadraticCurveTo(-hw * 0.92, hd, -hw * 0.94, hd - rB);
+      s.lineTo(-hw, -hd + rF);
+      s.quadraticCurveTo(-hw - 0.008, -hd, -hw + rF, -hd);
+      s.closePath();
+    },
+    height,
+    0.024,
+    5,
+    22,
+  );
+  // Subtle ergonomic crowned center & side thigh bolsters
+  const pos = geo.getAttribute('position');
+  for (let i = 0; i < pos.count; i++) {
+    const y = pos.getY(i);
+    if (y > height * 0.55) {
+      const xNorm = Math.min(1, Math.abs(pos.getX(i)) / hw);
+      const zNorm = pos.getZ(i) / hd;
+      const bolsterLift = 0.014 * Math.pow(xNorm, 2) - 0.006 * Math.max(0, -zNorm);
+      pos.setY(i, y + bolsterLift);
+    }
+  }
+  geo.computeVertexNormals();
+  return geo;
+}
+
 function makeCurvedStoolBackrestGeo(
   width: number,
   height: number,
   thickness: number,
   curveDepth: number,
 ): THREE.BufferGeometry {
-  // Smooth crescent in X-Z extruded along Y with plush 4-segment bevel, then tapered gently at top/bottom
+  // Smooth ergonomic lumbar-hugging shield crescent extruded along Y with generous rounded bevels
   const hw = width * 0.5;
   const shape = new THREE.Shape();
   shape.moveTo(-hw, 0);
   shape.quadraticCurveTo(0, -curveDepth, hw, 0);
-  shape.quadraticCurveTo(hw + 0.015, thickness * 0.5, hw, thickness);
-  shape.quadraticCurveTo(0, thickness - curveDepth * 0.88, -hw, thickness);
-  shape.quadraticCurveTo(-hw - 0.015, thickness * 0.5, -hw, 0);
+  shape.quadraticCurveTo(hw + 0.018, thickness * 0.5, hw, thickness);
+  shape.quadraticCurveTo(0, thickness - curveDepth * 0.86, -hw, thickness);
+  shape.quadraticCurveTo(-hw - 0.018, thickness * 0.5, -hw, 0);
   shape.closePath();
 
-  const bevel = 0.022;
+  const bevel = 0.024;
   const geo = new THREE.ExtrudeGeometry(shape, {
-    steps: 6,
-    depth: Math.max(0.05, height - bevel * 2),
-    curveSegments: 18,
+    steps: 8,
+    depth: Math.max(0.06, height - bevel * 2),
+    curveSegments: 22,
     bevelEnabled: true,
     bevelThickness: bevel,
     bevelSize: bevel,
-    bevelSegments: 4,
+    bevelSegments: 5,
   });
   // Extrusion depth was +Z; rotate so extrusion is along +Y (vertical backrest height)
   geo.rotateX(-Math.PI / 2);
   geo.translate(0, bevel, 0);
 
-  // Taper width slightly toward top & bottom into an ergonomic shield contour
+  // Taper into the blueprint's iconic modern gaming chair backrest (wide rounded lumbar -> rounded upper crest)
   const pos = geo.getAttribute('position');
   for (let i = 0; i < pos.count; i++) {
     const yNorm = Math.max(0, Math.min(1, pos.getY(i) / height));
-    const widthScale = 0.86 + 0.16 * Math.sin(yNorm * Math.PI * 0.92);
+    const widthScale =
+      yNorm < 0.38
+        ? 0.88 + 0.14 * Math.sin((yNorm / 0.38) * Math.PI * 0.5)
+        : 1.02 - 0.34 * Math.pow((yNorm - 0.38) / 0.62, 1.45);
+    // Gentle ergonomic backward recline as backrest rises
+    const reclineZ = yNorm * 0.042;
     pos.setX(i, pos.getX(i) * widthScale);
+    pos.setZ(i, pos.getZ(i) + reclineZ);
   }
+  geo.computeVertexNormals();
   geo.computeBoundingBox();
   return geo;
 }
 
 export interface SlotMachineGeoPack {
-  // Cabinet primary sculpted components
+  // Cabinet primary sculpted 1:1 rounded components
   weightedBaseGeo: THREE.BufferGeometry;
   waistCollarGeo: THREE.BufferGeometry;
   baseFrontRecessGeo: THREE.BufferGeometry;
@@ -3281,34 +3495,33 @@ export interface SlotMachineGeoPack {
   coreCabinetGeo: THREE.BufferGeometry;
   cheekNeonTrimGeo: THREE.BufferGeometry;
   cheekGoldTrimGeo: THREE.BufferGeometry;
-  rosetteDiscGeo: THREE.BufferGeometry;
-  // Front interactive bays
-  upperScreenFrameGeo: THREE.BufferGeometry;
+  // Curved Dual-Tier Front Displays & Cantilevered Digital Button Deck
   upperScreenBezelGeo: THREE.BufferGeometry;
   upperScreenFaceGeo: THREE.BufferGeometry;
+  screenMullionBarGeo: THREE.BufferGeometry;
+  reelScreenBezelGeo: THREE.BufferGeometry;
   reelDrumScreenGeo: THREE.BufferGeometry;
   reelDividerGeo: THREE.BufferGeometry;
-  reelHoodBarGeo: THREE.BufferGeometry;
+  subStatusBarGeo: THREE.BufferGeometry;
   buttonDeckBolsterGeo: THREE.BufferGeometry;
+  buttonDeckTrimTubeGeo: THREE.BufferGeometry;
   buttonDeckPlateGeo: THREE.BufferGeometry;
   buttonDeckFiligreeGeo: THREE.BufferGeometry;
   buttonCollarGeo: THREE.BufferGeometry;
   buttonCapGeo: THREE.BufferGeometry;
+  buttonSquareCapGeo: THREE.BufferGeometry;
   buttonLedStripGeo: THREE.BufferGeometry;
   underDeckGlowGeo: THREE.BufferGeometry;
+  lowerSkirtAccentGeo: THREE.BufferGeometry;
   payoutHoodGeo: THREE.BufferGeometry;
   payoutBowlGeo: THREE.BufferGeometry;
   payoutLipGeo: THREE.BufferGeometry;
-  // Crown JACKPOT marquee & finial (total height = 1.90m)
+  // Arched Dome JACKPOT Topper (reaches exact 1.90m H, no finial spike)
   marqueeNeckGeo: THREE.BufferGeometry;
   marqueeShellGeo: THREE.BufferGeometry;
   marqueeInnerRimGeo: THREE.BufferGeometry;
   marqueeFaceGeo: THREE.BufferGeometry;
-  marqueeTopBeaconGeo: THREE.BufferGeometry;
-  // Side Pull Lever & Rear Service Door / Louvers / Cable Inlet
-  leverHubGeo: THREE.BufferGeometry;
-  leverArmGeo: THREE.BufferGeometry;
-  leverGripGeo: THREE.BufferGeometry;
+  // Rear Service Door, Vent Louvers, Power Switch & Cable Inlet (NO Side Pull Lever)
   rearDoorGeo: THREE.BufferGeometry;
   rearDoorHandleGeo: THREE.BufferGeometry;
   rearKeyEscutcheonGeo: THREE.BufferGeometry;
@@ -3318,7 +3531,7 @@ export interface SlotMachineGeoPack {
   rearSwitchRockerGeo: THREE.BufferGeometry;
   cablePortGeo: THREE.BufferGeometry;
   cableCordGeo: THREE.BufferGeometry;
-  // Adjustable Swivel Stool (1:1 curved cushion, backrest, trumpet base & 4 footrest spokes)
+  // Integrated Ergonomic Gaming Stool (curved saddle seat, tapered shield backrest, brass footrest ring)
   stoolPedestalGeo: THREE.BufferGeometry;
   stoolFootrestRingGeo: THREE.BufferGeometry;
   stoolFootrestSpokeGeo: THREE.BufferGeometry;
@@ -3333,298 +3546,325 @@ export interface SlotMachineGeoPack {
 }
 
 export function createSlotMachineGeoPack(): SlotMachineGeoPack {
-  // 1. Weighted Lower Base Plinth (0..0.45m H, flared curved front foot)
+  // 1. Curved Pedestal Base (exact blueprint 0..0.45m H, 60cm W x 45cm D, concave toe-kick & flared rounded foot)
   const weightedBaseGeo = makeSmoothRoundedSideExtrude(
     (s) => {
-      s.moveTo(-0.222, 0.010);
-      s.lineTo(-0.222, 0.440);
-      s.quadraticCurveTo(-0.222, 0.452, -0.205, 0.452);
-      s.lineTo(0.205, 0.452);
-      s.quadraticCurveTo(0.222, 0.452, 0.222, 0.435);
-      s.lineTo(0.222, 0.115);
-      s.quadraticCurveTo(0.226, 0.052, 0.272, 0.032);
-      s.quadraticCurveTo(0.282, 0.022, 0.274, 0.010);
+      s.moveTo(-0.222, 0.008);
+      s.lineTo(-0.222, 0.438);
+      s.quadraticCurveTo(-0.222, 0.450, -0.205, 0.450);
+      s.lineTo(0.168, 0.450);
+      s.quadraticCurveTo(0.188, 0.450, 0.184, 0.428);
+      // Smooth concave curved pedestal sweep inward for knee/foot clearance, then flaring smoothly forward
+      s.bezierCurveTo(0.118, 0.345, 0.068, 0.235, 0.082, 0.155);
+      s.bezierCurveTo(0.095, 0.088, 0.172, 0.056, 0.226, 0.044);
+      s.quadraticCurveTo(0.242, 0.036, 0.240, 0.018);
+      s.quadraticCurveTo(0.238, 0.008, 0.222, 0.008);
       s.closePath();
     },
     0.60,
-    0.012,
-    4,
-    14,
+    0.014,
+    5,
+    22,
   );
-  const waistCollarGeo = new RoundedBoxGeometry(0.588, 0.036, 0.444, 4, 0.014);
-  const baseFrontRecessGeo = new RoundedBoxGeometry(0.45, 0.27, 0.024, 3, 0.008);
-  const baseTrimStripGeo = new RoundedBoxGeometry(0.49, 0.018, 0.022, 3, 0.006);
+  const waistCollarGeo = new RoundedBoxGeometry(0.606, 0.034, 0.425, 5, 0.015);
+  const baseFrontRecessGeo = new RoundedBoxGeometry(0.48, 0.16, 0.022, 4, 0.008);
+  const baseTrimStripGeo = new RoundedBoxGeometry(0.54, 0.016, 0.024, 4, 0.006);
 
-  // 2. Sculpted Ergonomic Sloping Side Cheeks & Central Cabinet Spine (0.44 .. 1.63m H)
-  const drawSlopingCabinetProfile = (s: THREE.Shape, expandZ = 0) => {
-    const r = -0.222 - expandZ * 0.5;
-    s.moveTo(r, 0.435);
-    s.lineTo(r, 1.525);
-    s.quadraticCurveTo(r, 1.545, r + 0.025, 1.552);
-    // Ergonomic sloping crown rising toward the front
-    s.lineTo(0.105 + expandZ * 0.3, 1.632 + expandZ * 0.4);
-    s.quadraticCurveTo(0.145 + expandZ, 1.636 + expandZ * 0.4, 0.152 + expandZ, 1.592);
-    // Angled upper screen rim
-    s.lineTo(0.184 + expandZ, 1.185);
-    // Smooth convex 3-reel drum bulge
-    s.quadraticCurveTo(0.244 + expandZ, 1.005, 0.192 + expandZ, 0.835);
-    // Cantilevered ergonomic button deck nose
-    s.lineTo(0.342 + expandZ, 0.778);
-    s.quadraticCurveTo(0.382 + expandZ, 0.742, 0.348 + expandZ, 0.694);
-    s.lineTo(0.205, 0.688);
-    // Recessed knee & payout tray cove
-    s.quadraticCurveTo(0.130, 0.605, 0.148, 0.475);
-    s.lineTo(0.215, 0.442);
+  // 2. Ergonomic Modern Curved C-Profile Upper Cabinet & Sculpted Rounded Side Cheeks (0.45 .. 1.65m H)
+  const drawModernCurvedCabinetProfile = (s: THREE.Shape, insetFront = 0) => {
+    const rBack = -0.222;
+    s.moveTo(rBack, 0.445);
+    // Straight vertical lockable rear wall up to sweeping curved crown
+    s.lineTo(rBack, 1.435);
+    // Sweeping ergonomic domed rear-to-top crown arch (matches Side Elevation 1:1)
+    s.bezierCurveTo(rBack, 1.585, -0.145, 1.652, -0.015, 1.652);
+    s.lineTo(0.082 - insetFront * 0.4, 1.648);
+    s.quadraticCurveTo(
+      0.132 - insetFront,
+      1.644,
+      evalModernSlotFrontZ(1.612) - insetFront,
+      1.612,
+    );
+
+    // Smooth continuous concave C-curve down the front face (upper curved display -> lower curved reel display)
+    const curveSamples = 18;
+    for (let i = 1; i <= curveSamples; i++) {
+      const y = 1.612 - (i / curveSamples) * (1.612 - 0.840);
+      const z = evalModernSlotFrontZ(y) - insetFront;
+      s.lineTo(z, y);
+    }
+
+    // Seamless transition forward into cantilevered rounded ergonomic button deck nose
+    if (insetFront <= 0.001) {
+      s.quadraticCurveTo(0.245, 0.798, 0.348, 0.782);
+      s.quadraticCurveTo(0.376, 0.762, 0.366, 0.732);
+      s.quadraticCurveTo(0.354, 0.712, 0.312, 0.710);
+      s.lineTo(0.215, 0.706);
+    } else {
+      s.lineTo(0.205, 0.775);
+      s.lineTo(0.188, 0.706);
+    }
+
+    // Smooth slanted curved lower front skirt tapering down to pedestal waist
+    s.bezierCurveTo(0.185, 0.615, 0.162, 0.525, 0.155, 0.448);
     s.closePath();
   };
 
-  const sideCheekGeo = makeSmoothRoundedSideExtrude((s) => drawSlopingCabinetProfile(s, 0), 0.056, 0.011, 4, 16);
-  const coreCabinetGeo = makeSmoothRoundedSideExtrude((s) => drawSlopingCabinetProfile(s, -0.014), 0.506, 0.008, 3, 14);
+  // Thick rounded side cheeks & recessed central cabinet core (high curveSegments & 5-segment bevels for buttery curves)
+  const sideCheekGeo = makeSmoothRoundedSideExtrude(
+    (s) => drawModernCurvedCabinetProfile(s, 0),
+    0.056,
+    0.014,
+    5,
+    24,
+  );
+  const coreCabinetGeo = makeSmoothRoundedSideExtrude(
+    (s) => drawModernCurvedCabinetProfile(s, 0.022),
+    0.504,
+    0.010,
+    4,
+    20,
+  );
 
-  // Continuous neon purple trim tube hugging front cheek contour
-  const cheekNeonCurve = new THREE.CatmullRomCurve3([
-    new THREE.Vector3(0, 0.50, 0.158),
-    new THREE.Vector3(0, 0.61, 0.145),
-    new THREE.Vector3(0, 0.695, 0.225),
-    new THREE.Vector3(0, 0.742, 0.376),
-    new THREE.Vector3(0, 0.802, 0.280),
-    new THREE.Vector3(0, 0.865, 0.202),
-    new THREE.Vector3(0, 1.005, 0.240),
-    new THREE.Vector3(0, 1.185, 0.194),
-    new THREE.Vector3(0, 1.40, 0.178),
-    new THREE.Vector3(0, 1.595, 0.156),
-    new THREE.Vector3(0, 1.628, 0.105),
-  ]);
-  const cheekNeonTrimGeo = new THREE.TubeGeometry(cheekNeonCurve, 34, 0.011, 10, false);
+  // Continuous sweeping LED Edge Lighting tube hugging the exact concave C-curve of each side cheek
+  const cheekLedPts: THREE.Vector3[] = [
+    new THREE.Vector3(0, 0.468, 0.150),
+    new THREE.Vector3(0, 0.585, 0.175),
+    new THREE.Vector3(0, 0.706, 0.206),
+  ];
+  for (let i = 0; i <= 14; i++) {
+    const y = 0.840 + (i / 14) * (1.608 - 0.840);
+    cheekLedPts.push(new THREE.Vector3(0, y, evalModernSlotFrontZ(y) + 0.008));
+  }
+  cheekLedPts.push(new THREE.Vector3(0, 1.638, 0.095));
+  const cheekNeonCurve = new THREE.CatmullRomCurve3(cheekLedPts);
+  const cheekNeonTrimGeo = new THREE.TubeGeometry(cheekNeonCurve, 44, 0.0105, 12, false);
 
-  // Gold filigree side trim rail sweeping smoothly across cheek side
+  // Sweeping curved gold filigree side molding rail hugging the inner flank curve
   const cheekGoldCurve = new THREE.CatmullRomCurve3([
-    new THREE.Vector3(0, 0.56, -0.08),
-    new THREE.Vector3(0, 0.72, 0.08),
-    new THREE.Vector3(0, 0.94, 0.14),
-    new THREE.Vector3(0, 1.24, 0.11),
-    new THREE.Vector3(0, 1.48, 0.05),
+    new THREE.Vector3(0, 0.50, 0.06),
+    new THREE.Vector3(0, 0.72, 0.09),
+    new THREE.Vector3(0, 1.00, 0.01),
+    new THREE.Vector3(0, 1.28, -0.02),
+    new THREE.Vector3(0, 1.54, 0.02),
   ]);
-  const cheekGoldTrimGeo = new THREE.TubeGeometry(cheekGoldCurve, 22, 0.008, 8, false);
+  const cheekGoldTrimGeo = new THREE.TubeGeometry(cheekGoldCurve, 28, 0.0075, 10, false);
 
-  const rosetteDiscGeo = new THREE.LatheGeometry(
-    [
-      new THREE.Vector2(0, 0),
-      new THREE.Vector2(0.052, 0),
-      new THREE.Vector2(0.052, 0.009),
-      new THREE.Vector2(0.042, 0.014),
-      new THREE.Vector2(0.030, 0.014),
-      new THREE.Vector2(0.026, 0.020),
-      new THREE.Vector2(0, 0.022),
-    ],
-    20,
+  // 3. Curved Dual-Tier Displays (Upper Curved Bonus LED Screen + Lower Curved 3-Reel Screen)
+  // Upper screen: y = 1.225 .. 1.568 (concave C-curved)
+  const upperScreenFaceGeo = makeConcaveCurvedScreenGeo(0.456, 1.228, 1.562, 0.002, 12, 16, 0.014);
+  const upperScreenBezelGeo = makeCurvedBezelRimGeo(0.468, 1.222, 1.568, 0.004, 0.013);
+
+  // Sleek rounded horizontal divider bar between upper and lower curved displays
+  const screenMullionBarGeo = new RoundedBoxGeometry(0.488, 0.026, 0.036, 4, 0.011);
+
+  // Lower curved 3-reel display: y = 0.885 .. 1.192 (follows lower sweeping ergonomic curve)
+  const reelDrumScreenGeo = makeConcaveCurvedScreenGeo(0.456, 0.888, 1.188, 0.003, 12, 16, 0.014);
+  const reelScreenBezelGeo = makeCurvedBezelRimGeo(0.468, 0.882, 1.194, 0.005, 0.013);
+
+  // Curved brass reel divider bars hugging the exact curved reel display surface
+  const reelDivPts: THREE.Vector3[] = [];
+  for (let i = 0; i <= 10; i++) {
+    const y = 0.892 + (i / 10) * (1.184 - 0.892);
+    reelDivPts.push(new THREE.Vector3(0, y, evalModernSlotFrontZ(y) + 0.007));
+  }
+  const reelDividerGeo = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(reelDivPts), 16, 0.0055, 8, false);
+
+  // Compact slanted mini sub-display / LED status strip right above the button deck (matches 3/4 view)
+  const subStatusBarGeo = new RoundedBoxGeometry(0.42, 0.044, 0.024, 4, 0.010);
+
+  // 4. Cantilevered Rounded Pill-Trapezoid Digital Button Deck + Sweeping LED Rim + Illuminated Buttons
+  const buttonDeckBolsterGeo = makeExtrudeRoundedPlanGeo(
+    (s) => {
+      // Plan view: front at -y -> +Z (+0.115), back at +y -> -Z (-0.115), width 0.56m
+      const hw = 0.278;
+      const hd = 0.112;
+      const rF = 0.048;
+      const rB = 0.024;
+      s.moveTo(-hw + rF, -hd);
+      s.quadraticCurveTo(0, -hd - 0.012, hw - rF, -hd);
+      s.quadraticCurveTo(hw, -hd, hw, -hd + rF);
+      s.lineTo(hw, hd - rB);
+      s.quadraticCurveTo(hw, hd, hw - rB, hd);
+      s.lineTo(-hw + rB, hd);
+      s.quadraticCurveTo(-hw, hd, -hw, hd - rB);
+      s.lineTo(-hw, -hd + rF);
+      s.quadraticCurveTo(-hw, -hd, -hw + rF, -hd);
+      s.closePath();
+    },
+    0.068,
+    0.022,
+    5,
+    22,
   );
-  rosetteDiscGeo.rotateZ(-Math.PI / 2);
-
-  // 3. Upper Multi-Tier LED Bonus Screen + Curved 3-Reel Showcase Drum
-  const upperScreenFrameGeo = new RoundedBoxGeometry(0.49, 0.365, 0.046, 4, 0.016);
-  const upperScreenBezelGeo = new RoundedBoxGeometry(0.465, 0.34, 0.036, 4, 0.014);
-  const upperScreenFaceGeo = makeNormalizedShapeGeo(makeRoundedStadiumShape(0.435, 0.31, 0.022), 0.435, 0.31, 12);
-
-  const reelDrumScreenGeo = makeCurvedReelScreenGeo(0.445, 0.28, 0.50, 10, 16);
-  const reelDividerArc = new THREE.CatmullRomCurve3([
-    new THREE.Vector3(0, -0.132, 0.002),
-    new THREE.Vector3(0, -0.068, 0.029),
-    new THREE.Vector3(0, 0, 0.039),
-    new THREE.Vector3(0, 0.068, 0.029),
-    new THREE.Vector3(0, 0.132, 0.002),
+  // Continuous glowing wrap-around LED edge tube along the rounded bullnose front of the button deck
+  const deckRimCurve = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(-0.278, 0.036, -0.078),
+    new THREE.Vector3(-0.278, 0.036, 0.066),
+    new THREE.Vector3(-0.236, 0.036, 0.114),
+    new THREE.Vector3(0, 0.036, 0.124),
+    new THREE.Vector3(0.236, 0.036, 0.114),
+    new THREE.Vector3(0.278, 0.036, 0.066),
+    new THREE.Vector3(0.278, 0.036, -0.078),
   ]);
-  const reelDividerGeo = new THREE.TubeGeometry(reelDividerArc, 14, 0.006, 8, false);
-  const reelHoodBarGeo = new RoundedBoxGeometry(0.485, 0.034, 0.056, 3, 0.014);
+  const buttonDeckTrimTubeGeo = new THREE.TubeGeometry(deckRimCurve, 36, 0.0085, 10, false);
 
-  // 4. Cantilevered Bullnose Ergonomic Button Deck + Illuminated Buttons
-  const buttonDeckBolsterGeo = new RoundedBoxGeometry(0.555, 0.092, 0.235, 4, 0.036);
-  const buttonDeckPlateGeo = new RoundedBoxGeometry(0.495, 0.042, 0.185, 4, 0.016);
-  const buttonDeckFiligreeGeo = new RoundedBoxGeometry(0.055, 0.030, 0.145, 3, 0.010);
-  const buttonCollarGeo = new THREE.CylinderGeometry(0.022, 0.025, 0.012, 16);
-  const buttonCapGeo = new THREE.CylinderGeometry(0.017, 0.019, 0.016, 16);
-  const buttonLedStripGeo = new RoundedBoxGeometry(0.28, 0.018, 0.028, 3, 0.006);
-
-  // 5. Recessed Under-Deck Glow & Rounded Chrome Payout Coin Tray
-  const underDeckGlowGeo = new RoundedBoxGeometry(0.46, 0.065, 0.045, 3, 0.014);
-  const payoutHoodGeo = new RoundedBoxGeometry(0.45, 0.11, 0.065, 4, 0.020);
-  const payoutBowlGeo = new RoundedBoxGeometry(0.40, 0.052, 0.105, 4, 0.018);
-  const payoutLipGeo = new RoundedBoxGeometry(0.43, 0.032, 0.036, 4, 0.014);
-
-  // 6. Arched Stadium JACKPOT Marquee & Brass Beacon Topper (reaches exact y = 1.90m!)
-  const marqueeNeckGeo = new THREE.LatheGeometry(
-    [
-      new THREE.Vector2(0.075, 0),
-      new THREE.Vector2(0.075, 0.018),
-      new THREE.Vector2(0.054, 0.035),
-      new THREE.Vector2(0.054, 0.065),
-      new THREE.Vector2(0.068, 0.080),
-      new THREE.Vector2(0, 0.080),
-    ],
-    20,
+  const buttonDeckPlateGeo = makeExtrudeRoundedPlanGeo(
+    (s) => {
+      const hw = 0.238;
+      const hd = 0.088;
+      const r = 0.032;
+      s.moveTo(-hw + r, -hd);
+      s.lineTo(hw - r, -hd);
+      s.quadraticCurveTo(hw, -hd, hw, -hd + r);
+      s.lineTo(hw, hd - r);
+      s.quadraticCurveTo(hw, hd, hw - r, hd);
+      s.lineTo(-hw + r, hd);
+      s.quadraticCurveTo(-hw, hd, -hw, hd - r);
+      s.lineTo(-hw, -hd + r);
+      s.quadraticCurveTo(-hw, -hd, -hw + r, -hd);
+      s.closePath();
+    },
+    0.022,
+    0.008,
+    4,
+    18,
   );
-  const marqueeShape = makeRoundedStadiumShape(0.435, 0.195, 0.078);
+  const buttonDeckFiligreeGeo = new RoundedBoxGeometry(0.036, 0.020, 0.135, 3, 0.008);
+  const buttonCollarGeo = new THREE.CylinderGeometry(0.023, 0.026, 0.010, 18);
+  const buttonCapGeo = new THREE.CylinderGeometry(0.018, 0.020, 0.014, 18);
+  const buttonSquareCapGeo = new RoundedBoxGeometry(0.032, 0.014, 0.024, 3, 0.005);
+  const buttonLedStripGeo = new RoundedBoxGeometry(0.24, 0.014, 0.022, 3, 0.005);
+
+  // 5. Recessed Under-Deck Glow, Vertical Lower Skirt Accents & Rounded Payout Tray
+  const underDeckGlowGeo = new RoundedBoxGeometry(0.46, 0.032, 0.032, 4, 0.012);
+  const lowerSkirtAccentGeo = new THREE.CylinderGeometry(0.008, 0.008, 0.21, 10);
+  const payoutHoodGeo = new RoundedBoxGeometry(0.44, 0.095, 0.055, 4, 0.020);
+  const payoutBowlGeo = new RoundedBoxGeometry(0.39, 0.044, 0.082, 4, 0.016);
+  const payoutLipGeo = new RoundedBoxGeometry(0.42, 0.026, 0.032, 4, 0.012);
+
+  // 6. Sleek Arched Dome JACKPOT Topper (exact blueprint 1.65 .. 1.90m H, smooth rounded D-arch, no beacon spike)
+  const marqueeNeckGeo = new RoundedBoxGeometry(0.28, 0.048, 0.12, 4, 0.018);
+
+  const marqueeShape = makeArchedDomeTopperShape(0.485, 0.220, 0.032);
   const marqueeShellGeo = new THREE.ExtrudeGeometry(marqueeShape, {
     steps: 1,
-    depth: 0.095,
-    curveSegments: 18,
+    depth: 0.084,
+    curveSegments: 24,
     bevelEnabled: true,
-    bevelThickness: 0.014,
-    bevelSize: 0.014,
-    bevelSegments: 4,
+    bevelThickness: 0.018,
+    bevelSize: 0.016,
+    bevelSegments: 5,
   });
-  marqueeShellGeo.translate(0, 0, -0.0475);
+  marqueeShellGeo.translate(0, 0, -0.042);
 
-  const marqueeInnerShape = makeRoundedStadiumShape(0.405, 0.168, 0.065);
+  const marqueeInnerShape = makeArchedDomeTopperShape(0.448, 0.190, 0.026);
   const marqueeInnerRimGeo = new THREE.ExtrudeGeometry(marqueeInnerShape, {
     steps: 1,
-    depth: 0.116,
-    curveSegments: 16,
+    depth: 0.108,
+    curveSegments: 22,
     bevelEnabled: true,
-    bevelThickness: 0.006,
-    bevelSize: 0.006,
-    bevelSegments: 3,
+    bevelThickness: 0.007,
+    bevelSize: 0.007,
+    bevelSegments: 4,
   });
-  marqueeInnerRimGeo.translate(0, 0, -0.058);
+  marqueeInnerRimGeo.translate(0, 0, -0.054);
 
-  const marqueeFaceGeo = makeNormalizedShapeGeo(makeRoundedStadiumShape(0.382, 0.148, 0.056), 0.382, 0.148, 16);
-
-  const marqueeTopBeaconGeo = new THREE.LatheGeometry(
-    [
-      new THREE.Vector2(0, 0),
-      new THREE.Vector2(0.042, 0),
-      new THREE.Vector2(0.042, 0.014),
-      new THREE.Vector2(0.030, 0.022),
-      new THREE.Vector2(0.030, 0.046),
-      new THREE.Vector2(0.022, 0.058),
-      new THREE.Vector2(0, 0.062),
-    ],
-    18,
+  const marqueeFaceGeo = makeNormalizedShapeGeo(
+    makeArchedDomeTopperShape(0.422, 0.168, 0.022),
+    0.422,
+    0.168,
+    22,
   );
 
-  // 7. Swept Side Pull Lever & Rear Lockable Service Door
-  const leverHubGeo = new THREE.LatheGeometry(
-    [
-      new THREE.Vector2(0, 0),
-      new THREE.Vector2(0.046, 0),
-      new THREE.Vector2(0.046, 0.014),
-      new THREE.Vector2(0.034, 0.022),
-      new THREE.Vector2(0.034, 0.038),
-      new THREE.Vector2(0.020, 0.046),
-      new THREE.Vector2(0, 0.046),
-    ],
-    18,
-  );
-  leverHubGeo.rotateZ(-Math.PI / 2);
-
-  const leverCurve = new THREE.CatmullRomCurve3([
-    new THREE.Vector3(0.022, 0, 0),
-    new THREE.Vector3(0.068, 0.05, 0.015),
-    new THREE.Vector3(0.074, 0.22, 0.072),
-    new THREE.Vector3(0.056, 0.38, 0.125),
-  ]);
-  const leverArmGeo = new THREE.TubeGeometry(leverCurve, 22, 0.011, 10, false);
-
-  const leverGripGeo = new THREE.LatheGeometry(
-    [
-      new THREE.Vector2(0, 0),
-      new THREE.Vector2(0.016, 0.005),
-      new THREE.Vector2(0.022, 0.025),
-      new THREE.Vector2(0.034, 0.058),
-      new THREE.Vector2(0.036, 0.088),
-      new THREE.Vector2(0.024, 0.112),
-      new THREE.Vector2(0, 0.122),
-    ],
-    18,
-  );
-
-  const rearDoorGeo = new RoundedBoxGeometry(0.44, 0.98, 0.024, 3, 0.008);
-  const rearDoorHandleGeo = new RoundedBoxGeometry(0.024, 0.14, 0.024, 2, 0.006);
-  const rearKeyEscutcheonGeo = new THREE.CylinderGeometry(0.022, 0.024, 0.016, 16);
-  const rearKeySlotGeo = new RoundedBoxGeometry(0.008, 0.026, 0.018, 1, 0.002);
-  const rearVentLouverGeo = new RoundedBoxGeometry(0.135, 0.012, 0.014, 2, 0.004);
-  const rearSwitchPlateGeo = new RoundedBoxGeometry(0.095, 0.062, 0.016, 2, 0.005);
-  const rearSwitchRockerGeo = new RoundedBoxGeometry(0.032, 0.024, 0.018, 2, 0.004);
-  const cablePortGeo = new THREE.CylinderGeometry(0.022, 0.026, 0.024, 14);
+  // 7. Rear Elevation Details (Lockable Service Door, Upper/Mid Vent Louver Slots, Power Switch, Cable Inlet — NO Side Pull Lever!)
+  const rearDoorGeo = new RoundedBoxGeometry(0.46, 0.96, 0.024, 4, 0.010);
+  const rearDoorHandleGeo = new RoundedBoxGeometry(0.022, 0.13, 0.022, 3, 0.006);
+  const rearKeyEscutcheonGeo = new THREE.CylinderGeometry(0.020, 0.022, 0.016, 16);
+  const rearKeySlotGeo = new RoundedBoxGeometry(0.008, 0.024, 0.018, 1, 0.002);
+  const rearVentLouverGeo = new RoundedBoxGeometry(0.115, 0.011, 0.014, 2, 0.004);
+  const rearSwitchPlateGeo = new RoundedBoxGeometry(0.088, 0.058, 0.016, 3, 0.006);
+  const rearSwitchRockerGeo = new RoundedBoxGeometry(0.030, 0.024, 0.018, 2, 0.004);
+  const cablePortGeo = new THREE.CylinderGeometry(0.020, 0.024, 0.022, 14);
   const cableCordCurve = new THREE.CatmullRomCurve3([
     new THREE.Vector3(0, 0, 0),
-    new THREE.Vector3(0, -0.08, -0.025),
-    new THREE.Vector3(0.04, -0.18, -0.015),
+    new THREE.Vector3(0, -0.08, -0.022),
+    new THREE.Vector3(0.035, -0.17, -0.014),
   ]);
-  const cableCordGeo = new THREE.TubeGeometry(cableCordCurve, 12, 0.009, 8, false);
+  const cableCordGeo = new THREE.TubeGeometry(cableCordCurve, 12, 0.0085, 8, false);
 
-  // 8. 1:1 Adjustable Height Swivel Stool (Trumpet Brass Base, 4-Spoke Footrest, Crowned Cushion & Curved Shield Backrest)
+  // 8. 1:1 Integrated Ergonomic Gaming Stool (Smooth Trumpet Base, Brass Footrest Ring, Contoured Bucket Seat & Tapered Shield Backrest)
   const stoolPedestalGeo = new THREE.LatheGeometry(
     [
       new THREE.Vector2(0, 0),
-      new THREE.Vector2(0.212, 0),
-      new THREE.Vector2(0.212, 0.016),
-      new THREE.Vector2(0.195, 0.028),
-      new THREE.Vector2(0.115, 0.044),
-      new THREE.Vector2(0.056, 0.072),
-      new THREE.Vector2(0.042, 0.095),
-      new THREE.Vector2(0.038, 0.245),
-      new THREE.Vector2(0.045, 0.255),
-      new THREE.Vector2(0.034, 0.265),
-      new THREE.Vector2(0.034, 0.415),
-      new THREE.Vector2(0.075, 0.440),
-      new THREE.Vector2(0, 0.445),
-    ],
-    26,
-  );
-  const stoolFootrestRingGeo = new THREE.TorusGeometry(0.165, 0.013, 10, 28);
-  const stoolFootrestSpokeGeo = new THREE.CylinderGeometry(0.009, 0.010, 0.145, 8);
-  const stoolAdjustLeverGeo = new THREE.CylinderGeometry(0.007, 0.007, 0.12, 8);
-  const stoolAdjustKnobGeo = new RoundedBoxGeometry(0.042, 0.018, 0.024, 2, 0.006);
-
-  const stoolCushionSkirtGeo = new THREE.LatheGeometry(
-    [
-      new THREE.Vector2(0, 0),
-      new THREE.Vector2(0.195, 0),
-      new THREE.Vector2(0.212, 0.014),
-      new THREE.Vector2(0.216, 0.048),
-      new THREE.Vector2(0.208, 0.062),
-      new THREE.Vector2(0, 0.062),
+      new THREE.Vector2(0.214, 0),
+      new THREE.Vector2(0.214, 0.014),
+      new THREE.Vector2(0.198, 0.028),
+      new THREE.Vector2(0.112, 0.048),
+      new THREE.Vector2(0.054, 0.074),
+      new THREE.Vector2(0.038, 0.098),
+      new THREE.Vector2(0.034, 0.245),
+      new THREE.Vector2(0.044, 0.256),
+      new THREE.Vector2(0.032, 0.268),
+      new THREE.Vector2(0.032, 0.415),
+      new THREE.Vector2(0.076, 0.440),
+      new THREE.Vector2(0, 0.446),
     ],
     28,
   );
-  const stoolCushionTopGeo = new THREE.LatheGeometry(
-    [
-      new THREE.Vector2(0, 0),
-      new THREE.Vector2(0.208, 0),
-      new THREE.Vector2(0.214, 0.018),
-      new THREE.Vector2(0.202, 0.036),
-      new THREE.Vector2(0.155, 0.048),
-      new THREE.Vector2(0.075, 0.054),
-      new THREE.Vector2(0, 0.056),
-    ],
-    28,
-  );
-  const stoolPipingRingGeo = new THREE.TorusGeometry(0.214, 0.0065, 8, 28);
+  const stoolFootrestRingGeo = new THREE.TorusGeometry(0.168, 0.013, 12, 32);
+  const stoolFootrestSpokeGeo = new THREE.CylinderGeometry(0.0085, 0.0095, 0.148, 10);
+  const stoolAdjustLeverGeo = new THREE.CylinderGeometry(0.0065, 0.0065, 0.12, 8);
+  const stoolAdjustKnobGeo = new RoundedBoxGeometry(0.042, 0.018, 0.024, 3, 0.006);
 
+  // Contoured rounded ergonomic bucket seat cushion (preserving crimson skirt + plush top)
+  const stoolCushionSkirtGeo = makeErgonomicSeatCushionGeo(0.41, 0.39, 0.058);
+  const stoolCushionTopGeo = makeErgonomicSeatCushionGeo(0.425, 0.405, 0.062);
+
+  // Rounded stadium piping ring tracing cushion perimeter
+  const seatPipePts: THREE.Vector3[] = [];
+  const pipeSegs = 28;
+  for (let i = 0; i < pipeSegs; i++) {
+    const a = (i / pipeSegs) * Math.PI * 2;
+    const cx = Math.cos(a);
+    const cz = Math.sin(a);
+    // Superellipse (n=2.6) matches the rounded ergonomic bucket cushion outline cleanly
+    const sx = Math.sign(cx) * Math.pow(Math.abs(cx), 0.78) * 0.212;
+    const sz = Math.sign(cz) * Math.pow(Math.abs(cz), 0.78) * 0.204;
+    seatPipePts.push(new THREE.Vector3(sx, 0, sz));
+  }
+  const stoolPipingRingGeo = new THREE.TubeGeometry(
+    new THREE.CatmullRomCurve3(seatPipePts, true),
+    36,
+    0.0065,
+    8,
+    true,
+  );
+
+  // Curved S-bent spine bracket rising cleanly into the tall tapered ergonomic backrest
   const stoolSpineCurve = new THREE.CatmullRomCurve3([
     new THREE.Vector3(0, 0.43, 0.02),
-    new THREE.Vector3(0, 0.445, 0.14),
-    new THREE.Vector3(0, 0.51, 0.215),
-    new THREE.Vector3(0, 0.69, 0.215),
+    new THREE.Vector3(0, 0.448, 0.148),
+    new THREE.Vector3(0, 0.525, 0.222),
+    new THREE.Vector3(0, 0.725, 0.245),
   ]);
-  const stoolBackSpineGeo = new THREE.TubeGeometry(stoolSpineCurve, 18, 0.016, 10, false);
-  const stoolBackrestGeo = makeCurvedStoolBackrestGeo(0.36, 0.29, 0.055, 0.045);
+  const stoolBackSpineGeo = new THREE.TubeGeometry(stoolSpineCurve, 20, 0.016, 12, false);
+  const stoolBackrestGeo = makeCurvedStoolBackrestGeo(0.37, 0.36, 0.056, 0.052);
 
   const backrestWeltCurve = new THREE.CatmullRomCurve3(
     [
-      new THREE.Vector3(-0.158, 0.022, 0.005),
-      new THREE.Vector3(0, 0.012, 0.048),
-      new THREE.Vector3(0.158, 0.022, 0.005),
-      new THREE.Vector3(0.178, 0.145, 0.005),
-      new THREE.Vector3(0.155, 0.268, 0.005),
-      new THREE.Vector3(0, 0.280, 0.048),
-      new THREE.Vector3(-0.155, 0.268, 0.005),
-      new THREE.Vector3(-0.178, 0.145, 0.005),
+      new THREE.Vector3(-0.155, 0.024, 0.004),
+      new THREE.Vector3(0, 0.014, 0.052),
+      new THREE.Vector3(0.155, 0.024, 0.004),
+      new THREE.Vector3(0.184, 0.145, 0.018),
+      new THREE.Vector3(0.142, 0.315, 0.036),
+      new THREE.Vector3(0, 0.352, 0.088),
+      new THREE.Vector3(-0.142, 0.315, 0.036),
+      new THREE.Vector3(-0.184, 0.145, 0.018),
     ],
     true,
   );
-  const stoolBackrestWeltGeo = new THREE.TubeGeometry(backrestWeltCurve, 32, 0.006, 8, true);
+  const stoolBackrestWeltGeo = new THREE.TubeGeometry(backrestWeltCurve, 36, 0.006, 8, true);
 
   return {
     weightedBaseGeo,
@@ -3635,20 +3875,23 @@ export function createSlotMachineGeoPack(): SlotMachineGeoPack {
     coreCabinetGeo,
     cheekNeonTrimGeo,
     cheekGoldTrimGeo,
-    rosetteDiscGeo,
-    upperScreenFrameGeo,
     upperScreenBezelGeo,
     upperScreenFaceGeo,
+    screenMullionBarGeo,
+    reelScreenBezelGeo,
     reelDrumScreenGeo,
     reelDividerGeo,
-    reelHoodBarGeo,
+    subStatusBarGeo,
     buttonDeckBolsterGeo,
+    buttonDeckTrimTubeGeo,
     buttonDeckPlateGeo,
     buttonDeckFiligreeGeo,
     buttonCollarGeo,
     buttonCapGeo,
+    buttonSquareCapGeo,
     buttonLedStripGeo,
     underDeckGlowGeo,
+    lowerSkirtAccentGeo,
     payoutHoodGeo,
     payoutBowlGeo,
     payoutLipGeo,
@@ -3656,10 +3899,6 @@ export function createSlotMachineGeoPack(): SlotMachineGeoPack {
     marqueeShellGeo,
     marqueeInnerRimGeo,
     marqueeFaceGeo,
-    marqueeTopBeaconGeo,
-    leverHubGeo,
-    leverArmGeo,
-    leverGripGeo,
     rearDoorGeo,
     rearDoorHandleGeo,
     rearKeyEscutcheonGeo,
@@ -3694,245 +3933,266 @@ export function buildElectronicSlotMachineAndStool(
   g.name = 'ElectronicSlotMachineAndStool';
   const geo = sharedGeoPack ?? createSlotMachineGeoPack();
 
-  // 1. Weighted Charcoal-Slate Base Pedestal w/ Curved Flared Foot & Recessed Front Panel (0 .. 0.45m)
+  // 1. Curved Pedestal Base (0 .. 0.45m H, concave toe-kick & flared rounded foot — preserves charcoal & gold palette)
   addPart(g, styler, geo.weightedBaseGeo, '#2a2b34', 0, 0, 0, 0.004, {
     roughness: 0.56,
     metalness: 0.28,
   });
-  addPart(g, styler, geo.waistCollarGeo, '#202129', 0, 0.452, 0.006, 0.003, {
+  addPart(g, styler, geo.waistCollarGeo, '#202129', 0, 0.452, -0.022, 0.003, {
     roughness: 0.46,
     metalness: 0.34,
   });
-  addPart(g, styler, geo.baseFrontRecessGeo, '#1b1d25', 0, 0.24, 0.218, 0.002, {
+  addPart(g, styler, geo.baseFrontRecessGeo, '#1b1d25', 0, 0.24, 0.095, 0.002, {
     roughness: 0.62,
     metalness: 0.2,
   });
-  addPart(g, styler, geo.baseTrimStripGeo, '#c29b42', 0, 0.405, 0.220, 0, {
+  addPart(g, styler, geo.baseTrimStripGeo, '#c29b42', 0, 0.422, 0.168, 0, {
     metalness: 0.85,
     roughness: 0.22,
   });
 
-  // 2. Sculpted Rounded Sloping Cabinet Body & Side Cheeks (0.45 .. 1.63m)
+  // 2. Sculpted Modern Curved C-Profile Cabinet Body & Rounded Side Cheeks (0.45 .. 1.65m H)
   addPart(g, styler, geo.coreCabinetGeo, cabinetTheme.coreBodyHex, 0, 0, 0, 0.003, {
     roughness: 0.44,
     metalness: 0.26,
-    clearcoat: 0.25,
+    clearcoat: 0.28,
   });
   for (const side of [-1, 1]) {
-    addPart(g, styler, geo.sideCheekGeo, cabinetTheme.sideCheekHex, side * 0.278, 0, 0, 0.003, {
-      roughness: 0.42,
+    addPart(g, styler, geo.sideCheekGeo, cabinetTheme.sideCheekHex, side * 0.274, 0, 0, 0.003, {
+      roughness: 0.40,
       metalness: 0.28,
-      clearcoat: 0.3,
+      clearcoat: 0.34,
     });
-    // Glowing Bank-Colored Neon Cheek Frame
-    addPart(g, styler, geo.cheekNeonTrimGeo, cabinetTheme.neonTrimHex, side * 0.263, 0, 0, 0, {
+    // Sweeping Curved LED Edge Lighting Hugging the C-Curve Profile (preserves existing bank theme color)
+    addPart(g, styler, geo.cheekNeonTrimGeo, cabinetTheme.neonTrimHex, side * 0.258, 0, 0, 0, {
       emissiveHex: cabinetTheme.neonEmissiveHex,
       emissiveIntensity: 0.54,
       roughness: 0.2,
     });
-    // Gold Filigree Side Molding Rail & Rosette Medallion
-    addPart(g, styler, geo.cheekGoldTrimGeo, '#c29b42', side * 0.304, 0, 0, 0, {
+    // Curved Gold Filigree Side Trim Rail
+    addPart(g, styler, geo.cheekGoldTrimGeo, '#c29b42', side * 0.302, 0, 0, 0, {
       metalness: 0.86,
       roughness: 0.22,
     });
-    const rosette = addPart(g, styler, geo.rosetteDiscGeo, '#c29b42', side * 0.304, 0.78, 0.04, 0, {
-      metalness: 0.88,
-      roughness: 0.20,
-    });
-    if (side < 0) rosette.rotation.y = Math.PI;
   }
 
-  // 3. Angled Upper Multi-Tier LED Bonus Screen (y = 1.19 .. 1.56m)
-  const upperBay = new THREE.Group();
-  upperBay.position.set(0, 1.375, 0.162);
-  upperBay.rotation.x = -0.105;
-  g.add(upperBay);
-  addPart(upperBay, styler, geo.upperScreenFrameGeo, cabinetTheme.frameHex, 0, 0, -0.006, 0.002, {
-    roughness: 0.34,
-    metalness: 0.25,
-    emissiveHex: cabinetTheme.frameEmissiveHex,
-    emissiveIntensity: 0.16,
-  });
-  addPart(upperBay, styler, geo.upperScreenBezelGeo, '#181424', 0, 0, 0.005, 0, {
+  // 3. Upper Concave Curved Multi-Tier LED Display (y = 1.22 .. 1.57m)
+  addPart(g, styler, geo.upperScreenBezelGeo, cabinetTheme.frameHex, 0, 0, 0, 0, {
     roughness: 0.32,
+    metalness: 0.32,
+    emissiveHex: cabinetTheme.frameEmissiveHex,
+    emissiveIntensity: 0.22,
   });
-  addPart(upperBay, styler, geo.upperScreenFaceGeo, '#ffffff', 0, 0, 0.0255, 0, {
+  addPart(g, styler, geo.upperScreenFaceGeo, '#ffffff', 0, 0, 0, 0, {
     tex: tex.slotUpperBonus,
     emissiveHex: cabinetTheme.frameEmissiveHex,
     emissiveIntensity: 0.28,
-    roughness: 0.18,
-    clearcoat: 0.72,
+    roughness: 0.16,
+    clearcoat: 0.76,
   });
 
-  // 4. Convex Curved 3-Reel Showcase Drum + Gilt Dividers + Top/Bottom Rounded Hoods (y = 0.85 .. 1.15m)
-  addPart(g, styler, geo.reelHoodBarGeo, '#262136', 0, 1.162, 0.194, 0.002, {
-    metalness: 0.38,
-    roughness: 0.34,
+  // Rounded Horizontal Divider Mullion Bar Between Upper & Lower Curved Displays
+  addPart(g, styler, geo.screenMullionBarGeo, '#202129', 0, 1.208, evalModernSlotFrontZ(1.208) - 0.006, 0.002, {
+    metalness: 0.42,
+    roughness: 0.30,
   });
-  addPart(g, styler, geo.reelHoodBarGeo, '#262136', 0, 0.848, 0.196, 0.002, {
-    metalness: 0.38,
-    roughness: 0.34,
+
+  // 4. Lower Concave Curved 3-Reel LED Display + Curved Gilt Reel Dividers (y = 0.88 .. 1.19m)
+  addPart(g, styler, geo.reelScreenBezelGeo, cabinetTheme.frameHex, 0, 0, 0, 0, {
+    roughness: 0.32,
+    metalness: 0.32,
+    emissiveHex: cabinetTheme.frameEmissiveHex,
+    emissiveIntensity: 0.20,
   });
-  addPart(g, styler, geo.reelDrumScreenGeo, '#ffffff', 0, 1.005, 0.198, 0, {
+  addPart(g, styler, geo.reelDrumScreenGeo, '#ffffff', 0, 0, 0, 0, {
     tex: tex.slotLowerReels,
     emissiveHex: '#fde047',
     emissiveIntensity: 0.24,
     roughness: 0.14,
     clearcoat: 0.85,
   });
-  for (const dx of [-0.224, -0.075, 0.075, 0.224]) {
-    addPart(g, styler, geo.reelDividerGeo, '#c29b42', dx, 1.005, 0.199, 0, {
+  for (const dx of [-0.076, 0.076]) {
+    addPart(g, styler, geo.reelDividerGeo, '#c29b42', dx, 0, 0, 0, {
       metalness: 0.88,
       roughness: 0.2,
     });
   }
 
-  // 5. Cantilevered Bullnose Ergonomic Button Deck + Illuminated Push Buttons + Gold Filigree Wings
+  // Sleek Slanted Mini Sub-Screen Bar Above the Button Deck
+  const subBar = addPart(g, styler, geo.subStatusBarGeo, '#181424', 0, 0.835, 0.184, 0, {
+    roughness: 0.26,
+    metalness: 0.35,
+  });
+  subBar.rotation.x = -0.52;
+
+  // 5. Cantilevered Rounded Pill-Trapezoid Digital Button Deck + Perimeter LED Trim + Illuminated Buttons
   const deckGrp = new THREE.Group();
-  deckGrp.position.set(0, 0.738, 0.252);
-  deckGrp.rotation.x = 0.19;
+  deckGrp.position.set(0, 0.716, 0.258);
+  deckGrp.rotation.x = 0.14;
   g.add(deckGrp);
-  addPart(deckGrp, styler, geo.buttonDeckBolsterGeo, cabinetTheme.deckBolsterHex, 0, -0.008, 0.005, 0.002, {
-    roughness: 0.38,
-    metalness: 0.18,
-    clearcoat: 0.45,
+  addPart(deckGrp, styler, geo.buttonDeckBolsterGeo, cabinetTheme.deckBolsterHex, 0, 0, 0, 0.002, {
+    roughness: 0.36,
+    metalness: 0.20,
+    clearcoat: 0.48,
     emissiveHex: cabinetTheme.deckEmissiveHex,
     emissiveIntensity: 0.14,
   });
-  addPart(deckGrp, styler, geo.buttonDeckPlateGeo, '#231934', 0, 0.025, -0.004, 0, {
-    roughness: 0.30,
-    metalness: 0.25,
+  addPart(deckGrp, styler, geo.buttonDeckTrimTubeGeo, cabinetTheme.neonTrimHex, 0, 0, 0, 0, {
+    emissiveHex: cabinetTheme.neonEmissiveHex,
+    emissiveIntensity: 0.56,
+    roughness: 0.2,
+  });
+  addPart(deckGrp, styler, geo.buttonDeckPlateGeo, '#231934', 0, 0.056, -0.006, 0, {
+    roughness: 0.28,
+    metalness: 0.26,
   });
   for (const side of [-1, 1]) {
-    addPart(deckGrp, styler, geo.buttonDeckFiligreeGeo, '#c29b42', side * 0.242, 0.016, 0.012, 0, {
+    addPart(deckGrp, styler, geo.buttonDeckFiligreeGeo, '#c29b42', side * 0.236, 0.064, 0.006, 0, {
       metalness: 0.88,
       roughness: 0.22,
     });
   }
-  addPart(deckGrp, styler, geo.buttonLedStripGeo, '#fbbf24', 0, 0.044, -0.056, 0, {
+  addPart(deckGrp, styler, geo.buttonLedStripGeo, '#fbbf24', 0, 0.076, -0.058, 0, {
     emissiveHex: '#f59e0b',
-    emissiveIntensity: 0.62,
+    emissiveIntensity: 0.58,
   });
-  const btnSpec: Array<[number, number, string]> = [
-    [-0.165, 0.026, '#38bdf8'],
-    [-0.105, 0.036, '#38bdf8'],
-    [-0.035, 0.036, cabinetTheme.neonTrimHex],
-    [0.035, 0.036, '#facc15'],
-    [0.105, 0.036, '#facc15'],
+  // Left circular control button + right prominent circular spin button (matches blueprint 3/4 view)
+  for (const [bx, bz, colHex] of [
+    [-0.172, 0.018, '#38bdf8'],
     [0.168, 0.022, '#f8fafc'],
-  ];
-  for (const [bx, bz, colHex] of btnSpec) {
-    addPart(deckGrp, styler, geo.buttonCollarGeo, '#18181b', bx, 0.048, bz, 0);
-    addPart(deckGrp, styler, geo.buttonCapGeo, colHex, bx, 0.055, bz, 0, {
+  ] as Array<[number, number, string]>) {
+    addPart(deckGrp, styler, geo.buttonCollarGeo, '#18181b', bx, 0.078, bz, 0);
+    addPart(deckGrp, styler, geo.buttonCapGeo, colHex, bx, 0.084, bz, 0, {
       emissiveHex: colHex,
       emissiveIntensity: 0.64,
       roughness: 0.2,
     });
   }
+  // Center 2-row rounded square illuminated push-buttons (bet/lines/auto)
+  const squareBtnSpec: Array<[number, number, string]> = [
+    [-0.095, -0.008, '#38bdf8'],
+    [-0.032, -0.008, cabinetTheme.neonTrimHex],
+    [0.032, -0.008, '#facc15'],
+    [0.095, -0.008, '#facc15'],
+    [-0.095, 0.036, '#38bdf8'],
+    [-0.032, 0.036, cabinetTheme.neonTrimHex],
+    [0.032, 0.036, '#facc15'],
+    [0.095, 0.036, '#38bdf8'],
+  ];
+  for (const [bx, bz, colHex] of squareBtnSpec) {
+    addPart(deckGrp, styler, geo.buttonSquareCapGeo, colHex, bx, 0.082, bz, 0, {
+      emissiveHex: colHex,
+      emissiveIntensity: 0.62,
+      roughness: 0.22,
+    });
+  }
 
-  // 6. Recessed Knee Cove Glow & Rounded Chrome Coin Payout Tray (y = 0.46 .. 0.67m)
-  addPart(g, styler, geo.underDeckGlowGeo, cabinetTheme.underGlowHex, 0, 0.652, 0.162, 0, {
+  // 6. Lower Recessed Knee Cove Glow, Vertical Skirt Accents & Rounded Chrome Payout Tray (y = 0.46 .. 0.70m)
+  addPart(g, styler, geo.underDeckGlowGeo, cabinetTheme.underGlowHex, 0, 0.684, 0.192, 0, {
     emissiveHex: cabinetTheme.underGlowHex,
-    emissiveIntensity: 0.56,
+    emissiveIntensity: 0.54,
     roughness: 0.2,
   });
-  addPart(g, styler, geo.payoutHoodGeo, '#262733', 0, 0.562, 0.158, 0.002, {
+  for (const side of [-1, 1]) {
+    const accent = addPart(
+      g,
+      styler,
+      geo.lowerSkirtAccentGeo,
+      cabinetTheme.neonTrimHex,
+      side * 0.244,
+      0.578,
+      0.168,
+      0,
+      {
+        emissiveHex: cabinetTheme.neonEmissiveHex,
+        emissiveIntensity: 0.52,
+        roughness: 0.2,
+      },
+    );
+    accent.rotation.x = 0.14;
+  }
+  addPart(g, styler, geo.payoutHoodGeo, '#262733', 0, 0.572, 0.160, 0.002, {
     roughness: 0.48,
     metalness: 0.35,
   });
-  addPart(g, styler, geo.payoutBowlGeo, '#cbd5e1', 0, 0.482, 0.205, 0, {
+  addPart(g, styler, geo.payoutBowlGeo, '#cbd5e1', 0, 0.494, 0.184, 0, {
     metalness: 0.86,
     roughness: 0.22,
   });
-  addPart(g, styler, geo.payoutLipGeo, '#e2e8f0', 0, 0.495, 0.252, 0, {
+  addPart(g, styler, geo.payoutLipGeo, '#e2e8f0', 0, 0.506, 0.218, 0, {
     metalness: 0.90,
     roughness: 0.18,
   });
 
-  // 7. Rounded Stadium JACKPOT Crown Marquee + Brass Neck + Top Beacon Finial (reaches 1.90m H)
-  addPart(g, styler, geo.marqueeNeckGeo, '#c29b42', 0, 1.578, -0.025, 0, {
+  // 7. Sleek Arched Dome JACKPOT Crown Topper (flush low neck, smooth domed arch reaching exact 1.90m H, no finial spike)
+  const topperGrp = new THREE.Group();
+  topperGrp.position.set(0, 1.650, -0.020);
+  topperGrp.rotation.x = -0.06;
+  g.add(topperGrp);
+
+  addPart(topperGrp, styler, geo.marqueeNeckGeo, '#c29b42', 0, 0.015, 0, 0, {
     metalness: 0.86,
     roughness: 0.22,
   });
-  addPart(g, styler, geo.marqueeShellGeo, cabinetTheme.frameHex, 0, 1.750, -0.025, 0.002, {
+  addPart(topperGrp, styler, geo.marqueeShellGeo, cabinetTheme.frameHex, 0, 0.138, 0, 0.002, {
     roughness: 0.34,
     metalness: 0.25,
-    clearcoat: 0.4,
+    clearcoat: 0.42,
   });
-  addPart(g, styler, geo.marqueeInnerRimGeo, '#c29b42', 0, 1.750, -0.025, 0, {
+  addPart(topperGrp, styler, geo.marqueeInnerRimGeo, '#c29b42', 0, 0.138, 0, 0, {
     metalness: 0.88,
     roughness: 0.20,
   });
-  addPart(g, styler, geo.marqueeFaceGeo, '#ffffff', 0, 1.750, 0.042, 0, {
+  addPart(topperGrp, styler, geo.marqueeFaceGeo, '#ffffff', 0, 0.138, 0.063, 0, {
     tex: tex.slotMarquee,
     emissiveHex: '#facc15',
     emissiveIntensity: 0.34,
     roughness: 0.18,
     clearcoat: 0.75,
   });
-  const backMarquee = addPart(g, styler, geo.marqueeFaceGeo, '#ffffff', 0, 1.750, -0.092, 0, {
+  const backMarquee = addPart(topperGrp, styler, geo.marqueeFaceGeo, '#ffffff', 0, 0.138, -0.063, 0, {
     tex: tex.slotMarquee,
     emissiveHex: '#facc15',
-    emissiveIntensity: 0.34,
+    emissiveIntensity: 0.30,
     roughness: 0.18,
     clearcoat: 0.75,
   });
   backMarquee.rotation.y = Math.PI;
-  addPart(g, styler, geo.marqueeTopBeaconGeo, cabinetTheme.neonTrimHex, 0, 1.842, -0.025, 0, {
-    metalness: 0.84,
-    roughness: 0.20,
-    emissiveHex: cabinetTheme.neonEmissiveHex,
-    emissiveIntensity: 0.48,
-  });
 
-  // 8. Sculpted Right-Side Pull Lever (Hub + Swept Chrome Tube + Turned Grip Knob)
-  addPart(g, styler, geo.leverHubGeo, '#cbd5e1', 0.296, 0.78, 0.04, 0.002, {
-    metalness: 0.88,
-    roughness: 0.2,
-  });
-  addPart(g, styler, geo.leverArmGeo, '#e2e8f0', 0.298, 0.78, 0.04, 0.001, {
-    metalness: 0.90,
-    roughness: 0.16,
-  });
-  const grip = addPart(g, styler, geo.leverGripGeo, cabinetTheme.leverGripHex, 0.352, 1.155, 0.165, 0.002, {
-    roughness: 0.20,
-    clearcoat: 0.88,
-    metalness: 0.22,
-  });
-  grip.rotation.x = 0.28;
+  // (Side Pull Lever intentionally omitted per 1:1 modern curved slot request without pull handle)
 
-  // 9. Rear Elevation Details (Lockable Service Door, Upper/Lower Vent Slots, Cam Lock, Red Power Switch, Cable Inlet)
-  addPart(g, styler, geo.rearDoorGeo, '#2a2b34', 0, 0.96, -0.222, 0.003, {
+  // 8. Rear Elevation Details (Lockable Service Door, Upper/Mid Vent Louver Slots, Center Red Power Switch, Cable Inlet)
+  addPart(g, styler, geo.rearDoorGeo, '#2a2b34', 0, 0.96, -0.224, 0.003, {
     roughness: 0.52,
     metalness: 0.28,
   });
-  addPart(g, styler, geo.rearDoorHandleGeo, '#94a3b8', 0.165, 1.12, -0.238, 0.002, {
+  addPart(g, styler, geo.rearDoorHandleGeo, '#94a3b8', 0.175, 1.12, -0.240, 0.002, {
     metalness: 0.8,
     roughness: 0.25,
   });
-  addPart(g, styler, geo.rearKeyEscutcheonGeo, '#cbd5e1', 0, 1.18, -0.234, 0.001, {
+  addPart(g, styler, geo.rearKeyEscutcheonGeo, '#cbd5e1', 0, 1.24, -0.236, 0.001, {
     metalness: 0.85,
   }).rotation.x = Math.PI * 0.5;
-  addPart(g, styler, geo.rearKeySlotGeo, '#0f172a', 0, 1.18, -0.238, 0);
+  addPart(g, styler, geo.rearKeySlotGeo, '#0f172a', 0, 1.24, -0.240, 0);
 
-  for (const lx of [-0.11, 0.11]) {
+  for (const lx of [-0.125, 0.125]) {
     for (let vi = 0; vi < 4; vi++) {
-      addPart(g, styler, geo.rearVentLouverGeo, '#14151c', lx, 1.32 + vi * 0.028, -0.234, 0);
+      addPart(g, styler, geo.rearVentLouverGeo, '#14151c', lx, 1.32 + vi * 0.026, -0.236, 0);
     }
-    for (let vi = 0; vi < 3; vi++) {
-      addPart(g, styler, geo.rearVentLouverGeo, '#14151c', lx, 0.52 + vi * 0.026, -0.234, 0);
+    for (let vi = 0; vi < 4; vi++) {
+      addPart(g, styler, geo.rearVentLouverGeo, '#14151c', lx, 0.84 + vi * 0.024, -0.236, 0);
     }
   }
-  addPart(g, styler, geo.rearSwitchPlateGeo, '#14151c', 0, 0.72, -0.234, 0.001);
-  addPart(g, styler, geo.rearSwitchRockerGeo, '#ef4444', 0, 0.72, -0.238, 0, {
+  addPart(g, styler, geo.rearSwitchPlateGeo, '#14151c', 0, 0.88, -0.236, 0.001);
+  addPart(g, styler, geo.rearSwitchRockerGeo, '#ef4444', 0, 0.88, -0.240, 0, {
     emissiveHex: '#dc2626',
     emissiveIntensity: 0.65,
   });
-  // Cable Inlet port & cord on lower left-side / rear flank
-  addPart(g, styler, geo.cablePortGeo, '#18181f', -0.296, 0.70, -0.10, 0.001).rotation.z = Math.PI * 0.5;
-  addPart(g, styler, geo.cableCordGeo, '#18181f', -0.305, 0.70, -0.10, 0);
+  // Cable Inlet port & cord on lower side flank
+  addPart(g, styler, geo.cablePortGeo, '#18181f', -0.296, 0.68, -0.10, 0.001).rotation.z = Math.PI * 0.5;
+  addPart(g, styler, geo.cableCordGeo, '#18181f', -0.305, 0.68, -0.10, 0);
 
-  // 10. Adjustable Height Swivel Stool (Brushed Chrome Base, 4-Spoke Footrest, Crimson Ruby Leather Cushion & Shield Backrest)
+  // 9. Integrated Ergonomic Gaming Stool (Preserves Crimson Leather, Brushed Chrome & Gold Piping + Brass Footrest Ring)
   const stool = new THREE.Group();
   stool.position.set(0, 0, stoolOffsetZ);
 
@@ -3940,9 +4200,9 @@ export function buildElectronicSlotMachineAndStool(
     metalness: 0.88,
     roughness: 0.20,
   });
-  addPart(stool, styler, geo.stoolFootrestRingGeo, '#cbd5e1', 0, 0.20, 0, 0, {
+  addPart(stool, styler, geo.stoolFootrestRingGeo, '#c29b42', 0, 0.205, 0, 0, {
     metalness: 0.88,
-    roughness: 0.18,
+    roughness: 0.20,
   }).rotation.x = Math.PI * 0.5;
   for (let si = 0; si < 4; si++) {
     const a = (si / 4) * Math.PI * 2 + Math.PI * 0.25;
@@ -3952,7 +4212,7 @@ export function buildElectronicSlotMachineAndStool(
       geo.stoolFootrestSpokeGeo,
       '#94a3b8',
       Math.cos(a) * 0.098,
-      0.185,
+      0.190,
       Math.sin(a) * 0.098,
       0,
       { metalness: 0.86, roughness: 0.22 },
@@ -3969,34 +4229,34 @@ export function buildElectronicSlotMachineAndStool(
   lever.rotation.z = Math.PI * 0.5 - 0.12;
   addPart(stool, styler, geo.stoolAdjustKnobGeo, '#18181b', 0.155, 0.405, 0.03, 0);
 
-  // Contoured Circular Upholstered Crimson-Ruby Leather Cushion + Brushed Chrome Piping
-  addPart(stool, styler, geo.stoolCushionSkirtGeo, '#700f1c', 0, 0.445, 0, 0.002, {
+  // Contoured Rounded Bucket Seat Cushion + Gold & Chrome Piping Welts
+  addPart(stool, styler, geo.stoolCushionSkirtGeo, '#700f1c', 0, 0.442, 0, 0.002, {
     roughness: 0.52,
     sheen: 0.35,
   });
-  addPart(stool, styler, geo.stoolCushionTopGeo, '#941628', 0, 0.505, 0, 0.002, {
+  addPart(stool, styler, geo.stoolCushionTopGeo, '#941628', 0, 0.486, 0, 0.002, {
     roughness: 0.44,
     sheen: 0.42,
   });
-  addPart(stool, styler, geo.stoolPipingRingGeo, '#cbd5e1', 0, 0.458, 0, 0, {
+  addPart(stool, styler, geo.stoolPipingRingGeo, '#cbd5e1', 0, 0.460, 0, 0, {
     metalness: 0.84,
     roughness: 0.22,
-  }).rotation.x = Math.PI * 0.5;
+  });
   addPart(stool, styler, geo.stoolPipingRingGeo, '#b38b38', 0, 0.506, 0, 0, {
     metalness: 0.82,
     roughness: 0.25,
-  }).rotation.x = Math.PI * 0.5;
+  });
 
-  // Curved Chrome Spine Bar + Wrap-Around Contoured Shield Crimson Leather Backrest
+  // Curved Chrome Spine Bar + Tall Contoured Tapered Shield Gaming Backrest
   addPart(stool, styler, geo.stoolBackSpineGeo, '#cbd5e1', 0, 0, 0, 0, {
     metalness: 0.88,
     roughness: 0.20,
   });
-  addPart(stool, styler, geo.stoolBackrestGeo, '#941628', 0, 0.585, 0.155, 0.002, {
+  addPart(stool, styler, geo.stoolBackrestGeo, '#941628', 0, 0.575, 0.155, 0.002, {
     roughness: 0.44,
     sheen: 0.38,
   });
-  addPart(stool, styler, geo.stoolBackrestWeltGeo, '#b38b38', 0, 0.585, 0.155, 0, {
+  addPart(stool, styler, geo.stoolBackrestWeltGeo, '#b38b38', 0, 0.575, 0.155, 0, {
     metalness: 0.72,
     roughness: 0.30,
   });
@@ -4143,9 +4403,9 @@ export function buildBlackjackBaccaratTable(
   ]);
   const chairArmGeo = new THREE.TubeGeometry(chairArmCurve, 14, 0.026, 8, false);
 
-  for (const ang of [-0.72, 0.0, 0.72]) {
-    const cx = Math.sin(ang) * 1.68;
-    const cz = -0.24 + Math.cos(ang) * 1.68;
+  for (const ang of [-0.68, 0.0, 0.68]) {
+    const cx = Math.sin(ang) * 1.62;
+    const cz = -0.24 + Math.cos(ang) * 1.62;
     const chair = new THREE.Group();
     chair.position.set(cx, 0, cz);
     chair.rotation.y = ang + Math.PI;
@@ -4412,7 +4672,7 @@ export function buildLuxuryRouletteTable(
     false,
   );
 
-  for (const rx of [-0.78, -0.25, 0.28]) {
+  for (const rx of [-0.92, -0.4, 0.12]) {
     const stool = new THREE.Group();
     stool.position.set(rx, 0, 1.16);
     stool.rotation.y = Math.PI;

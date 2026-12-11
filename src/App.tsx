@@ -2410,6 +2410,8 @@ export default function App() {
   const [isFashionBoutiqueModalOpen, setIsFashionBoutiqueModalOpen] = useState<boolean>(false);
   const [isWardrobeStudioOpen, setIsWardrobeStudioOpen] = useState<boolean>(false);
   const [isGrandCasinoModalOpen, setIsGrandCasinoModalOpen] = useState<boolean>(false);
+  const isGrandCasinoModalOpenRef = useRef<boolean>(false);
+  isGrandCasinoModalOpenRef.current = isGrandCasinoModalOpen;
   const [grandCasinoInitialTab, setGrandCasinoInitialTab] = useState<CasinoTab>('slots');
   const [grandCasinoSlotVariant, setGrandCasinoSlotVariant] =
     useState<CasinoSlotGameVariant>('lucky_draw');
@@ -9744,15 +9746,29 @@ export default function App() {
             respiteBalance,
           });
         }
-        if (evaluation.outcomeKind === 'jackpot' || evaluation.outcomeKind === 'triple') {
+        if (
+          !isGrandCasinoModalOpenRef.current &&
+          (evaluation.outcomeKind === 'jackpot' || evaluation.outcomeKind === 'triple')
+        ) {
           showLocalSystemToast(`${evaluation.headline}!`, 'success');
         }
       }
       if (evaluation.xpGained > 0) {
-        grantPlayerXp(evaluation.xpGained, 'ARCADE SLOTS');
+        if (isGrandCasinoModalOpenRef.current) {
+          grantPlayerXpSilently(evaluation.xpGained);
+        } else {
+          grantPlayerXp(evaluation.xpGained, 'ARCADE SLOTS');
+        }
       }
     },
-    [dispatchBuddyAction, showLocalSystemToast, grantPlayerXp, cercoinBalance, respiteBalance],
+    [
+      dispatchBuddyAction,
+      showLocalSystemToast,
+      grantPlayerXp,
+      grantPlayerXpSilently,
+      cercoinBalance,
+      respiteBalance,
+    ],
   );
 
   const handleOrderCasinoLoungeDrink = useCallback(
@@ -9815,7 +9831,7 @@ export default function App() {
   );
 
   const handleCasinoSettleTableGame = useCallback(
-    (payoutCerbuck: number, xpGained: number, announceHeadline?: string) => {
+    (payoutCerbuck: number, xpGained: number, _announceHeadline?: string) => {
       if (payoutCerbuck > 0) {
         const nextCerbuck = Math.max(0, Math.floor(hudRef.current.gold)) + payoutCerbuck;
         hudRef.current = { ...hudRef.current, gold: nextCerbuck };
@@ -9830,15 +9846,13 @@ export default function App() {
             respiteBalance: respiteBalanceRef.current,
           });
         }
-        if (announceHeadline) {
-          showLocalSystemToast(announceHeadline, 'success');
-        }
       }
       if (xpGained > 0) {
-        grantPlayerXp(xpGained, 'GRAND CASINO');
+        // Grand Casino settles XP silently so no bouncing top-20 notification lingers after a round ends
+        grantPlayerXpSilently(xpGained);
       }
     },
-    [dispatchBuddyAction, showLocalSystemToast, grantPlayerXp, cercoinBalance],
+    [dispatchBuddyAction, grantPlayerXpSilently, cercoinBalance],
   );
 
   useEffect(() => {
@@ -15678,7 +15692,7 @@ export default function App() {
         tag: 'YOUR OPEN HOUSE',
         description:
           'Your apartment is currently set to Public (Open House) in its inside Visitor Access controls.',
-        imageUrl: '/assets/kiosk/glass_modern_exterior.jpg',
+        imageUrl: '/assets/kiosk/public_apartment.webp',
         architectureStyle: effectiveOwnHouseStyle,
         isOwnApartment: true,
       });
@@ -15756,7 +15770,7 @@ export default function App() {
     <main
       data-adaptive-device={adaptiveViewport.device}
       data-adaptive-orientation={adaptiveViewport.orientation}
-      className="relative w-full h-[100dvh] overflow-hidden select-none"
+      className="relative w-full h-full overflow-hidden select-none"
     >
       {/* 1. 60FPS 3D Cerria Grassland Arena (Persistent Scene Across Transit & World Modes) */}
       <CerriaArena

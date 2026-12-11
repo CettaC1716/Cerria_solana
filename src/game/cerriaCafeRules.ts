@@ -145,17 +145,19 @@ export const CAFE_EXTERIOR_DOOR_TRIGGER = {
 export const CAFE_ORIGIN_Y = 215.0;
 
 export const CAFE_INTERIOR_BOUNDS = {
-  minX: -6.8,
-  maxX: 6.8,
+  // True 1:1 exterior-to-interior scale relative to 1.822m indoor avatar (0.55x of 3.312m plaza avatar):
+  // Main Hall 12.10m x 8.60m (z in [-5.25 .. +3.35]), Projecting Left (+X) Wing 4.60m x 4.40m (z in [+3.35 .. +7.75])
+  minX: -6.05,
+  maxX: 6.05,
   minZ: -5.25,
-  maxZ: 9.65,
-  wingMinX: 1.65,
-  courtyardMinZ: 5.25,
+  maxZ: 7.75,
+  wingMinX: 1.45,
+  courtyardMinZ: 3.35,
   spawnX: 0.0,
-  spawnZ: 1.15,
+  spawnZ: 0.55,
   spawnYaw: Math.PI / 2,
   exitDoorX: 0.0,
-  exitDoorZ: 4.55,
+  exitDoorZ: 2.70,
   baristaCounterFrontX: -0.2,
   baristaCounterFrontZ: -1.10,
   baristaCounterStandX: -0.2,
@@ -173,7 +175,7 @@ export const CAFE_INTERIOR_BOUNDS = {
 } as const;
 
 export const CAFE_APPLIANCE_TARGETS = {
-  exitDoor: { x: 0.0, markerY: 0.65, promptY: 1.45, z: 4.55 },
+  exitDoor: { x: 0.0, markerY: 0.65, promptY: 1.45, z: 2.70 },
   atmMachine: { x: -4.25, markerY: 1.98, promptY: 2.18, z: -4.82 },
   workShiftBoard: { x: 3.04, markerY: 2.24, promptY: 2.44, z: -4.42 },
   orderPosRegister: { x: -2.23, markerY: 1.56, promptY: 1.76, z: -1.99 },
@@ -194,12 +196,12 @@ export const CAFE_APPLIANCE_TARGETS = {
     standZ: -2.95,
   },
   arcadeSlotMachine: {
-    x: 6.32,
+    x: 5.57,
     markerY: 2.04,
     promptY: 2.24,
-    z: 4.33,
-    standX: 5.50,
-    standZ: 4.33,
+    z: 2.85,
+    standX: 4.75,
+    standZ: 2.85,
   },
 } as const;
 
@@ -296,11 +298,11 @@ export interface CafeInteriorSeatSpot {
 // west chairs (x=-4.52, chairYaw=-PI/2 -> table at x=-5.45) face -X (yaw=Math.PI).
 // Seat top is 0.475m -> indoor 0.55x scale calibrated seatLiftY = 0.475/0.55 - 0.78 ≈ 0.085.
 export const CAFE_INTERIOR_SEAT_SPOTS: ReadonlyArray<CafeInteriorSeatSpot> = [
-  { id: 'cafe_east_bistro_1', x: 4.36, z: -0.85, yaw: 0, seatLiftY: 0.085, indicatorHeightY: 0.73 },
-  { id: 'cafe_east_bistro_2', x: 4.36, z: 1.55, yaw: 0, seatLiftY: 0.085, indicatorHeightY: 0.73 },
-  { id: 'cafe_west_bistro_1', x: -4.52, z: -0.65, yaw: Math.PI, seatLiftY: 0.085, indicatorHeightY: 0.73 },
-  { id: 'cafe_west_bistro_2', x: -4.52, z: 1.85, yaw: Math.PI, seatLiftY: 0.085, indicatorHeightY: 0.73 },
-  { id: 'cafe_left_wing_1', x: 4.36, z: 7.45, yaw: 0, seatLiftY: 0.085, indicatorHeightY: 0.73 },
+  { id: 'cafe_east_bistro_1', x: 3.61, z: -1.05, yaw: 0, seatLiftY: 0.085, indicatorHeightY: 0.73 },
+  { id: 'cafe_east_bistro_2', x: 3.61, z: 1.15, yaw: 0, seatLiftY: 0.085, indicatorHeightY: 0.73 },
+  { id: 'cafe_west_bistro_1', x: -3.72, z: -0.65, yaw: Math.PI, seatLiftY: 0.085, indicatorHeightY: 0.73 },
+  { id: 'cafe_west_bistro_2', x: -3.72, z: 1.45, yaw: Math.PI, seatLiftY: 0.085, indicatorHeightY: 0.73 },
+  { id: 'cafe_left_wing_1', x: 3.61, z: 5.55, yaw: 0, seatLiftY: 0.085, indicatorHeightY: 0.73 },
 ];
 
 export const CAFE_CHAIR_STAND_UP_STEP_M = 0.74;
@@ -1302,7 +1304,7 @@ export function detectNearestCafeStation(
       kind: 'exit_door',
       x: CAFE_INTERIOR_BOUNDS.exitDoorX,
       z: CAFE_INTERIOR_BOUNDS.exitDoorZ,
-      radius: 1.9,
+      radius: 1.25,
     },
     {
       kind: 'atm_machine',
@@ -1340,13 +1342,13 @@ export function detectNearestCafeStation(
             kind: 'order_counter' as const,
             x: CAFE_APPLIANCE_TARGETS.orderPosRegister.x,
             z: CAFE_INTERIOR_BOUNDS.baristaCounterFrontZ,
-            radius: 2.45,
+            radius: 1.65,
           },
           {
             kind: 'order_counter' as const,
             x: CAFE_INTERIOR_BOUNDS.baristaCounterFrontX,
             z: CAFE_INTERIOR_BOUNDS.baristaCounterFrontZ,
-            radius: 2.4,
+            radius: 1.55,
           },
           {
             kind: 'arcade_slot' as const,
@@ -1376,8 +1378,14 @@ export function detectNearestCafeStation(
  * - Returns `> 0` for any outdoor background object (courtyard patio, parasol table, balustrade, garden).
  */
 export function computeCafeExteriorDistance(localX: number, localZ: number): number {
-  const dxMain = Math.max(Math.abs(localX) - CAFE_INTERIOR_BOUNDS.maxX, 0);
-  const dzMain = Math.max(Math.abs(localZ) - CAFE_INTERIOR_BOUNDS.courtyardMinZ, 0);
+  const dxMain = Math.max(
+    Math.max(CAFE_INTERIOR_BOUNDS.minX - localX, localX - CAFE_INTERIOR_BOUNDS.maxX),
+    0,
+  );
+  const dzMain = Math.max(
+    Math.max(CAFE_INTERIOR_BOUNDS.minZ - localZ, localZ - CAFE_INTERIOR_BOUNDS.courtyardMinZ),
+    0,
+  );
   const dMain = Math.hypot(dxMain, dzMain);
 
   const dxWing = Math.max(
@@ -1684,23 +1692,23 @@ export const CASINO_INDOOR_CAMERA_BOUNDS = {
 
 export const INDOOR_ORBIT_CAMERA_CONFIG = {
   cafe_interior: {
-    fovDeg: 56,
+    fovDeg: 52,
     defaultYaw: 0.03,
-    defaultPitch: 0.49,
-    defaultDist: 5.30,
+    defaultPitch: 0.44,
+    defaultDist: 3.95,
     baristaShiftYaw: -0.52,
-    baristaShiftPitch: 0.50,
-    baristaShiftDist: 5.10,
+    baristaShiftPitch: 0.45,
+    baristaShiftDist: 3.90,
     minPitch: 0.14,
-    maxPitch: 0.88,
-    minDist: 2.2,
-    maxDist: 6.4,
+    maxPitch: 0.84,
+    minDist: 2.0,
+    maxDist: 5.0,
     lookHeightOffset: 0.98,
-    minCamHeightOffset: 0.55,
-    maxCamHeightOffset: 3.72,
+    minCamHeightOffset: 0.50,
+    maxCamHeightOffset: 2.66,
     wallMargin: 0.34,
     wallLookShiftFactor: 0.35,
-    maxWallLookShift: 0.60,
+    maxWallLookShift: 0.56,
   },
   house_visit: {
     fovDeg: 56,
@@ -2229,13 +2237,13 @@ export const CAFE_TARI_EXTERIOR_DOOR_STOP = {
 
 export const CAFE_TARI_INTERIOR_DOOR_ENTRY = {
   x: 0.0,
-  z: 4.10,
+  z: 2.35,
   yaw: Math.PI / 2,
 } as const;
 
 export const CAFE_TARI_INTERIOR_DOOR_EXIT = {
   x: 0.0,
-  z: 4.35,
+  z: 2.62,
   yaw: -Math.PI / 2,
   triggerRadiusM: 0.65,
 } as const;

@@ -704,15 +704,15 @@ export const CASINO_SLOT_PLACEMENTS: ReadonlyArray<CasinoSlotMachinePlacement> =
 ] as const;
 
 export const CASINO_BLACKJACK_TABLES = [
-  { id: 'blackjack_center_mid', x: -0.35, z: -0.45, rotY: 0.04 },
-  { id: 'blackjack_mid_right', x: 3.55, z: -0.75, rotY: -0.18 },
-  { id: 'blackjack_east_salon', x: 5.55, z: 2.55, rotY: -0.48 },
+  { id: 'blackjack_center_mid', x: -0.3, z: -0.45, rotY: Math.PI },
+  { id: 'blackjack_mid_right', x: 4.1, z: -0.45, rotY: Math.PI },
+  { id: 'blackjack_east_salon', x: 4.1, z: 3.15, rotY: 0.0 },
 ] as const;
 
 export const CASINO_ROULETTE_TABLE = {
   id: 'roulette_grand_center',
-  x: 0.35,
-  z: 3.65,
+  x: -0.3,
+  z: 3.15,
   rotY: 0.0,
 } as const;
 
@@ -785,15 +785,99 @@ export const CASINO_STAFF_NPC_PLACEMENTS: ReadonlyArray<CasinoStaffNpcPlacement>
       rotY: tbl.rotY,
     };
   }),
-  {
-    id: 'casino_staff_roulette',
-    role: 'roulette_croupier',
-    x: Number((CASINO_ROULETTE_TABLE.x - 0.15).toFixed(3)),
-    y: 0.0,
-    z: Number((CASINO_ROULETTE_TABLE.z - 0.94).toFixed(3)),
-    rotY: CASINO_ROULETTE_TABLE.rotY,
-  },
+  (() => {
+    const croupierLocalX = -0.2;
+    const croupierLocalZ = -0.94;
+    const cosR = Math.cos(CASINO_ROULETTE_TABLE.rotY);
+    const sinR = Math.sin(CASINO_ROULETTE_TABLE.rotY);
+    return {
+      id: 'casino_staff_roulette',
+      role: 'roulette_croupier' as const,
+      x: Number(
+        (CASINO_ROULETTE_TABLE.x + croupierLocalX * cosR + croupierLocalZ * sinR).toFixed(3),
+      ),
+      y: 0.0,
+      z: Number(
+        (CASINO_ROULETTE_TABLE.z - croupierLocalX * sinR + croupierLocalZ * cosR).toFixed(3),
+      ),
+      rotY: CASINO_ROULETTE_TABLE.rotY,
+    };
+  })(),
 ];
+
+export const CASINO_DEALER_WORK_CLIP_NAME = 'casino_dealer_work.001' as const;
+export const CASINO_DEALER_WORK_GLB_URL =
+  '/assets/animations/action/E290423C__action_dj_turntable.glb' as const;
+export const CASINO_STAFF_TALK_CLIP_NAME = 'casino_staff_talk.001' as const;
+export const CASINO_STAFF_TALK_GLB_URL =
+  '/assets/animations/action/1EB166FC__talking_01.glb' as const;
+
+export type CasinoStaffCafeWorkFallback = 'idle' | 'coffee' | 'tray' | 'serve';
+
+export interface CasinoStaffWorkAnimationPlan {
+  /** Optional PelvisRoot action clip from /assets/animations/action/ (null = use cafeWorkAction directly) */
+  socialClipName: string | null;
+  /** Always-ready preloaded Mixamo work clip from /assets/cafe-work-anims.glb */
+  fallbackCafeWorkAction: CasinoStaffCafeWorkFallback;
+}
+
+/**
+ * Resolves the active working animation for each Grand Casino staff station using existing
+ * codebase animations (cafe-work-anims.glb + verified action GLBs from animations/catalog.json):
+ * - bartender: mixes/pours drinks ('coffee'), serves across bar ('serve'), organizes tray ('tray')
+ * - blackjack_dealer: active two-handed felt work (action_dj_turntable), deals cards ('serve'), welcomes guests (talking_01)
+ * - roulette_croupier: sweeps chips & tends wheel deck (action_dj_turntable), presents payouts ('serve'), calls bets (talking_01)
+ * - cashier: greets guests at cage window (talking_01), passes CerBucks chips ('serve'), tends cashier desk ('coffee')
+ */
+export function resolveCasinoStaffWorkAnimation(
+  role: CasinoStaffNpcPlacement['role'],
+  elapsedSec: number,
+  phaseOffsetSec = 0,
+): CasinoStaffWorkAnimationPlan {
+  const safeTime = Number.isFinite(elapsedSec) ? Math.max(0, elapsedSec) : 0;
+  const safeOffset = Number.isFinite(phaseOffsetSec) ? Math.max(0, phaseOffsetSec) : 0;
+
+  if (role === 'bartender') {
+    const cycle = (safeTime + safeOffset) % 12.6;
+    if (cycle < 6.8) {
+      return { socialClipName: null, fallbackCafeWorkAction: 'coffee' };
+    }
+    if (cycle < 9.6) {
+      return { socialClipName: null, fallbackCafeWorkAction: 'serve' };
+    }
+    return { socialClipName: null, fallbackCafeWorkAction: 'tray' };
+  }
+
+  if (role === 'cashier') {
+    const cycle = (safeTime + safeOffset) % 12.4;
+    if (cycle < 4.4) {
+      return {
+        socialClipName: CASINO_STAFF_TALK_CLIP_NAME,
+        fallbackCafeWorkAction: 'serve',
+      };
+    }
+    if (cycle < 7.2) {
+      return { socialClipName: null, fallbackCafeWorkAction: 'serve' };
+    }
+    return { socialClipName: null, fallbackCafeWorkAction: 'coffee' };
+  }
+
+  // blackjack_dealer & roulette_croupier: hands working over the gaming table + dealing/serving + calling bets
+  const cycle = (safeTime + safeOffset) % 12.6;
+  if (cycle < 5.8) {
+    return {
+      socialClipName: CASINO_DEALER_WORK_CLIP_NAME,
+      fallbackCafeWorkAction: 'coffee',
+    };
+  }
+  if (cycle < 8.6) {
+    return { socialClipName: null, fallbackCafeWorkAction: 'serve' };
+  }
+  return {
+    socialClipName: CASINO_STAFF_TALK_CLIP_NAME,
+    fallbackCafeWorkAction: 'serve',
+  };
+}
 
 /**
  * Interactive 3D Marker Coordinates inside the Luxury Single-Story Grand Casino Hall.
@@ -840,14 +924,14 @@ function buildSlotStoolSpot(s: CasinoSlotMachinePlacement): CasinoInteriorSeatSp
 
 function buildBlackjackChairSpots(): CasinoInteriorSeatSpot[] {
   const spots: CasinoInteriorSeatSpot[] = [];
-  const arcAngles = [-0.72, 0.0, 0.72]; // 3 plush armchairs along player D-arc
+  const arcAngles = [-0.68, 0.0, 0.68]; // 3 symmetrical plush armchairs along player D-arc
   for (const tbl of CASINO_BLACKJACK_TABLES) {
     const cosT = Math.cos(tbl.rotY);
     const sinT = Math.sin(tbl.rotY);
     arcAngles.forEach((a, idx) => {
-      // Local chair offset around D-arc bolster center (0, -0.24) at R = 1.68m for knee clearance
-      const lx = Math.sin(a) * 1.68;
-      const lz = -0.24 + Math.cos(a) * 1.68;
+      // Local chair offset around D-arc bolster center (0, -0.24) at R = 1.62m for neat knee clearance
+      const lx = Math.sin(a) * 1.62;
+      const lz = -0.24 + Math.cos(a) * 1.62;
       const wx = tbl.x + lx * cosT + lz * sinT;
       const wz = tbl.z - lx * sinT + lz * cosT;
       // Face inward toward dealer at (tbl.x, tbl.z)
@@ -872,7 +956,7 @@ function buildRouletteChairSpots(): CasinoInteriorSeatSpot[] {
   const tbl = CASINO_ROULETTE_TABLE;
   const cosT = Math.cos(tbl.rotY);
   const sinT = Math.sin(tbl.rotY);
-  const localXs = [-0.78, -0.25, 0.28];
+  const localXs = [-0.92, -0.4, 0.12];
   const lz = 1.16;
   return localXs.map((lx, idx) => {
     const wx = tbl.x + lx * cosT + lz * sinT;
@@ -1371,3 +1455,495 @@ export function isWithinCasinoInteriorTransitKioskRange(
 ): boolean {
   return evaluateCasinoInteriorTransitKioskDistanceM(actorX, actorZ) <= maxDistanceM;
 }
+
+export interface CasinoSeatedBoardCameraTarget {
+  anchorX: number;
+  anchorZ: number;
+  camYaw: number;
+  camPitch: number;
+  camDist: number;
+  forwardX: number;
+  forwardZ: number;
+}
+
+/**
+ * Computes the 3D indoor orbit camera focus target when a player is seated at a
+ * Blackjack table, Roulette table, or Slot Machine so the camera automatically
+ * aims and zooms toward the 3D table/board surface.
+ */
+export function computeCasinoSeatedBoardCameraTarget(
+  spot: CasinoInteriorSeatSpot,
+  isPlayingModalOpen: boolean,
+): CasinoSeatedBoardCameraTarget {
+  const forwardX = Math.cos(spot.yaw);
+  const forwardZ = -Math.sin(spot.yaw);
+  const camYaw = Math.atan2(-forwardX, -forwardZ);
+
+  if (spot.chairKind === 'slot_stool') {
+    const forwardShift = isPlayingModalOpen ? 0.56 : 0.34;
+    return {
+      anchorX: Number((spot.x + forwardX * forwardShift).toFixed(3)),
+      anchorZ: Number((spot.z + forwardZ * forwardShift).toFixed(3)),
+      camYaw,
+      camPitch: isPlayingModalOpen ? 0.36 : 0.44,
+      camDist: isPlayingModalOpen ? 2.55 : 3.25,
+      forwardX,
+      forwardZ,
+    };
+  }
+
+  if (spot.chairKind === 'roulette_stool') {
+    // Center the camera squarely on the 3D Roulette table center regardless of seat 1/2/3
+    const tableCenterX = CASINO_ROULETTE_TABLE.x;
+    const tableCenterZ = CASINO_ROULETTE_TABLE.z;
+    const blend = isPlayingModalOpen ? 1.0 : 0.85;
+    const anchorX = spot.x + (tableCenterX - spot.x) * blend;
+    const anchorZ = spot.z + (tableCenterZ - spot.z) * blend;
+    return {
+      anchorX: Number(anchorX.toFixed(3)),
+      anchorZ: Number(anchorZ.toFixed(3)),
+      camYaw,
+      camPitch: isPlayingModalOpen ? 0.82 : 0.62,
+      camDist: isPlayingModalOpen ? 2.85 : 3.65,
+      forwardX,
+      forwardZ,
+    };
+  }
+
+  // Blackjack armchair: center on the nearest 3D Blackjack table center
+  let nearestBj: (typeof CASINO_BLACKJACK_TABLES)[number] = CASINO_BLACKJACK_TABLES[0];
+  let bestDist = Infinity;
+  for (const tbl of CASINO_BLACKJACK_TABLES) {
+    const d = Math.hypot(tbl.x - spot.x, tbl.z - spot.z);
+    if (d < bestDist) {
+      bestDist = d;
+      nearestBj = tbl;
+    }
+  }
+  const blend = isPlayingModalOpen ? 0.92 : 0.65;
+  const anchorX = spot.x + (nearestBj.x - spot.x) * blend;
+  const anchorZ = spot.z + (nearestBj.z - spot.z) * blend;
+  return {
+    anchorX: Number(anchorX.toFixed(3)),
+    anchorZ: Number(anchorZ.toFixed(3)),
+    camYaw,
+    camPitch: isPlayingModalOpen ? 0.76 : 0.56,
+    camDist: isPlayingModalOpen ? 2.65 : 3.65,
+    forwardX,
+    forwardZ,
+  };
+}
+
+// ============================================================================
+// BLACKJACK & AMERICAN DUAL-ZERO ROULETTE TABLE RULES & HELPERS
+// ============================================================================
+
+export const CASINO_CHIP_DENOMINATIONS = [1, 5, 25, 100, 500] as const;
+export type CasinoChipDenomination = (typeof CASINO_CHIP_DENOMINATIONS)[number];
+
+export interface BlackjackCard {
+  id: string;
+  suit: 'spades' | 'hearts' | 'diamonds' | 'clubs';
+  rank: 'A' | '2' | '3' | '4' | '5' | '6' | '7' | '8' | '9' | '10' | 'J' | 'Q' | 'K';
+}
+
+export type BlackjackOutcomeKind =
+  | 'player_blackjack'
+  | 'player_win'
+  | 'dealer_bust'
+  | 'push'
+  | 'dealer_blackjack'
+  | 'dealer_win'
+  | 'player_bust';
+
+export interface BlackjackRoundSettlement {
+  outcome: BlackjackOutcomeKind;
+  payoutCerbuck: number;
+  xpEarned: number;
+  headline: string;
+}
+
+const BJ_SUITS: ReadonlyArray<BlackjackCard['suit']> = ['spades', 'hearts', 'diamonds', 'clubs'];
+const BJ_RANKS: ReadonlyArray<BlackjackCard['rank']> = [
+  'A',
+  '2',
+  '3',
+  '4',
+  '5',
+  '6',
+  '7',
+  '8',
+  '9',
+  '10',
+  'J',
+  'Q',
+  'K',
+];
+
+export function createShuffledBlackjackShoe(decks = 6): BlackjackCard[] {
+  const shoe: BlackjackCard[] = [];
+  for (let d = 0; d < decks; d++) {
+    for (const suit of BJ_SUITS) {
+      for (const rank of BJ_RANKS) {
+        shoe.push({ id: `${d}-${suit}-${rank}-${Math.random().toString(36).slice(2, 7)}`, suit, rank });
+      }
+    }
+  }
+  for (let i = shoe.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    const tmp = shoe[i];
+    shoe[i] = shoe[j];
+    shoe[j] = tmp;
+  }
+  return shoe;
+}
+
+export function calculateBlackjackHandScore(cards: ReadonlyArray<BlackjackCard>): {
+  total: number;
+  isSoft: boolean;
+  isBlackjack: boolean;
+  isBust: boolean;
+} {
+  let total = 0;
+  let aces = 0;
+  for (const c of cards) {
+    if (c.rank === 'A') {
+      total += 11;
+      aces += 1;
+    } else if (c.rank === 'K' || c.rank === 'Q' || c.rank === 'J') {
+      total += 10;
+    } else {
+      total += Number(c.rank);
+    }
+  }
+  while (total > 21 && aces > 0) {
+    total -= 10;
+    aces -= 1;
+  }
+  return {
+    total,
+    isSoft: aces > 0,
+    isBlackjack: cards.length === 2 && total === 21,
+    isBust: total > 21,
+  };
+}
+
+export function shouldBlackjackDealerHit(dealerCards: ReadonlyArray<BlackjackCard>): boolean {
+  return calculateBlackjackHandScore(dealerCards).total < 17;
+}
+
+export function evaluateBlackjackOutcome(
+  playerCards: ReadonlyArray<BlackjackCard>,
+  dealerCards: ReadonlyArray<BlackjackCard>,
+  stakeCerbuck: number,
+): BlackjackRoundSettlement {
+  const p = calculateBlackjackHandScore(playerCards);
+  const d = calculateBlackjackHandScore(dealerCards);
+  const safeStake = Math.max(1, stakeCerbuck);
+
+  if (p.isBust) {
+    return {
+      outcome: 'player_bust',
+      payoutCerbuck: 0,
+      xpEarned: 3,
+      headline: `PLAYER BUST (${p.total}) · HOUSE WINS`,
+    };
+  }
+  if (p.isBlackjack && d.isBlackjack) {
+    return {
+      outcome: 'push',
+      payoutCerbuck: safeStake,
+      xpEarned: 6,
+      headline: `DOUBLE BLACKJACK PUSH · ${safeStake} CB RETURNED`,
+    };
+  }
+  if (p.isBlackjack) {
+    const payout = Number((safeStake * 2.5).toFixed(2));
+    return {
+      outcome: 'player_blackjack',
+      payoutCerbuck: payout,
+      xpEarned: 22,
+      headline: `BLACKJACK 3 TO 2! WON +${payout} CB!`,
+    };
+  }
+  if (d.isBlackjack) {
+    return {
+      outcome: 'dealer_blackjack',
+      payoutCerbuck: 0,
+      xpEarned: 3,
+      headline: `DEALER BLACKJACK 21 · HOUSE WINS`,
+    };
+  }
+  if (d.isBust) {
+    const payout = safeStake * 2;
+    return {
+      outcome: 'dealer_bust',
+      payoutCerbuck: payout,
+      xpEarned: 14,
+      headline: `DEALER BUSTS (${d.total})! WON +${payout} CB!`,
+    };
+  }
+  if (p.total > d.total) {
+    const payout = safeStake * 2;
+    return {
+      outcome: 'player_win',
+      payoutCerbuck: payout,
+      xpEarned: 14,
+      headline: `YOU WIN (${p.total} VS ${d.total}) · +${payout} CB!`,
+    };
+  }
+  if (p.total === d.total) {
+    return {
+      outcome: 'push',
+      payoutCerbuck: safeStake,
+      xpEarned: 5,
+      headline: `PUSH TIE (${p.total}) · ${safeStake} CB RETURNED`,
+    };
+  }
+  return {
+    outcome: 'dealer_win',
+    payoutCerbuck: 0,
+    xpEarned: 3,
+    headline: `DEALER WINS (${d.total} VS ${p.total})`,
+  };
+}
+
+export type RoulettePocketId =
+  | '0'
+  | '00'
+  | '1'
+  | '2'
+  | '3'
+  | '4'
+  | '5'
+  | '6'
+  | '7'
+  | '8'
+  | '9'
+  | '10'
+  | '11'
+  | '12'
+  | '13'
+  | '14'
+  | '15'
+  | '16'
+  | '17'
+  | '18'
+  | '19'
+  | '20'
+  | '21'
+  | '22'
+  | '23'
+  | '24'
+  | '25'
+  | '26'
+  | '27'
+  | '28'
+  | '29'
+  | '30'
+  | '31'
+  | '32'
+  | '33'
+  | '34'
+  | '35'
+  | '36';
+
+export const AMERICAN_ROULETTE_WHEEL_ORDER: ReadonlyArray<RoulettePocketId> = [
+  '0',
+  '28',
+  '9',
+  '26',
+  '30',
+  '11',
+  '7',
+  '20',
+  '32',
+  '17',
+  '5',
+  '22',
+  '34',
+  '15',
+  '3',
+  '24',
+  '36',
+  '13',
+  '1',
+  '00',
+  '27',
+  '10',
+  '25',
+  '29',
+  '12',
+  '8',
+  '19',
+  '31',
+  '18',
+  '6',
+  '21',
+  '33',
+  '16',
+  '4',
+  '23',
+  '35',
+  '14',
+  '2',
+];
+
+const AMERICAN_RED_POCKETS = new Set<string>([
+  '1',
+  '3',
+  '5',
+  '7',
+  '9',
+  '12',
+  '14',
+  '16',
+  '18',
+  '19',
+  '21',
+  '23',
+  '25',
+  '27',
+  '30',
+  '32',
+  '34',
+  '36',
+]);
+
+export function getRoulettePocketColor(pocket: RoulettePocketId): 'red' | 'black' | 'green' {
+  if (pocket === '0' || pocket === '00') return 'green';
+  return AMERICAN_RED_POCKETS.has(pocket) ? 'red' : 'black';
+}
+
+export function pickRandomRoulettePocket(): RoulettePocketId {
+  const idx = Math.floor(Math.random() * AMERICAN_ROULETTE_WHEEL_ORDER.length);
+  return AMERICAN_ROULETTE_WHEEL_ORDER[idx] ?? '0';
+}
+
+export interface RouletteTableBetSpot {
+  id: string;
+  label: string;
+  coveredPockets: ReadonlyArray<RoulettePocketId>;
+  payoutOddsToOne: number;
+}
+
+export function buildRouletteStraightSpot(pocket: RoulettePocketId): RouletteTableBetSpot {
+  return {
+    id: `straight_${pocket}`,
+    label: `Straight ${pocket}`,
+    coveredPockets: [pocket],
+    payoutOddsToOne: 35,
+  };
+}
+
+export type RouletteOutsideKind =
+  | 'dozen_1'
+  | 'dozen_2'
+  | 'dozen_3'
+  | 'col_1'
+  | 'col_2'
+  | 'col_3'
+  | 'low_1_18'
+  | 'high_19_36'
+  | 'even'
+  | 'odd'
+  | 'red'
+  | 'black';
+
+export function buildRouletteOutsideSpot(kind: RouletteOutsideKind): RouletteTableBetSpot {
+  const nums = Array.from({ length: 36 }, (_, i) => i + 1);
+  let filtered: number[] = [];
+  let odds = 1;
+  let label: string = kind;
+
+  switch (kind) {
+    case 'dozen_1':
+      filtered = nums.filter((n) => n >= 1 && n <= 12);
+      odds = 2;
+      label = '1st 12';
+      break;
+    case 'dozen_2':
+      filtered = nums.filter((n) => n >= 13 && n <= 24);
+      odds = 2;
+      label = '2nd 12';
+      break;
+    case 'dozen_3':
+      filtered = nums.filter((n) => n >= 25 && n <= 36);
+      odds = 2;
+      label = '3rd 12';
+      break;
+    case 'col_1':
+      filtered = nums.filter((n) => n % 3 === 1);
+      odds = 2;
+      label = 'Column 1';
+      break;
+    case 'col_2':
+      filtered = nums.filter((n) => n % 3 === 2);
+      odds = 2;
+      label = 'Column 2';
+      break;
+    case 'col_3':
+      filtered = nums.filter((n) => n % 3 === 0);
+      odds = 2;
+      label = 'Column 3';
+      break;
+    case 'low_1_18':
+      filtered = nums.filter((n) => n >= 1 && n <= 18);
+      odds = 1;
+      label = '1 to 18';
+      break;
+    case 'high_19_36':
+      filtered = nums.filter((n) => n >= 19 && n <= 36);
+      odds = 1;
+      label = '19 to 36';
+      break;
+    case 'even':
+      filtered = nums.filter((n) => n % 2 === 0);
+      odds = 1;
+      label = 'Even';
+      break;
+    case 'odd':
+      filtered = nums.filter((n) => n % 2 === 1);
+      odds = 1;
+      label = 'Odd';
+      break;
+    case 'red':
+      filtered = nums.filter((n) => AMERICAN_RED_POCKETS.has(String(n)));
+      odds = 1;
+      label = 'Red';
+      break;
+    case 'black':
+      filtered = nums.filter((n) => !AMERICAN_RED_POCKETS.has(String(n)));
+      odds = 1;
+      label = 'Black';
+      break;
+  }
+
+  return {
+    id: `outside_${kind}`,
+    label,
+    coveredPockets: filtered.map((n) => String(n) as RoulettePocketId),
+    payoutOddsToOne: odds,
+  };
+}
+
+export function evaluateRouletteMultiBetSpin(
+  bets: ReadonlyArray<{ spot: RouletteTableBetSpot; stakeCerbuck: number }>,
+  winningPocket: RoulettePocketId,
+): {
+  totalPayoutCerbuck: number;
+  xpEarned: number;
+} {
+  let totalPayoutCerbuck = 0;
+  let hits = 0;
+  for (const b of bets) {
+    if (b.spot.coveredPockets.includes(winningPocket)) {
+      totalPayoutCerbuck += b.stakeCerbuck * (b.spot.payoutOddsToOne + 1);
+      hits += 1;
+    }
+  }
+  const xpEarned = totalPayoutCerbuck > 0 ? Math.min(40, 8 + hits * 4) : 3;
+  return { totalPayoutCerbuck, xpEarned };
+}
+
+

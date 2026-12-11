@@ -19,9 +19,14 @@ function readViewportSize(): { width: number; height: number } {
   if (typeof window === 'undefined') {
     return { width: 1280, height: 720 };
   }
+  const docEl = typeof document !== 'undefined' ? document.documentElement : null;
   const vv = window.visualViewport;
-  const width = Math.round(vv?.width || window.innerWidth || 1280);
-  const height = Math.round(vv?.height || window.innerHeight || 720);
+  const width = Math.round(
+    vv?.width || docEl?.clientWidth || window.innerWidth || 1280,
+  );
+  const height = Math.round(
+    vv?.height || docEl?.clientHeight || window.innerHeight || 720,
+  );
   return { width, height };
 }
 
@@ -64,17 +69,44 @@ export function useAdaptiveViewport(): AdaptiveViewportInfo {
 
     syncDocumentAttrs(viewport);
 
-    const onResize = () => update(false);
+    let rafId = 0;
+    const settleTimers: number[] = [];
+
+    const scheduleUpdate = (forceTouch = false) => {
+      if (rafId) {
+        window.cancelAnimationFrame(rafId);
+      }
+      rafId = window.requestAnimationFrame(() => {
+        rafId = 0;
+        update(forceTouch);
+      });
+    };
+
+    const onResize = () => scheduleUpdate(false);
+    const onOrientationChange = () => {
+      scheduleUpdate(false);
+      // Mobile browsers often update innerWidth/visualViewport 1-2 frames after orientationchange.
+      for (const delayMs of [120, 280]) {
+        const timerId = window.setTimeout(() => scheduleUpdate(false), delayMs);
+        settleTimers.push(timerId);
+      }
+    };
     const onFirstTouch = () => update(true);
 
     window.addEventListener('resize', onResize);
-    window.addEventListener('orientationchange', onResize);
+    window.addEventListener('orientationchange', onOrientationChange);
     window.visualViewport?.addEventListener('resize', onResize);
     window.addEventListener('touchstart', onFirstTouch, { passive: true });
 
     return () => {
+      if (rafId) {
+        window.cancelAnimationFrame(rafId);
+      }
+      for (const timerId of settleTimers) {
+        window.clearTimeout(timerId);
+      }
       window.removeEventListener('resize', onResize);
-      window.removeEventListener('orientationchange', onResize);
+      window.removeEventListener('orientationchange', onOrientationChange);
       window.visualViewport?.removeEventListener('resize', onResize);
       window.removeEventListener('touchstart', onFirstTouch);
     };

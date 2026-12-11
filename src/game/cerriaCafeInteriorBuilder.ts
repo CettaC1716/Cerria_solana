@@ -309,12 +309,12 @@ function makeHanaToonMesh(
 
 export function createInteriorCafeStyler(withCrispInkOutlines = true): CafeAssetStyler {
   const clearGlassMat = new THREE.MeshPhysicalMaterial({
-    color: '#dff6ff',
+    color: '#dce8f0',
     transparent: true,
-    opacity: 0.20,
-    roughness: 0.08,
+    opacity: 0.23,
+    roughness: 0.07,
     metalness: 0.04,
-    clearcoat: 0.65,
+    clearcoat: 0.78,
     side: THREE.DoubleSide,
     depthWrite: false,
     fog: false,
@@ -406,17 +406,129 @@ function createMistyConservatorySkyTexture(): THREE.CanvasTexture {
   const ctx = c.getContext('2d');
   if (ctx) {
     const grad = ctx.createLinearGradient(0, 0, 0, 256);
-    grad.addColorStop(0.0, '#bde2f5');
-    grad.addColorStop(0.32, '#d8eff9');
-    grad.addColorStop(0.46, '#ebf6fb');
-    grad.addColorStop(0.62, '#eef7fb');
-    grad.addColorStop(1.0, '#e3eff5');
+    grad.addColorStop(0.0, '#c8d7e0');
+    grad.addColorStop(0.30, '#dce7ec');
+    grad.addColorStop(0.48, '#e8f0f2');
+    grad.addColorStop(0.64, '#ecf2f3');
+    grad.addColorStop(1.0, '#d8e3e6');
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, 64, 256);
   }
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
+}
+
+function createSoftCafeContactShadowTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 256;
+  const ctx = c.getContext('2d');
+  if (ctx) {
+    ctx.clearRect(0, 0, 256, 256);
+    const g = ctx.createRadialGradient(128, 128, 8, 128, 128, 124);
+    g.addColorStop(0.0, 'rgba(26, 14, 6, 0.56)');
+    g.addColorStop(0.38, 'rgba(30, 17, 7, 0.36)');
+    g.addColorStop(0.70, 'rgba(34, 19, 8, 0.14)');
+    g.addColorStop(1.0, 'rgba(34, 19, 8, 0.0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, 256, 256);
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+function buildCeilingTrackSpotlight(
+  styler: CafeAssetStyler,
+  tiltX: number,
+  tiltZ: number,
+): THREE.Group {
+  const grp = new THREE.Group();
+  const baseGeo = new THREE.CylinderGeometry(0.032, 0.036, 0.024, 10);
+  const base = styler.styleOpaque(new THREE.Mesh(baseGeo), baseGeo, '#1b1e23', 0, {
+    roughness: 0.45,
+    metalness: 0.45,
+  });
+  grp.add(base);
+
+  const stemGeo = new THREE.CylinderGeometry(0.011, 0.011, 0.068, 8);
+  const stem = styler.styleOpaque(new THREE.Mesh(stemGeo), stemGeo, '#1b1e23', 0, {
+    roughness: 0.45,
+    metalness: 0.45,
+  });
+  stem.position.y = -0.04;
+  grp.add(stem);
+
+  const headPivot = new THREE.Group();
+  headPivot.position.y = -0.075;
+  headPivot.rotation.set(tiltX, 0, tiltZ);
+
+  const bodyGeo = new THREE.CylinderGeometry(0.044, 0.046, 0.125, 12);
+  const body = styler.styleOpaque(new THREE.Mesh(bodyGeo), bodyGeo, '#1e2126', 0, {
+    roughness: 0.42,
+    metalness: 0.48,
+  });
+  body.position.y = -0.04;
+  headPivot.add(body);
+
+  const lensGeo = new THREE.CircleGeometry(0.038, 12);
+  lensGeo.rotateX(Math.PI / 2);
+  const lens = styler.styleOpaque(new THREE.Mesh(lensGeo), lensGeo, '#ffd98a', 0, {
+    emissiveHex: '#ffbe4f',
+    emissiveIntensity: 2.2,
+    roughness: 0.2,
+  });
+  lens.position.y = -0.104;
+  headPivot.add(lens);
+
+  grp.add(headPivot);
+  return grp;
+}
+
+function buildYellowDomePendantLamp(
+  styler: CafeAssetStyler,
+  cordLen: number,
+): THREE.Group {
+  const grp = new THREE.Group();
+
+  const canopyGeo = new THREE.CylinderGeometry(0.034, 0.038, 0.025, 10);
+  const canopy = styler.styleOpaque(new THREE.Mesh(canopyGeo), canopyGeo, '#1e2126', 0, {
+    roughness: 0.45,
+    metalness: 0.45,
+  });
+  canopy.position.y = cordLen;
+  grp.add(canopy);
+
+  const cordGeo = new THREE.CylinderGeometry(0.006, 0.006, cordLen, 6);
+  const cord = styler.styleOpaque(new THREE.Mesh(cordGeo), cordGeo, '#1c1f24', 0, {
+    roughness: 0.65,
+    metalness: 0.2,
+  });
+  cord.position.y = cordLen * 0.5;
+  grp.add(cord);
+
+  const domeGeo = new THREE.SphereGeometry(0.165, 16, 10, 0, Math.PI * 2, 0, Math.PI * 0.54);
+  const dome = styler.styleOpaque(new THREE.Mesh(domeGeo), domeGeo, '#ffc636', 0.003, {
+    roughness: 0.34,
+    metalness: 0.05,
+    emissiveHex: '#ffad1c',
+    emissiveIntensity: 0.68,
+    doubleSided: true,
+  });
+  dome.position.y = -0.06;
+  grp.add(dome);
+
+  const bulbGeo = new THREE.SphereGeometry(0.046, 10, 8);
+  const bulb = styler.styleOpaque(new THREE.Mesh(bulbGeo), bulbGeo, '#fff6cf', 0, {
+    emissiveHex: '#ffd978',
+    emissiveIntensity: 2.2,
+    roughness: 0.15,
+  });
+  bulb.position.y = -0.055;
+  grp.add(bulb);
+
+  return grp;
 }
 
 function createFeatheredMistVeilTexture(): THREE.CanvasTexture {
@@ -494,9 +606,9 @@ varying vec3 vExtMistWorldPos;`,
             '#include <opaque_fragment>',
             `{
   vec3 cafeLoc = vExtMistWorldPos - vec3( 0.0, ${CAFE_ORIGIN_Y.toFixed(1)}, 0.0 );
-  vec2 dMain = max( abs( cafeLoc.xz ) - vec2( 6.80, 5.25 ), 0.0 );
+  vec2 dMain = max( abs( cafeLoc.xz - vec2( 0.0, -0.95 ) ) - vec2( 6.05, 4.30 ), 0.0 );
   float distMain = length( dMain );
-  vec2 dWing = max( abs( cafeLoc.xz - vec2( 4.225, 7.45 ) ) - vec2( 2.575, 2.20 ), 0.0 );
+  vec2 dWing = max( abs( cafeLoc.xz - vec2( 3.75, 5.55 ) ) - vec2( 2.30, 2.20 ), 0.0 );
   float distWing = length( dWing );
   float distOutside = min( distMain, distWing );
   float mistNear = smoothstep( 0.05, 0.90, distOutside );
@@ -505,7 +617,7 @@ varying vec3 vExtMistWorldPos;`,
   float mistAmt = clamp( ( 0.24 * mistNear + 0.34 * mistFar ) * heightSoft, 0.0, 0.58 );
   float lum = dot( outgoingLight, vec3( 0.299, 0.587, 0.114 ) );
   vec3 softDesat = mix( outgoingLight, vec3( lum ), mistAmt * 0.36 );
-  vec3 dreamyMistTint = vec3( 0.88, 0.945, 0.975 );
+  vec3 dreamyMistTint = vec3( 0.84, 0.895, 0.905 );
   outgoingLight = mix( softDesat, dreamyMistTint, mistAmt );
 }
 #include <opaque_fragment>`,
@@ -602,7 +714,7 @@ export function buildBotanicalGlasshouseCafeInterior(): CafeInteriorSceneHandle 
   const styler = createInteriorCafeStyler(true);
   // Dedicated outline-free styler for outdoor background props so they look softly defocused rather than comic-outlined
   const outdoorBackdropStyler = createInteriorCafeStyler(false);
-  const herringboneTex = createHerringboneParquetTexture(1.35, 1.35);
+  const herringboneTex = createHerringboneParquetTexture(0.90, 0.90);
   const flutedTex = createFlutedOakTexture(1.5, 1);
   const marbleTex = createCarraraMarbleTexture();
   const rattanTex = createRattanCaneTexture();
@@ -682,7 +794,7 @@ export function buildBotanicalGlasshouseCafeInterior(): CafeInteriorSceneHandle 
 
   // Outdoor Parasol Bistro Table visible across the Right (-X) Courtyard Patio (outline-free + optical blur shells)
   const outdoorParasolGrp = new THREE.Group();
-  outdoorParasolGrp.position.set(-3.4, -0.02, 7.8);
+  outdoorParasolGrp.position.set(-3.1, -0.02, 5.85);
   const pTbl = buildRoundOakBistroTable(outdoorBackdropStyler, 0.98, false);
   outdoorParasolGrp.add(pTbl);
   const pole = makeHanaToonMesh(new THREE.CylinderGeometry(0.038, 0.038, 2.48, 10), '#2b3036', 0.55, 0.25, 0);
@@ -703,16 +815,17 @@ export function buildBotanicalGlasshouseCafeInterior(): CafeInteriorSceneHandle 
   const exteriorPlantsGroup = new THREE.Group();
   const exteriorGardenPlants: Array<[number, number, number, 'monstera' | 'fiddle']> = [
     // Flanking outside Courtyard Entrance Doors (visible right through glass & open doorway!)
-    [-1.35, 5.85, 0.98, 'monstera'],
-    [-6.05, 7.55, 1.02, 'fiddle'],
+    [-1.25, 3.98, 0.96, 'monstera'],
+    [1.10, 3.98, 0.94, 'fiddle'],
+    [-5.35, 5.65, 1.00, 'fiddle'],
     // Surrounding conservatory greenery outside windows
-    [-8.4, -4.5, 1.08, 'monstera'],
-    [-8.4, 1.5, 1.12, 'fiddle'],
-    [8.4, 7.5, 1.08, 'monstera'],
-    [8.4, -4.5, 1.08, 'fiddle'],
-    [8.4, 1.5, 1.12, 'monstera'],
-    [-4.2, -6.9, 1.10, 'fiddle'],
-    [4.2, -6.9, 1.10, 'monstera'],
+    [-7.55, -4.3, 1.06, 'monstera'],
+    [-7.55, 1.1, 1.10, 'fiddle'],
+    [7.55, 5.6, 1.06, 'monstera'],
+    [7.55, -4.3, 1.06, 'fiddle'],
+    [7.55, 1.1, 1.10, 'monstera'],
+    [-3.9, -6.7, 1.08, 'fiddle'],
+    [3.9, -6.7, 1.08, 'monstera'],
   ];
   for (const [hx, hz, hs, variant] of exteriorGardenPlants) {
     const bush = buildPottedMonsteraOnStand(outdoorBackdropStyler, hs, variant);
@@ -729,16 +842,16 @@ export function buildBotanicalGlasshouseCafeInterior(): CafeInteriorSceneHandle 
   const mistVeilTex = createFeatheredMistVeilTexture();
   const mistVeilPlacements: Array<{ x: number; y: number; z: number; w: number; h: number; ry: number; opacity: number }> = [
     // Courtyard patio mist layers (softly veiling outdoor patio & parasol even through the open exit doorway!)
-    { x: -2.6, y: 1.85, z: 6.55, w: 9.2, h: 4.3, ry: 0, opacity: 0.12 },
-    { x: -2.6, y: 2.05, z: 9.35, w: 11.4, h: 4.8, ry: 0, opacity: 0.16 },
+    { x: -2.4, y: 1.65, z: 4.85, w: 8.4, h: 3.8, ry: 0, opacity: 0.12 },
+    { x: -2.4, y: 1.85, z: 7.45, w: 10.6, h: 4.3, ry: 0, opacity: 0.16 },
     // North behind barista back windows
-    { x: 0.0, y: 2.15, z: -6.35, w: 18.5, h: 4.8, ry: 0, opacity: 0.14 },
+    { x: 0.0, y: 1.85, z: -6.35, w: 16.5, h: 4.3, ry: 0, opacity: 0.14 },
     // West (-X) outside side windows
-    { x: -7.85, y: 2.15, z: 1.2, w: 17.5, h: 4.8, ry: Math.PI / 2, opacity: 0.14 },
+    { x: -7.15, y: 1.85, z: 0.8, w: 15.5, h: 4.3, ry: Math.PI / 2, opacity: 0.14 },
     // East (+X) outside Main Hall + Left L-Wing windows
-    { x: 7.85, y: 2.15, z: 2.2, w: 18.5, h: 4.8, ry: -Math.PI / 2, opacity: 0.14 },
+    { x: 7.15, y: 1.85, z: 1.4, w: 16.5, h: 4.3, ry: -Math.PI / 2, opacity: 0.14 },
     // South beyond Left (+X) L-Wing gable end
-    { x: 4.25, y: 2.15, z: 10.65, w: 9.5, h: 4.8, ry: Math.PI, opacity: 0.14 },
+    { x: 3.75, y: 1.85, z: 8.75, w: 8.6, h: 4.3, ry: Math.PI, opacity: 0.14 },
   ];
   const sharedMistVeilMat = new THREE.MeshBasicMaterial({
     map: mistVeilTex,
@@ -758,36 +871,82 @@ export function buildBotanicalGlasshouseCafeInterior(): CafeInteriorSceneHandle 
     outdoorBackdropGroup.add(veil);
   }
 
-  // Warm Botanical Glasshouse Lighting matching Hana's House sunlit interior clarity
-  const cafeHemi = new THREE.HemisphereLight('#fffbeb', '#65a30d', 1.25);
+  // Misty Overcast Conservatory Skylight + Warm Amber Interior Accent Lighting (Reference-Matched)
+  // Cool sky top bounce (#dceaf4) vs deep espresso-oak under-table bounce (#462c1a) keeps shadows rich & grounded
+  const cafeHemi = new THREE.HemisphereLight('#dceaf4', '#462c1a', 0.64);
   cafeHemi.position.set(0, 9, 0);
   root.add(cafeHemi);
 
-  const cafeSun = new THREE.DirectionalLight('#fff3d6', 1.45);
-  cafeSun.position.set(7, 13, 9);
+  // Soft overcast skylight streaming steeply through the glass roof with real soft furniture & avatar shadows
+  const cafeSun = new THREE.DirectionalLight('#eef5fa', 0.98);
+  cafeSun.position.set(4.2, 13.5, 5.2);
+  cafeSun.target.position.set(0.5, 0, 0.8);
+  cafeSun.castShadow = true;
+  cafeSun.shadow.mapSize.set(2048, 2048);
+  cafeSun.shadow.camera.near = 2.0;
+  cafeSun.shadow.camera.far = 26.0;
+  cafeSun.shadow.camera.left = -8.5;
+  cafeSun.shadow.camera.right = 8.5;
+  cafeSun.shadow.camera.top = 9.5;
+  cafeSun.shadow.camera.bottom = -8.5;
+  cafeSun.shadow.bias = -0.00035;
+  cafeSun.shadow.normalBias = 0.028;
+  cafeSun.shadow.radius = 3.2;
+  cafeSun.shadow.intensity = 0.56;
   root.add(cafeSun);
+  root.add(cafeSun.target);
 
-  // Counter PointLight seated -0.27m below the 3 brass pendant dome shades (2.34..2.54m) over front counter
-  const counterWarmPt = new THREE.PointLight('#fde68a', 1.32, 13.5, 1.35);
+  // Gentle cool overcast rim light from the rear/west glass windows so chairs & greenery have soft daylight separation
+  const cafeWindowFill = new THREE.DirectionalLight('#d4e4f0', 0.24);
+  cafeWindowFill.position.set(-6.5, 7.5, -4.5);
+  cafeWindowFill.target.position.set(0, 0.6, 0.5);
+  cafeWindowFill.castShadow = false;
+  root.add(cafeWindowFill);
+  root.add(cafeWindowFill.target);
+
+  // 5 Localized Warm Amber-Gold Interior Point Light Pools (pendants & ceiling track spots)
+  // Steeper decay keeps warm golden glow focused on tables, chairs & walkways while preserving dark under-table depth
+  const counterWarmPt = new THREE.PointLight('#ffca72', 1.72, 7.4, 1.8);
   counterWarmPt.position.set(-0.45, 2.08, -2.05);
   counterWarmPt.castShadow = false;
   root.add(counterWarmPt);
 
-  // Wing PointLight seated cleanly below 3.85m eaves & hanging ferns over L-wing bistro alcove
-  const wingWarmPt = new THREE.PointLight('#fef3c7', 1.12, 11.5, 1.35);
-  wingWarmPt.position.set(4.45, 2.68, 7.45);
+  const westBistroWarmPt = new THREE.PointLight('#ffc362', 1.48, 6.4, 1.85);
+  westBistroWarmPt.position.set(-4.45, 2.20, 0.40);
+  westBistroWarmPt.castShadow = false;
+  root.add(westBistroWarmPt);
+
+  const eastBistroWarmPt = new THREE.PointLight('#ffc362', 1.48, 6.4, 1.85);
+  eastBistroWarmPt.position.set(4.35, 2.20, 0.05);
+  eastBistroWarmPt.castShadow = false;
+  root.add(eastBistroWarmPt);
+
+  const centerTrackWarmPt = new THREE.PointLight('#ffd284', 1.08, 5.8, 1.9);
+  centerTrackWarmPt.position.set(0.0, 2.52, 0.85);
+  centerTrackWarmPt.castShadow = false;
+  root.add(centerTrackWarmPt);
+
+  const wingWarmPt = new THREE.PointLight('#ffc25e', 1.52, 6.6, 1.85);
+  wingWarmPt.position.set(3.95, 2.20, 5.55);
   wingWarmPt.castShadow = false;
   root.add(wingWarmPt);
 
-  // 2. 1:1 IDENTICAL L-SHAPED GLASSHOUSE ARCHITECTURE SHELL (180-deg rotated to match Exterior South Plaza!)
-  //    Main Hall: x in [-6.80 .. +6.80], z in [-5.25 .. +5.25]
-  //    Left (+X) Wing: x in [+1.65 .. +6.80], z in [+5.25 .. +9.65] (Player's LEFT when facing +Z exit door!)
-  //    Right (-X) Courtyard Notch: x in [-6.80 .. +1.65], z in [+5.25 .. +9.65]
+  // 2. 1:1 EXTERIOR-PROPORTIONAL L-SHAPED GLASSHOUSE ARCHITECTURE SHELL (scaled to 1.822m indoor avatar = 0.55x plaza)
+  //    Main Hall: x in [-6.05 .. +6.05] (12.10m), z in [-5.25 .. +3.35] (8.60m), eaves 2.78m / ridge 4.15m
+  //    Left (+X) Wing: x in [+1.45 .. +6.05] (4.60m), z in [+3.35 .. +7.75] (4.40m)
   const staticIndoorGroup = new THREE.Group();
   staticIndoorGroup.name = 'CafeStaticIndoorBakedGroup';
   root.add(staticIndoorGroup);
 
-  buildLShapedGlasshouseArchitecture(staticIndoorGroup, styler, {
+  const archShellGroup = new THREE.Group();
+  archShellGroup.name = 'CafeArchitectureShellGroup';
+  staticIndoorGroup.add(archShellGroup);
+
+  const interiorPropsGroup = new THREE.Group();
+  interiorPropsGroup.name = 'CafeInteriorShadowCastingPropsGroup';
+  staticIndoorGroup.add(interiorPropsGroup);
+
+  buildLShapedGlasshouseArchitecture(archShellGroup, styler, {
     xWest: CAFE_INTERIOR_BOUNDS.minX,
     xWingEast: CAFE_INTERIOR_BOUNDS.wingMinX,
     xEast: CAFE_INTERIOR_BOUNDS.maxX,
@@ -797,13 +956,13 @@ export function buildBotanicalGlasshouseCafeInterior(): CafeInteriorSceneHandle 
     wingDir: 1,
     wingSide: 1,
     doorX: CAFE_INTERIOR_BOUNDS.exitDoorX,
-    doorHalfW: 1.08,
-    eavesY: 3.85,
-    ridgeY: 5.55,
-    kneeH: 0.72,
+    doorHalfW: 0.88,
+    eavesY: 2.78,
+    ridgeY: 4.15,
+    kneeH: 0.56,
     baysBack: 6,
-    baysEast: 5,
-    baysWest: 7,
+    baysEast: 4,
+    baysWest: 6,
     baysWingTip: 3,
     baysWingInner: 2,
     baysCourtyardLeft: 3,
@@ -827,13 +986,14 @@ export function buildBotanicalGlasshouseCafeInterior(): CafeInteriorSceneHandle 
   const baristaDeck = makeHanaToonMesh(
     makeRoundedBoxGeo(7.16, 0.032, 2.72, 0.015, 2),
     '#9a6838',
-    0.58,
+    0.46,
     0.04,
     0.004,
-    { map: oakTex },
+    { map: oakTex, clearcoat: 0.28 },
   );
+  baristaDeck.castShadow = false;
   baristaDeck.position.set(0.55, 0.022, -3.83);
-  staticIndoorGroup.add(baristaDeck);
+  archShellGroup.add(baristaDeck);
 
   // 3. 1:1 Rounded Espresso Bar, Pastry Counter, Grinders, Brass Lamps & Hanging Menu (0.96x human posture scale, front counter center z = -2.05 / back face -2.47)
   const espressoBarGroup = buildCompleteEspressoBarAssembly(
@@ -844,7 +1004,7 @@ export function buildBotanicalGlasshouseCafeInterior(): CafeInteriorSceneHandle 
     CAFE_GLOBAL_SCALE_SPEC.interiorEspressoBarScale,
   );
   espressoBarGroup.position.set(-0.45, 0.036, -3.72);
-  staticIndoorGroup.add(espressoBarGroup);
+  interiorPropsGroup.add(espressoBarGroup);
 
   // 4. SEAMLESS JOINED WOODEN BASE CABINET + 1:1 WALL-MOUNTED WORK SHIFT BOARD
   //    Connected flush to the right side of the bartender back credenza (`x = +2.046`) and flush to the rear glasshouse wall (`z = -5.18`) with zero side or rear gap!
@@ -858,7 +1018,7 @@ export function buildBotanicalGlasshouseCafeInterior(): CafeInteriorSceneHandle 
     0.036,
     -4.70,
   );
-  staticIndoorGroup.add(shiftBoardWing);
+  interiorPropsGroup.add(shiftBoardWing);
 
   const baristaReadyGlow = new THREE.Mesh(
     new THREE.RingGeometry(0.42, 0.62, 24),
@@ -887,13 +1047,13 @@ export function buildBotanicalGlasshouseCafeInterior(): CafeInteriorSceneHandle 
   const atmStand = buildStandardBankCashAtm(styler, CAFE_GLOBAL_SCALE_SPEC.interiorAtmScale);
   atmStand.position.set(-4.25, 0.02, -4.95);
   atmStand.rotation.y = 0;
-  staticIndoorGroup.add(atmStand);
+  interiorPropsGroup.add(atmStand);
 
-  // 5b. 1:1 STANDALONE ARCADE CABINET MACHINE ("NEO-STRIKE SLOTS" - shifted forward to x = 6.32 in front of East conservatory plinth)
+  // 5b. 1:1 STANDALONE ARCADE CABINET MACHINE ("NEO-STRIKE SLOTS" - seated cleanly in front of East conservatory plinth)
   const arcadeCabinet = buildStandaloneArcadeCabinet(styler, CAFE_GLOBAL_SCALE_SPEC.interiorAtmScale);
-  arcadeCabinet.position.set(6.32, 0.02, 4.33);
+  arcadeCabinet.position.set(5.57, 0.02, 2.85);
   arcadeCabinet.rotation.y = -Math.PI / 2;
-  staticIndoorGroup.add(arcadeCabinet);
+  interiorPropsGroup.add(arcadeCabinet);
 
   // 6. Round Oak Bistro Tables (0.96x = 0.77m waist height), Bentwood Rattan Armchairs (0.96x = 0.475m knee seat / 0.90m back) & Tufted Leather Banquettes (0.98x)
   const bistroLocations: Array<{
@@ -905,116 +1065,242 @@ export function buildBotanicalGlasshouseCafeInterior(): CafeInteriorSceneHandle 
     windowChairX?: number;
     windowChairYaw?: number;
   }> = [
-    { tableX: 5.28, tableZ: -0.85, chairX: 4.36, chairZ: -0.85, chairYaw: Math.PI / 2 },
-    { tableX: 5.28, tableZ: 1.55, chairX: 4.36, chairZ: 1.55, chairYaw: Math.PI / 2 },
+    { tableX: 4.53, tableZ: -1.05, chairX: 3.61, chairZ: -1.05, chairYaw: Math.PI / 2 },
+    { tableX: 4.53, tableZ: 1.15, chairX: 3.61, chairZ: 1.15, chairYaw: Math.PI / 2 },
     {
-      tableX: -5.45,
+      tableX: -4.65,
       tableZ: -0.65,
-      chairX: -4.52,
+      chairX: -3.72,
       chairZ: -0.65,
       chairYaw: -Math.PI / 2,
-      windowChairX: -6.36,
+      windowChairX: -5.56,
       windowChairYaw: Math.PI / 2,
     },
     {
-      tableX: -5.45,
-      tableZ: 1.85,
-      chairX: -4.52,
-      chairZ: 1.85,
+      tableX: -4.65,
+      tableZ: 1.45,
+      chairX: -3.72,
+      chairZ: 1.45,
       chairYaw: -Math.PI / 2,
-      windowChairX: -6.36,
+      windowChairX: -5.56,
       windowChairYaw: Math.PI / 2,
     },
     // Projecting Left (+X) Wing L-Section Bistro Table & Armchair!
-    { tableX: 5.28, tableZ: 7.45, chairX: 4.36, chairZ: 7.45, chairYaw: Math.PI / 2 },
+    { tableX: 4.53, tableZ: 5.55, chairX: 3.61, chairZ: 5.55, chairYaw: Math.PI / 2 },
   ];
   for (const b of bistroLocations) {
     const tbl = buildRoundOakBistroTable(styler, CAFE_GLOBAL_SCALE_SPEC.interiorTableScale, true);
     tbl.position.set(b.tableX, 0.02, b.tableZ);
-    staticIndoorGroup.add(tbl);
+    interiorPropsGroup.add(tbl);
 
     const chair = buildBentwoodRattanChair(styler, rattanTex, CAFE_GLOBAL_SCALE_SPEC.interiorChairScale);
     chair.position.set(b.chairX, 0.02, b.chairZ);
     chair.rotation.y = b.chairYaw;
-    staticIndoorGroup.add(chair);
+    interiorPropsGroup.add(chair);
 
     if (b.windowChairX !== undefined && b.windowChairYaw !== undefined) {
       const wChair = buildBentwoodRattanChair(styler, rattanTex, CAFE_GLOBAL_SCALE_SPEC.interiorChairScale);
       wChair.position.set(b.windowChairX, 0.02, b.chairZ);
       wChair.rotation.y = b.windowChairYaw;
-      staticIndoorGroup.add(wChair);
+      interiorPropsGroup.add(wChair);
     }
   }
 
   // Tufted Caramel Leather Banquette along Main Hall +X Conservatory Wall
   const eastBanquette = buildTuftedLeatherBanquette(styler, 2.32, CAFE_GLOBAL_SCALE_SPEC.interiorBanquetteScale);
-  eastBanquette.position.set(6.22, 0.02, 0.35);
+  eastBanquette.position.set(5.47, 0.02, 0.05);
   eastBanquette.rotation.y = -Math.PI / 2;
-  staticIndoorGroup.add(eastBanquette);
+  interiorPropsGroup.add(eastBanquette);
 
-  // Tufted Caramel Leather Banquette inside Projecting Left (+X) Wing (`x = 6.22, z = 7.45`)
+  // Tufted Caramel Leather Banquette inside Projecting Left (+X) Wing (`x = 5.47, z = 5.55`)
   const leftWingBanquette = buildTuftedLeatherBanquette(styler, 2.12, CAFE_GLOBAL_SCALE_SPEC.interiorBanquetteScale);
-  leftWingBanquette.position.set(6.22, 0.02, 7.45);
+  leftWingBanquette.position.set(5.47, 0.02, 5.55);
   leftWingBanquette.rotation.y = -Math.PI / 2;
-  staticIndoorGroup.add(leftWingBanquette);
+  interiorPropsGroup.add(leftWingBanquette);
 
   // 7. Potted Monstera Stands (1.02x-1.08x natural human-height plants), Hanging Macrame Ferns & Cascading Wisteria
   const cornerPlants: Array<{ x: number; z: number; scale: number; variant: 'monstera' | 'fiddle' }> = [
-    { x: -6.02, z: -4.60, scale: CAFE_GLOBAL_SCALE_SPEC.interiorPlantScale, variant: 'monstera' },
-    { x: 6.02, z: -4.60, scale: 1.06, variant: 'fiddle' },
-    { x: -6.02, z: 4.52, scale: 1.02, variant: 'fiddle' },
+    { x: -5.32, z: -4.60, scale: CAFE_GLOBAL_SCALE_SPEC.interiorPlantScale, variant: 'monstera' },
+    { x: 5.32, z: -4.60, scale: 1.06, variant: 'fiddle' },
+    { x: -5.32, z: 2.68, scale: 1.02, variant: 'fiddle' },
     // Far corners of the Projecting Left (+X) Wing
-    { x: 6.02, z: 9.02, scale: CAFE_GLOBAL_SCALE_SPEC.interiorPlantScale, variant: 'monstera' },
-    { x: 2.35, z: 9.02, scale: 1.02, variant: 'fiddle' },
+    { x: 5.32, z: 7.12, scale: CAFE_GLOBAL_SCALE_SPEC.interiorPlantScale, variant: 'monstera' },
+    { x: 2.12, z: 7.12, scale: 1.02, variant: 'fiddle' },
   ];
   for (const pp of cornerPlants) {
     const pot = buildPottedMonsteraOnStand(styler, pp.scale, pp.variant);
     pot.position.set(pp.x, 0.02, pp.z);
-    staticIndoorGroup.add(pot);
+    interiorPropsGroup.add(pot);
   }
 
+  // Compute exact curved barrel-vault ceiling height so hanging ferns, wisteria, track spots & pendant canopies mount flush to the iron ribs/purlins
+  const getCafeVaultRoofY = (px: number, pz: number): number => {
+    const eavesWorldY = -0.04 + 2.78;
+    const archRise = 4.15 - 2.78;
+    const mainRidgeZ = (CAFE_INTERIOR_BOUNDS.minZ + CAFE_INTERIOR_BOUNDS.courtyardMinZ) * 0.5;
+    const mainHalfD = (CAFE_INTERIOR_BOUNDS.courtyardMinZ - CAFE_INTERIOR_BOUNDS.minZ) * 0.5;
+    const wingRidgeX = (CAFE_INTERIOR_BOUNDS.wingMinX + CAFE_INTERIOR_BOUNDS.maxX) * 0.5;
+    const wingHalfW = (CAFE_INTERIOR_BOUNDS.maxX - CAFE_INTERIOR_BOUNDS.wingMinX) * 0.5;
+    if (pz > CAFE_INTERIOR_BOUNDS.courtyardMinZ - 0.15 && px > CAFE_INTERIOR_BOUNDS.wingMinX + 0.15) {
+      const uW = Math.min(0.98, Math.abs(px - wingRidgeX) / wingHalfW);
+      return eavesWorldY + archRise * Math.sqrt(Math.max(0, 1 - uW * uW));
+    }
+    const uM = Math.min(0.98, Math.abs(pz - mainRidgeZ) / mainHalfD);
+    return eavesWorldY + archRise * Math.sqrt(Math.max(0, 1 - uM * uM));
+  };
+
+  // Hanging ferns clamped directly onto exact iron vault arch rib × horizontal purlin intersections
+  const fernScale = 0.86;
   for (const [fx, fy, fz] of [
-    [-5.85, 3.52, -2.2],
-    [-5.85, 3.52, 2.9],
-    [5.85, 3.52, -2.2],
-    [5.85, 3.52, 2.9],
-    [5.65, 3.52, 6.2],
-    [2.45, 3.52, 7.6],
+    [-3.55, 2.66, -3.315], // Main Hall west rib × north purlin
+    [-3.55, 2.66, 1.415],  // Main Hall west rib × south purlin
+    [1.45, 2.66, -3.315],  // Main Hall junction rib × north purlin
+    [1.45, 2.66, 1.415],   // Main Hall junction rib × south purlin
+    [5.015, 2.66, 5.55],   // Left (+X) Wing rib × east purlin
+    [2.485, 2.66, 5.55],   // Left (+X) Wing rib × west purlin
   ] as [number, number, number][]) {
-    const fern = buildHangingMacrameFern(styler, 0.68, 0.98);
+    const roofY = getCafeVaultRoofY(fx, fz) - 0.02;
+    const dropLen = Math.max(0.48, (roofY - fy) / fernScale);
+    const fern = buildHangingMacrameFern(styler, dropLen, fernScale);
     fern.position.set(fx, fy, fz);
-    staticIndoorGroup.add(fern);
+    archShellGroup.add(fern);
   }
 
-  for (const [wx, wy, wz, drop] of [
-    [-4.8, 4.08, -3.5, 0.72],
-    [-2.5, 4.58, -1.2, 0.80],
-    [0.0, 5.02, 0.4, 0.86],
-    [2.5, 4.58, -1.2, 0.80],
-    [4.8, 4.08, -3.5, 0.72],
-    [-4.8, 4.08, 3.2, 0.76],
-    [4.8, 4.08, 3.2, 0.76],
-    // Cascading Purple Wisteria inside Projecting Left (+X) Wing Barrel Vault
-    [4.2, 4.72, 6.4, 0.82],
-    [4.2, 4.72, 8.6, 0.82],
-    [2.4, 3.98, 7.4, 0.72],
-  ] as [number, number, number, number][]) {
-    const wisteria = buildWisteriaCluster(styler, drop, 1.02);
-    wisteria.position.set(wx, wy, wz);
-    staticIndoorGroup.add(wisteria);
+  // Cascading purple wisteria anchored directly to iron ridge & purlin beams (well separated from every hanging fern)
+  for (const [wx, wz, drop] of [
+    [-3.55, -0.95, 0.56],  // Main Hall ridge × west rib
+    [-1.05, -0.95, 0.62],  // Main Hall ridge × center rib
+    [1.45, -0.95, 0.60],   // Main Hall ridge × junction rib
+    [-1.05, 1.415, 0.56],  // Main Hall south purlin × center rib
+    [4.85, -3.315, 0.54],  // Main Hall east north purlin
+    [4.85, 1.415, 0.54],   // Main Hall east south purlin
+    [3.75, 4.35, 0.60],    // Left (+X) Wing ridge north
+    [3.75, 6.75, 0.60],    // Left (+X) Wing ridge south
+  ] as [number, number, number][]) {
+    const wisteria = buildWisteriaCluster(styler, drop, 0.90);
+    wisteria.position.set(wx, getCafeVaultRoofY(wx, wz) - 0.04, wz);
+    archShellGroup.add(wisteria);
   }
 
-  // Consolidate PBR materials via vertex colors + quantized tiers, then bake static indoor meshes & glass into minimal draw calls
+  // 7B. Signature Reference Lighting Fixtures: Ceiling Track Spotlights & Warm Yellow Dome Pendants
+
+  const trackSpotPlacements: Array<[number, number, number, number]> = [
+    [-3.85, -0.65, 0.16, -0.22],
+    [-3.85, 1.45, -0.14, -0.22],
+    [3.85, -1.05, 0.16, 0.22],
+    [3.85, 1.15, -0.14, 0.22],
+    [-1.45, 0.65, 0.12, -0.14],
+    [1.45, 0.65, 0.12, 0.14],
+    [3.75, 4.75, 0.16, 0.08],
+    [3.75, 6.35, -0.16, 0.08],
+  ];
+  for (const [sx, sz, tx, tz] of trackSpotPlacements) {
+    const spotFixture = buildCeilingTrackSpotlight(styler, tx, tz);
+    spotFixture.position.set(sx, getCafeVaultRoofY(sx, sz) - 0.04, sz);
+    archShellGroup.add(spotFixture);
+  }
+
+  const yellowPendantPlacements: Array<[number, number, number]> = [
+    [-4.65, 2.26, 0.40],
+    [4.53, 2.26, 0.05],
+    [4.53, 2.26, 5.55],
+    [-4.95, 2.28, -4.15],
+    [4.95, 2.28, -4.15],
+  ];
+  for (const [px, py, pz] of yellowPendantPlacements) {
+    const roofY = getCafeVaultRoofY(px, pz) - 0.03;
+    const cordLen = Math.max(0.35, roofY - py);
+    const pendant = buildYellowDomePendantLamp(styler, cordLen);
+    pendant.position.set(px, py, pz);
+    archShellGroup.add(pendant);
+  }
+
+  // Enable soft directional shadows strictly on indoor furniture/props (glasshouse shell & glass panes stay castShadow=false)
+  archShellGroup.traverse((obj) => {
+    if (obj instanceof THREE.Mesh) {
+      obj.castShadow = false;
+      obj.receiveShadow = true;
+    }
+  });
+  interiorPropsGroup.traverse((obj) => {
+    if (obj instanceof THREE.Mesh && !obj.userData?.isModelStroke) {
+      const m = obj.material;
+      const isTransparent = !Array.isArray(m) && Boolean(m?.transparent);
+      obj.castShadow = !isTransparent;
+      obj.receiveShadow = true;
+    }
+  });
+
+  // Consolidate PBR materials via vertex colors + quantized tiers (preserving clearcoat sheen & furniture shadow casters)
   consolidateCafeStaticGroupMaterials(staticIndoorGroup, {
-    disableCastShadow: true,
-    foldLightClearcoat: true,
+    disableCastShadow: false,
+    foldLightClearcoat: false,
   });
   const cafeBotanicalPhaseUniform = { value: 0 };
-  bakeStaticGroupMeshes(staticIndoorGroup, { minShadowCasterSpan: 999 });
+  bakeStaticGroupMeshes(staticIndoorGroup, { minShadowCasterSpan: 0.16 });
   for (const child of staticIndoorGroup.children) {
     if (child instanceof THREE.Mesh) {
       if (child.material === styler.frostedGlassMat) {
         child.renderOrder = 2;
+      }
+      // Enhance the baked interior herringbone parquet floor with reference-matched satin sky-sheen reflection
+      if (
+        child.material instanceof THREE.MeshStandardMaterial &&
+        child.material.map === herringboneTex
+      ) {
+        const floorPhys = new THREE.MeshPhysicalMaterial({
+          color: '#ffffff',
+          vertexColors: Boolean(child.geometry.getAttribute('color')),
+          map: herringboneTex,
+          roughness: 0.34,
+          metalness: 0.02,
+          clearcoat: 0.48,
+          clearcoatRoughness: 0.24,
+          envMapIntensity: 0.95,
+          fog: false,
+        });
+        floorPhys.customProgramCacheKey = () => 'cafe-interior-satin-skylight-floor-v2';
+        floorPhys.onBeforeCompile = (shader) => {
+          shader.vertexShader = shader.vertexShader
+            .replace(
+              '#include <common>',
+              `#include <common>
+varying vec3 vCafeFloorWorldPos;`,
+            )
+            .replace(
+              '#include <begin_vertex>',
+              `#include <begin_vertex>
+vCafeFloorWorldPos = ( modelMatrix * vec4( transformed, 1.0 ) ).xyz;`,
+            );
+          shader.fragmentShader = shader.fragmentShader
+            .replace(
+              '#include <common>',
+              `#include <common>
+varying vec3 vCafeFloorWorldPos;`,
+            )
+            .replace(
+              '#include <opaque_fragment>',
+              `{
+  vec3 floorV = normalize( cameraPosition - vCafeFloorWorldPos );
+  float fresnelSky = pow( 1.0 - clamp( floorV.y, 0.0, 1.0 ), 2.8 );
+  // Cool overcast glass-roof skylight sheen across varnished floorboards at grazing angles
+  vec3 skySheen = vec3( 0.62, 0.72, 0.78 ) * ( 0.02 + 0.16 * fresnelSky );
+  vec3 locF = vCafeFloorWorldPos - vec3( 0.0, ${CAFE_ORIGIN_Y.toFixed(1)}, 0.0 );
+  // Subtle warm amber floor glow directly under the pendant & track spotlight seating zones
+  float pBar = exp( -dot( locF.xz - vec2( -0.45, -1.65 ), locF.xz - vec2( -0.45, -1.65 ) ) * 0.26 );
+  float pWest = exp( -dot( locF.xz - vec2( -4.45, 0.40 ), locF.xz - vec2( -4.45, 0.40 ) ) * 0.28 );
+  float pEast = exp( -dot( locF.xz - vec2( 4.35, 0.05 ), locF.xz - vec2( 4.35, 0.05 ) ) * 0.28 );
+  float pWing = exp( -dot( locF.xz - vec2( 3.95, 5.55 ), locF.xz - vec2( 3.95, 5.55 ) ) * 0.26 );
+  float warmPool = clamp( pBar + pWest + pEast + pWing, 0.0, 1.15 );
+  // Gentle edge grounding near dark conservatory knee walls
+  float wallEdge = smoothstep( 4.6, 6.05, abs( locF.x ) ) * 0.14;
+  outgoingLight = outgoingLight * ( 1.0 - wallEdge ) + skySheen + vec3( 0.13, 0.072, 0.015 ) * warmPool * ( 0.38 + 0.62 * fresnelSky );
+}
+#include <opaque_fragment>`,
+            );
+        };
+        child.material = floorPhys;
+        child.receiveShadow = true;
       }
       const role = child.material?.userData?.botanicalWindRole as 'leaf' | 'stem' | undefined;
       if (role && child.material instanceof THREE.MeshStandardMaterial) {
@@ -1050,6 +1336,124 @@ uniform float uCafeBotanicalPhase;`,
       }
     }
   }
+
+  // 7C. 1-Draw-Call Grounded Soft Contact Shadow Layer under Tables, Chairs, Banquettes, Bar & Plants
+  const contactShadowTex = createSoftCafeContactShadowTexture();
+  const contactShadowSpecs: Array<[number, number, number, number]> = [
+    // Round bistro tables & their rattan armchairs
+    ...bistroLocations.flatMap((b): Array<[number, number, number, number]> => [
+      [b.tableX, b.tableZ, 1.62, 1.62],
+      [b.chairX, b.chairZ, 0.88, 0.88],
+      ...(b.windowChairX !== undefined
+        ? ([[b.windowChairX, b.chairZ, 0.88, 0.88]] as Array<[number, number, number, number]>)
+        : []),
+    ]),
+    // Tufted leather banquettes
+    [5.44, 0.05, 1.18, 2.75],
+    [5.44, 5.55, 1.18, 2.50],
+    // Espresso bar counter front, ATM & arcade cabinet
+    [-0.45, -2.05, 4.95, 1.45],
+    [-4.25, -4.85, 1.25, 1.15],
+    [5.52, 2.85, 1.15, 1.25],
+    // Corner potted monstera & fiddle stands
+    ...cornerPlants.map((pp): [number, number, number, number] => [pp.x, pp.z, 1.05, 1.05]),
+  ];
+  const contactShadowGeo = new THREE.PlaneGeometry(1, 1);
+  contactShadowGeo.rotateX(-Math.PI / 2);
+  const contactShadowMat = new THREE.MeshBasicMaterial({
+    map: contactShadowTex,
+    transparent: true,
+    opacity: 0.92,
+    depthWrite: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -1,
+    polygonOffsetUnits: -1,
+    fog: false,
+  });
+  const contactShadowInst = new THREE.InstancedMesh(
+    contactShadowGeo,
+    contactShadowMat,
+    contactShadowSpecs.length,
+  );
+  contactShadowInst.name = 'CafeInteriorContactShadows';
+  contactShadowInst.raycast = () => {};
+  const csMatTmp = new THREE.Matrix4();
+  const csPosTmp = new THREE.Vector3();
+  const csQuatTmp = new THREE.Quaternion();
+  const csScaleTmp = new THREE.Vector3();
+  for (let i = 0; i < contactShadowSpecs.length; i++) {
+    const [cx, cz, sx, sz] = contactShadowSpecs[i];
+    csPosTmp.set(cx, 0.024, cz);
+    csScaleTmp.set(sx, 1, sz);
+    csMatTmp.compose(csPosTmp, csQuatTmp, csScaleTmp);
+    contactShadowInst.setMatrixAt(i, csMatTmp);
+  }
+  contactShadowInst.instanceMatrix.needsUpdate = true;
+  computeInstancedBoundingVolumes(contactShadowInst, { padding: 0.5, frustumCulled: true });
+  root.add(contactShadowInst);
+
+  // 7D. 1-Draw-Call Warm Golden Conservatory Fairy String Lights along Perimeter Glass Eaves
+  const fairyBulbPositions: Array<[number, number, number]> = [];
+  const addFairySwag = (
+    x0: number,
+    z0: number,
+    x1: number,
+    z1: number,
+    yTop: number,
+    sag: number,
+    bulbs: number,
+  ) => {
+    for (let i = 1; i < bulbs; i++) {
+      const t = i / bulbs;
+      const arc = 4 * t * (1 - t);
+      fairyBulbPositions.push([
+        x0 + (x1 - x0) * t,
+        yTop - sag * arc,
+        z0 + (z1 - z0) * t,
+      ]);
+    }
+  };
+  // East (+X) Main Hall & Left Wing glass perimeter swags
+  addFairySwag(5.90, -4.85, 5.90, -0.75, 2.68, 0.24, 9);
+  addFairySwag(5.90, -0.75, 5.90, 3.35, 2.68, 0.24, 9);
+  addFairySwag(5.90, 3.35, 5.90, 7.55, 2.68, 0.24, 9);
+  // West (-X) Main Hall glass perimeter swags
+  addFairySwag(-5.90, -4.85, -5.90, -0.75, 2.68, 0.24, 9);
+  addFairySwag(-5.90, -0.75, -5.90, 3.20, 2.68, 0.24, 9);
+  // Left Wing courtyard-facing & south gable swags
+  addFairySwag(1.60, 3.55, 1.60, 7.55, 2.68, 0.22, 8);
+  addFairySwag(1.65, 7.58, 5.88, 7.58, 2.68, 0.24, 9);
+  // Courtyard front glass transom swags flanking entrance doors
+  addFairySwag(-5.85, 3.22, -1.10, 3.22, 2.68, 0.20, 9);
+
+  const fairyBulbGeo = new THREE.SphereGeometry(0.024, 7, 6);
+  const fairyBulbMat = new THREE.MeshBasicMaterial({
+    color: '#ffe08a',
+    transparent: true,
+    opacity: 0.94,
+    fog: false,
+  });
+  const fairyBulbInst = new THREE.InstancedMesh(
+    fairyBulbGeo,
+    fairyBulbMat,
+    fairyBulbPositions.length,
+  );
+  fairyBulbInst.name = 'CafeInteriorFairyStringLights';
+  fairyBulbInst.raycast = () => {};
+  const fbCol = new THREE.Color();
+  for (let i = 0; i < fairyBulbPositions.length; i++) {
+    const [fx, fy, fz] = fairyBulbPositions[i];
+    csPosTmp.set(fx, fy, fz);
+    csScaleTmp.setScalar(1.0);
+    csMatTmp.compose(csPosTmp, csQuatTmp, csScaleTmp);
+    fairyBulbInst.setMatrixAt(i, csMatTmp);
+    fbCol.setHex(i % 3 === 0 ? 0xffe8a6 : i % 3 === 1 ? 0xffcf6e : 0xffdf8c);
+    fairyBulbInst.setColorAt(i, fbCol);
+  }
+  fairyBulbInst.instanceMatrix.needsUpdate = true;
+  if (fairyBulbInst.instanceColor) fairyBulbInst.instanceColor.needsUpdate = true;
+  computeInstancedBoundingVolumes(fairyBulbInst, { padding: 0.3, frustumCulled: true });
+  root.add(fairyBulbInst);
 
   // 8. Glowing Exit Floor Arrow Pad at South Courtyard Entrance Door & Work-Shift Boundary Pad
   const exitPad = buildGlowingDoorFloorArrowPad();
@@ -1356,12 +1760,14 @@ uniform float uCafeBotanicalPhase;`,
       Math.sin(timeSec * 4.2) * 0.036;
     interactiveMarkers.pastryDisplayCase.chevronArrow.rotation.y = timeSec * 2.0;
 
+    fairyBulbMat.opacity = 0.88 + Math.sin(timeSec * 2.2) * 0.08;
     syncCafeSeatCoinInstances(timeSec);
   };
 
   const ownedTextures: THREE.Texture[] = [
     skyDomeTex,
     mistVeilTex,
+    contactShadowTex,
     herringboneTex,
     flutedTex,
     marbleTex,

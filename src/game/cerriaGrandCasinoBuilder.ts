@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { upgradeTextureFiltering } from './textureFiltering';
 import type { BlitzWindUniforms } from './cerriaShadersAndAssets';
 import { GRAND_CASINO_MASTERPLAN } from './cerriaGrandCasinoRules';
 import { createHorizontalPolygonSlabGeometry as createHorizontalPolygonSlabGeo } from './cerriaPlanetCurvature';
@@ -400,6 +401,7 @@ export function buildGrandCasino3D(options: BuildGrandCasinoOptions): GrandCasin
     t.colorSpace = THREE.SRGBColorSpace;
     t.wrapS = repeat ? THREE.RepeatWrapping : THREE.ClampToEdgeWrapping;
     t.wrapT = repeat ? THREE.RepeatWrapping : THREE.ClampToEdgeWrapping;
+    upgradeTextureFiltering(t);
     t.needsUpdate = true;
     disposableTextures.push(t);
     return t;

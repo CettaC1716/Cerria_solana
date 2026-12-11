@@ -1010,7 +1010,7 @@ export function InlineTeleportPlacesPanel({
           const isHere = dest.id === currentStationId;
           const isFocused = Boolean(focusStationId && dest.id === focusStationId);
           const isConfirming = confirmingDestId === dest.id;
-          const thumbSrc = kioskThumbnails[dest.id] || dest.heroImageUrl;
+          const thumbSrc = dest.heroImageUrl || kioskThumbnails[dest.id];
 
           if (isConfirming) {
             return (

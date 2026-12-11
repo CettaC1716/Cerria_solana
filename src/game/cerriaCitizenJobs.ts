@@ -600,7 +600,7 @@ export const CITIZEN_JOB_CATALOG: readonly CitizenJobCatalogEntry[] = [
       'Finish all 4 checks for pay',
     ],
     thumbnailKeys: ['central_plaza', 'beach_club', 'north_residence'],
-    fallbackImageUrl: '/assets/kiosk/glass_modern_exterior.jpg',
+    fallbackImageUrl: '/assets/kiosk/district_north_residence.webp',
     accentColor: 'amber',
   },
   {

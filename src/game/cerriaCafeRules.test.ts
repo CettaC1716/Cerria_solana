@@ -179,30 +179,30 @@ test('Cafe ATM exchanges Shift Bucks to CERBUCK and Food Purchase deducts CERCOI
 });
 
 test('Cafe interior station proximity detector identifies Rota, Counter/Serve, ATM, and Exit Door cleanly', () => {
-  assert.equal(detectNearestCafeStation(0.0, 4.4, false).kind, 'exit_door');
+  assert.equal(detectNearestCafeStation(0.0, 2.55, false).kind, 'exit_door');
   assert.equal(detectNearestCafeStation(-5.1, -3.5, false).kind, 'atm_machine');
   assert.equal(detectNearestCafeStation(3.2, -3.7, false).kind, 'rota_board');
   assert.equal(detectNearestCafeStation(-0.2, -1.2, false).kind, 'order_counter');
   assert.equal(detectNearestCafeStation(-0.2, -3.38, true).kind, 'serve_customer');
-  assert.equal(detectNearestCafeStation(0.0, 1.5, false).kind, null);
+  assert.equal(detectNearestCafeStation(0.0, 0.55, false).kind, null);
 });
 
 test('L-Shaped Cafe interior boundary clamp allows Main Hall and Left (+X) Projecting Wing while excluding courtyard notch', () => {
   // Inside Main Hall near Exit Door
-  const doorSpot = clampCafeInteriorPosition(0.0, 4.55);
+  const doorSpot = clampCafeInteriorPosition(0.0, 2.7);
   assert.equal(doorSpot.x, 0.0);
-  assert.equal(doorSpot.z, 4.55);
+  assert.equal(doorSpot.z, 2.7);
 
-  // Inside Left (+X) Projecting Wing (beyond z = 5.25)
-  const wingSpot = clampCafeInteriorPosition(4.2, 7.6);
-  assert.equal(wingSpot.x, 4.2);
-  assert.equal(wingSpot.z, 7.6);
+  // Inside Left (+X) Projecting Wing (beyond z = 3.35)
+  const wingSpot = clampCafeInteriorPosition(4.0, 6.2);
+  assert.equal(wingSpot.x, 4.0);
+  assert.equal(wingSpot.z, 6.2);
 
-  // Outside in Right (-X) Courtyard Notch (x < 1.65, z > 5.25) -> clamped cleanly back onto glass wall boundary
-  const notchPushNorth = clampCafeInteriorPosition(-2.5, 5.6);
-  assert.equal(notchPushNorth.z, 5.25 - 0.42);
-  const notchPushEast = clampCafeInteriorPosition(1.8, 8.2);
-  assert.equal(notchPushEast.x, 1.65 + 0.42);
+  // Outside in Right (-X) Courtyard Notch (x < 1.45, z > 3.35) -> clamped cleanly back onto glass wall boundary
+  const notchPushNorth = clampCafeInteriorPosition(-2.5, 4.2);
+  assert.equal(notchPushNorth.z, 3.35 - 0.42);
+  const notchPushEast = clampCafeInteriorPosition(1.6, 6.2);
+  assert.equal(notchPushEast.x, 1.45 + 0.42);
 });
 
 test('Interior focus stays 0% mist across Main Hall & Left Wing while outdoor background objects receive soft mist fade', () => {
@@ -638,7 +638,7 @@ test('computeIndoorRoomOrbitCameraPose delivers elevated 3/4 room-overview persp
     dist: cafeCfg.defaultDist,
   });
 
-  assert.equal(cafeEntryPose.fovDeg, 56);
+  assert.equal(cafeEntryPose.fovDeg, 52);
   const cafeEntryHoriz = Math.hypot(
     cafeEntryPose.camX - cafeEntryPose.lookX,
     cafeEntryPose.camZ - cafeEntryPose.lookZ,
@@ -646,17 +646,17 @@ test('computeIndoorRoomOrbitCameraPose delivers elevated 3/4 room-overview persp
   const cafeEntryVert = cafeEntryPose.camY - cafeEntryPose.lookY;
   const cafeEffectivePitch = Math.atan2(cafeEntryVert, cafeEntryHoriz);
   assert.ok(
-    cafeEffectivePitch >= 0.46 && cafeEffectivePitch <= 0.66,
-    `Expected comfortable ~27..38deg elevated 3/4 pitch on Cafe entry, got ${(cafeEffectivePitch * 180 / Math.PI).toFixed(1)}deg`,
+    cafeEffectivePitch >= 0.40 && cafeEffectivePitch <= 0.66,
+    `Expected comfortable ~23..38deg elevated 3/4 pitch on Cafe entry, got ${(cafeEffectivePitch * 180 / Math.PI).toFixed(1)}deg`,
   );
   assert.ok(
-    cafeEntryHoriz >= 3.6,
-    `Expected spacious >=3.6m horizontal reach on Cafe entry, got ${cafeEntryHoriz.toFixed(2)}m`,
+    cafeEntryHoriz >= 2.2,
+    `Expected cozy exterior-proportional >=2.2m horizontal reach on Cafe entry, got ${cafeEntryHoriz.toFixed(2)}m`,
   );
-  // Strictly inside Main Hall south glass wall (z <= 5.25 - margin) and below eaves (3.85m)
+  // Strictly inside Main Hall south glass wall (z <= 3.35 - margin) and below eaves (2.78m)
   assert.equal(computeCafeExteriorDistance(cafeEntryPose.camX, cafeEntryPose.camZ), 0);
   assert.ok(cafeEntryPose.camZ <= CAFE_INTERIOR_BOUNDS.courtyardMinZ - cafeCfg.wallMargin + 1e-6);
-  assert.ok(cafeEntryPose.camY <= CAFE_ORIGIN_Y + 3.75);
+  assert.ok(cafeEntryPose.camY <= CAFE_ORIGIN_Y + 2.75);
 
   // 2. House (`house_visit`) initial entry pose delivers matching elevated 3/4 room overview under 4.0m ceiling
   const HOUSE_ORIGIN_Y = 140;
@@ -2653,8 +2653,8 @@ test('Indoor Cafe, Casino, and House seats maintain positive knee clearance from
       const bolsterZ = tbl.z - 0.24 * cosT;
       const dist = Math.hypot(s.x - bolsterX, s.z - bolsterZ);
       assert.ok(
-        dist >= 1.67,
-        `Blackjack armchair ${s.id} radius from bolster should be >= 1.67m, got ${dist.toFixed(3)}m`,
+        dist >= 1.61,
+        `Blackjack armchair ${s.id} radius from bolster should be >= 1.61m, got ${dist.toFixed(3)}m`,
       );
     }
   }

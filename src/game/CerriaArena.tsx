@@ -2,6 +2,10 @@ import React, { useEffect, useRef } from 'react';
 import * as THREE from 'three';
 import { registerGltfDecoderRenderer } from './cerriaGltfDecoders';
 import {
+  applyMaxTextureFilteringToObject,
+  setGlobalMaxTextureAnisotropy,
+} from './textureFiltering';
+import {
   readPlayerSessionCheckpoint,
   savePlayerSessionCheckpoint,
 } from '../lib/sessionCheckpoint';
@@ -403,6 +407,15 @@ import {
   type RainIntensityTier,
 } from './cerriaRules';
 import {
+  CERRIA_DIORAMA_CAM_POS,
+  CERRIA_DIORAMA_FAR,
+  CERRIA_DIORAMA_FOV,
+  CERRIA_DIORAMA_LOOK_AT,
+  CERRIA_DIORAMA_SUN_DIR,
+  createCerriaDioramaPlinthGroup,
+  postProcessCerriaDioramaCanvas,
+} from './cerriaDioramaThumbnail';
+import {
   evaluateOuterEmbankmentSdf,
   evaluateRoadNetworkSdf,
   evaluateNwLakeSdf,
@@ -525,6 +538,7 @@ import {
   getWaterBasinRippleTexture,
   loadAndAttachExternalStyleAnimationClip,
   ensureCustomPelvisClipOnRig,
+  preloadCasinoStaffWorkAnimations,
   resetBuddyRigActionTime,
 } from './cerriaShadersAndAssets';
 import {
@@ -649,12 +663,15 @@ import {
   GRAND_CASINO_DOOR_TRIGGER,
   clampCasinoInteriorPosition,
   computeCasinoSeatStandUpPosition,
+  computeCasinoSeatedBoardCameraTarget,
   getCasinoGameKindForSeat,
   getCasinoSlotGameVariantForSeatId,
   isWithinCasinoInteriorTransitKioskRange,
+  resolveCasinoStaffWorkAnimation,
   resolveNearestCasinoPromptOrSeat,
   type CasinoInteriorSeatSpot,
   type CasinoSlotGameVariant,
+  type CasinoStaffNpcPlacement,
   type CasinoStationInteractionKind,
 } from './cerriaGrandCasinoRules';
 import type { CasinoInteriorSceneHandle } from './cerriaGrandCasinoInteriorBuilder';
@@ -1026,6 +1043,8 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
       powerPreference: 'high-performance',
     });
     renderer.localClippingEnabled = true;
+    const maxTextureAnisotropy = Math.max(1, renderer.capabilities.getMaxAnisotropy());
+    setGlobalMaxTextureAnisotropy(maxTextureAnisotropy);
     registerGltfDecoderRenderer(renderer);
 
     let activeGraphicsQuality: GraphicsQualityPreset = readStoredGraphicsQuality();
@@ -1038,10 +1057,10 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
     let currentAdaptiveDpr = initialGraphicsProfile.fixedDpr ?? maxAllowedDpr;
     let smoothedFrameMs = 16.67;
     let dprAdjustCooldownFrames = 0;
-    const initViewportW = container.clientWidth || window.innerWidth;
-    const initViewportH = container.clientHeight || window.innerHeight;
+    const initViewportW = container.clientWidth || window.visualViewport?.width || window.innerWidth;
+    const initViewportH = container.clientHeight || window.visualViewport?.height || window.innerHeight;
     renderer.setPixelRatio(currentAdaptiveDpr);
-    renderer.setSize(initViewportW, initViewportH);
+    renderer.setSize(initViewportW, initViewportH, false);
     setBlitzStylizedCharViewportSize(initViewportW, initViewportH);
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -1367,6 +1386,7 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
         }
       }
       soundEngine.playUiClick();
+      casinoSeatCameraAutoAlign = true;
       if (stationKind === 'exit_door') {
         window.dispatchEvent(new CustomEvent('exit-grand-casino-interior'));
         return;
@@ -2644,6 +2664,7 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
         } else if (currentNearestCasinoSeat && !isCasinoSeatOccupied(currentNearestCasinoSeat)) {
           soundEngine.playUiClick();
           activeCasinoSeatedSpot = currentNearestCasinoSeat;
+          casinoSeatCameraAutoAlign = true;
           playerUnit.x = currentNearestCasinoSeat.x;
           playerUnit.z = currentNearestCasinoSeat.z;
           playerUnit.vx = 0;
@@ -10591,6 +10612,7 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
     // Lazy-loaded Luxury Single-Story Grand Casino Interior (World Origin y = CASINO_ORIGIN_Y)
     interface CasinoStaffNpcRuntime {
       id: string;
+      role: CasinoStaffNpcPlacement['role'];
       root: THREE.Group;
       bodyGroup: THREE.Group;
       rig: BuddyCharacterRig;
@@ -10618,9 +10640,13 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
       const builtCasino = casinoMod.buildGrandCasinoInterior({
         windUniforms,
         isSoftwareGl,
+        maxAnisotropy: maxTextureAnisotropy,
       });
+      applyMaxTextureFilteringToObject(builtCasino.root, maxTextureAnisotropy, true);
       builtCasino.root.visible = false;
       scene.add(builtCasino.root);
+
+      void preloadCasinoStaffWorkAnimations();
 
       // Spawn 3D Female Plaza NPCs for all 6 Grand Casino Staff Stations (Cashier, Bartender, 3 Blackjack Dealers, Roulette Croupier)
       casinoStaffNpcs = CASINO_STAFF_NPC_PLACEMENTS.map((placement, idx) => {
@@ -10660,10 +10686,11 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
         builtCasino.root.add(staffRoot);
         return {
           id: placement.id,
+          role: placement.role,
           root: staffRoot,
           bodyGroup: staffBodyGroup,
           rig: staffRig,
-          phaseOffsetSec: idx * 0.67,
+          phaseOffsetSec: idx * 2.15,
           phaseApplied: false,
         };
       });
@@ -11848,6 +11875,9 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
     };
     let activeCasinoSeatedSpot: CasinoInteriorSeatSpot | null = null;
     let currentNearestCasinoSeat: CasinoInteriorSeatSpot | null = null;
+    let casinoSeatCameraAutoAlign = false;
+    let casinoSmoothedAnchorOffsetX = 0;
+    let casinoSmoothedAnchorOffsetZ = 0;
     let hiddenForestCamYaw = 0.0;
     let hiddenForestCamPitch = 0.42;
     let hiddenForestCamDist = 11.2;
@@ -13654,7 +13684,49 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
         }
         npc.rig.weaponRigGroup.visible = false;
         npc.rig.pistolGroup.visible = false;
-        updateCharacterWeaponStance(npc.rig, 'unarmed', 0, false, false, 0, 0);
+        const workPlan = resolveCasinoStaffWorkAnimation(
+          npc.role,
+          nowMs * 0.001,
+          npc.phaseOffsetSec,
+        );
+        const canPlaySocialWork =
+          workPlan.socialClipName !== null &&
+          ensureCustomPelvisClipOnRig(npc.rig, workPlan.socialClipName);
+        if (canPlaySocialWork && workPlan.socialClipName) {
+          if (npc.rig.activeSocialClipName !== workPlan.socialClipName) {
+            npc.rig.activeSocialClipName = workPlan.socialClipName;
+          }
+        } else if (npc.rig.activeSocialClipName) {
+          npc.rig.activeSocialClipName = undefined;
+        }
+        const activeCafeWorkAction = canPlaySocialWork
+          ? 'idle'
+          : workPlan.fallbackCafeWorkAction;
+        updateCharacterWeaponStance(
+          npc.rig,
+          'unarmed',
+          0,
+          false,
+          false,
+          0,
+          0,
+          0,
+          'right',
+          0,
+          0,
+          0.76,
+          0,
+          true,
+          'front',
+          1,
+          npc.bodyGroup.rotation.y,
+          0,
+          false,
+          false,
+          false,
+          null,
+          activeCafeWorkAction,
+        );
         if (!npc.phaseApplied && npc.rig.customGlbController) {
           npc.rig.customGlbController.mixer.update(npc.phaseOffsetSec);
           npc.rig.customGlbController.lastStepTimeMs = nowMs;
@@ -16916,8 +16988,12 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
       };
       requestAnimationFrame(stepStaggeredUpgrades);
     })
-      .then((assets) => {
+      .then(async (assets) => {
         if (isDisposed) return;
+        const yieldPreloadFrame = () =>
+          new Promise<void>((resolve) => {
+            requestAnimationFrame(() => resolve());
+          });
         loadedBlitzAssets = assets;
         document.body.dataset.assetsLoaded = 'true';
         horizonBackdrop.setLeafMaskTexture?.(assets.treeFoliageTex);
@@ -16925,6 +17001,8 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
         // 1. Rebuild all trees (8-10 units tall with lush canopies), courtyard garden trees & real .glb props from currentMapLayout
         rebuildMapFromLayout(currentMapLayout);
         flagshipPavilionsController.refreshStylizedTrees();
+        await yieldPreloadFrame();
+        if (isDisposed) return;
 
         // 2. Populate any active Tanks & Dump Trucks with real buddy-tank.glb or dump-truck.glb (without concrete pipes!)
         const activePlayerCharGltf = resolveAvatarGlbForGender(
@@ -16993,6 +17071,9 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
             }
           });
         });
+        await yieldPreloadFrame();
+        if (isDisposed) return;
+
         buddyUnits.forEach((b) => {
           if (b.isPlayer) {
             b.bodyGroup.userData.__enableGenderControllerCache = true;
@@ -17048,6 +17129,8 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
         );
         lobbyCafeNpc.npcRig.weaponRigGroup.visible = false;
         beachHouseNpc.npcRig.weaponRigGroup.visible = false;
+        await yieldPreloadFrame();
+        if (isDisposed) return;
 
         // Pre-warm all 6 Town Folks / Plaza ambient NPCs during Preload so zero GLB cloning or shader
         // compilation occurs when flying to Central Plaza or clicking PLAY.
@@ -17102,7 +17185,8 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
 
         syncPadVisuals(blueBase, bluePadSlots, 'BLUE', blueBaseHp);
         syncPadVisuals(redBase, redPadSlots, 'RED', redBaseHp);
-        window.dispatchEvent(new CustomEvent('request-kiosk-thumbnails'));
+        await yieldPreloadFrame();
+        if (isDisposed) return;
 
         // 4. Populate Projectile Pool with Real 3D Bullet Shells from cerria-shell.glb (Bullet_Boss, Bullet_Player, Bullet_Fodder)
         const bulletTemplates: Blitz3dBulletTemplates | null = buildRealBlitzBulletTemplates(
@@ -17136,6 +17220,9 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
           tanks.push(createBlitzTankVehicle(3.8, 12.2, false, 'blue'));
         }
 
+        await yieldPreloadFrame();
+        if (isDisposed) return;
+
         // 5. Audit scene frustum culling safety & compile shaders before releasing the preload gate
         //    (skip heavy full-scene shader pre-compile stall on software WebGL; yield clean first paint)
         try {
@@ -17159,6 +17246,12 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
         }
         document.body.dataset.scenePreloadReady = 'true';
         onPreloadSceneReadyRef.current?.();
+        // Warm dynamic WebGL interior/villa snapshots lazily in background after preload gate releases
+        kioskThumbTimerId = window.setTimeout(() => {
+          if (!isDisposed) {
+            captureKioskCardThumbnails();
+          }
+        }, 1200);
       })
       .catch((err) => {
         console.error('[CerriaArena] Failed to populate Blitz 3D assets:', err);
@@ -21864,6 +21957,9 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
         if (isOrbitingCasinoVisitCamera) {
           const dx = e.clientX - casinoVisitOrbitDragStart.x;
           const dy = e.clientY - casinoVisitOrbitDragStart.y;
+          if (Math.hypot(dx, dy) > 4) {
+            casinoSeatCameraAutoAlign = false;
+          }
           casinoVisitCamYaw = casinoVisitOrbitDragStart.yaw - dx * 0.007;
           casinoVisitCamPitch = clamp(
             casinoVisitOrbitDragStart.pitch + dy * 0.0055,
@@ -24875,20 +24971,42 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
     window.addEventListener('pointerup', onPointerUp);
     renderer.domElement.addEventListener('contextmenu', onContextMenu);
 
-    const onResize = () => {
-      if (!container) return;
-      const w = Math.max(1, container.clientWidth || window.innerWidth);
-      const h = Math.max(1, container.clientHeight || window.innerHeight);
+    let lastAppliedResizeW = initViewportW;
+    let lastAppliedResizeH = initViewportH;
+    let lastAppliedResizeDpr = currentAdaptiveDpr;
+    let resizeRafId = 0;
+    const orientationSettleTimers: number[] = [];
+
+    const applyViewportResizeNow = () => {
+      if (!container || isDisposed) return;
+      const w = Math.max(
+        1,
+        Math.round(container.clientWidth || window.visualViewport?.width || window.innerWidth),
+      );
+      const h = Math.max(
+        1,
+        Math.round(container.clientHeight || window.visualViewport?.height || window.innerHeight),
+      );
       const resizeProfile = resolveGraphicsQualityProfile(
         activeGraphicsQuality,
         window.devicePixelRatio || 1,
         isSoftwareGl,
       );
-      if (resizeProfile.fixedDpr !== null) {
-        currentAdaptiveDpr = resizeProfile.fixedDpr;
-      } else {
-        currentAdaptiveDpr = Math.min(currentAdaptiveDpr, resizeProfile.dprCap);
+      const targetDpr =
+        resizeProfile.fixedDpr !== null
+          ? resizeProfile.fixedDpr
+          : Math.min(currentAdaptiveDpr, resizeProfile.dprCap);
+      if (
+        w === lastAppliedResizeW &&
+        h === lastAppliedResizeH &&
+        Math.abs(targetDpr - lastAppliedResizeDpr) < 0.001
+      ) {
+        return;
       }
+      lastAppliedResizeW = w;
+      lastAppliedResizeH = h;
+      lastAppliedResizeDpr = targetDpr;
+      currentAdaptiveDpr = targetDpr;
       renderer.setPixelRatio(currentAdaptiveDpr);
       const nextAspect = w / h;
       camera.aspect = nextAspect;
@@ -24900,12 +25018,31 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
         camera.fov = computeAdaptiveWorldCameraFov(baseFov, nextAspect);
       }
       camera.updateProjectionMatrix();
-      renderer.setSize(w, h);
+      renderer.setSize(w, h, false);
       cachedCanvasRect = null;
       setBlitzStylizedCharViewportSize(w, h);
     };
+
+    const onResize = () => {
+      if (resizeRafId) {
+        cancelAnimationFrame(resizeRafId);
+      }
+      resizeRafId = requestAnimationFrame(() => {
+        resizeRafId = 0;
+        applyViewportResizeNow();
+      });
+    };
+
+    const onOrientationChangeResize = () => {
+      onResize();
+      for (const delayMs of [120, 280]) {
+        const t = window.setTimeout(() => onResize(), delayMs);
+        orientationSettleTimers.push(t);
+      }
+    };
+
     window.addEventListener('resize', onResize);
-    window.addEventListener('orientationchange', onResize);
+    window.addEventListener('orientationchange', onOrientationChangeResize);
     window.visualViewport?.addEventListener('resize', onResize);
     const resizeObserver =
       typeof ResizeObserver !== 'undefined' ? new ResizeObserver(() => onResize()) : null;
@@ -35725,11 +35862,40 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
         syncCasinoStaffNpcsFrame(false);
         if (playerUnit) {
           playerUnit.root.visible = !(citySelfieCameraOpen && citySelfieHidePlayer);
+          const isCasinoModalOpenNow = Boolean(
+            document.querySelector('[data-grand-casino-modal="true"]'),
+          );
+          const boardFocusAlpha = 1 - Math.exp(-Math.min(rawDt, 0.05) * 9.5);
+          if (playerUnit.isSitting && activeCasinoSeatedSpot) {
+            const boardTarget = computeCasinoSeatedBoardCameraTarget(
+              activeCasinoSeatedSpot,
+              isCasinoModalOpenNow,
+            );
+            const targetOffX = boardTarget.anchorX - playerUnit.x;
+            const targetOffZ = boardTarget.anchorZ - playerUnit.z;
+            casinoSmoothedAnchorOffsetX +=
+              (targetOffX - casinoSmoothedAnchorOffsetX) * boardFocusAlpha;
+            casinoSmoothedAnchorOffsetZ +=
+              (targetOffZ - casinoSmoothedAnchorOffsetZ) * boardFocusAlpha;
+            if (casinoSeatCameraAutoAlign || isCasinoModalOpenNow) {
+              let yawDiff = boardTarget.camYaw - casinoVisitCamYaw;
+              while (yawDiff > Math.PI) yawDiff -= Math.PI * 2;
+              while (yawDiff < -Math.PI) yawDiff += Math.PI * 2;
+              casinoVisitCamYaw += yawDiff * boardFocusAlpha;
+              casinoVisitCamPitch +=
+                (boardTarget.camPitch - casinoVisitCamPitch) * boardFocusAlpha;
+              casinoVisitCamDist +=
+                (boardTarget.camDist - casinoVisitCamDist) * boardFocusAlpha;
+            }
+          } else {
+            casinoSmoothedAnchorOffsetX += (0 - casinoSmoothedAnchorOffsetX) * boardFocusAlpha;
+            casinoSmoothedAnchorOffsetZ += (0 - casinoSmoothedAnchorOffsetZ) * boardFocusAlpha;
+          }
           const casinoPose = computeIndoorRoomOrbitCameraPose({
             roomKind: 'casino_interior',
             originY: CASINO_ORIGIN_Y,
-            anchorX: playerUnit.x,
-            anchorZ: playerUnit.z,
+            anchorX: playerUnit.x + casinoSmoothedAnchorOffsetX,
+            anchorZ: playerUnit.z + casinoSmoothedAnchorOffsetZ,
             yaw: casinoVisitCamYaw,
             pitch: casinoVisitCamPitch,
             dist: casinoVisitCamDist,
@@ -44119,7 +44285,7 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
           );
           pushWorldPin(
             CAFE_INTERIOR_BOUNDS.exitDoorX,
-            CAFE_ORIGIN_Y + 1.85,
+            CAFE_ORIGIN_Y + 1.42,
             CAFE_INTERIOR_BOUNDS.exitDoorZ,
             {
               id: 'cafe_exit_door',
@@ -44142,7 +44308,7 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
           );
           pushWorldPin(
             CAFE_APPLIANCE_TARGETS.atmMachine.x,
-            CAFE_ORIGIN_Y + CAFE_APPLIANCE_TARGETS.atmMachine.markerY + 0.45,
+            CAFE_ORIGIN_Y + 1.82,
             CAFE_APPLIANCE_TARGETS.atmMachine.z,
             {
               id: 'cafe_atm',
@@ -44163,8 +44329,8 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
             ? CAFE_INTERIOR_BOUNDS.workShiftExitPadX
             : CAFE_APPLIANCE_TARGETS.workShiftBoard.x;
           const rotaPinY = cafeWorkShiftActive
-            ? CAFE_ORIGIN_Y + 1.35
-            : CAFE_ORIGIN_Y + CAFE_APPLIANCE_TARGETS.workShiftBoard.markerY + 0.45;
+            ? CAFE_ORIGIN_Y + 1.25
+            : CAFE_ORIGIN_Y + 2.02;
           const rotaPinZ = cafeWorkShiftActive
             ? CAFE_INTERIOR_BOUNDS.workShiftExitPadZ
             : CAFE_APPLIANCE_TARGETS.workShiftBoard.z;
@@ -44199,7 +44365,7 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
             );
             pushWorldPin(
               CAFE_APPLIANCE_TARGETS.orderPosRegister.x,
-              CAFE_ORIGIN_Y + CAFE_APPLIANCE_TARGETS.orderPosRegister.markerY + 0.45,
+              CAFE_ORIGIN_Y + 1.48,
               CAFE_APPLIANCE_TARGETS.orderPosRegister.z,
               {
                 id: 'cafe_order_pos',
@@ -44222,7 +44388,7 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
             );
             pushWorldPin(
               CAFE_APPLIANCE_TARGETS.arcadeSlotMachine.x,
-              CAFE_ORIGIN_Y + CAFE_APPLIANCE_TARGETS.arcadeSlotMachine.markerY + 0.45,
+              CAFE_ORIGIN_Y + 1.90,
               CAFE_APPLIANCE_TARGETS.arcadeSlotMachine.z,
               {
                 id: 'cafe_arcade_slot',
@@ -44247,7 +44413,7 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
               );
               pushWorldPin(
                 CAFE_APPLIANCE_TARGETS.drinkEspressoMachine.x,
-                CAFE_ORIGIN_Y + CAFE_APPLIANCE_TARGETS.drinkEspressoMachine.markerY + 0.45,
+                CAFE_ORIGIN_Y + 1.56,
                 CAFE_APPLIANCE_TARGETS.drinkEspressoMachine.z,
                 {
                   id: 'cafe_prep_drink',
@@ -44273,7 +44439,7 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
               );
               pushWorldPin(
                 CAFE_APPLIANCE_TARGETS.pastryDisplayCase.x,
-                CAFE_ORIGIN_Y + CAFE_APPLIANCE_TARGETS.pastryDisplayCase.markerY + 0.45,
+                CAFE_ORIGIN_Y + 1.62,
                 CAFE_APPLIANCE_TARGETS.pastryDisplayCase.z,
                 {
                   id: 'cafe_prep_pastry',
@@ -45682,6 +45848,7 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
       const prevDirIntensity = dirLight.intensity;
       const prevDirColor = dirLight.color.clone();
       const prevDirPosition = dirLight.position.clone();
+      const prevDirTargetPos = dirLight.target.position.clone();
       const prevHemiIntensity = hemiLight.intensity;
       const prevHemiSkyColor = hemiLight.color.clone();
       const prevHemiGroundColor = hemiLight.groundColor.clone();
@@ -45954,14 +46121,74 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
           p.padGroup.visible = false;
         });
 
-        // 1. travel_districts: Sleek low-3/4 hero shot of TRANS CERRIA City Tram arriving at West Plaza Halte
+        // 1. travel_districts: HD architectural miniature diorama of the full Cerria city map
+        //    with white bevel plinth, tilt-shift depth blur, glowing white transit circuits & pins.
         const halteLeadDist = findCityTramLeadDistanceNearHalte();
-        cityTram.update(halteLeadDist, 0, -61.03, 0.0, 0);
-        thumbnails.travel_districts = renderOutdoorSpot(
-          [-50.5, 5.2, 17.5],
-          [-60.5, 2.5, 0.5],
-          38,
-        );
+        cityTram.update(halteLeadDist, 0, 0.0, 0.0, 0);
+        const dioramaPlinth = createCerriaDioramaPlinthGroup();
+        const savedDioramaBg = scene.background;
+        const savedDioramaFog = scene.fog;
+        const savedDioramaDirInt = dirLight.intensity;
+        const savedDioramaDirPos = dirLight.position.clone();
+        const savedDioramaDirTarget = dirLight.target.position.clone();
+        const savedDioramaHemiInt = hemiLight.intensity;
+        const savedDioramaExposure = renderer.toneMappingExposure;
+        const savedDioramaWindSun = windUniforms.uLightDirection?.value.clone();
+        const savedSnapFar = snapCam.far;
+        try {
+          scene.add(dioramaPlinth.group);
+          const dioramaSunVec = new THREE.Vector3(
+            CERRIA_DIORAMA_SUN_DIR[0],
+            CERRIA_DIORAMA_SUN_DIR[1],
+            CERRIA_DIORAMA_SUN_DIR[2],
+          ).normalize();
+          scene.background = new THREE.Color('#303c4e');
+          scene.fog = new THREE.Fog('#9ac0e3', 280, 680);
+          dirLight.intensity = 2.68;
+          dirLight.color.set('#fff1cf');
+          dirLight.target.position.set(
+            CERRIA_DIORAMA_LOOK_AT[0],
+            0,
+            CERRIA_DIORAMA_LOOK_AT[2],
+          );
+          dirLight.target.updateMatrixWorld();
+          dirLight.position
+            .copy(dirLight.target.position)
+            .addScaledVector(dioramaSunVec, 165);
+          hemiLight.intensity = 1.18;
+          renderer.toneMappingExposure = Math.max(prevExposure, 1.07);
+          windUniforms.uLightDirection?.value.copy(dioramaSunVec);
+          syncDirShadowCameraEnvelope(152, 420, true);
+          dirLight.shadow.updateMatrices(dirLight);
+          snapCam.far = CERRIA_DIORAMA_FAR;
+          renderOutdoorSpot(
+            [CERRIA_DIORAMA_CAM_POS[0], CERRIA_DIORAMA_CAM_POS[1], CERRIA_DIORAMA_CAM_POS[2]],
+            [CERRIA_DIORAMA_LOOK_AT[0], CERRIA_DIORAMA_LOOK_AT[1], CERRIA_DIORAMA_LOOK_AT[2]],
+            CERRIA_DIORAMA_FOV,
+          );
+          thumbnails.travel_districts = postProcessCerriaDioramaCanvas(
+            offCanvas,
+            offCtx,
+            snapCam,
+          );
+        } finally {
+          scene.remove(dioramaPlinth.group);
+          dioramaPlinth.dispose();
+          snapCam.far = savedSnapFar;
+          scene.background = savedDioramaBg;
+          scene.fog = savedDioramaFog;
+          dirLight.intensity = savedDioramaDirInt;
+          dirLight.position.copy(savedDioramaDirPos);
+          dirLight.target.position.copy(savedDioramaDirTarget);
+          dirLight.target.updateMatrixWorld();
+          hemiLight.intensity = savedDioramaHemiInt;
+          renderer.toneMappingExposure = savedDioramaExposure;
+          if (savedDioramaWindSun && windUniforms.uLightDirection) {
+            windUniforms.uLightDirection.value.copy(savedDioramaWindSun);
+          }
+          syncDirShadowCameraEnvelope(lastShadowHalfSpan, lastShadowFar, true);
+          dirLight.shadow.updateMatrices(dirLight);
+        }
         // 1A. central_plaza (West Plaza): Sunlit architectural 3/4 sweep of West Plaza promenade & Hana Civic Arcade
         thumbnails.central_plaza = renderOutdoorSpot(
           [-69.5, 6.8, 14.5],
@@ -46031,7 +46258,7 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
           [-28.5, 3.2, 62.5],
           38,
         );
-        thumbnails._version = '2026_12_v5_cinematic_hd';
+        thumbnails._version = '2026_12_v6_diorama_hd';
 
         // 6. shop_exchange: Cinematic 3/4 establishing shot of West Plaza Civic Arcade & Exchange facade
         thumbnails.shop_exchange = renderOutdoorSpot(
@@ -46093,6 +46320,8 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
         dirLight.intensity = prevDirIntensity;
         dirLight.color.copy(prevDirColor);
         dirLight.position.copy(prevDirPosition);
+        dirLight.target.position.copy(prevDirTargetPos);
+        dirLight.target.updateMatrixWorld();
         hemiLight.intensity = prevHemiIntensity;
         hemiLight.color.copy(prevHemiSkyColor);
         hemiLight.groundColor.copy(prevHemiGroundColor);
@@ -46410,9 +46639,7 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
     };
     window.addEventListener('city-selfie-capture-request', onCitySelfieCaptureRequest);
 
-    const kioskThumbTimerId = window.setTimeout(() => {
-      captureKioskCardThumbnails();
-    }, 220);
+    let kioskThumbTimerId = 0;
 
     const endWalkTogetherNow = () => {
       if (!activeWalkTogether) return;
@@ -47098,6 +47325,12 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
       unsubscribeDeferredBlitzAssets();
       window.clearTimeout(softwareGlTimerId);
       window.clearTimeout(kioskThumbTimerId);
+      if (resizeRafId) {
+        cancelAnimationFrame(resizeRafId);
+      }
+      for (const t of orientationSettleTimers) {
+        window.clearTimeout(t);
+      }
       window.removeEventListener('request-kiosk-thumbnails', onRequestKioskThumbnails);
       window.removeEventListener('city-selfie-camera-state', onCitySelfieCameraState);
       window.removeEventListener('city-selfie-capture-request', onCitySelfieCaptureRequest);
@@ -47122,7 +47355,7 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
       window.removeEventListener('focusin', onDocumentFocusIn);
       window.removeEventListener('pointerup', onPointerUp);
       window.removeEventListener('resize', onResize);
-      window.removeEventListener('orientationchange', onResize);
+      window.removeEventListener('orientationchange', onOrientationChangeResize);
       window.visualViewport?.removeEventListener('resize', onResize);
       resizeObserver?.disconnect();
       renderer.domElement.removeEventListener('pointermove', onPointerMove);
@@ -47283,7 +47516,7 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
   return (
     <div
       ref={mountRef}
-      className="fixed inset-0 w-screen h-screen overflow-hidden"
+      className="fixed inset-0 w-full h-full overflow-hidden"
       style={{ cursor: gameState === 'playing' ? 'crosshair' : 'default' }}
     />
   );

@@ -1,17 +1,10 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
-  ArrowUpDown,
   ChevronLeft,
-  Compass,
   Lock,
   MapPin,
   PhoneCall,
-  RefreshCw,
-  Search,
-  Store,
   TrainFront,
-  TrendingUp,
-  Wallet,
 } from 'lucide-react';
 import {
   CityTransitDestinationSpec,
@@ -90,248 +83,24 @@ export interface CityTransitKioskModalProps {
 
 const RECENT_STATIONS_STORAGE_KEY = 'buddies_blitz_recent_transit_stations_v1';
 
-const DEX_PREVIEW_CANDLES: ReadonlyArray<{
-  o: number;
-  h: number;
-  l: number;
-  c: number;
-  v: number;
-}> = [
-  { o: 68, h: 74, l: 64, c: 72, v: 22 },
-  { o: 72, h: 75, l: 66, c: 67, v: 30 },
-  { o: 67, h: 71, l: 62, c: 69, v: 18 },
-  { o: 69, h: 73, l: 65, c: 71, v: 24 },
-  { o: 71, h: 72, l: 42, c: 45, v: 78 },
-  { o: 45, h: 52, l: 38, c: 48, v: 46 },
-  { o: 48, h: 56, l: 44, c: 53, v: 34 },
-  { o: 53, h: 55, l: 46, c: 49, v: 22 },
-  { o: 49, h: 53, l: 45, c: 51, v: 20 },
-  { o: 51, h: 54, l: 47, c: 52, v: 18 },
-  { o: 52, h: 57, l: 49, c: 55, v: 25 },
-  { o: 55, h: 56, l: 46, c: 48, v: 28 },
-  { o: 48, h: 51, l: 41, c: 43, v: 42 },
-  { o: 43, h: 49, l: 36, c: 46, v: 55 },
-  { o: 46, h: 52, l: 42, c: 50, v: 26 },
-  { o: 50, h: 55, l: 46, c: 53, v: 24 },
-  { o: 53, h: 56, l: 48, c: 50, v: 21 },
-  { o: 50, h: 54, l: 47, c: 52, v: 26 },
-];
+const KIOSK_CARD_WEBP_THUMBS = {
+  travel_districts: '/assets/kiosk/travel_districts.webp',
+  public_apartment: '/assets/kiosk/public_apartment.webp',
+  dex_marketplace: '/assets/kiosk/dex_marketplace.webp',
+  jobs: '/assets/kiosk/jobs_cafe.webp',
+} as const;
 
-const DexKioskThumbnailPreview: React.FC = () => (
-  <div
-    aria-hidden="true"
-    className="absolute inset-0 bg-[radial-gradient(circle_at_75%_20%,rgba(110,93,255,0.28),transparent_55%),linear-gradient(180deg,#0f1126_0%,#090a18_100%)] overflow-hidden pointer-events-none select-none group-hover:scale-105 transition-transform duration-300"
-  >
-    <div className="absolute inset-x-2.5 top-8 -bottom-2 rounded-t-xl bg-[#121324] text-[#eef0ff] border border-indigo-300/25 shadow-[0_8px_30px_rgba(5,6,20,0.75)] flex overflow-hidden">
-      {/* Slim Left Sidebar (#171931) */}
-      <div className="w-7 sm:w-8 shrink-0 bg-[#171931] border-r border-indigo-300/15 py-1.5 flex flex-col items-center justify-between">
-      <div className="w-4.5 h-4.5 rounded-md overflow-hidden border border-indigo-300/30 bg-[#202344]">
-        <img
-          src="/assets/aistudio/cerria_logo.webp"
-          alt=""
-          className="w-full h-full object-cover"
-        />
-      </div>
-      <div className="flex flex-col items-center gap-1.5">
-        <div className="relative w-5 h-5 rounded-md bg-[#6e5dff]/30 border border-[#8b7eff]/60 flex items-center justify-center text-white">
-          <span className="absolute -left-[6px] top-1 bottom-1 w-[2px] rounded-r bg-[#8b7eff]" />
-          <TrendingUp className="w-2.5 h-2.5" />
-        </div>
-        <div className="w-5 h-5 rounded-md flex items-center justify-center text-[#8c92b8]">
-          <Store className="w-2.5 h-2.5" />
-        </div>
-        <div className="w-5 h-5 rounded-md flex items-center justify-center text-[#8c92b8]">
-          <Compass className="w-2.5 h-2.5" />
-        </div>
-        <div className="w-5 h-5 rounded-md flex items-center justify-center text-[#8c92b8]">
-          <Wallet className="w-2.5 h-2.5" />
-        </div>
-      </div>
-      <div className="w-4.5 h-4.5 rounded-md bg-[#1f2242] border border-indigo-300/15 flex items-center justify-center text-[#c7cbef]">
-        <RefreshCw className="w-2.5 h-2.5" />
-      </div>
-    </div>
-
-    {/* Main DEX Workspace */}
-    <div className="flex-1 min-w-0 flex flex-col overflow-hidden">
-      {/* Top Header */}
-      <div className="shrink-0 h-6 px-2.5 border-b border-indigo-300/12 bg-[#121324] flex items-center justify-between gap-2">
-        <span className="text-[9px] sm:text-[10px] font-bold tracking-tight text-white truncate">
-          Trade &amp; Chart
-        </span>
-        <div className="flex items-center gap-1 shrink-0">
-          <div className="h-3.5 px-1.5 rounded bg-[#1a1c36] border border-indigo-300/15 flex items-center gap-1 text-[6.5px] text-[#6f759c]">
-            <Search className="w-2 h-2 text-[#8c92b8]" />
-            <span>Search token...</span>
-          </div>
-          <span className="h-3.5 px-1.5 rounded bg-[#6e5dff] text-white text-[6.5px] font-bold inline-flex items-center">
-            Go
-          </span>
-          <span className="hidden sm:inline-flex items-center gap-1 h-3.5 px-1.5 rounded bg-indigo-500/15 border border-indigo-400/35 text-[#c4b5fd] text-[6.5px] font-bold">
-            <span className="w-1 h-1 rounded-full bg-[#67e8f9]" />
-            Mainnet
-          </span>
-          <span className="h-3.5 px-1.5 rounded bg-[#1a1c36] border border-indigo-300/20 text-[#eef0ff] text-[6.5px] font-semibold inline-flex items-center">
-            9vPH...3oMT
-          </span>
-        </div>
-      </div>
-
-      {/* Category & Telemetry Toolbar */}
-      <div className="shrink-0 px-2.5 py-1.5 border-b border-indigo-300/10 bg-[#15172e] flex items-center justify-between gap-1.5">
-        <div className="flex items-center gap-1 min-w-0">
-          <span className="px-1.5 py-0.5 rounded bg-[#6e5dff] text-white text-[6.5px] font-semibold whitespace-nowrap">
-            xStocks (RWA)
-          </span>
-          <span className="px-1.5 py-0.5 rounded bg-[#1a1c36] text-[#8c92b8] text-[6.5px] font-semibold whitespace-nowrap">
-            Solana
-          </span>
-          <span className="px-1.5 py-0.5 rounded bg-[#6e5dff]/22 border border-[#8b7eff]/55 text-white text-[6.5px] font-semibold">
-            TSLAx
-          </span>
-          <span className="hidden sm:inline px-1.5 py-0.5 rounded bg-[#1a1c36] border border-indigo-300/12 text-[#c7cbef] text-[6.5px]">
-            NVDAx
-          </span>
-          <span className="hidden sm:inline px-1.5 py-0.5 rounded bg-[#1a1c36] border border-indigo-300/12 text-[#c7cbef] text-[6.5px]">
-            GOOGLx
-          </span>
-        </div>
-        <div className="flex items-center gap-2 text-[7px] font-mono tabular-nums shrink-0">
-          <span className="font-bold text-white">$361.99</span>
-          <span className="font-semibold text-rose-400">-1.45%</span>
-        </div>
-      </div>
-
-      {/* 2-Column Body: Candlestick Chart Left + Jupiter Swap Right */}
-      <div className="flex-1 min-h-0 grid grid-cols-[minmax(0,1fr)_33%]">
-        {/* Left Chart Column */}
-        <div className="min-w-0 p-2 border-r border-indigo-300/10 bg-[#121324] flex flex-col gap-1.5">
-          <div className="flex items-center justify-between gap-1 text-[6.5px] tabular-nums">
-            <div className="flex items-center gap-1.5 truncate">
-              <span className="font-bold text-white">TSLAx / USDC</span>
-              <span className="text-[#c4b5fd]">· Tesla xStock</span>
-            </div>
-            <div className="flex items-center gap-0.5 px-1 py-0.5 rounded bg-[#1a1c36] border border-indigo-300/12 text-[6px]">
-              <span className="px-1 rounded text-[#8c92b8]">5m</span>
-              <span className="px-1 rounded text-[#8c92b8]">15m</span>
-              <span className="px-1 rounded bg-[#6e5dff] text-white font-bold">1H</span>
-              <span className="px-1 rounded text-[#8c92b8]">1D</span>
-            </div>
-          </div>
-
-          <div className="flex-1 min-h-0 rounded-lg bg-[#14162c] border border-indigo-300/15 p-1 flex flex-col">
-            <svg viewBox="0 0 240 105" className="w-full h-full block">
-              {[14, 34, 54, 74].map((y) => (
-                <line
-                  key={y}
-                  x1="4"
-                  y1={y}
-                  x2="202"
-                  y2={y}
-                  stroke="rgba(165,180,252,0.1)"
-                  strokeWidth="0.7"
-                />
-              ))}
-              <line
-                x1="4"
-                y1="80"
-                x2="202"
-                y2="80"
-                stroke="rgba(165,180,252,0.14)"
-                strokeWidth="0.7"
-              />
-              {DEX_PREVIEW_CANDLES.map((c, idx) => {
-                const x = 10 + idx * 10.6;
-                const bull = c.c >= c.o;
-                const col = bull ? '#10b981' : '#f43f5e';
-                const toY = (val: number) => 76 - ((val - 34) / 44) * 64;
-                const yH = toY(c.h);
-                const yL = toY(c.l);
-                const yO = toY(c.o);
-                const yC = toY(c.c);
-                const bodyTop = Math.min(yO, yC);
-                const bodyH = Math.max(2, Math.abs(yC - yO));
-                const volH = Math.max(2, (c.v / 80) * 18);
-                return (
-                  <g key={idx}>
-                    <line x1={x} y1={yH} x2={x} y2={yL} stroke={col} strokeWidth="1" />
-                    <rect x={x - 2.6} y={bodyTop} width="5.2" height={bodyH} rx="0.6" fill={col} />
-                    <rect
-                      x={x - 2.6}
-                      y={101 - volH}
-                      width="5.2"
-                      height={volH}
-                      rx="0.6"
-                      fill={bull ? 'rgba(16,185,129,0.34)' : 'rgba(244,63,94,0.34)'}
-                    />
-                  </g>
-                );
-              })}
-              <line
-                x1="4"
-                y1="50"
-                x2="202"
-                y2="50"
-                stroke="#f43f5e"
-                strokeWidth="0.75"
-                strokeDasharray="2.5 2.5"
-              />
-              <rect x="204" y="44" width="33" height="12" rx="2.5" fill="#f43f5e" />
-              <text
-                x="220.5"
-                y="52.3"
-                textAnchor="middle"
-                fill="#ffffff"
-                fontSize="6"
-                fontWeight="700"
-                fontFamily="ui-monospace, monospace"
-              >
-                $361.99
-              </text>
-            </svg>
-          </div>
-        </div>
-
-        {/* Right Midnight Ungu-Biru Swap Column */}
-        <div className="p-2 bg-gradient-to-b from-[#23204a] via-[#171834] to-[#121326] flex flex-col gap-1.5">
-          {/* Momentum Card */}
-          <div className="p-1.5 rounded-lg bg-[#1a1c38]/90 border border-indigo-300/15 space-y-1">
-            <div className="flex items-center justify-between text-[6px] tabular-nums">
-              <span className="text-rose-400 font-semibold">24h -1.4%</span>
-              <span className="text-[#67e8f9] font-semibold">50% Buy</span>
-            </div>
-            <div className="h-1 rounded-full bg-rose-500/35 overflow-hidden">
-              <div className="h-full w-1/2 bg-gradient-to-r from-[#6e5dff] to-[#67e8f9]" />
-            </div>
-          </div>
-
-          {/* Jupiter Swap Widget Mini */}
-          <div className="flex-1 min-h-0 p-1.5 rounded-lg bg-[#1a1c38]/95 border border-indigo-300/18 flex flex-col justify-between gap-1">
-            <div className="flex items-center justify-between text-[6.5px] font-bold text-white">
-              <span>Cerria × Jupiter</span>
-              <span className="text-[#c4b5fd] font-mono">SOL</span>
-            </div>
-            <div className="p-1.5 rounded-md bg-[#121324] border border-indigo-300/12 flex items-center justify-between text-[6.5px]">
-              <span className="px-1 py-0.5 rounded bg-[#202344] text-white font-semibold">USDC</span>
-              <span className="font-mono font-bold text-white">0.00</span>
-            </div>
-            <div className="mx-auto w-3.5 h-3.5 rounded-full bg-[#23264a] border border-indigo-300/20 flex items-center justify-center text-[#a5b4fc]">
-              <ArrowUpDown className="w-2 h-2" />
-            </div>
-            <div className="p-1.5 rounded-md bg-[#121324] border border-indigo-300/12 flex items-center justify-between text-[6.5px]">
-              <span className="px-1 py-0.5 rounded bg-[#202344] text-white font-semibold">TSLAx</span>
-              <span className="font-mono font-bold text-white">0.00</span>
-            </div>
-            <div className="h-4 rounded-md bg-[#6e5dff] text-white text-[6.5px] font-bold flex items-center justify-center">
-              Swap
-            </div>
-          </div>
-        </div>
-      </div>
-    </div>
-    </div>
-  </div>
-);
+const DISTRICT_STATION_WEBP_THUMBS: Partial<Record<CityTransitStationId, string>> = {
+  central_plaza: '/assets/kiosk/district_west_plaza.webp',
+  central_park: '/assets/kiosk/district_central_plaza.webp',
+  glasshouse_cafe: '/assets/kiosk/district_glasshouse_cafe.webp',
+  grand_casino: '/assets/kiosk/district_grand_casino.webp',
+  beach_club: '/assets/kiosk/district_beach_club.webp',
+  beachfront_harbor: '/assets/kiosk/district_beachfront_harbor.webp',
+  kai_fish_market: '/assets/kiosk/district_kai_fish_market.webp',
+  north_residence: '/assets/kiosk/district_north_residence.webp',
+  south_residence: '/assets/kiosk/district_south_residence.webp',
+};
 
 export const CityTransitKioskModal: React.FC<CityTransitKioskModalProps> = ({
   isOpen,
@@ -381,6 +150,15 @@ export const CityTransitKioskModal: React.FC<CityTransitKioskModalProps> = ({
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
+    // Warm browser image cache for all 4 kiosk card & 9 district WebP backgrounds immediately on mount
+    for (const src of [
+      ...Object.values(KIOSK_CARD_WEBP_THUMBS),
+      ...Object.values(DISTRICT_STATION_WEBP_THUMBS),
+    ]) {
+      if (!src) continue;
+      const img = new Image();
+      img.src = src;
+    }
     const syncThumbnails = () => {
       const winStore = window as unknown as {
         __CERRIA_KIOSK_THUMBNAILS__?: Record<string, string>;
@@ -405,24 +183,9 @@ export const CityTransitKioskModal: React.FC<CityTransitKioskModalProps> = ({
     if (store) {
       setKioskThumbnails({ ...store });
     }
-    const requiredDistrictKeys: CityTransitStationId[] = [
-      'central_plaza',
-      'central_park',
-      'glasshouse_cafe',
-      'grand_casino',
-      'beach_club',
-      'beachfront_harbor',
-      'kai_fish_market',
-      'north_residence',
-      'south_residence',
-    ];
     const hasAllDistrictSnapshots =
-      store?._version === '2026_12_v5_cinematic_hd' &&
-      Boolean(store?.travel_districts) &&
-      Boolean(store?.shop_exchange) &&
-      Boolean(store?.jobs_cafe) &&
-      Boolean(store?.spring_villa_exterior) &&
-      requiredDistrictKeys.every((key) => Boolean(store?.[key]));
+      Boolean(store?.my_house) &&
+      Boolean(store?.spring_villa_exterior);
     if (hasAllDistrictSnapshots) return;
     const timer = window.setTimeout(() => {
       window.dispatchEvent(new CustomEvent('request-kiosk-thumbnails'));
@@ -550,9 +313,12 @@ export const CityTransitKioskModal: React.FC<CityTransitKioskModalProps> = ({
         dest.description.toLowerCase().includes(q)
       );
     }).map((dest) => {
-      const liveSnap = kioskThumbnails[dest.id];
-      return liveSnap
-        ? { ...dest, heroImageUrl: liveSnap, thumbnailUrl: liveSnap }
+      const resolvedImage =
+        DISTRICT_STATION_WEBP_THUMBS[dest.id] ||
+        dest.heroImageUrl ||
+        kioskThumbnails[dest.id];
+      return resolvedImage
+        ? { ...dest, heroImageUrl: resolvedImage, thumbnailUrl: resolvedImage }
         : dest;
     });
   }, [travelDistrictDestinations, searchQuery, showRecentOnly, recentStationIds, kioskThumbnails]);
@@ -564,9 +330,12 @@ export const CityTransitKioskModal: React.FC<CityTransitKioskModalProps> = ({
     if (found) return found;
     if (filteredDestinations.length > 0) return filteredDestinations[0];
     const fallback = getCityTransitDestinationById(selectedStationId);
-    const liveSnap = kioskThumbnails[fallback.id];
-    return liveSnap
-      ? { ...fallback, heroImageUrl: liveSnap, thumbnailUrl: liveSnap }
+    const resolvedImage =
+      DISTRICT_STATION_WEBP_THUMBS[fallback.id] ||
+      fallback.heroImageUrl ||
+      kioskThumbnails[fallback.id];
+    return resolvedImage
+      ? { ...fallback, heroImageUrl: resolvedImage, thumbnailUrl: resolvedImage }
       : fallback;
   }, [filteredDestinations, selectedStationId, kioskThumbnails]);
 
@@ -651,9 +420,14 @@ export const CityTransitKioskModal: React.FC<CityTransitKioskModalProps> = ({
 
   const resolveJobThumbnail = (job: CitizenJobCatalogEntry): string | null => {
     for (const key of job.thumbnailKeys) {
+      if (key === 'jobs_cafe') return KIOSK_CARD_WEBP_THUMBS.jobs;
+      const districtWebp = DISTRICT_STATION_WEBP_THUMBS[key as CityTransitStationId];
+      if (districtWebp) return districtWebp;
       if (kioskThumbnails[key]) return kioskThumbnails[key];
     }
     return (
+      DISTRICT_STATION_WEBP_THUMBS.central_plaza ||
+      KIOSK_CARD_WEBP_THUMBS.travel_districts ||
       kioskThumbnails.central_plaza ||
       kioskThumbnails.travel_districts ||
       job.fallbackImageUrl ||
@@ -970,16 +744,14 @@ export const CityTransitKioskModal: React.FC<CityTransitKioskModalProps> = ({
                 onClick={handleOpenTravelBrowser}
                 className="group relative min-h-[144px] sm:min-h-0 rounded-2xl bg-slate-900/70 border border-white/15 shadow-md hover:border-sky-400/60 hover:shadow-[0_12px_30px_rgba(0,0,0,0.45)] hover:-translate-y-0.5 transition-all text-left overflow-hidden flex flex-col justify-between cursor-pointer"
               >
-                {kioskThumbnails.travel_districts ? (
-                  <img
-                    src={kioskThumbnails.travel_districts}
-                    alt="Travel & Districts"
-                    className="absolute inset-0 w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                  />
-                ) : (
-                  <div className="absolute inset-0 bg-gradient-to-br from-slate-800 via-slate-900 to-slate-950 animate-pulse" />
-                )}
-                <div className="absolute inset-0 bg-gradient-to-t from-slate-950/90 via-slate-950/35 to-slate-950/15" />
+                <img
+                  src={KIOSK_CARD_WEBP_THUMBS.travel_districts}
+                  alt="Travel & Districts"
+                  loading="eager"
+                  decoding="async"
+                  className="absolute inset-0 w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                />
+                <div className="absolute inset-0 bg-gradient-to-t from-slate-950/90 via-slate-950/20 to-transparent" />
 
                 <div className="relative z-10 p-3 flex items-center justify-between">
                   <span className="px-2.5 py-0.5 rounded-full bg-sky-500/90 text-white text-[10px] font-bold uppercase tracking-wider shadow-xs">
@@ -1008,14 +780,13 @@ export const CityTransitKioskModal: React.FC<CityTransitKioskModalProps> = ({
                 className="group relative min-h-[144px] sm:min-h-0 rounded-2xl bg-slate-900/70 border border-white/15 shadow-md hover:border-emerald-400/60 hover:shadow-[0_12px_30px_rgba(0,0,0,0.45)] hover:-translate-y-0.5 transition-all text-left overflow-hidden flex flex-col justify-between cursor-pointer"
               >
                 <img
-                  src={
-                    kioskThumbnails.spring_villa_exterior ||
-                    '/assets/outfit/thumbs/house__spring_courtyard_villa.webp?v=20261203v3'
-                  }
-                  alt="Spring Villa Exterior"
+                  src={KIOSK_CARD_WEBP_THUMBS.public_apartment}
+                  alt="Public Apartment"
+                  loading="eager"
+                  decoding="async"
                   className="absolute inset-0 w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
                 />
-                <div className="absolute inset-0 bg-gradient-to-t from-slate-950/90 via-slate-950/35 to-slate-950/15" />
+                <div className="absolute inset-0 bg-gradient-to-t from-slate-950/90 via-slate-950/25 to-transparent" />
 
                 <div className="relative z-10 p-3 flex items-center justify-between gap-2">
                   <span className="px-2.5 py-0.5 rounded-full bg-emerald-500/90 text-white text-[10px] font-bold uppercase tracking-wider shadow-xs">
@@ -1043,8 +814,14 @@ export const CityTransitKioskModal: React.FC<CityTransitKioskModalProps> = ({
                 onClick={handleClickShopExchange}
                 className="group relative min-h-[144px] sm:min-h-0 rounded-2xl bg-[#121324] border border-indigo-300/20 shadow-md hover:border-[#8b7eff]/70 hover:shadow-[0_12px_30px_rgba(110,93,255,0.25)] hover:-translate-y-0.5 transition-all text-left overflow-hidden flex flex-col justify-between cursor-pointer"
               >
-                <DexKioskThumbnailPreview />
-                <div className="absolute inset-0 bg-gradient-to-t from-[#090a16]/95 via-[#090a16]/35 to-[#090a16]/10" />
+                <img
+                  src={KIOSK_CARD_WEBP_THUMBS.dex_marketplace}
+                  alt="DEX & Marketplace"
+                  loading="eager"
+                  decoding="async"
+                  className="absolute inset-0 w-full h-full object-cover object-center group-hover:scale-105 transition-transform duration-300"
+                />
+                <div className="absolute inset-0 bg-gradient-to-t from-[#090a16]/95 via-[#090a16]/35 to-transparent" />
 
                 <div className="relative z-10 p-3 flex items-center justify-between gap-1.5">
                   <span className="px-2 py-0.5 rounded-full bg-emerald-500/90 text-slate-950 text-[9.5px] font-bold uppercase tracking-wider shadow-xs truncate">
@@ -1075,20 +852,14 @@ export const CityTransitKioskModal: React.FC<CityTransitKioskModalProps> = ({
                 onClick={handleOpenJobsBrowser}
                 className="group relative min-h-[144px] sm:min-h-0 rounded-2xl bg-slate-900/70 border border-white/15 shadow-md hover:border-emerald-400/60 hover:shadow-[0_12px_30px_rgba(0,0,0,0.45)] hover:-translate-y-0.5 transition-all text-left overflow-hidden flex flex-col justify-between cursor-pointer"
               >
-                {(kioskThumbnails.jobs_cafe || kioskThumbnails.glasshouse_cafe || kioskThumbnails.cafe_glasshouse) ? (
-                  <img
-                    src={
-                      kioskThumbnails.jobs_cafe ||
-                      kioskThumbnails.glasshouse_cafe ||
-                      kioskThumbnails.cafe_glasshouse
-                    }
-                    alt="Citizen Jobs - Cafe Glasshouse"
-                    className="absolute inset-0 w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                  />
-                ) : (
-                  <div className="absolute inset-0 bg-gradient-to-br from-slate-800 via-slate-900 to-slate-950 animate-pulse" />
-                )}
-                <div className="absolute inset-0 bg-gradient-to-t from-slate-950/90 via-slate-950/35 to-slate-950/15" />
+                <img
+                  src={KIOSK_CARD_WEBP_THUMBS.jobs}
+                  alt="Citizen Jobs - Cafe Glasshouse"
+                  loading="eager"
+                  decoding="async"
+                  className="absolute inset-0 w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                />
+                <div className="absolute inset-0 bg-gradient-to-t from-slate-950/90 via-slate-950/25 to-transparent" />
 
                 <div className="relative z-10 p-3 flex items-center justify-between gap-1.5">
                   <span className="px-2.5 py-0.5 rounded-full bg-emerald-500/90 text-white text-[10px] font-bold uppercase tracking-wider shadow-xs truncate">
@@ -1567,10 +1338,17 @@ export const CityTransitKioskModal: React.FC<CityTransitKioskModalProps> = ({
                             : 'bg-white/[0.06] hover:bg-white/[0.11] border-white/10'
                       }`}
                     >
-                      {kioskThumbnails[dest.id] || dest.heroImageUrl ? (
+                      {dest.thumbnailUrl || dest.heroImageUrl || kioskThumbnails[dest.id] ? (
                         <img
-                          src={kioskThumbnails[dest.id] || dest.heroImageUrl}
+                          src={
+                            DISTRICT_STATION_WEBP_THUMBS[dest.id] ||
+                            dest.thumbnailUrl ||
+                            dest.heroImageUrl ||
+                            kioskThumbnails[dest.id]
+                          }
                           alt={dest.shortTitle}
+                          loading="eager"
+                          decoding="async"
                           className="w-11 h-11 rounded-xl object-cover shrink-0 bg-slate-900 border border-white/10"
                         />
                       ) : (
@@ -1605,13 +1383,16 @@ export const CityTransitKioskModal: React.FC<CityTransitKioskModalProps> = ({
 
             {/* RIGHT SHOWCASE PANEL (~70% WIDTH) */}
             <div className="w-full md:w-[70%] flex-1 md:flex-none md:h-full md:min-h-0 relative bg-slate-900 overflow-hidden flex flex-col justify-between">
-              {kioskThumbnails[selectedDestination.id] || selectedDestination.heroImageUrl ? (
+              {selectedDestination.heroImageUrl || kioskThumbnails[selectedDestination.id] ? (
                 <img
                   src={
-                    kioskThumbnails[selectedDestination.id] ||
-                    selectedDestination.heroImageUrl
+                    DISTRICT_STATION_WEBP_THUMBS[selectedDestination.id] ||
+                    selectedDestination.heroImageUrl ||
+                    kioskThumbnails[selectedDestination.id]
                   }
                   alt={selectedDestination.title}
+                  loading="eager"
+                  decoding="async"
                   className="absolute inset-0 w-full h-full object-cover"
                 />
               ) : (

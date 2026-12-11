@@ -1,6 +1,10 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import {
+  applyMaxTextureFilteringToObject,
+  getGlobalMaxTextureAnisotropy,
+} from './textureFiltering';
+import {
   buildBlackCityTransitKioskMesh,
   createBlitzStrokeMesh,
   makeDoubleSidedFrontGeometry,
@@ -13,8 +17,12 @@ import {
 } from './cerriaIndoorMarkers';
 import { type CafeAssetStyler } from './cerriaLShapedCafeAssets';
 import {
+  CASINO_BLACKJACK_TABLES,
+  CASINO_CASHIER_BOOTH,
   CASINO_INTERIOR_SEAT_SPOTS,
+  CASINO_LUXURY_BAR,
   CASINO_ORIGIN_Y,
+  CASINO_ROULETTE_TABLE,
   CASINO_STATION_TARGETS,
   CASINO_TRANSIT_KIOSK,
   type CasinoStationInteractionKind,
@@ -101,6 +109,8 @@ function flipNonIndexedWinding(geo: THREE.BufferGeometry): void {
 
 const CASINO_SCONCE_POINT_LIGHT_COUNT = CASINO_WALL_SCONCE_SPECS.length;
 const CASINO_CARPET_POINT_LIGHT_COUNT = 8;
+const CASINO_TABLE_SPOT_COUNT = 4;
+const CASINO_SEAT_SHADOW_COUNT = CASINO_INTERIOR_SEAT_SPOTS.length;
 
 function createCasinoCandleHaloTexture(): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
@@ -126,23 +136,41 @@ function createCasinoPlazaBakedMaterial(atlasTexture: THREE.Texture): THREE.Shad
     (s) => new THREE.Vector3(s.x + s.nx * 0.28, s.y + 0.16, s.z + s.nz * 0.28),
   );
   const carpetPointPositions = [
-    // 4 chandelier overhead pools casting warm amber light directly onto the velvet carpet & tables
-    new THREE.Vector3(0.0, 3.38, 0.15),
-    new THREE.Vector3(-5.65, 3.38, -0.5),
-    new THREE.Vector3(5.65, 3.38, -0.5),
-    new THREE.Vector3(0.0, 3.38, -4.4),
-    // Foreground south carpet table pools + North Cashier & Bar focal pools
-    new THREE.Vector3(-3.9, 2.95, 3.35),
-    new THREE.Vector3(3.9, 2.95, 3.35),
-    new THREE.Vector3(-6.55, 2.38, -4.4),
-    new THREE.Vector3(6.15, 2.38, -4.7),
+    // 4 main chandelier pools casting focused warm golden pools onto the crimson velvet carpet
+    new THREE.Vector3(1.85, 3.35, 1.35),
+    new THREE.Vector3(-5.65, 3.25, -0.5),
+    new THREE.Vector3(5.65, 3.25, -0.5),
+    new THREE.Vector3(0.0, 3.25, -4.35),
+    // Promenade & aisle focal pools + North Cashier & Luxury Bar pools
+    new THREE.Vector3(-3.35, 2.85, 3.65),
+    new THREE.Vector3(4.25, 2.85, 4.25),
+    new THREE.Vector3(-6.55, 2.55, -4.15),
+    new THREE.Vector3(6.15, 2.55, -4.25),
   ];
+
+  // 4 dedicated overhead table spotlights directly centered above each Blackjack & Roulette tabletop
+  const tableSpotPositions = [
+    ...CASINO_BLACKJACK_TABLES.map((t) => new THREE.Vector3(t.x, 2.38, t.z)),
+    new THREE.Vector3(CASINO_ROULETTE_TABLE.x, 2.42, CASINO_ROULETTE_TABLE.z),
+  ];
+
+  // Analytical under-table shadow footprints: (centerX, centerZ, halfW, halfD)
+  const tableShadowFootprints = [
+    ...CASINO_BLACKJACK_TABLES.map((t) => new THREE.Vector4(t.x, t.z, 1.18, 0.72)),
+    new THREE.Vector4(CASINO_ROULETTE_TABLE.x, CASINO_ROULETTE_TABLE.z, 1.38, 0.72),
+  ];
+
+  // Analytical chair/stool ground contact shadows (synced 1:1 with CASINO_INTERIOR_SEAT_SPOTS)
+  const seatShadowCenters = CASINO_INTERIOR_SEAT_SPOTS.map((s) => new THREE.Vector2(s.x, s.z));
 
   return new THREE.ShaderMaterial({
     uniforms: {
       uAtlasMap: { value: atlasTexture },
       uWallSconceLights: { value: wallSconcePositions },
       uCarpetPointLights: { value: carpetPointPositions },
+      uTableSpotLights: { value: tableSpotPositions },
+      uTableShadowFootprints: { value: tableShadowFootprints },
+      uSeatShadowCenters: { value: seatShadowCenters },
     },
     vertexShader: /* glsl */ `
       attribute vec4 aColorAndEmissive;
@@ -174,6 +202,9 @@ function createCasinoPlazaBakedMaterial(atlasTexture: THREE.Texture): THREE.Shad
       uniform sampler2D uAtlasMap;
       uniform vec3 uWallSconceLights[${CASINO_SCONCE_POINT_LIGHT_COUNT}];
       uniform vec3 uCarpetPointLights[${CASINO_CARPET_POINT_LIGHT_COUNT}];
+      uniform vec3 uTableSpotLights[${CASINO_TABLE_SPOT_COUNT}];
+      uniform vec4 uTableShadowFootprints[${CASINO_TABLE_SPOT_COUNT}];
+      uniform vec2 uSeatShadowCenters[${CASINO_SEAT_SHADOW_COUNT}];
 
       varying vec2 vUv;
       varying vec3 vWorldNormal;
@@ -182,6 +213,28 @@ function createCasinoPlazaBakedMaterial(atlasTexture: THREE.Texture): THREE.Shad
       varying vec2 vSurfaceSpec;
       varying vec4 vAtlasRect;
       varying vec2 vTexRepeat;
+
+      float hash21(vec2 p) {
+        p = fract(p * vec2(123.34, 456.21));
+        p += dot(p, p + 45.32);
+        return fract(p.x * p.y);
+      }
+
+      float valueNoise2D(vec2 p) {
+        vec2 i = floor(p);
+        vec2 f = fract(p);
+        vec2 u = f * f * (3.0 - 2.0 * f);
+        float a = hash21(i);
+        float b = hash21(i + vec2(1.0, 0.0));
+        float c = hash21(i + vec2(0.0, 1.0));
+        float d = hash21(i + vec2(1.0, 1.0));
+        return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
+      }
+
+      float sdBox2D(vec2 p, vec2 c, vec2 b) {
+        vec2 d = abs(p - c) - b;
+        return length(max(d, vec2(0.0))) + min(max(d.x, d.y), 0.0);
+      }
 
       void evalCasinoPointLight(
         vec3 p,
@@ -192,6 +245,8 @@ function createCasinoPlazaBakedMaterial(atlasTexture: THREE.Texture): THREE.Shad
         float intensity,
         float radiusSq,
         float invRadius,
+        float falloffK,
+        float coneStrength,
         float specMask,
         float specStrength,
         inout vec3 diffAccum,
@@ -203,17 +258,22 @@ function createCasinoPlazaBakedMaterial(atlasTexture: THREE.Texture): THREE.Shad
         float invDist = inversesqrt(max(distSq, 0.000001));
         float dist = distSq * invDist;
         float falloff = 1.0 - dist * invRadius;
-        float atten = (falloff * falloff) / (1.0 + 0.16 * distSq);
+        float atten = (falloff * falloff) / (1.0 + falloffK * distSq);
         vec3 Ldir = toL * invDist;
+        if (coneStrength > 0.01) {
+          float downDot = max(Ldir.y, 0.0);
+          float cone = smoothstep(0.28, 0.90, downDot);
+          atten *= mix(1.0, cone, coneStrength);
+        }
         float rawNdl = dot(N, Ldir);
         float ndl = max(rawNdl, 0.0);
-        float wrapNdl = clamp((rawNdl + 0.24) * 0.8064516, 0.0, 1.0);
-        float diff = mix(wrapNdl, ndl, 0.58);
+        float wrapNdl = clamp((rawNdl + 0.22) * 0.8196721, 0.0, 1.0);
+        float diff = mix(wrapNdl, ndl, 0.62);
         diffAccum += lightCol * (intensity * atten * diff);
-        if (specMask > 0.5 && atten > 0.012) {
+        if (specMask > 0.5 && atten > 0.01) {
           vec3 H = normalize(Ldir + V);
-          float sp = smoothstep(0.84, 0.96, max(dot(N, H), 0.0));
-          specAccum += lightCol * (sp * atten * intensity * specStrength * 0.45);
+          float sp = smoothstep(0.78, 0.95, max(dot(N, H), 0.0));
+          specAccum += lightCol * (sp * atten * intensity * specStrength * 0.54);
         }
       }
 
@@ -226,49 +286,158 @@ function createCasinoPlazaBakedMaterial(atlasTexture: THREE.Texture): THREE.Shad
             vTexRepeat.y < 0.0 ? clamp(rawUv.y, 0.0, 1.0) : fract(rawUv.y)
           );
           vec2 inset = vec2(0.5 / 2048.0);
-          vec2 sampleUv = vAtlasRect.xy + inset + tileUv * max(vAtlasRect.zw - inset * 2.0, vec2(0.0001));
-          albedo *= texture2D(uAtlasMap, sampleUv).rgb;
+          vec2 innerSize = max(vAtlasRect.zw - inset * 2.0, vec2(0.0001));
+          vec2 sampleUv = vAtlasRect.xy + inset + tileUv * innerSize;
+          // Compute derivatives from continuous rawUv BEFORE fract() so hardware trilinear mipmaps
+          // & max anisotropy stay completely free of wrap seams and cross-tile bleeding (16px gutters)
+          vec2 ddx = dFdx(rawUv) * innerSize;
+          vec2 ddy = dFdy(rawUv) * innerSize;
+          float maxGrad = 14.0 / 2048.0;
+          float ddxLen = length(ddx);
+          if (ddxLen > maxGrad) ddx *= maxGrad / ddxLen;
+          float ddyLen = length(ddy);
+          if (ddyLen > maxGrad) ddy *= maxGrad / ddyLen;
+          albedo *= texture2DGradEXT(uAtlasMap, sampleUv, ddx, ddy).rgb;
         }
 
-        // Monte Carlo evening chiaroscuro base + squared-distance culled 3D PointLights on carpet & wall sconces
         vec3 N = normalize(vWorldNormal);
         vec3 L = normalize(vec3(0.32, 0.86, 0.38));
-        float ndl = dot(N, L);
-        float litFactor = smoothstep(-0.08, 0.56, ndl);
-        float shadowFactor = 1.0 - litFactor;
-
         float localY = vWorldPos.y - ${CASINO_ORIGIN_Y.toFixed(1)};
         vec3 localPos = vec3(vWorldPos.x, localY, vWorldPos.z);
         vec3 V = normalize(cameraPosition - vWorldPos);
-        float specStrength = vSurfaceSpec.x * 0.56 + vSurfaceSpec.y * 0.24;
+
+        // Tactile plush cut-pile carpet fiber texture & directional velvet nap (anti-aliased against camera shimmer)
+        float isCarpetFloor =
+          step(localY, 0.045) *
+          step(0.92, N.y) *
+          step(abs(localPos.x), 8.98) *
+          step(abs(localPos.z), 6.08);
+        float velvetSheen = 0.0;
+        if (isCarpetFloor > 0.5) {
+          vec2 cp = localPos.xz;
+          float carpetPx = max(length(dFdx(cp)), length(dFdy(cp)));
+          float fineFadeA = 1.0 - smoothstep(0.014, 0.052, carpetPx);
+          float fineFadeB = 1.0 - smoothstep(0.007, 0.028, carpetPx);
+          float fineTuftA = mix(0.5, valueNoise2D(cp * 44.0), fineFadeA);
+          float fineTuftB = mix(0.5, valueNoise2D(cp * 88.0 + vec2(17.3, 9.1)), fineFadeB);
+          float medNap = valueNoise2D(cp * vec2(2.6, 4.1));
+          float tuftMicro = (fineTuftA * 0.62 + fineTuftB * 0.38) - 0.5;
+          float napShift = (medNap - 0.5) * 0.16;
+          albedo *= (1.0 + tuftMicro * 0.24 + napShift);
+          // Micro-perturb surface normal along carpet tufts so point lights catch individual velvet fibers
+          N = normalize(vec3(tuftMicro * 0.28, 1.0, (fineTuftB - 0.5) * 0.28));
+          // Soft grazing velvet fiber sheen characteristic of plush casino carpets
+          velvetSheen = pow(1.0 - max(dot(N, V), 0.0), 2.3) * (0.14 + 0.10 * medNap);
+        }
+
+        float ndl = dot(N, L);
+        float litFactor = smoothstep(-0.10, 0.58, ndl);
+        float shadowFactor = 1.0 - litFactor;
+
+        float specStrength = vSurfaceSpec.x * 0.58 + vSurfaceSpec.y * 0.26;
         float specMask = step(0.005, vSurfaceSpec.x + vSurfaceSpec.y);
+
+        // Analytical Under-Table, Under-Furniture & Under-Chair Soft Shadows
+        // Keeps tabletops 100% bright under overhead spotlights while dimming undersides & carpet underneath!
+        float overheadShadow = 1.0;
+        float ambientShadow = 1.0;
+        if (localY < 0.79) {
+          float underTableVert = smoothstep(0.79, 0.56, localY);
+          float underFloorVert = smoothstep(0.42, 0.02, localY);
+          vec2 xz = localPos.xz;
+
+          // 4 Gaming Tables (3 Blackjack + 1 Roulette): strong soft shadow directly underneath tabletop
+          for (int ti = 0; ti < ${CASINO_TABLE_SPOT_COUNT}; ti++) {
+            vec4 fp = uTableShadowFootprints[ti];
+            float dTbl = sdBox2D(xz, fp.xy, fp.zw);
+            float tblOcc = (1.0 - smoothstep(-0.18, 0.52, dTbl)) * underTableVert;
+            overheadShadow *= (1.0 - tblOcc * 0.78);
+            ambientShadow *= (1.0 - tblOcc * 0.54);
+          }
+
+          // Slot Island, Wall Slot Banks, Bar Counter & Cashier Booth grounded floor shadows
+          if (underFloorVert > 0.01) {
+            float dIsland = sdBox2D(xz, vec2(-5.55, 1.75), vec2(0.72, 1.78));
+            float dWestBank = sdBox2D(xz, vec2(-9.18, 0.05), vec2(0.48, 1.75));
+            float dNorthBank = sdBox2D(xz, vec2(0.95, -6.05), vec2(1.70, 0.48));
+            float dEastBank = sdBox2D(xz, vec2(9.18, 1.45), vec2(0.48, 1.75));
+            float dBar = sdBox2D(xz, vec2(${CASINO_LUXURY_BAR.x.toFixed(2)}, ${(CASINO_LUXURY_BAR.z + 0.25).toFixed(2)}), vec2(2.05, 1.15));
+            float dCashier = sdBox2D(xz, vec2(${CASINO_CASHIER_BOOTH.x.toFixed(2)}, ${CASINO_CASHIER_BOOTH.z.toFixed(2)}), vec2(1.92, 1.45));
+            float dMinFurn = min(min(min(dIsland, dWestBank), min(dNorthBank, dEastBank)), min(dBar, dCashier));
+            float furnOcc = (1.0 - smoothstep(-0.12, 0.44, dMinFurn)) * underFloorVert;
+            overheadShadow *= (1.0 - furnOcc * 0.68);
+            ambientShadow *= (1.0 - furnOcc * 0.48);
+
+            // 32 Chair & Stool soft circular contact shadows on the plush carpet
+            if (localY < 0.28) {
+              float chairVert = smoothstep(0.28, 0.01, localY);
+              float chairOcc = 0.0;
+              for (int si = 0; si < ${CASINO_SEAT_SHADOW_COUNT}; si++) {
+                vec2 diffSeat = xz - uSeatShadowCenters[si];
+                float d2 = dot(diffSeat, diffSeat);
+                if (d2 < 0.2704) {
+                  float occ = 1.0 - smoothstep(0.025, 0.2704, d2);
+                  chairOcc = max(chairOcc, occ);
+                }
+              }
+              chairOcc *= chairVert;
+              overheadShadow *= (1.0 - chairOcc * 0.56);
+              ambientShadow *= (1.0 - chairOcc * 0.40);
+            }
+          }
+        }
 
         vec3 pointLightAccum = vec3(0.0);
         vec3 specAccum = vec3(0.0);
 
-        // Chandelier & Carpet Pool PointLights (precomputed radiusSq & invRadius for zero-sqrt early-out)
-        evalCasinoPointLight(localPos, N, V, uCarpetPointLights[0], vec3(1.0, 0.85, 0.56), 2.15, 84.64, 0.1086957, specMask, specStrength, pointLightAccum, specAccum);
-        evalCasinoPointLight(localPos, N, V, uCarpetPointLights[1], vec3(1.0, 0.83, 0.54), 1.55, 54.76, 0.1351351, specMask, specStrength, pointLightAccum, specAccum);
-        evalCasinoPointLight(localPos, N, V, uCarpetPointLights[2], vec3(1.0, 0.83, 0.54), 1.55, 54.76, 0.1351351, specMask, specStrength, pointLightAccum, specAccum);
-        evalCasinoPointLight(localPos, N, V, uCarpetPointLights[3], vec3(1.0, 0.83, 0.54), 1.40, 46.24, 0.1470588, specMask, specStrength, pointLightAccum, specAccum);
-        evalCasinoPointLight(localPos, N, V, uCarpetPointLights[4], vec3(1.0, 0.82, 0.52), 1.22, 38.44, 0.1612903, specMask, specStrength, pointLightAccum, specAccum);
-        evalCasinoPointLight(localPos, N, V, uCarpetPointLights[5], vec3(1.0, 0.82, 0.52), 1.22, 38.44, 0.1612903, specMask, specStrength, pointLightAccum, specAccum);
-        evalCasinoPointLight(localPos, N, V, uCarpetPointLights[6], vec3(1.0, 0.86, 0.62), 1.20, 27.04, 0.1923077, specMask, specStrength, pointLightAccum, specAccum);
-        evalCasinoPointLight(localPos, N, V, uCarpetPointLights[7], vec3(1.0, 0.80, 0.50), 1.32, 29.16, 0.1851852, specMask, specStrength, pointLightAccum, specAccum);
+        // 1. Focused Overhead Table Point Lights (illuminates tabletops brightly; blocked underneath by overheadShadow!)
+        for (int ti = 0; ti < ${CASINO_TABLE_SPOT_COUNT}; ti++) {
+          evalCasinoPointLight(
+            localPos,
+            N,
+            V,
+            uTableSpotLights[ti],
+            vec3(1.0, 0.91, 0.70),
+            2.65,
+            15.21,
+            0.2564103,
+            0.26,
+            0.78,
+            specMask,
+            specStrength,
+            pointLightAccum,
+            specAccum
+          );
+        }
 
-        // 17 Warm Candle Wall Sconce PointLights (all mounted on perimeter |x|=9.83 or |z|=6.83, radius=3.85m;
-        // exact perimeter guard skips all 17 iterations across the entire center gaming floor with 100% identical output!)
-        if (abs(localPos.x) > 5.65 || abs(localPos.z) > 2.65) {
+        // 2. Localized Chandelier & Walkway Carpet Point-Light Pools (visible bright pools + rich darker transitions)
+        evalCasinoPointLight(localPos, N, V, uCarpetPointLights[0], vec3(1.0, 0.87, 0.60), 2.55, 51.84, 0.1388889, 0.18, 0.52, specMask, specStrength, pointLightAccum, specAccum);
+        evalCasinoPointLight(localPos, N, V, uCarpetPointLights[1], vec3(1.0, 0.86, 0.58), 2.25, 40.96, 0.1562500, 0.19, 0.48, specMask, specStrength, pointLightAccum, specAccum);
+        evalCasinoPointLight(localPos, N, V, uCarpetPointLights[2], vec3(1.0, 0.86, 0.58), 2.25, 40.96, 0.1562500, 0.19, 0.48, specMask, specStrength, pointLightAccum, specAccum);
+        evalCasinoPointLight(localPos, N, V, uCarpetPointLights[3], vec3(1.0, 0.87, 0.60), 2.15, 38.44, 0.1612903, 0.20, 0.46, specMask, specStrength, pointLightAccum, specAccum);
+        evalCasinoPointLight(localPos, N, V, uCarpetPointLights[4], vec3(1.0, 0.85, 0.56), 1.95, 33.64, 0.1724138, 0.21, 0.50, specMask, specStrength, pointLightAccum, specAccum);
+        evalCasinoPointLight(localPos, N, V, uCarpetPointLights[5], vec3(1.0, 0.85, 0.56), 1.95, 33.64, 0.1724138, 0.21, 0.50, specMask, specStrength, pointLightAccum, specAccum);
+        evalCasinoPointLight(localPos, N, V, uCarpetPointLights[6], vec3(1.0, 0.89, 0.66), 2.05, 29.16, 0.1851852, 0.20, 0.35, specMask, specStrength, pointLightAccum, specAccum);
+        evalCasinoPointLight(localPos, N, V, uCarpetPointLights[7], vec3(1.0, 0.86, 0.58), 2.15, 31.36, 0.1785714, 0.20, 0.35, specMask, specStrength, pointLightAccum, specAccum);
+
+        // Apply under-table & under-furniture occlusion specifically to overhead downlights!
+        pointLightAccum *= overheadShadow;
+        specAccum *= overheadShadow;
+
+        // 3. 17 Warm Golden Wall Sconce PointLights (dramatic warm amber scallops along perimeter walls)
+        if (abs(localPos.x) > 5.4 || abs(localPos.z) > 2.4) {
           for (int i = 0; i < ${CASINO_SCONCE_POINT_LIGHT_COUNT}; i++) {
             evalCasinoPointLight(
               localPos,
               N,
               V,
               uWallSconceLights[i],
-              vec3(1.0, 0.78, 0.42),
-              1.88,
-              14.8225,
-              0.2597403,
+              vec3(1.0, 0.82, 0.48),
+              2.20,
+              15.21,
+              0.2564103,
+              0.22,
+              0.0,
               specMask,
               specStrength,
               pointLightAccum,
@@ -277,25 +446,33 @@ function createCasinoPlazaBakedMaterial(atlasTexture: THREE.Texture): THREE.Shad
           }
         }
 
-        // Subtle floor-wall & cornice crevice AO (keep floor velvet luminous under chandelier point lights)
+        // Warm recessed golden cove glow strictly near the upper cornice (keeps middle walls sculpted, not flat)
         float clampedLocalY = max(localY, 0.0);
-        float floorAo = mix(0.90, 1.0, smoothstep(0.0, 0.42, clampedLocalY));
-        float upperMoodDim = mix(1.0, 0.84, smoothstep(2.6, 5.1, clampedLocalY));
-        float corniceAo = mix(1.0, 0.86, smoothstep(4.55, 5.12, clampedLocalY) * smoothstep(-0.3, 0.6, -N.y));
-        float creviceAo = floorAo * corniceAo * upperMoodDim;
+        float floorAo = mix(0.92, 1.0, smoothstep(0.0, 0.34, clampedLocalY));
+        float coveWash = smoothstep(3.85, 4.92, clampedLocalY);
+        vec3 coveLift = vec3(1.0, 0.86, 0.56) * (coveWash * 0.24);
 
-        float downFacing = smoothstep(-0.2, 0.85, -N.y);
+        float downFacing = smoothstep(-0.15, 0.85, -N.y);
         float heightAtten = clamp(1.0 - clampedLocalY / 2.2, 0.0, 1.0);
-        vec3 bounceCol = mix(albedo, vec3(0.32, 0.08, 0.10), downFacing * heightAtten * 0.22);
+        vec3 bounceCol = mix(albedo, vec3(0.46, 0.10, 0.12), downFacing * heightAtten * 0.18);
 
-        vec3 litColor = bounceCol * vec3(1.02, 0.94, 0.86) * (0.48 + 0.14 * litFactor);
-        vec3 shadedColor = bounceCol * vec3(0.32, 0.26, 0.30);
+        // Rich, sculpted base ambient (low enough so overhead point-light pools & under-table shadows pop!)
+        vec3 litColor = bounceCol * vec3(1.04, 0.94, 0.80) * (0.36 + 0.16 * litFactor);
+        vec3 shadedColor = bounceCol * vec3(0.24, 0.17, 0.15);
 
         vec3 H = normalize(L + V);
-        float specBand = smoothstep(0.84, 0.95, max(dot(N, H), 0.0)) * specStrength * specMask;
-        specAccum += vec3(1.0, 0.89, 0.66) * specBand;
+        float specBand = smoothstep(0.80, 0.95, max(dot(N, H), 0.0)) * specStrength * specMask * overheadShadow;
+        specAccum += vec3(1.0, 0.90, 0.66) * specBand;
 
-        vec3 baseShaded = (mix(litColor, shadedColor, shadowFactor * 0.62) + bounceCol * pointLightAccum) * creviceAo + specAccum;
+        // Gentle highlight compression preserves crisp glowing point-light pools without washing out whites
+        vec3 softPoints = pointLightAccum / (vec3(1.0) + pointLightAccum * 0.18);
+        vec3 velvetHighlight = vec3(1.0, 0.42, 0.32) * velvetSheen * (0.35 + length(softPoints) * 0.55) * overheadShadow;
+        vec3 baseShaded =
+          (mix(litColor, shadedColor, shadowFactor * 0.58) * ambientShadow +
+            bounceCol * (softPoints + coveLift)) *
+            floorAo +
+          specAccum +
+          velvetHighlight;
         float emissiveAmt = clamp(vColorAndEmissive.a, 0.0, 1.0);
         vec3 finalRgb = mix(baseShaded, albedo * (1.02 + emissiveAmt * 0.34), emissiveAmt);
 
@@ -615,6 +792,7 @@ function bakeCasinoGroup(
 export function buildGrandCasinoInterior(options?: {
   windUniforms?: BlitzWindUniforms;
   isSoftwareGl?: boolean;
+  maxAnisotropy?: number;
 }): CasinoInteriorSceneHandle {
   const root = new THREE.Group();
   root.name = 'GrandCasinoLuxuryInterior3D';
@@ -633,13 +811,17 @@ export function buildGrandCasinoInterior(options?: {
   };
   const resolvedWindUniforms = options?.windUniforms ?? fallbackWindUniforms;
   const resolvedIsSoftwareGl = Boolean(options?.isSoftwareGl);
+  const resolvedMaxAnisotropy = Math.max(
+    1,
+    Math.floor(options?.maxAnisotropy ?? getGlobalMaxTextureAnisotropy()),
+  );
 
   // 1. Single 2048x2048 Texture Atlas + Single Plaza-Style Cel Shader Material
   const tex = createCasinoTexturePack();
-  const atlas = createCasinoTextureAtlas(tex);
+  const atlas = createCasinoTextureAtlas(tex, resolvedMaxAnisotropy);
   const casinoBakedMaterial = createCasinoPlazaBakedMaterial(atlas.atlasTexture);
   const casinoStrokeMaterial = new THREE.MeshBasicMaterial({
-    color: 0x2a1c16,
+    color: 0x452b1d,
     side: THREE.BackSide,
     fog: false,
   });
@@ -657,24 +839,28 @@ export function buildGrandCasinoInterior(options?: {
   skyDome.raycast = () => {};
   root.add(skyDome);
 
-  // 3. Balanced Warm Evening Lounge Fill Lights + 2 Real PointLights for Player Avatar, Dealers & Carpet Focus
-  const hemiLight = new THREE.HemisphereLight('#ffe0b5', '#3d1016', 0.48);
+  // 3. Sculpted Warm Luxury Casino Lights for Player Avatar, Dealers & Dynamic Props (rich contrast, no washout)
+  const hemiLight = new THREE.HemisphereLight('#ffe7be', '#5c1a16', 0.78);
   hemiLight.position.set(0, 10, 0);
   root.add(hemiLight);
 
-  const keyDirLight = new THREE.DirectionalLight('#ffd399', 0.42);
+  const keyDirLight = new THREE.DirectionalLight('#ffdaa0', 0.68);
   keyDirLight.position.set(4, 10, 7);
   root.add(keyDirLight);
 
-  const centerCarpetPointLight = new THREE.PointLight('#ffd691', 1.65, 16.0, 1.4);
+  const fillDirLight = new THREE.DirectionalLight('#ffd08a', 0.28);
+  fillDirLight.position.set(-6, 7, -5);
+  root.add(fillDirLight);
+
+  const centerCarpetPointLight = new THREE.PointLight('#ffdc9a', 2.45, 17.5, 1.35);
   centerCarpetPointLight.name = 'CasinoCenterCarpetPointLight';
-  centerCarpetPointLight.position.set(0.0, 3.45, 0.15);
+  centerCarpetPointLight.position.set(1.9, 3.45, 1.35);
   centerCarpetPointLight.castShadow = false;
   root.add(centerCarpetPointLight);
 
-  const gamingFloorPointLight = new THREE.PointLight('#ffce82', 1.25, 14.5, 1.45);
+  const gamingFloorPointLight = new THREE.PointLight('#ffd488', 2.05, 15.5, 1.4);
   gamingFloorPointLight.name = 'CasinoGamingFloorPointLight';
-  gamingFloorPointLight.position.set(0.0, 3.45, -3.55);
+  gamingFloorPointLight.position.set(-2.8, 3.45, -2.4);
   gamingFloorPointLight.castShadow = false;
   root.add(gamingFloorPointLight);
 
@@ -1085,6 +1271,8 @@ export function buildGrandCasinoInterior(options?: {
       t.dispose();
     }
   };
+
+  applyMaxTextureFilteringToObject(root, resolvedMaxAnisotropy, true);
 
   return {
     root,

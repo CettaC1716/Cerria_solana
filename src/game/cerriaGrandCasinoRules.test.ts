@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   CASINO_BLACKJACK_TABLES,
   CASINO_CASHIER_BOOTH,
+  CASINO_DEALER_WORK_CLIP_NAME,
   CASINO_INTERIOR_BOUNDS,
   CASINO_INTERIOR_COLLIDERS,
   CASINO_INTERIOR_SEAT_SPOTS,
@@ -10,11 +11,14 @@ import {
   CASINO_ORIGIN_Y,
   CASINO_ROULETTE_TABLE,
   CASINO_SLOT_PLACEMENTS,
+  CASINO_STAFF_NPC_PLACEMENTS,
+  CASINO_STAFF_TALK_CLIP_NAME,
   CASINO_STATION_TARGETS,
   CASINO_TRANSIT_KIOSK,
   GRAND_CASINO_DOOR_TRIGGER,
   clampCasinoInteriorPosition,
   computeCasinoSeatStandUpPosition,
+  computeCasinoSeatedBoardCameraTarget,
   detectNearestCasinoStation,
   evaluateCasinoInteriorTransitKioskDistanceM,
   evaluateGrandCasinoDoorProximity,
@@ -22,6 +26,7 @@ import {
   getCasinoGameKindForSeat,
   getGrandCasinoObstacles,
   isWithinCasinoInteriorTransitKioskRange,
+  resolveCasinoStaffWorkAnimation,
   resolveNearestCasinoPromptOrSeat,
 } from './cerriaGrandCasinoRules';
 import { resolveStaircaseAndElevationGuard2D } from './cerriaCharacterCollisionRules';
@@ -479,3 +484,53 @@ test('keeps active Grand Casino transit kiosk modal open when measured in casino
   );
   assert.equal(isWithinCasinoInteriorTransitKioskRange(-9.5, 4.5), false);
 });
+
+test('computeCasinoSeatedBoardCameraTarget aims and zooms camera toward the 3D table or slot cabinet when seated and playing', () => {
+  const bjSeat = CASINO_INTERIOR_SEAT_SPOTS.find((s) => s.chairKind === 'table_armchair');
+  const rlSeat = CASINO_INTERIOR_SEAT_SPOTS.find((s) => s.chairKind === 'roulette_stool');
+  const slSeat = CASINO_INTERIOR_SEAT_SPOTS.find((s) => s.chairKind === 'slot_stool');
+  assert.ok(bjSeat && rlSeat && slSeat);
+
+  const bjSeated = computeCasinoSeatedBoardCameraTarget(bjSeat, false);
+  const bjPlaying = computeCasinoSeatedBoardCameraTarget(bjSeat, true);
+  assert.ok(bjPlaying.camDist < bjSeated.camDist, 'Camera zooms closer to Blackjack table when modal opens');
+  assert.ok(bjPlaying.camPitch > bjSeated.camPitch, 'Camera pitches down toward Blackjack board when playing');
+
+  const rlSeated = computeCasinoSeatedBoardCameraTarget(rlSeat, false);
+  const rlPlaying = computeCasinoSeatedBoardCameraTarget(rlSeat, true);
+  assert.ok(rlPlaying.camDist < rlSeated.camDist, 'Camera zooms closer to Roulette wheel/board when modal opens');
+
+  const slSeated = computeCasinoSeatedBoardCameraTarget(slSeat, false);
+  const slPlaying = computeCasinoSeatedBoardCameraTarget(slSeat, true);
+  assert.ok(slPlaying.camDist < slSeated.camDist, 'Camera zooms closer to Slot cabinet when modal opens');
+});
+
+test('resolveCasinoStaffWorkAnimation assigns non-idle working animations to every Grand Casino staff role', () => {
+  assert.equal(CASINO_STAFF_NPC_PLACEMENTS.length, 6);
+  for (const placement of CASINO_STAFF_NPC_PLACEMENTS) {
+    const seenFallbacks = new Set<string>();
+    const seenSocial = new Set<string>();
+    for (let t = 0; t < 13; t += 0.5) {
+      const plan = resolveCasinoStaffWorkAnimation(placement.role, t, 0);
+      assert.notEqual(
+        plan.fallbackCafeWorkAction,
+        'idle',
+        `${placement.id} (${placement.role}) must always have a non-idle working fallback at t=${t}`,
+      );
+      seenFallbacks.add(plan.fallbackCafeWorkAction);
+      if (plan.socialClipName) seenSocial.add(plan.socialClipName);
+    }
+    if (placement.role === 'bartender') {
+      assert.ok(seenFallbacks.has('coffee') && seenFallbacks.has('serve') && seenFallbacks.has('tray'));
+    } else if (placement.role === 'cashier') {
+      assert.ok(seenSocial.has(CASINO_STAFF_TALK_CLIP_NAME));
+      assert.ok(seenFallbacks.has('serve') && seenFallbacks.has('coffee'));
+    } else {
+      assert.ok(seenSocial.has(CASINO_DEALER_WORK_CLIP_NAME));
+      assert.ok(seenSocial.has(CASINO_STAFF_TALK_CLIP_NAME));
+      assert.ok(seenFallbacks.has('serve'));
+    }
+  }
+});
+
+
