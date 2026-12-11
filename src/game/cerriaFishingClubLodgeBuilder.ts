@@ -34,6 +34,46 @@ export interface FishingClubLodgeHandle {
   dispose: () => void;
 }
 
+const LODGE_PINE_SPECS: readonly [number, number, number, number, number][] = [
+  // Original 3 preserved (shifted cleanly outside scaled chimney/terrace footprint)
+  [-7.4, -12.6, -0.10, 1.24, 0.4],
+  [-7.4, 13.8, -0.10, 1.26, 2.2],
+  [7.2, -12.6, -0.08, 1.12, 4.5],
+  // Rear pine skyline behind roof ridge (embedded slightly on west rim slope)
+  [-8.4, -4.4, -0.42, 1.38, 1.1],
+  [-8.4, 3.8, -0.42, 1.34, 3.4],
+  // North pine enclosure flanking stone chimney (Panels 1 & 2)
+  [-3.2, -13.8, -0.08, 1.28, 5.1],
+  [1.8, -13.4, -0.08, 1.18, 2.6],
+  [10.5, -13.8, -0.08, 1.06, 1.5],
+  [-7.8, -16.8, -0.12, 1.32, 3.9],
+  // South & clearing framing pines (Panel 3)
+  [-4.8, 17.6, -0.08, 1.18, 0.9],
+  [-0.4, 22.4, -0.08, 1.16, 4.1],
+  [6.2, 23.2, -0.08, 1.14, 1.9],
+  [10.6, 15.8, -0.08, 1.04, 5.6],
+];
+
+const LODGE_OAK_SPECS: readonly [number, number, number, number][] = [
+  [-3.2, 14.2, 0.96, 0.8],
+  [-6.8, -11.2, 0.94, 2.9],
+  [10.2, -10.8, 0.88, 4.2],
+];
+
+/** Read-only world coordinates of all 16 procedural pines & oaks framing the Fishing Club Lodge. */
+export const FISHING_CLUB_LODGE_TREE_COORDS: ReadonlyArray<{ x: number; z: number; scale: number }> = [
+  ...LODGE_PINE_SPECS.map(([tx, tz, , sc]) => ({
+    x: FISHING_CLUB_LODGE_SPEC.centerX + tx,
+    z: FISHING_CLUB_LODGE_SPEC.centerZ + tz,
+    scale: sc,
+  })),
+  ...LODGE_OAK_SPECS.map(([tx, tz, sc]) => ({
+    x: FISHING_CLUB_LODGE_SPEC.centerX + tx,
+    z: FISHING_CLUB_LODGE_SPEC.centerZ + tz,
+    scale: sc,
+  })),
+];
+
 function mulberry32(seed: number): () => number {
   let a = seed >>> 0;
   return () => {
@@ -1942,25 +1982,7 @@ export function buildFishingClubLodge3D(options?: {
 
   // Positioned cleanly outside the 1.55× avatar-scaled lodge, chimney, terrace, & fire pit clearing
   // while keeping all plateau trees grounded and highway-clear!
-  const pineSpecs: readonly [number, number, number, number, number][] = [
-    // Original 3 preserved (shifted cleanly outside scaled chimney/terrace footprint)
-    [-7.4, -12.6, -0.10, 1.24, 0.4],
-    [-7.4, 13.8, -0.10, 1.26, 2.2],
-    [7.2, -12.6, -0.08, 1.12, 4.5],
-    // Rear pine skyline behind roof ridge (embedded slightly on west rim slope)
-    [-8.4, -4.4, -0.42, 1.38, 1.1],
-    [-8.4, 3.8, -0.42, 1.34, 3.4],
-    // North pine enclosure flanking stone chimney (Panels 1 & 2)
-    [-3.2, -13.8, -0.08, 1.28, 5.1],
-    [1.8, -13.4, -0.08, 1.18, 2.6],
-    [10.5, -13.8, -0.08, 1.06, 1.5],
-    [-7.8, -16.8, -0.12, 1.32, 3.9],
-    // South & clearing framing pines (Panel 3)
-    [-4.8, 17.6, -0.08, 1.18, 0.9],
-    [-0.4, 22.4, -0.08, 1.16, 4.1],
-    [6.2, 23.2, -0.08, 1.14, 1.9],
-    [10.6, 15.8, -0.08, 1.04, 5.6],
-  ];
+  const pineSpecs = LODGE_PINE_SPECS;
 
   const lodgePineBarkInst = new THREE.InstancedMesh(
     pineProto.barkGeometry,
@@ -1996,11 +2018,7 @@ export function buildFishingClubLodge3D(options?: {
   group.add(lodgePineBarkInst, lodgePineLeafInst);
 
   // 3 Framing Broadleaf Forest Oaks (matching the leafy deciduous trees on the left of Panel 1 & behind chimney in Panel 2)
-  const oakSpecs: readonly [number, number, number, number][] = [
-    [-3.2, 14.2, 0.96, 0.8], // Left flank peeking behind South terrace (Panel 1 left!)
-    [-6.8, -11.2, 0.94, 2.9], // Behind stone chimney on NW corner (Panel 2!)
-    [10.2, -10.8, 0.88, 4.2], // North-east wooded edge framing front right
-  ];
+  const oakSpecs = LODGE_OAK_SPECS;
   const lodgeOakBarkInst = new THREE.InstancedMesh(
     oakProto.barkGeometry,
     oakProto.barkMaterial,

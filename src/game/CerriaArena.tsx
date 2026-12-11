@@ -16,6 +16,7 @@ import {
   getHiddenForestWalkableY,
 } from './cerriaHiddenForestRules';
 import type { HiddenForestHollowSceneHandle } from './cerriaHiddenForestBuilder';
+import { FISHING_CLUB_LODGE_TREE_COORDS } from './cerriaFishingClubLodgeBuilder';
 import {
   createProceduralTreePrototype,
   type ProceduralTreePrototype,
@@ -153,6 +154,7 @@ import {
 import {
   CERRIA_CONSTANTS,
   LightingPresetKey,
+  TIME_PHASE_DEFAULT_HOURS,
   stepCriticalDampedSpring3D,
   stepTurretYaw,
   clamp,
@@ -384,6 +386,7 @@ import {
   findNearestUnoccupiedSeatForNpc,
   computeNpcDialoguePortraitPose,
   computeBoneTrackedPortraitMetrics,
+  stabilizePortraitBoneAnchor,
   resolvePairedSessionPortraitDirection,
   computePosePortraitInspectTarget,
   clampNpcDialoguePortraitOrbit,
@@ -424,8 +427,10 @@ import {
   computeBuildBoxAudioGain,
 } from './audio';
 import {
+  AMBIENT_PROXIMITY_POLL_INTERVAL_MS,
   resolveFootstepHalfCycleIndex,
   type AmbientEnvironmentMode,
+  type AmbientTreeCoordRef,
 } from './cerriaAmbientAudioRules';
 import {
   computeAdaptiveDprTarget,
@@ -614,6 +619,8 @@ import {
   computeScooterRideMaxSpeedMps,
   computeScooterRiderRigPose,
   resolvePushKickScooterCruiseState,
+  stepScooterDynamicPitch,
+  stepScooterDynamicTurnKinematics,
   type ScooterRiderRigPose,
 } from './cerriaScooterRidePose';
 import {
@@ -865,6 +872,7 @@ import {
   cancelClickToWalkState,
   createClickToWalkIndicator3D,
   createIdleClickToWalkState,
+  evaluateScooterAutoDriveTrafficControl,
   hasManualMovementConflict,
   isCleanClickTap,
   planCityClickToWalkRoute,
@@ -877,6 +885,7 @@ import {
   type ClickToWalkPendingInteraction,
   type ClickToWalkState,
   type InteriorRoomKind,
+  type ScooterTrafficControlResult,
 } from './cerriaClickToWalkRules';
 import {
   FootRingTerrainConformer,
@@ -2801,7 +2810,6 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
       const originHalteDist = resolveTramCutsceneOriginHalteDistance(origId);
       cityTramDistance = originHalteDist;
       cityTramCurrentSpeedMps = 0;
-      prevTramClackIdx = Math.floor(cityTramDistance / 11.5);
       cityTram.update(cityTramDistance, 0, playerUnit?.x ?? 0, playerUnit?.z ?? 0, 0);
       activeTramRideCutscene = {
         active: true,
@@ -3463,20 +3471,29 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
     );
     scene.add(characterSelectionRing);
 
-    // Procedural Makoto Shinkai / Ghibli Cel-Shaded Sky Dome Shader
+    // Procedural Vibrant Tropical / Stylized Sky Dome Shader
+    // Features deep royal-cobalt clear skies, sculpted moving cauliflower cumulus banks,
+    // multi-layer twinkling night stars + moon, and dynamic overcast/rain cloud decks.
     const initialSunDir = getBlitzDefaultLightDirection().normalize();
     const animeSkyUniforms = {
       uTime: { value: 0 },
+      uCloudPhase: { value: 0 },
       uSunDir: { value: initialSunDir.clone() },
-      uZenithColor: { value: new THREE.Color('#1b5eb8') },
-      uMidSkyColor: { value: new THREE.Color('#3b99f0') },
-      uHorizonSkyColor: { value: new THREE.Color('#8be0ff') },
-      uHorizonGlowColor: { value: new THREE.Color('#fff1cf') },
-      uGroundBounceColor: { value: new THREE.Color('#8ec8e8') },
-      uSunColor: { value: new THREE.Color('#fff9e6') },
-      uCloudLitColor: { value: new THREE.Color('#fffdf9') },
-      uCloudMidColor: { value: new THREE.Color('#d7e8ff') },
-      uCloudShadowColor: { value: new THREE.Color('#a6c2e8') },
+      uZenithColor: { value: new THREE.Color('#0422a6') },
+      uMidSkyColor: { value: new THREE.Color('#0c4cd6') },
+      uHorizonSkyColor: { value: new THREE.Color('#2e90f5') },
+      uHorizonGlowColor: { value: new THREE.Color('#78c4ff') },
+      uGroundBounceColor: { value: new THREE.Color('#196ad6') },
+      uSunColor: { value: new THREE.Color('#fffdf2') },
+      uCloudLitColor: { value: new THREE.Color('#ffffff') },
+      uCloudMidColor: { value: new THREE.Color('#dbe9ff') },
+      uCloudShadowColor: { value: new THREE.Color('#94b5eb') },
+      uFogColor: { value: new THREE.Color('#bae2ff') },
+      uOvercast: { value: 0.0 },
+      uRain: { value: 0.0 },
+      uFogFactor: { value: 0.0 },
+      uNight: { value: 0.0 },
+      uStarOpacity: { value: 0.0 },
     };
 
     const animeSkyGeo = new THREE.SphereGeometry(620, 64, 48);
@@ -3497,6 +3514,7 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
       `,
       fragmentShader: /* glsl */ `
         uniform float uTime;
+        uniform float uCloudPhase;
         uniform vec3 uSunDir;
         uniform vec3 uZenithColor;
         uniform vec3 uMidSkyColor;
@@ -3507,6 +3525,12 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
         uniform vec3 uCloudLitColor;
         uniform vec3 uCloudMidColor;
         uniform vec3 uCloudShadowColor;
+        uniform vec3 uFogColor;
+        uniform float uOvercast;
+        uniform float uRain;
+        uniform float uFogFactor;
+        uniform float uNight;
+        uniform float uStarOpacity;
 
         varying vec3 vWorldDir;
 
@@ -3514,6 +3538,12 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
           p = fract(p * vec3(0.1031, 0.1030, 0.0973));
           p += dot(p, p.yxz + 33.33);
           return fract((p.x + p.y) * p.z);
+        }
+
+        vec3 hash33(vec3 p) {
+          p = fract(p * vec3(0.1031, 0.1030, 0.0973));
+          p += dot(p, p.yxz + 33.33);
+          return fract((p.xxy + p.yxx) * p.zyx);
         }
 
         float noise3D(vec3 x) {
@@ -3535,19 +3565,99 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
           );
         }
 
-        // Billowy cumulus FBM for Ghibli / Shinkai cloud silhouettes
-        float fbmCumulus(vec3 p) {
+        // Rounded billowy FBM for sculpted cauliflower cumulus clouds
+        float fbmBillow(vec3 p) {
           float v = 0.0;
-          float a = 0.52;
+          float a = 0.54;
           vec3 shift = vec3(19.7, 31.3, 11.9);
-          for (int i = 0; i < 5; i++) {
+          for (int i = 0; i < 4; i++) {
             float n = noise3D(p);
             float billow = 1.0 - abs(n * 2.0 - 1.0);
-            v += a * mix(n, billow * billow, 0.55);
-            p = p * 2.06 + shift;
+            v += a * mix(n, billow * billow, 0.62);
+            p = p * 2.03 + shift;
+            a *= 0.48;
+          }
+          return v;
+        }
+
+        // Smooth FBM for overcast decks and subtle night nebula
+        float fbmSoft(vec3 p) {
+          float v = 0.0;
+          float a = 0.5;
+          vec3 shift = vec3(13.1, 27.7, 17.3);
+          for (int i = 0; i < 4; i++) {
+            v += a * noise3D(p);
+            p = p * 2.05 + shift;
             a *= 0.5;
           }
           return v;
+        }
+
+        mat2 rot2(float a) {
+          float c = cos(a);
+          float s = sin(a);
+          return mat2(c, -s, s, c);
+        }
+
+        // Procedural star layer with twinkle and optional 4-point cross glints
+        vec3 evalStarLayer(vec3 dir, float scale, float densityThresh, float twinkleSpeed, bool withGlint) {
+          vec3 grid = dir * scale;
+          vec3 cell = floor(grid);
+          vec3 local = fract(grid) - 0.5;
+          vec3 rnd = hash33(cell);
+          if (rnd.x < densityThresh) {
+            return vec3(0.0);
+          }
+          vec3 starOffset = (rnd - 0.5) * 0.62;
+          vec3 delta = local - starOffset;
+          float d2 = dot(delta, delta);
+          float core = exp(-d2 * (withGlint ? 155.0 : 210.0));
+          float glint = 0.0;
+          if (withGlint && rnd.x > densityThresh + (1.0 - densityThresh) * 0.55) {
+            float crossX = exp(-abs(delta.x) * 28.0) * exp(-abs(delta.y) * 9.0) * exp(-abs(delta.z) * 14.0);
+            float crossY = exp(-abs(delta.y) * 28.0) * exp(-abs(delta.x) * 9.0) * exp(-abs(delta.z) * 14.0);
+            glint = (crossX + crossY) * 0.55;
+          }
+          float twinkle = 0.58 + 0.42 * sin(uTime * (twinkleSpeed + rnd.y * 2.4) + rnd.z * 62.83);
+          float brightness = (0.45 + 0.55 * fract(rnd.y * 17.3)) * twinkle;
+          // Star color temperature tint: cool blue-white, pure white, soft warm gold
+          vec3 coolTint = vec3(0.76, 0.88, 1.0);
+          vec3 warmTint = vec3(1.0, 0.93, 0.78);
+          vec3 starTint = mix(coolTint, warmTint, rnd.z);
+          return starTint * (core + glint) * brightness;
+        }
+
+        // Evaluates organic billowy horizon cumulus clouds (unclamped natural peaks, zero boxy flat top)
+        float evalHorizonCumulus(vec3 rDir, float elev, float weatherCover) {
+          // Horizontal ring coordinates (seamless 360 deg around Y)
+          vec3 ringPos = vec3(rDir.x, 0.0, rDir.z);
+
+          // Multi-frequency organic tower envelope (smooth bell-curve average -> never clamps into a flat shelf!)
+          float macroCluster = noise3D(ringPos * 2.85 + vec3(2.4, 0.0, -1.7));
+          float midCluster = noise3D(ringPos * 5.6 + vec3(-4.1, 0.5, 3.2));
+          float finePeak = noise3D(ringPos * 10.5 + vec3(1.8, -1.2, -5.4));
+          float rawEnvelope = macroCluster * 0.54 + midCluster * 0.30 + finePeak * 0.16;
+
+          // Smooth organic arch curve — peaks taper naturally into billowy cumulus tops
+          float envT = clamp((rawEnvelope - (0.30 - weatherCover * 0.24)) / 0.62, 0.0, 1.0);
+          float towerMask = pow(envT, 1.35);
+
+          // Natural cumulus crown height (0.06..0.38 on clear days, rising higher when overcast/rainy)
+          float towerHeight = mix(0.06, 0.38, towerMask) + weatherCover * 0.22;
+          float baseMask = smoothstep(-0.005, 0.032, elev);
+
+          // Gradual vertical fade lets the billowy FBM carve natural rounded peaks instead of a flat ceiling
+          float topEnvelope = 1.0 - smoothstep(towerHeight * 0.28, towerHeight, elev);
+
+          // Organic billowy cauliflower puffs (balanced vertical ratio for fluffy natural silhouettes)
+          vec3 puffCoord = vec3(rDir.x * 5.4, elev * 9.2, rDir.z * 5.4);
+          float puffs = fbmBillow(puffCoord);
+          float finePuffs = fbmBillow(puffCoord * 2.05 + vec3(5.2, -2.1, 3.7));
+          float sculpted = puffs * 0.70 + finePuffs * 0.30;
+
+          float threshold = mix(0.42, 0.27, weatherCover);
+          float density = (sculpted * topEnvelope * (0.44 + 0.56 * towerMask) - threshold * 0.40) * baseMask;
+          return density;
         }
 
         void main() {
@@ -3555,83 +3665,159 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
           vec3 sunDir = normalize(uSunDir);
           float elev = clamp(dir.y, -1.0, 1.0);
           float upperElev = max(elev, 0.0);
+          float weatherCover = clamp(max(uOvercast, uRain * 0.96), 0.0, 1.0);
+          float dayVis = clamp(1.0 - uNight, 0.0, 1.0);
+          float duskDawnGlow = clamp((1.0 - abs(sunDir.y - 0.12) * 3.2), 0.0, 1.0) * (1.0 - weatherCover * 0.82);
 
-          // 1. Multi-stop Shinkai Atmospheric Vertical Gradient
-          float tMid = smoothstep(0.0, 0.36, upperElev);
-          float tZenith = smoothstep(0.24, 0.88, upperElev);
+          // 1. Rich Multi-Stop Sky Vertical Gradient
+          // Clear daytime: vibrant royal-cobalt zenith -> luminous electric azure -> crisp tropical horizon
+          float tMid = smoothstep(0.0, 0.24, upperElev);
+          float tZenith = smoothstep(0.16, 0.62, upperElev);
           vec3 skyCol = mix(uHorizonSkyColor, uMidSkyColor, tMid);
           skyCol = mix(skyCol, uZenithColor, tZenith);
 
-          // Warm golden-peach horizon band
-          float horizonBand = pow(1.0 - smoothstep(0.0, 0.28, abs(elev)), 2.2);
-          skyCol = mix(skyCol, uHorizonGlowColor, horizonBand * 0.62);
+          // Subtle horizon atmospheric glow (crisp in clear day, rich peach-gold at dawn/dusk)
+          float horizonBand = pow(1.0 - smoothstep(0.0, 0.22, abs(elev)), 2.4);
+          float glowStrength = mix(0.16, 0.56, duskDawnGlow) * (1.0 - weatherCover * 0.75) * (1.0 - uNight * 0.65);
+          skyCol = mix(skyCol, uHorizonGlowColor, horizonBand * glowStrength);
 
-          // Smooth lower hemisphere bounce (below horizon)
+          // Lower hemisphere ocean/horizon bounce
           if (elev < 0.0) {
-            float downT = smoothstep(0.0, -0.35, elev);
+            float downT = smoothstep(0.0, -0.28, elev);
             skyCol = mix(skyCol, uGroundBounceColor, downT);
           }
 
-          // 2. Solar Mie Scattering, Corona & Crisp Anime Sun Disc
+          // 2. Celestial Bodies: Daytime Sun & Nighttime Moon (attenuated by overcast/rain)
           float sunCos = clamp(dot(dir, sunDir), -1.0, 1.0);
-          float mieHalo = pow(max(sunCos, 0.0), 6.0) * 0.38;
-          float solarCorona = pow(max(sunCos, 0.0), 42.0) * 0.65;
-          float solarDisc = smoothstep(0.9968, 0.9986, sunCos);
-          skyCol += uHorizonGlowColor * mieHalo * (0.45 + 0.55 * horizonBand);
-          skyCol += uSunColor * solarCorona;
-          skyCol = mix(skyCol, uSunColor, solarDisc);
+          float celestialClear = clamp(1.0 - weatherCover * 0.88, 0.05, 1.0);
 
-          // 3. Layered Procedural Cel-Shaded Cumulus & Cirrus Clouds (Upper Hemisphere)
-          if (elev > -0.02) {
-            float projScale = 1.0 / (max(elev, 0.0) + 0.24);
-            vec3 cloudCoord = vec3(dir.x * projScale, elev * 2.4, dir.z * projScale);
-            vec3 windDrift = vec3(uTime * 0.0085, 0.0, uTime * 0.0045);
+          // Daytime / twilight sun
+          if (dayVis > 0.01) {
+            float sunAbove = smoothstep(-0.06, 0.06, sunDir.y);
+            float mieHalo = pow(max(sunCos, 0.0), 8.0) * 0.24 * dayVis * celestialClear * sunAbove;
+            float solarCorona = pow(max(sunCos, 0.0), 56.0) * 0.58 * dayVis * celestialClear * sunAbove;
+            float solarDisc = smoothstep(0.9972, 0.9988, sunCos) * dayVis * celestialClear * sunAbove;
+            skyCol += uHorizonGlowColor * mieHalo * (0.35 + 0.65 * horizonBand);
+            skyCol += uSunColor * solarCorona;
+            skyCol = mix(skyCol, uSunColor * 1.12, solarDisc);
+          }
 
-            // High-altitude wispy cirrus streaks
-            float cirrusMask = smoothstep(0.12, 0.32, elev) * (1.0 - smoothstep(0.62, 0.88, elev));
-            if (cirrusMask > 0.001) {
-              vec3 cirrusPos = cloudCoord * 1.65 + windDrift * 0.6;
-              float cirrusN = fbmCumulus(vec3(cirrusPos.x * 1.8, cirrusPos.y * 0.7, cirrusPos.z * 0.65));
-              float cirrusStep = smoothstep(0.58, 0.67, cirrusN) * cirrusMask * 0.42;
-              skyCol = mix(skyCol, mix(uCloudMidColor, uCloudLitColor, 0.75), cirrusStep);
-            }
-
-            // Main Ghibli Cumulus Cloud Bank near horizon to mid-sky
-            float bankEnvelope = smoothstep(-0.01, 0.07, elev) * (1.0 - smoothstep(0.32, 0.62, elev));
-            if (bankEnvelope > 0.001) {
-              vec3 pMain = cloudCoord * 1.18 + windDrift;
-              float baseField = fbmCumulus(pMain);
-              // Sculpt towering cumulus tops and flatter bases
-              float verticalProfile = smoothstep(0.01, 0.09, elev) * (1.0 - smoothstep(0.24, 0.58, elev) * 0.48);
-              float density = baseField * verticalProfile - 0.30;
-
-              if (density > 0.0) {
-                // Sample gradient toward sun & zenith for cel-shaded 3-step toon lighting
-                vec3 lightStepDir = normalize(sunDir + vec3(0.0, 0.65, 0.0)) * 0.14;
-                float litSample = fbmCumulus(pMain + lightStepDir);
-                float shadeFactor = clamp((baseField - litSample) * 3.6 + 0.54 + elev * 0.45, 0.0, 1.0);
-
-                // Quantize into crisp anime cel-shading bands
-                float bandShadowToMid = smoothstep(0.34, 0.41, shadeFactor);
-                float bandMidToLit = smoothstep(0.58, 0.65, shadeFactor);
-                float silverRim = smoothstep(0.76, 0.84, shadeFactor) * (0.45 + 0.55 * pow(max(sunCos, 0.0), 3.0));
-
-                vec3 toonCloudCol = mix(uCloudShadowColor, uCloudMidColor, bandShadowToMid);
-                toonCloudCol = mix(toonCloudCol, uCloudLitColor, bandMidToLit);
-                toonCloudCol = mix(toonCloudCol, uSunColor, silverRim * 0.65);
-
-                // Subtle internal darker contour line near cloud base
-                float bottomContour = 1.0 - smoothstep(0.02, 0.09, elev);
-                toonCloudCol = mix(toonCloudCol, uCloudShadowColor * 0.92, bottomContour * 0.35);
-
-                // Crisp anime silhouette edge with distance horizon fade
-                float cloudAlpha = smoothstep(0.0, 0.045, density) * smoothstep(-0.01, 0.06, elev);
-                skyCol = mix(skyCol, toonCloudCol, cloudAlpha * 0.95);
-              }
+          // Nighttime silver-white moon with subtle maria shading & cool lunar aura
+          if (uNight > 0.01) {
+            float moonAbove = smoothstep(-0.05, 0.08, sunDir.y);
+            float moonClear = uNight * celestialClear * moonAbove;
+            float moonHalo = pow(max(sunCos, 0.0), 18.0) * 0.22 * moonClear;
+            float moonCorona = pow(max(sunCos, 0.0), 140.0) * 0.48 * moonClear;
+            float moonDisc = smoothstep(0.9978, 0.9987, sunCos) * moonClear;
+            vec3 moonAuraColor = vec3(0.45, 0.64, 0.96);
+            skyCol += moonAuraColor * moonHalo;
+            skyCol += vec3(0.84, 0.91, 1.0) * moonCorona;
+            if (moonDisc > 0.001) {
+              float maria = fbmSoft(dir * 52.0 + vec3(3.1, 7.4, 1.8));
+              vec3 moonSurface = mix(vec3(0.76, 0.83, 0.94), vec3(0.98, 0.99, 1.0), smoothstep(0.32, 0.68, maria));
+              skyCol = mix(skyCol, moonSurface, moonDisc);
             }
           }
 
+          // 3. Procedural Night Starfield & Subtle Milky Way Ribbon (occluded naturally by clouds below!)
+          if (uStarOpacity > 0.01 && elev > 0.01) {
+            float starHorizonFade = smoothstep(0.02, 0.20, elev);
+            // Slow celestial drift so the night sky feels alive
+            vec3 starDir = dir;
+            starDir.xz = rot2(uTime * 0.0018) * starDir.xz;
+
+            // Subtle diagonal Milky Way luminous mist across upper dome
+            vec3 mwDir = vec3(
+              starDir.x * 0.78 - starDir.y * 0.62,
+              starDir.x * 0.62 + starDir.y * 0.78,
+              starDir.z
+            );
+            float mwBand = exp(-pow(mwDir.y * 3.4, 2.0));
+            float mwDust = fbmSoft(mwDir * 6.5 + vec3(1.4, -2.2, 4.1));
+            float mwMask = mwBand * smoothstep(0.36, 0.78, mwDust) * starHorizonFade * uStarOpacity;
+            skyCol += vec3(0.055, 0.085, 0.19) * mwMask * 0.95;
+
+            // Three crisp procedural star layers (bright glint stars + medium + fine dust)
+            vec3 stars = vec3(0.0);
+            stars += evalStarLayer(starDir, 118.0, 0.915, 1.4, true) * 1.15;
+            stars += evalStarLayer(starDir + vec3(0.37, 0.19, 0.51), 215.0, 0.90, 2.0, false) * 0.72;
+            stars += evalStarLayer(starDir + vec3(0.71, 0.43, 0.17), 340.0, 0.89, 2.6, false) * 0.42;
+            // Suppress stars right over the bright moon disc
+            float moonMaskOut = 1.0 - smoothstep(0.992, 0.9985, sunCos) * uNight;
+            skyCol += stars * uStarOpacity * starHorizonFade * moonMaskOut;
+          }
+
+          // 4. Moving Sculpted Horizon Cauliflower Cumulus Clouds (Seamless 360 deg Drift)
+          vec3 driftedDir = dir;
+          driftedDir.xz = rot2(uCloudPhase) * driftedDir.xz;
+
+          if (elev > -0.015 && elev < 0.62) {
+            float density = evalHorizonCumulus(driftedDir, elev, weatherCover);
+            if (density > 0.0) {
+              // Directional sunlight + upward crown shading for soft cotton-white tops & periwinkle bellies
+              vec3 lightDir = normalize(vec3(sunDir.x, max(sunDir.y, 0.25) + 0.55, sunDir.z));
+              vec3 rotatedLight = lightDir;
+              rotatedLight.xz = rot2(uCloudPhase) * rotatedLight.xz;
+              vec3 sampleDir = normalize(driftedDir + rotatedLight * 0.055);
+              float litDensity = evalHorizonCumulus(sampleDir, clamp(elev + 0.032, 0.0, 0.62), weatherCover);
+
+              float selfLit = clamp((density - litDensity) * 4.2 + 0.56, 0.0, 1.0);
+              float crownLift = smoothstep(0.025, 0.22, elev);
+              float shadeFactor = clamp(selfLit * 0.68 + crownLift * 0.42 - weatherCover * 0.16, 0.0, 1.0);
+
+              // Smooth painterly 3-tone shading: powdery periwinkle underside -> pale blue mid -> crisp sunlit white crown
+              float shadowToMid = smoothstep(0.24, 0.54, shadeFactor);
+              float midToLit = smoothstep(0.52, 0.78, shadeFactor);
+              vec3 cloudCol = mix(uCloudShadowColor, uCloudMidColor, shadowToMid);
+              cloudCol = mix(cloudCol, uCloudLitColor, midToLit);
+
+              // Subtle sunlit silver/golden rim near sun direction
+              float rimGlow = smoothstep(0.68, 0.94, shadeFactor) * pow(max(sunCos, 0.0), 3.0) * (1.0 - weatherCover * 0.75);
+              cloudCol = mix(cloudCol, uSunColor, rimGlow * 0.42 * dayVis);
+
+              // Soft dark storm underside accent when overcast/raining
+              float bellyShade = (1.0 - smoothstep(0.015, 0.11, elev)) * (0.22 + weatherCover * 0.36);
+              cloudCol = mix(cloudCol, uCloudShadowColor * mix(0.92, 0.74, uRain), bellyShade);
+
+              float cloudAlpha = smoothstep(0.0, 0.048, density) * smoothstep(-0.01, 0.03, elev);
+              skyCol = mix(skyCol, cloudCol, cloudAlpha * 0.96);
+            }
+          }
+
+          // 5. Dynamic Overcast & Storm Cloud Deck (Rolls overhead during mendung / kabut / hujan)
+          if (weatherCover > 0.02 && elev > -0.02) {
+            float deckProj = 1.0 / (max(elev, 0.0) + 0.34);
+            vec2 deckUv = vec2(dir.x * deckProj, dir.z * deckProj);
+            vec2 driftA = vec2(uCloudPhase * 1.85, uCloudPhase * 0.72);
+            vec2 driftB = vec2(uCloudPhase * 1.15, -uCloudPhase * 0.54);
+
+            float deckMain = fbmSoft(vec3(deckUv * 1.05 + driftA, 1.35));
+            float deckDetail = fbmBillow(vec3(deckUv * 2.15 + driftB, 4.2));
+            float stormField = deckMain * 0.65 + deckDetail * 0.35;
+
+            // Coverage expands smoothly from sparse patches into thick full storm canopy
+            float coverEdge = mix(0.74, 0.16, weatherCover);
+            float deckAlpha = smoothstep(coverEdge, coverEdge + 0.32, stormField) * smoothstep(-0.02, 0.09, elev);
+            deckAlpha = clamp(deckAlpha * (0.35 + weatherCover * 0.65), 0.0, 0.94);
+
+            if (deckAlpha > 0.002) {
+              float stormBreaks = smoothstep(0.35, 0.80, deckDetail) * (1.0 - uRain * 0.42);
+              vec3 stormBase = mix(uCloudShadowColor * mix(0.96, 0.74, uRain), uCloudMidColor, smoothstep(0.28, 0.72, deckMain));
+              vec3 stormCol = mix(stormBase, uCloudLitColor, stormBreaks * 0.42);
+              // Distant overhead thickening
+              float zenithWeight = smoothstep(0.04, 0.45, upperElev);
+              skyCol = mix(skyCol, stormCol, deckAlpha * (0.72 + 0.28 * zenithWeight));
+            }
+          }
+
+          // 6. Seamless Horizon Fog & Rain Mist Blend (matches scene.fog.color cleanly!)
+          float mistStrength = clamp(uFogFactor * 0.88 + uRain * 0.48, 0.0, 0.94);
+          float horizonSeam = 1.0 - smoothstep(-0.04, 0.055 + mistStrength * 0.28, elev);
+          float seamBlend = clamp(horizonSeam * (0.28 + mistStrength * 0.72), 0.0, 0.96);
+          skyCol = mix(skyCol, uFogColor, seamBlend);
+
           gl_FragColor = vec4(skyCol, 1.0);
+          #include <colorspace_fragment>
         }
       `,
     });
@@ -3641,31 +3827,31 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
     animeSkyDomeMesh.renderOrder = -1000;
     scene.add(animeSkyDomeMesh);
 
-    // Volumetric 3D Cel-Shaded Horizon Cloud Ring (GPU-instanced 112 puffs -> 1 draw call!)
+    // Volumetric 3D Horizon Cloud Ring (GPU-instanced -> 1 draw call!)
     const animeCloudRingGroup = new THREE.Group();
     const cloudPuffSharedGeo = new THREE.IcosahedronGeometry(1, 2);
-    const cloudToonSteps = new Uint8Array([155, 215, 255]);
-    const cloudToonGradTex = new THREE.DataTexture(cloudToonSteps, 3, 1, THREE.RedFormat);
-    cloudToonGradTex.minFilter = THREE.NearestFilter;
-    cloudToonGradTex.magFilter = THREE.NearestFilter;
+    const cloudToonSteps = new Uint8Array([184, 214, 238, 255]);
+    const cloudToonGradTex = new THREE.DataTexture(cloudToonSteps, 4, 1, THREE.RedFormat);
+    cloudToonGradTex.minFilter = THREE.LinearFilter;
+    cloudToonGradTex.magFilter = THREE.LinearFilter;
     cloudToonGradTex.needsUpdate = true;
     const cloudPuffToonMat = new THREE.MeshToonMaterial({
       color: '#ffffff',
-      emissive: '#78b0e8',
-      emissiveIntensity: 0.34,
+      emissive: '#94b5eb',
+      emissiveIntensity: 0.42,
       gradientMap: cloudToonGradTex,
       fog: false,
       depthWrite: false,
     });
-    const cloudClusterCount = 16;
+    const cloudClusterCount = 14;
     const cloudPuffSpecs: Array<[number, number, number, number, number, number]> = [
-      [0, 0, 0, 34, 21, 18],
-      [-24, -4, 3, 25, 16, 15],
-      [25, -3, 2, 26, 17, 15],
-      [-11, 10, -2, 24, 18, 16],
-      [12, 11, -1, 23, 17, 15],
-      [-38, -9, 5, 17, 11, 12],
-      [39, -8, 4, 18, 12, 12],
+      [0, -4, 0, 26, 16, 18],
+      [-21, -7, 3, 20, 13, 14],
+      [22, -6, 2, 21, 13, 14],
+      [-36, -11, 5, 14, 9, 11],
+      [37, -10, 4, 15, 10, 11],
+      [-9, 8, -2, 18, 15, 14],
+      [10, 9, -1, 17, 14, 14],
     ];
     const cloudPuffMatrices: THREE.Matrix4[] = [];
     const cloudClusterHelper = new THREE.Object3D();
@@ -3675,11 +3861,11 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
     const cloudPuffScaleTmp = new THREE.Vector3();
     for (let c = 0; c < cloudClusterCount; c++) {
       const angle = (c / cloudClusterCount) * Math.PI * 2 + (c % 2 === 0 ? 0.08 : -0.06);
-      const dist = 420 + (c % 3) * 35;
-      const heightY = 48 + (c % 4) * 18;
+      const dist = 455 + (c % 3) * 30;
+      const heightY = 12 + (c % 3) * 7;
       cloudClusterHelper.position.set(Math.cos(angle) * dist, heightY, Math.sin(angle) * dist);
-      cloudClusterHelper.lookAt(0, heightY * 0.85, 0);
-      const clusterScale = 0.85 + (c % 3) * 0.22;
+      cloudClusterHelper.lookAt(0, heightY * 0.72, 0);
+      const clusterScale = 0.75 + (c % 3) * 0.16;
       cloudClusterHelper.scale.setScalar(clusterScale);
       cloudClusterHelper.updateMatrix();
       for (const [px, py, pz, sx, sy, sz] of cloudPuffSpecs) {
@@ -4609,6 +4795,10 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
 
     let currentMapLayout: ArenaMapLayout = loadSavedLayout();
     const trees: DestructibleTree[] = [];
+    const ambientTreesList: AmbientTreeCoordRef[] = [
+      ...horizonBackdrop.treeCoords,
+      ...FISHING_CLUB_LODGE_TREE_COORDS,
+    ];
     let parkBirchProto: ProceduralTreePrototype | null = null;
     const parkBirchMeshes: Array<{ bark: THREE.Mesh; leaf: THREE.Mesh }> = [];
     const setParkBirchShadowsEnabled = (enabled: boolean) => {
@@ -5177,6 +5367,14 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
       worldPropBatchManager.promoteTreesToInstancedBatches(trees);
       worldPropBatchManager.setTreeFoliageShadowsEnabled(activeFoliageShadowsEnabled);
       worldPropBatchManager.promoteStaticPropsToInstancedBatches(realPropsGroup.children, 2);
+      ambientTreesList.length = 0;
+      for (let i = 0; i < trees.length; i++) ambientTreesList.push(trees[i]);
+      for (let i = 0; i < horizonBackdrop.treeCoords.length; i++) {
+        ambientTreesList.push(horizonBackdrop.treeCoords[i]);
+      }
+      for (let i = 0; i < FISHING_CLUB_LODGE_TREE_COORDS.length; i++) {
+        ambientTreesList.push(FISHING_CLUB_LODGE_TREE_COORDS[i]);
+      }
       scene.userData.__staticWorldAligned = false;
       navGridDirty = true;
     };
@@ -11485,6 +11683,39 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
       });
     };
     const checkpointIntervalId = window.setInterval(flushPlayerSessionCheckpoint, 2500);
+    // Decoupled 200ms throttled ambient proximity scheduler (runs outside requestAnimationFrame,
+    // reads live `trees` array directly by reference with zero duplication & zero Math.sqrt).
+    const ambientListenerSnapshot = {
+      active: false,
+      listenerX: 0,
+      listenerZ: 0,
+      timeOfDayHours: 12,
+      rainIntensity01: 0,
+      windStrength: 0.32,
+      environmentMode: 'outdoor' as AmbientEnvironmentMode,
+      isUiModalOpen: false,
+      isCityView: false,
+      isFullMapOverview: false,
+      timeSec: 0,
+    };
+    const ambientProximityIntervalId = window.setInterval(() => {
+      if (!ambientListenerSnapshot.active) return;
+      soundEngine.updateAmbientSoundscape(
+        {
+          listenerX: ambientListenerSnapshot.listenerX,
+          listenerZ: ambientListenerSnapshot.listenerZ,
+          timeOfDayHours: ambientListenerSnapshot.timeOfDayHours,
+          rainIntensity01: ambientListenerSnapshot.rainIntensity01,
+          windStrength: ambientListenerSnapshot.windStrength,
+          trees: ambientTreesList,
+          environmentMode: ambientListenerSnapshot.environmentMode,
+          isUiModalOpen: ambientListenerSnapshot.isUiModalOpen,
+          isCityView: ambientListenerSnapshot.isCityView,
+          isFullMapOverview: ambientListenerSnapshot.isFullMapOverview,
+        },
+        ambientListenerSnapshot.timeSec,
+      );
+    }, AMBIENT_PROXIMITY_POLL_INTERVAL_MS);
     window.addEventListener('pagehide', flushPlayerSessionCheckpoint);
     window.addEventListener('beforeunload', flushPlayerSessionCheckpoint);
     let cafeWorkShiftActive = Boolean(initialMpAppSync?.isWorkingCafeShift);
@@ -13547,7 +13778,11 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
       handle: ScooterRideHandle;
       speed: number;
       yaw: number;
+      yawRate: number;
       steer: number;
+      leanRollZ: number;
+      leanRollVel: number;
+      dynamicPitchX: number;
       pushDistanceM: number;
       pushCyclePhase: number;
       mountBlend: number;
@@ -13632,7 +13867,6 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
     let prevScooterSeamIdx = -1;
     let prevScooterCruisingCoast = false;
     let prevTramSpeedForAudio: number = CITY_TRAM_SPEC.cruiseSpeed;
-    let prevTramClackIdx = Math.floor(cityTramDistance / 11.5);
     let wasTramMovingForBell = true;
     let crateSpawnTimer = 0;
     let superCrateSpawnTimer = 0;
@@ -17827,8 +18061,10 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
     // Dynamic Mode Switch Handler (Sandbox <-> Map Preview Live Free Camera <-> Run Match With AI)
     const editorPan = { x: 0, z: 2.0 };
     let editorZoom = 1.0;
+    let targetEditorZoom = 1.0;
     let editorOrbitYaw = 0.0;
     let editorOrbitPitch = 0.68;
+    let editorLookY = 0.5;
     let targetEditorOrbitYaw = 0.0;
     let targetEditorOrbitPitch = 0.68;
     let targetEditorPanX = 0.0;
@@ -17853,10 +18089,14 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
         targetEditorPanX = editorPan.x;
         targetEditorPanZ = editorPan.z;
         editorZoom = 0.85;
+        targetEditorZoom = 0.85;
         editorOrbitYaw = 0.0;
         targetEditorOrbitYaw = 0.0;
         editorOrbitPitch = 0.62;
         targetEditorOrbitPitch = 0.62;
+        editorLookY = getTerrainElevation(editorPan.x, editorPan.z) + 0.5;
+        camFollowPos = { x: editorPan.x, y: editorLookY, z: editorPan.z };
+        camFollowVel = { x: 0, y: 0, z: 0 };
         return;
       }
       restoreNormalCameraEnvelope();
@@ -19854,7 +20094,11 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
         handle,
         speed: 0,
         yaw: playerUnit.yaw,
+        yawRate: 0,
         steer: 0,
+        leanRollZ: 0,
+        leanRollVel: 0,
+        dynamicPitchX: 0,
         pushDistanceM: 0,
         pushCyclePhase: 0,
         mountBlend: 0,
@@ -20585,6 +20829,8 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
     let isPointerDown = false;
     let isEditorPanning = false;
     let isEditorOrbiting = false;
+    let editorDragPointerId: number | null = null;
+    let cachedCanvasRect: DOMRect | null = null;
     let panDragStart = { x: 0, y: 0, panX: 0, panZ: 0 };
     let orbitDragStart = { x: 0, y: 0, yaw: 0, pitch: 0.68 };
     // Default camera zoom & maximum zoom-out limit matching Lobby close-up framing (0.86)
@@ -20600,6 +20846,7 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
       isPointerDown = false;
       isEditorPanning = false;
       isEditorOrbiting = false;
+      editorDragPointerId = null;
       if (playerUnit) {
         playerUnit.vx = 0;
         playerUnit.vz = 0;
@@ -21497,8 +21744,11 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
     };
 
     const updateMouseWorldAim = (clientX: number, clientY: number) => {
-      const rect = renderer.domElement.getBoundingClientRect();
-      if (rect.width <= 0 || rect.height <= 0) return;
+      if (!cachedCanvasRect || cachedCanvasRect.width <= 0 || cachedCanvasRect.height <= 0) {
+        cachedCanvasRect = renderer.domElement.getBoundingClientRect();
+      }
+      const rect = cachedCanvasRect;
+      if (!rect || rect.width <= 0 || rect.height <= 0) return;
       mouseNdc.x = ((clientX - rect.left) / rect.width) * 2 - 1;
       mouseNdc.y = -((clientY - rect.top) / rect.height) * 2 + 1;
     };
@@ -21507,6 +21757,29 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
     const scratchHouseHitPoint = new THREE.Vector3();
 
     const onPointerMove = (e: PointerEvent) => {
+      if (playModeRef.current === 'editor' && (isEditorPanning || isEditorOrbiting)) {
+        if (isEditorPanning) {
+          const dx = e.clientX - panDragStart.x;
+          const dy = e.clientY - panDragStart.y;
+          panDragStart.x = e.clientX;
+          panDragStart.y = e.clientY;
+          const panFactor = 0.065 * targetEditorZoom;
+          const cosY = Math.cos(targetEditorOrbitYaw);
+          const sinY = Math.sin(targetEditorOrbitYaw);
+          const worldDx = -dx * cosY - dy * sinY;
+          const worldDz = dx * sinY - dy * cosY;
+          targetEditorPanX = wrapPlanetCoord(targetEditorPanX + worldDx * panFactor);
+          targetEditorPanZ = wrapPlanetCoord(targetEditorPanZ + worldDz * panFactor);
+        } else if (isEditorOrbiting) {
+          const dx = e.clientX - orbitDragStart.x;
+          const dy = e.clientY - orbitDragStart.y;
+          orbitDragStart.x = e.clientX;
+          orbitDragStart.y = e.clientY;
+          targetEditorOrbitYaw -= dx * 0.0075;
+          targetEditorOrbitPitch = clamp(targetEditorOrbitPitch + dy * 0.0065, 0.01, 1.56);
+        }
+        return;
+      }
       updateMouseWorldAim(e.clientX, e.clientY);
       if (isOrbitingNpcPortrait) {
         const dx = e.clientX - npcPortraitOrbitDragStart.x;
@@ -21699,22 +21972,6 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
         return;
       }
       if (playModeRef.current === 'editor') {
-        if (isEditorPanning) {
-          const dx = e.clientX - panDragStart.x;
-          const dy = e.clientY - panDragStart.y;
-          const panFactor = 0.065 * editorZoom;
-          const cosY = Math.cos(editorOrbitYaw);
-          const sinY = Math.sin(editorOrbitYaw);
-          const worldDx = -dx * cosY - dy * sinY;
-          const worldDz = dx * sinY - dy * cosY;
-          targetEditorPanX = wrapPlanetCoord(panDragStart.panX + worldDx * panFactor);
-          targetEditorPanZ = wrapPlanetCoord(panDragStart.panZ + worldDz * panFactor);
-        } else if (isEditorOrbiting) {
-          const dx = e.clientX - orbitDragStart.x;
-          const dy = e.clientY - orbitDragStart.y;
-          targetEditorOrbitYaw = orbitDragStart.yaw - dx * 0.0075;
-          targetEditorOrbitPitch = clamp(orbitDragStart.pitch + dy * 0.0065, 0.01, 1.56);
-        }
         return;
       }
       if (isOrbitingSeatedCamera && playerUnit?.isSitting && activeSeatedSpot) {
@@ -21738,6 +21995,7 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
 
     const onPointerDown = (e: PointerEvent) => {
       if (gameStateRef.current !== 'playing') return;
+      cachedCanvasRect = renderer.domElement.getBoundingClientRect();
       updateMouseWorldAim(e.clientX, e.clientY);
 
       if (isNpcPortraitInspectActive() && (e.button === 0 || e.button === 2)) {
@@ -21939,6 +22197,12 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
         if (isOrbitAction) {
           isEditorOrbiting = true;
           isEditorPanning = false;
+          editorDragPointerId = e.pointerId;
+          try {
+            renderer.domElement.setPointerCapture(e.pointerId);
+          } catch {
+            // ignore synthetic pointer events
+          }
           orbitDragStart = {
             x: e.clientX,
             y: e.clientY,
@@ -21948,6 +22212,12 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
         } else if (isPanAction) {
           isEditorPanning = true;
           isEditorOrbiting = false;
+          editorDragPointerId = e.pointerId;
+          try {
+            renderer.domElement.setPointerCapture(e.pointerId);
+          } catch {
+            // ignore synthetic pointer events
+          }
           panDragStart = {
             x: e.clientX,
             y: e.clientY,
@@ -22248,6 +22518,16 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
         return;
       }
       if (playModeRef.current === 'editor') {
+        if (editorDragPointerId !== null) {
+          try {
+            if (renderer.domElement.hasPointerCapture?.(editorDragPointerId)) {
+              renderer.domElement.releasePointerCapture(editorDragPointerId);
+            }
+          } catch {
+            // ignore if pointer capture already released
+          }
+          editorDragPointerId = null;
+        }
         isEditorPanning = false;
         isEditorOrbiting = false;
         return;
@@ -22380,7 +22660,9 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
         return;
       }
       if (playModeRef.current === 'editor') {
-        editorZoom = clamp(editorZoom + Math.sign(e.deltaY) * 0.08, 0.12, 4.8);
+        const wheelUnitScale = e.deltaMode === 1 ? 28 : e.deltaMode === 2 ? 240 : 1;
+        const clampedWheelPx = clamp(e.deltaY * wheelUnitScale, -220, 220);
+        targetEditorZoom = clamp(targetEditorZoom * Math.exp(clampedWheelPx * 0.00145), 0.12, 4.8);
       } else if (playerUnit?.isSitting && activeSeatedSpot) {
         seatedCameraDist = clamp(seatedCameraDist + Math.sign(e.deltaY) * 0.30, 2.2, 5.25);
       } else if (npcCameraMode === 'npc_merchant' || citizenPortraitState || posePortraitState) {
@@ -24619,6 +24901,7 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
       }
       camera.updateProjectionMatrix();
       renderer.setSize(w, h);
+      cachedCanvasRect = null;
       setBlitzStylizedCharViewportSize(w, h);
     };
     window.addEventListener('resize', onResize);
@@ -27165,7 +27448,9 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
       windUniforms.uWindGust.value = 0.25 + 0.25 * Math.sin(timeSec * 1.7);
 
       // Anime Skybox Shader, Volumetric 3D Cloud Ring & Star Sparkles Tracking
+      const activeCloudWind = windUniforms.uWindStrength.value ?? 0.32;
       animeSkyUniforms.uTime.value = timeSec;
+      animeSkyUniforms.uCloudPhase.value += dt * (0.011 + activeCloudWind * 0.015);
       if (animeSkyDomeMesh) {
         animeSkyDomeMesh.position.copy(camera.position);
       }
@@ -27175,11 +27460,11 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
           camera.position.y * 0.35,
           camera.position.z * 0.92,
         );
-        animeCloudRingGroup.rotation.y += dt * 0.0022;
+        animeCloudRingGroup.rotation.y += dt * (0.0028 + activeCloudWind * 0.0042);
       }
       if (animeSparklePoints) {
         animeSparklePoints.position.copy(camera.position);
-        animeSparklePoints.rotation.y += dt * 0.004;
+        animeSparklePoints.rotation.y += dt * 0.0036;
       }
 
       const activeFocusUnit = mountedTank ? mountedTank : playerUnit;
@@ -27564,9 +27849,9 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
           anchor.groundY,
           1.0,
         );
-        let targetCenterX = npcBoneMetrics.centerX;
-        let targetCenterZ = npcBoneMetrics.centerZ;
-        let targetBoneDropY = npcBoneMetrics.boneDropY;
+        let targetCenterX = anchor.renderX;
+        let targetCenterZ = anchor.renderZ;
+        let targetBoneDropY = 0;
         let pairedDirOverride: { frontDirX: number; frontDirZ: number } | null = null;
         let pairedDefaultDistScale: number = NPC_DIALOGUE_ORBIT_BOUNDS.defaultDistanceScale;
         if (isPairedWithCitizen && activePairedSession && playerUnit) {
@@ -27577,9 +27862,18 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
             anchor.groundY,
             1.0,
           );
-          targetCenterX = (playerBoneMetrics.centerX + npcBoneMetrics.centerX) * 0.5;
-          targetCenterZ = (playerBoneMetrics.centerZ + npcBoneMetrics.centerZ) * 0.5;
-          targetBoneDropY = (playerBoneMetrics.boneDropY + npcBoneMetrics.boneDropY) * 0.5;
+          const stabilizedPaired = stabilizePortraitBoneAnchor({
+            anchorX: activePairedSession.anchorX,
+            anchorZ: activePairedSession.anchorZ,
+            boneCenterX: (playerBoneMetrics.centerX + npcBoneMetrics.centerX) * 0.5,
+            boneCenterZ: (playerBoneMetrics.centerZ + npcBoneMetrics.centerZ) * 0.5,
+            boneDropY: (playerBoneMetrics.boneDropY + npcBoneMetrics.boneDropY) * 0.5,
+            scale: 1.0,
+            allowLargePoseTracking: true,
+          });
+          targetCenterX = stabilizedPaired.centerX;
+          targetCenterZ = stabilizedPaired.centerZ;
+          targetBoneDropY = stabilizedPaired.boneDropY;
           const refCamX = hasLastRenderedCamPose ? lastRenderedCamPos.x : camera.position.x;
           const refCamZ = hasLastRenderedCamPose ? lastRenderedCamPos.z : camera.position.z;
           const basePairedFramed = computePosePortraitInspectTarget({
@@ -27655,7 +27949,7 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
             faceCamYaw: Math.atan2(dirX, dirZ),
           };
         } else {
-          const boneLerp = 1 - Math.exp(-Math.min(rawDt, 0.05) * 14.0);
+          const boneLerp = 1 - Math.exp(-Math.min(rawDt, 0.05) * (isPairedWithCitizen ? 5.5 : 10.0));
           citizenPortraitState.curX +=
             (targetCenterX - citizenPortraitState.curX) * boneLerp;
           citizenPortraitState.curZ +=
@@ -27827,11 +28121,18 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
             roomGroundY,
             roomScale,
           );
-          let liveCenterX =
-            desiredPoseMode === 'solo' ? playerBone.centerX : framed.centerX;
-          let liveCenterZ =
-            desiredPoseMode === 'solo' ? playerBone.centerZ : framed.centerZ;
-          let liveBoneDropY = playerBone.boneDropY;
+          const stabilizedSolo = stabilizePortraitBoneAnchor({
+            anchorX: desiredPoseMode === 'solo' ? playerUnit.x : framed.centerX,
+            anchorZ: desiredPoseMode === 'solo' ? playerUnit.z : framed.centerZ,
+            boneCenterX: desiredPoseMode === 'solo' ? playerBone.centerX : framed.centerX,
+            boneCenterZ: desiredPoseMode === 'solo' ? playerBone.centerZ : framed.centerZ,
+            boneDropY: playerBone.boneDropY,
+            scale: roomScale,
+            allowLargePoseTracking: Boolean(activeQuickPoseState),
+          });
+          let liveCenterX = stabilizedSolo.centerX;
+          let liveCenterZ = stabilizedSolo.centerZ;
+          let liveBoneDropY = stabilizedSolo.boneDropY;
           let liveFrontDirX = framed.frontDirX;
           let liveFrontDirZ = framed.frontDirZ;
 
@@ -27844,9 +28145,18 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
               roomGroundY,
               roomScale,
             );
-            liveCenterX = (playerBone.centerX + partnerBone.centerX) * 0.5;
-            liveCenterZ = (playerBone.centerZ + partnerBone.centerZ) * 0.5;
-            liveBoneDropY = (playerBone.boneDropY + partnerBone.boneDropY) * 0.5;
+            const stabilizedPaired = stabilizePortraitBoneAnchor({
+              anchorX: framed.centerX,
+              anchorZ: framed.centerZ,
+              boneCenterX: (playerBone.centerX + partnerBone.centerX) * 0.5,
+              boneCenterZ: (playerBone.centerZ + partnerBone.centerZ) * 0.5,
+              boneDropY: (playerBone.boneDropY + partnerBone.boneDropY) * 0.5,
+              scale: roomScale,
+              allowLargePoseTracking: true,
+            });
+            liveCenterX = stabilizedPaired.centerX;
+            liveCenterZ = stabilizedPaired.centerZ;
+            liveBoneDropY = stabilizedPaired.boneDropY;
             const pairedDir = resolvePairedSessionPortraitDirection({
               fallbackFrontDirX: framed.frontDirX,
               fallbackFrontDirZ: framed.frontDirZ,
@@ -27896,7 +28206,7 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
               startFov: hasLastRenderedCamPose ? lastRenderedFov : camera.fov,
             };
           } else {
-            const centerLerp = 1 - Math.exp(-Math.min(rawDt, 0.05) * 14.0);
+            const centerLerp = 1 - Math.exp(-Math.min(rawDt, 0.05) * (hasActiveSessionNow ? 5.5 : 10.0));
             posePortraitState.curCenterX +=
               (liveCenterX - posePortraitState.curCenterX) * centerLerp;
             posePortraitState.curCenterZ +=
@@ -27996,19 +28306,20 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
         npcCameraMode === 'casino_interior' ||
         npcCameraMode === 'hidden_forest_hollow';
       if (!isFlatIndoorRoomTick) {
-        blitzGrassSystem.update(
+        const useViewCenterForGrass =
           npcCameraMode === 'landing_tour' ||
-            npcCameraMode === 'city_view' ||
-            activeFlyPose
+          npcCameraMode === 'city_view' ||
+          currentPlayMode === 'editor' ||
+          Boolean(activeFlyPose);
+        blitzGrassSystem.update(
+          useViewCenterForGrass
             ? viewCenterX
             : nukePrePose
             ? nukePrePose.focusPivotPos.x
             : activeFocusUnit
             ? activeFocusUnit.x
             : 0,
-          npcCameraMode === 'landing_tour' ||
-            npcCameraMode === 'city_view' ||
-            activeFlyPose
+          useViewCenterForGrass
             ? viewCenterZ
             : nukePrePose
             ? nukePrePose.focusPivotPos.z
@@ -28218,9 +28529,11 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
       }
 
       // 2. Raycast Mouse Crosshair onto Ground Plane (using active camera world matrix)
-      camera.updateMatrixWorld();
-      raycaster.setFromCamera(mouseNdc, camera);
-      raycaster.ray.intersectPlane(groundPlane, aimWorldPoint);
+      if (currentPlayMode !== 'editor' || editorCursorGroup.visible) {
+        camera.updateMatrixWorld();
+        raycaster.setFromCamera(mouseNdc, camera);
+        raycaster.ray.intersectPlane(groundPlane, aimWorldPoint);
+      }
 
       editorCursorGroup.visible = false;
 
@@ -28376,7 +28689,7 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
             const arrowPanX = (keys['ArrowRight'] ? 1 : 0) - (keys['ArrowLeft'] ? 1 : 0);
             const arrowPanZ = (keys['ArrowDown'] ? 1 : 0) - (keys['ArrowUp'] ? 1 : 0);
             if (arrowPanX !== 0 || arrowPanZ !== 0) {
-              const panSpeed = 28 * editorZoom * speedBoost;
+              const panSpeed = 28 * targetEditorZoom * speedBoost;
               const cosY = Math.cos(editorOrbitYaw);
               const sinY = Math.sin(editorOrbitYaw);
               const worldDx = arrowPanX * cosY + arrowPanZ * sinY;
@@ -29156,6 +29469,7 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
 
           let clickToWalkSpeedScale = 1.0;
           let clickToWalkActiveThisFrame = false;
+          let scooterAutoTrafficControl: ScooterTrafficControlResult | null = null;
           if (clickToWalkState.active && playerUnit && playerUnit.alive) {
             const isIndoorClickRoom =
               npcCameraMode === 'cafe_interior' ||
@@ -29217,6 +29531,50 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
                   ]
                 : undefined;
 
+            if (
+              isRidingScooterNow &&
+              scooterRideState &&
+              !manualConflict &&
+              !blockedAutoWalk &&
+              (npcCameraMode === 'none' || npcCameraMode === 'city_view')
+            ) {
+              const autoRoadBoost = evaluateRoadSurfaceSpeedBoost(playerUnit.x, playerUnit.z);
+              const autoDesiredMaxSpeed = computeScooterRideMaxSpeedMps({
+                kind: scooterRideState.kind,
+                isBoosting,
+                onRoadOrZebra: autoRoadBoost.onRoadOrZebra,
+              });
+              const liveTrafficPeds: Array<{ x: number; z: number }> = [];
+              for (let ni = 0; ni < cityAmbientNpcs.length; ni++) {
+                const cNpc = cityAmbientNpcs[ni];
+                if (cNpc.root.visible && !cNpc.isSitting) {
+                  liveTrafficPeds.push({ x: cNpc.x, z: cNpc.z });
+                }
+              }
+              for (let bi = 0; bi < buddyUnits.length; bi++) {
+                const buddy = buddyUnits[bi];
+                if (buddy.alive && !buddy.isPlayer) {
+                  liveTrafficPeds.push({ x: buddy.x, z: buddy.z });
+                }
+              }
+              scooterAutoTrafficControl = evaluateScooterAutoDriveTrafficControl({
+                x: playerUnit.x,
+                z: playerUnit.z,
+                forwardX: Math.cos(scooterRideState.yaw),
+                forwardZ: -Math.sin(scooterRideState.yaw),
+                speedMps: scooterRideState.speed,
+                desiredSpeedMps: autoDesiredMaxSpeed,
+                tramState: cityTram.getState(),
+                plazaSignalState: plazaTrafficSignalState,
+                northSignalState: plazaTrafficSignalState,
+                eastSignalState: eastTrafficSignalState,
+                trafficVehicles: cityLightingAndTraffic.rootGroup.visible
+                  ? cityLightingAndTraffic.getFleetState()
+                  : [],
+                pedestrians: liveTrafficPeds,
+              });
+            }
+
             const stepRes = stepClickToWalkSteering({
               state: clickToWalkState,
               x: playerUnit.x,
@@ -29232,7 +29590,7 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
               waypointReachRadius: isIndoorClickRoom
                 ? 0.42
                 : isRidingScooterNow
-                  ? 2.15
+                  ? 1.45
                   : 1.05,
               maxStuckSec: isIndoorClickRoom ? 3.2 : isRidingScooterNow ? 3.4 : 2.6,
               audited:
@@ -29242,6 +29600,7 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
               characterCapsules: liveOutdoorCapsules,
               exemptSeatPoint: pendingSeatPt,
               isOnScooter: isRidingScooterNow,
+              isYieldingToTraffic: Boolean(scooterAutoTrafficControl?.isYielding),
             });
             clickToWalkState = stepRes.nextState;
 
@@ -29305,7 +29664,9 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
               clickToWalkActiveThisFrame = true;
               moveX = stepRes.dirX;
               moveZ = stepRes.dirZ;
-              clickToWalkSpeedScale = Math.max(0.45, stepRes.speedScale);
+              clickToWalkSpeedScale = isRidingScooterNow
+                ? stepRes.speedScale
+                : Math.max(0.45, stepRes.speedScale);
             }
           }
 
@@ -29845,31 +30206,49 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
               isBoosting,
               onRoadOrZebra: scooterRoadBoost.onRoadOrZebra,
             });
-            let rideTarget = 0;
-            if (rideInputLen > 0.01) {
-              const desiredYaw = Math.atan2(-(moveZ / rideInputLen), moveX / rideInputLen);
-              let dYaw = desiredYaw - st.yaw;
-              while (dYaw > Math.PI) dYaw -= Math.PI * 2;
-              while (dYaw < -Math.PI) dYaw += Math.PI * 2;
-              const baseTurnRate = isBikeRide ? 3.1 : 4.4;
-              const turnRate = clickToWalkActiveThisFrame ? baseTurnRate * 1.35 : baseTurnRate;
-              st.yaw += Math.max(-turnRate * dt, Math.min(turnRate * dt, dYaw));
-              st.steer = Math.max(-0.5, Math.min(0.5, dYaw));
-              if (Math.abs(dYaw) < Math.PI / 2) {
-                const autoCornerFactor =
-                  clickToWalkActiveThisFrame && Math.abs(dYaw) > 0.48
-                    ? Math.max(0.45, 1 - (Math.abs(dYaw) - 0.48) * 0.55)
-                    : 1.0;
-                rideTarget = rideMaxSpeed * Math.min(1, rideInputLen) * autoCornerFactor;
+            const hasRideDirInput = rideInputLen > 0.01;
+            const desiredRideYaw = hasRideDirInput
+              ? Math.atan2(-(moveZ / rideInputLen), moveX / rideInputLen)
+              : st.yaw;
+            const turnStep = stepScooterDynamicTurnKinematics({
+              kind: st.kind,
+              currentYaw: st.yaw,
+              currentYawRate: st.yawRate,
+              currentSteerRad: st.steer,
+              currentLeanRollZ: st.leanRollZ,
+              currentLeanRollVel: st.leanRollVel,
+              speedMps: st.speed,
+              rideMaxSpeedMps: rideMaxSpeed,
+              hasDirectionalInput: hasRideDirInput,
+              inputMagnitude: Math.min(1, rideInputLen),
+              desiredYaw: desiredRideYaw,
+              isClickToWalk: clickToWalkActiveThisFrame,
+              dtSec: dt,
+            });
+            st.yaw = turnStep.yaw;
+            st.yawRate = turnStep.yawRate;
+            st.steer = turnStep.steerAngleRad;
+            st.leanRollZ = turnStep.leanRollZ;
+            st.leanRollVel = turnStep.leanRollVel;
+            let rideTarget = turnStep.rideTargetMps;
+            if (clickToWalkActiveThisFrame) {
+              rideTarget *= clickToWalkSpeedScale;
+              if (scooterAutoTrafficControl) {
+                rideTarget = Math.min(rideTarget, scooterAutoTrafficControl.maxSpeedMps);
               }
-            } else {
-              st.steer *= Math.pow(0.001, dt);
             }
             // WS24 Defect 1: Brake input (Space or simultaneous forward+reverse) ALWAYS overrides throttle
             // so the scooter reliably decelerates to a full 0 m/s stop with passenger seated.
+            const isTrafficHardStop = Boolean(
+              clickToWalkActiveThisFrame &&
+                scooterAutoTrafficControl &&
+                scooterAutoTrafficControl.mustBrake &&
+                scooterAutoTrafficControl.maxSpeedMps <= 0.15,
+            );
             const isExplicitScooterBrake = Boolean(
               keys['Space'] ||
-                ((keys['KeyW'] || keys['ArrowUp']) && (keys['KeyS'] || keys['ArrowDown'])),
+                ((keys['KeyW'] || keys['ArrowUp']) && (keys['KeyS'] || keys['ArrowDown'])) ||
+                isTrafficHardStop,
             );
             const brakeResolved = resolveScooterBrakeOverride({
               rawRideTargetMps: rideTarget,
@@ -29879,7 +30258,14 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
             });
             rideTarget = brakeResolved.rideTargetMps;
             st.isThrottleActive = brakeResolved.isThrottleActive;
-            st.isBraking = brakeResolved.isBraking;
+            st.isBraking =
+              brakeResolved.isBraking ||
+              Boolean(
+                clickToWalkActiveThisFrame &&
+                  scooterAutoTrafficControl &&
+                  (scooterAutoTrafficControl.mustBrake ||
+                    (scooterAutoTrafficControl.isYielding && scooterAutoTrafficControl.maxSpeedMps <= 0.15)),
+              );
             let targetPushAct = 0;
             if (st.kind === 'push_kick_scooter') {
               const cruiseState = resolvePushKickScooterCruiseState({
@@ -29913,13 +30299,22 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
                       pushPhase: st.pushCyclePhase,
                       isCruisingCoast: st.isCruisingCoast,
                       isBoosting,
-                      hasDirectionalInput: rideInputLen > 0.01,
+                      hasDirectionalInput: hasRideDirInput,
                     });
+            const prevScooterSpeed = st.speed;
             st.speed += Math.max(
               -rideRate * dt,
               Math.min(rideRate * dt, rideTarget - st.speed),
             );
             if (rideTarget === 0 && Math.abs(st.speed) < 0.04) st.speed = 0;
+            st.dynamicPitchX = stepScooterDynamicPitch({
+              kind: st.kind,
+              currentPitchX: st.dynamicPitchX,
+              prevSpeedMps: prevScooterSpeed,
+              nextSpeedMps: st.speed,
+              isBraking: st.isBraking,
+              dtSec: dt,
+            });
             const rideDist = st.speed * dt;
             st.pushDistanceM += Math.max(0, rideDist);
             if (st.kind === 'push_kick_scooter') {
@@ -29999,7 +30394,7 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
               st.kind,
             );
             st.groundY = scooterContact.groundY;
-            st.slopePitchX = scooterContact.slopePitchX;
+            st.slopePitchX = clamp(scooterContact.slopePitchX + st.dynamicPitchX, -0.40, 0.40);
             st.handle.root.position.set(playerUnit.x, st.groundY, playerUnit.z);
             st.handle.root.rotation.order = 'YXZ';
             st.handle.root.rotation.set(st.slopePitchX, st.yaw + Math.PI / 2, 0);
@@ -30009,7 +30404,10 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
               pushPhase: st.pushCyclePhase,
               speedMps: st.speed,
               mountBlend: st.mountBlend,
-              steerAngleRad: st.steer * 0.55,
+              steerAngleRad: st.steer,
+              dynamicLeanRollRad: st.leanRollZ,
+              yawRateRadPerSec: st.yawRate,
+              dynamicPitchRad: st.dynamicPitchX,
               isThrottleActive: st.isThrottleActive,
               isBraking: st.isBraking,
               pushActivity: st.pushActivity,
@@ -31808,7 +32206,10 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
                     pushPhase: scooterRideState.pushCyclePhase,
                     speedMps: scooterRideState.speed,
                     mountBlend: scooterRideState.mountBlend,
-                    steerAngleRad: scooterRideState.steer * 0.55,
+                    steerAngleRad: scooterRideState.steer,
+                    dynamicLeanRollRad: scooterRideState.leanRollZ,
+                    yawRateRadPerSec: scooterRideState.yawRate,
+                    dynamicPitchRad: scooterRideState.dynamicPitchX,
                     isThrottleActive: scooterRideState.isThrottleActive,
                     isBraking: scooterRideState.isBraking,
                     pushActivity: scooterRideState.pushActivity,
@@ -33436,6 +33837,25 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
       }
 
       // 4. Camera: Follow Camera (Sandbox/Match) vs High Top-Down Orbit Overview (Map Editor)
+      if (currentPlayMode === 'editor') {
+        // Frame-rate-independent exponential damping BEFORE focus/camera evaluation
+        // so there is zero 1-frame lag, zero double-damping spring wobble, and toroidal wrap continuity.
+        const edMotionAlpha = 1 - Math.exp(-14.0 * dt);
+        const edZoomAlpha = 1 - Math.exp(-12.0 * dt);
+        const edElevAlpha = 1 - Math.exp(-8.5 * dt);
+        editorOrbitYaw += (targetEditorOrbitYaw - editorOrbitYaw) * edMotionAlpha;
+        editorOrbitPitch += (targetEditorOrbitPitch - editorOrbitPitch) * edMotionAlpha;
+        editorZoom += (targetEditorZoom - editorZoom) * edZoomAlpha;
+        editorPan.x = wrapPlanetCoord(
+          editorPan.x + getPlanetShortestDelta(targetEditorPanX, editorPan.x) * edMotionAlpha,
+        );
+        editorPan.z = wrapPlanetCoord(
+          editorPan.z + getPlanetShortestDelta(targetEditorPanZ, editorPan.z) * edMotionAlpha,
+        );
+        const targetEditorLookY = getTerrainElevation(editorPan.x, editorPan.z) + 0.5;
+        editorLookY += (targetEditorLookY - editorLookY) * edElevAlpha;
+      }
+
       const activePlaneAlt =
         mountedTank && mountedTank.vehicleKind === 'plane' ? mountedTank.altitude ?? 0 : 0;
       const visualPlaneAlt =
@@ -33444,7 +33864,7 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
         state === 'title'
           ? getTerrainElevation(-32.5, 38.5)
           : currentPlayMode === 'editor'
-          ? getTerrainElevation(editorPan.x, editorPan.z)
+          ? editorLookY - 0.5
           : mountedTank
           ? getTerrainElevation(mountedTank.x, mountedTank.z)
           : getTerrainElevation(playerUnit.x, playerUnit.z);
@@ -33453,7 +33873,7 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
         state === 'title'
           ? { x: -32.5, y: activeTerrainY + 0.9, z: 38.5 }
           : currentPlayMode === 'editor'
-          ? { x: editorPan.x, y: activeTerrainY + 0.5, z: editorPan.z }
+          ? { x: editorPan.x, y: editorLookY, z: editorPan.z }
           : mountedTank
           ? {
               x: mountedTank.x,
@@ -33502,6 +33922,15 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
         camFollowVel = { x: 0, y: 0, z: 0 };
         mousePanCurrent.x = 0;
         mousePanCurrent.z = 0;
+      } else if (currentPlayMode === 'editor') {
+        camFollowPos = {
+          x: editorPan.x,
+          y: editorLookY,
+          z: editorPan.z,
+        };
+        camFollowVel = { x: 0, y: 0, z: 0 };
+        mousePanCurrent.x = 0;
+        mousePanCurrent.z = 0;
       } else {
         // Toroidal-aware Camera Spring: unwrap focusTarget relative to camFollowPos so crossing ±80 never snaps!
         const unwrappedFocusTarget: Vec3 = {
@@ -33514,7 +33943,7 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
           camFollowPos,
           unwrappedFocusTarget,
           camFollowVel,
-          currentPlayMode === 'editor' ? 18 : Math.max(8, activeSpeed),
+          Math.max(8, activeSpeed),
           dt,
         );
         camFollowPos = {
@@ -33528,11 +33957,9 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
         const panScale =
           state === 'title'
             ? 0.3
-            : currentPlayMode === 'editor'
-              ? 0.0
-              : CERRIA_CONSTANTS.camera.mousePan.sensitivity;
+            : CERRIA_CONSTANTS.camera.mousePan.sensitivity;
         const panMirrorSign =
-          state !== 'title' && currentPlayMode !== 'editor' && playerUnit?.team === 'red' ? -1 : 1;
+          state !== 'title' && playerUnit?.team === 'red' ? -1 : 1;
         mousePanCurrent.x += (mouseNdc.x * panScale * panMirrorSign - mousePanCurrent.x) * panAlpha;
         mousePanCurrent.z +=
           (-mouseNdc.y * panScale * panMirrorSign - mousePanCurrent.z) * panAlpha;
@@ -33761,6 +34188,7 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
         syncIndoorOutdoorSceneVisibility(!isFlatIndoorRoomMode);
       }
 
+      let editorHorizonEffectiveFar: number | null = null;
       if (buildingViewMode) {
         scene.fog = null;
         scene.background = debugShowcaseBgColor;
@@ -33943,19 +34371,13 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
           activeNukePose.lookAtPos.z,
         );
       } else if (currentPlayMode === 'editor') {
-        // Smooth camera damping / inertia (Blender style)
-        editorOrbitYaw += (targetEditorOrbitYaw - editorOrbitYaw) * Math.min(1, dt * 16);
-        editorOrbitPitch += (targetEditorOrbitPitch - editorOrbitPitch) * Math.min(1, dt * 16);
-        editorPan.x += (targetEditorPanX - editorPan.x) * Math.min(1, dt * 16);
-        editorPan.z += (targetEditorPanZ - editorPan.z) * Math.min(1, dt * 16);
-
         const orbitDist = 38.0 * editorZoom;
         const horizDist = Math.cos(editorOrbitPitch) * orbitDist;
         const vertDist = Math.sin(editorOrbitPitch) * orbitDist;
         const edCamX = finalLookX + Math.sin(editorOrbitYaw) * horizDist;
         const edCamY = Math.max(0.65, camFollowPos.y + vertDist);
         const edCamZ = finalLookZ + Math.cos(editorOrbitYaw) * horizDist;
-        syncSceneHorizonFogAndFarClip({
+        const editorHorizonResult = syncSceneHorizonFogAndFarClip({
           scene,
           camera,
           mode: orbitDist > 75 ? 'city_overview' : 'city_district',
@@ -33963,14 +34385,21 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
           cameraHeightM: edCamY,
           targetFovDeg: CERRIA_CONSTANTS.camera.fov,
           isSoftwareGl,
+          dtSec: rawDt,
         });
+        editorHorizonEffectiveFar = editorHorizonResult.fogFar;
         camera.up.set(0, 1, 0);
         camera.position.set(edCamX, edCamY, edCamZ);
         camera.lookAt(finalLookX, camFollowPos.y, finalLookZ);
         camera.updateMatrixWorld();
-        syncDirShadowCameraEnvelope(clamp(orbitDist * 1.15, 55, 135), 360);
-        raycaster.setFromCamera(mouseNdc, camera);
-        raycaster.ray.intersectPlane(groundPlane, aimWorldPoint);
+        // Quantize editor shadow frustum into 3 stable tiers so smooth zooming
+        // does not rebuild the shadow projection matrix and re-render shadows every frame.
+        const edShadowHalfSpan = orbitDist > 105 ? 132 : orbitDist > 68 ? 92 : 60;
+        syncDirShadowCameraEnvelope(edShadowHalfSpan, 360);
+        if (editorCursorGroup.visible) {
+          raycaster.setFromCamera(mouseNdc, camera);
+          raycaster.ray.intersectPlane(groundPlane, aimWorldPoint);
+        }
       } else if (npcCameraMode === 'npc_merchant' && npcCameraLocation !== 'central_plaza') {
         const isPairedWithMerchant = Boolean(
           activePairedSession && activePairedSession.partnerKind === 'merchant_npc',
@@ -34014,9 +34443,9 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
           portraitNpcY,
           1.0,
         );
-        let portraitNpcX = merchantBone.centerX;
-        let portraitNpcZ = merchantBone.centerZ;
-        let portraitBoneDropY = merchantBone.boneDropY;
+        let portraitNpcX = baseMerchantX;
+        let portraitNpcZ = baseMerchantZ;
+        let portraitBoneDropY = 0;
         let merchantFrontDirX = 1;
         let merchantFrontDirZ = 0;
         if (isPairedWithMerchant && activePairedSession && playerUnit) {
@@ -34027,9 +34456,18 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
             portraitNpcY,
             1.0,
           );
-          portraitNpcX = (playerBone.centerX + merchantBone.centerX) * 0.5;
-          portraitNpcZ = (playerBone.centerZ + merchantBone.centerZ) * 0.5;
-          portraitBoneDropY = (playerBone.boneDropY + merchantBone.boneDropY) * 0.5;
+          const stabilizedMerchantPaired = stabilizePortraitBoneAnchor({
+            anchorX: activePairedSession.anchorX,
+            anchorZ: activePairedSession.anchorZ,
+            boneCenterX: (playerBone.centerX + merchantBone.centerX) * 0.5,
+            boneCenterZ: (playerBone.centerZ + merchantBone.centerZ) * 0.5,
+            boneDropY: (playerBone.boneDropY + merchantBone.boneDropY) * 0.5,
+            scale: 1.0,
+            allowLargePoseTracking: true,
+          });
+          portraitNpcX = stabilizedMerchantPaired.centerX;
+          portraitNpcZ = stabilizedMerchantPaired.centerZ;
+          portraitBoneDropY = stabilizedMerchantPaired.boneDropY;
           const pairedFramed = computePosePortraitInspectTarget({
             mode: 'paired',
             playerX: activePairedSession.anchorX,
@@ -35864,7 +36302,6 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
               syncCityArenaModeWorldVisibility('safezone');
               cityTramDistance = resolveTramCutsceneOriginHalteDistance(destSpec.id);
               cityTramCurrentSpeedMps = 0;
-              prevTramClackIdx = Math.floor(cityTramDistance / 11.5);
               cityTram.update(cityTramDistance, 0, destSpec.spawnX, destSpec.spawnZ, 0);
               playerUnit.alive = true;
               playerUnit.maxHp = PLAYER_WARZONE_MAX_HP;
@@ -36448,7 +36885,7 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
           ((posePortraitState && playerUnit && playerUnit.alive) || citizenPortraitState),
       );
       let isSeatedOrPortraitHorizon = false;
-      let activeHorizonEffectiveFar = 132;
+      let activeHorizonEffectiveFar = editorHorizonEffectiveFar ?? 132;
 
       if (
         !buildingViewMode &&
@@ -36456,6 +36893,7 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
         !planeViewMode &&
         !isFullMapOverview &&
         !parkViewMode &&
+        currentPlayMode !== 'editor' &&
         npcCameraMode !== 'city_view'
       ) {
         const horizonMode: HorizonCameraViewMode = isFlatIndoorRoomMode
@@ -37485,19 +37923,22 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
                 : 'outdoor';
       const useCamListener =
         npcCameraMode === 'city_view' || currentPlayMode === 'editor' || !playerUnit;
-      soundEngine.updateAmbientSoundscape(
-        {
-          listenerX: useCamListener ? finalLookX : playerUnit.x,
-          listenerZ: useCamListener ? finalLookZ : playerUnit.z,
-          timeOfDayHours: currentWeatherEnv.timeOfDayHours,
-          rainIntensity01: currentWeatherEnv.rainFactor01,
-          environmentMode: ambientEnvMode,
-          isUiModalOpen: Boolean(isKioskModalOpenCanvas || citizenPortraitState),
-          isCityView: npcCameraMode === 'city_view',
-          isFullMapOverview,
-        },
-        timeSec,
-      );
+      // O(1) scalar snapshot update only — zero distance math or audio work inside requestAnimationFrame
+      const ambientVisualOverride = currentWeatherEnv.visualLightingOverride;
+      ambientListenerSnapshot.active = true;
+      ambientListenerSnapshot.listenerX = useCamListener ? finalLookX : playerUnit.x;
+      ambientListenerSnapshot.listenerZ = useCamListener ? finalLookZ : playerUnit.z;
+      ambientListenerSnapshot.timeOfDayHours =
+        ambientVisualOverride && ambientVisualOverride !== 'auto'
+          ? TIME_PHASE_DEFAULT_HOURS[ambientVisualOverride]
+          : currentWeatherEnv.timeOfDayHours;
+      ambientListenerSnapshot.rainIntensity01 = currentWeatherEnv.rainFactor01;
+      ambientListenerSnapshot.windStrength = windUniforms.uWindStrength.value ?? 0.32;
+      ambientListenerSnapshot.environmentMode = ambientEnvMode;
+      ambientListenerSnapshot.isUiModalOpen = Boolean(isKioskModalOpenCanvas || citizenPortraitState);
+      ambientListenerSnapshot.isCityView = npcCameraMode === 'city_view';
+      ambientListenerSnapshot.isFullMapOverview = isFullMapOverview;
+      ambientListenerSnapshot.timeSec = timeSec;
 
       // Advance Central Plaza & East Harbor Traffic Lights + 2-Car Modern Urban Street Tram
       // Obeys Halte safezone boarding hold, signalized stop bars, and emergency NPC track sensing.
@@ -37548,7 +37989,7 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
           scanSignalCrosswalkPresence(cNpc.x, cNpc.z);
         }
       }
-      if (playerUnit && playerUnit.alive && ridingTramCarIdx === null) {
+      if (playerUnit && playerUnit.alive && ridingTramCarIdx === null && !scooterRideState) {
         scanSignalCrosswalkPresence(playerUnit.x, playerUnit.z);
       }
 
@@ -37610,7 +38051,7 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
         );
       }
 
-      // Update dedicated City Tram traction motor, rail-joint clacks, brake hiss & departure gong
+      // Update dedicated City Tram smooth asphalt EV traction motor, soft brake stop & departure gong
       if (activeTramRideCutscene?.active) {
         const cutSpeed = cityTramCurrentSpeedMps;
         soundEngine.updateTramMovementLoop(
@@ -37620,16 +38061,6 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
           cutSpeed > 0.25 ? 1.0 : 0.45,
           true,
         );
-        const cutClackIdx = Math.floor(cityTramDistance / 11.5);
-        if (cutClackIdx !== prevTramClackIdx) {
-          prevTramClackIdx = cutClackIdx;
-          if (cutSpeed > 1.5) {
-            soundEngine.playTramRailClack(
-              clamp(cutSpeed / CITY_TRAM_SPEC.cruiseSpeed, 0.25, 1.0),
-              1.0,
-            );
-          }
-        }
       } else if (
         state === 'playing' &&
         !isFlatIndoorRoomMode &&
@@ -37668,18 +38099,6 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
           soundEngine.playTramBell(2, tramSpatialGain);
         }
         wasTramMovingForBell = cityTramCurrentSpeedMps >= 0.35;
-        const tramClackIdx = Math.floor(cityTramDistance / 11.5);
-        if (
-          tramClackIdx !== prevTramClackIdx &&
-          cityTramCurrentSpeedMps > 1.2 &&
-          (isTramAboard || tramSpatialGain > 0.08)
-        ) {
-          prevTramClackIdx = tramClackIdx;
-          soundEngine.playTramRailClack(
-            clamp(cityTramCurrentSpeedMps / CITY_TRAM_SPEC.cruiseSpeed, 0.2, 1.0),
-            tramSpatialGain,
-          );
-        }
         soundEngine.updateTramMovementLoop(
           cityTramCurrentSpeedMps,
           isTramAboard,
@@ -37842,7 +38261,6 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
 
       const needFullStaticAlign =
         !scene.userData.__staticWorldAligned ||
-        currentPlayMode === 'editor' ||
         kCurve !== 0;
 
       if (needFullStaticAlign) {
@@ -40067,6 +40485,7 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
           isFullMapOverview,
           isParkView: Boolean(parkViewMode || isCasinoViewMode),
           isShowcaseMode:
+            currentPlayMode === 'editor' ||
             npcCameraMode !== 'none' ||
             Boolean(skyshieldViewMode || buildingViewMode || planeViewMode),
         },
@@ -40237,7 +40656,9 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
         (!isFlatIndoorRoomMode || npcCameraMode === 'hidden_forest_hollow');
       if (enableDirShadowPass) {
         const isAerialOverview =
-          isFullMapOverview || (npcCameraMode === 'city_view' && cityViewTarget === 'kota');
+          isFullMapOverview ||
+          (npcCameraMode === 'city_view' && cityViewTarget === 'kota') ||
+          (currentPlayMode === 'editor' && editorZoom * 38.0 > 75);
 
         if (shouldRunAdaptiveQualityControls(activeGraphicsQuality)) {
           // Adaptive directional shadow map resolution (2048 -> 1536 -> 1024 under GPU load or in wide aerial City View)
@@ -40300,6 +40721,7 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
           !skyshieldViewMode &&
           !planeViewMode &&
           !parkViewMode &&
+          currentPlayMode !== 'editor' &&
           npcCameraMode !== 'city_view'
         ) {
           syncDirShadowCameraEnvelope(
@@ -40939,30 +41361,9 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
     let cachedChatBarViewportW = 0;
     let cachedChatBarViewportH = 0;
     let lastChatBarMeasureFrame = -999;
+    let directDomPromptsHidden = false;
 
     updateDirectDomPrompts = () => {
-      const w = window.innerWidth;
-      const h = window.innerHeight;
-      // Read chat bar geometry BEFORE any DOM writes (and at most every 30 frames or on viewport resize)
-      // so we never trigger a Forced Synchronous Layout inside requestAnimationFrame.
-      const needChatMeasure =
-        !cachedChatBarEl ||
-        !cachedChatBarEl.isConnected ||
-        w !== cachedChatBarViewportW ||
-        h !== cachedChatBarViewportH ||
-        frameTickCount - lastChatBarMeasureFrame >= 30;
-      if (needChatMeasure) {
-        cachedChatBarEl = document.querySelector('[data-cerria-chat-bar="true"]');
-        const chatRect = cachedChatBarEl?.getBoundingClientRect();
-        cachedChatBarRightEdge =
-          chatRect && chatRect.width > 0 ? chatRect.right : 16 + Math.min(w - 32, 512);
-        cachedChatRowCentreY =
-          chatRect && chatRect.height > 0 ? chatRect.bottom - 24 : h - 35;
-        cachedChatBarViewportW = w;
-        cachedChatBarViewportH = h;
-        lastChatBarMeasureFrame = frameTickCount;
-      }
-
       if (promptOverlay) {
         const nextWorldMode = worldModeRef.current;
         const nextWeaponVis = String(Boolean(playerUnit?.rig?.weaponRigGroup?.visible));
@@ -40985,43 +41386,69 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
         isBuildingViewUrlParam ||
         Boolean(parkViewMode)
       ) {
-        kioskPromptBtn.style.display = 'none';
-        teleportKioskHexBtn.style.display = 'none';
-        cratePromptBtn.style.display = 'none';
-        padCraftPromptBtn.style.display = 'none';
-        padDepositPromptBtn.style.display = 'none';
-        lobbyTramPromptBtn.style.display = 'none';
-        lobbyRedPortalPromptBtn.style.display = 'none';
-        lobbyBluePortalPromptBtn.style.display = 'none';
-        lobbyEnterCityPromptBtn.style.display = 'none';
-        rideTramPromptBtn.style.display = 'none';
-        exitTramPromptBtn.style.display = 'none';
-        npcMerchantPromptBtn.style.display = 'none';
-        enterHousePromptBtn.style.display = 'none';
-        exitHouseRoomPromptBtn.style.display = 'none';
-        enterCafePromptBtn.style.display = 'none';
-        scooterShopPromptBtn.style.display = 'none';
-        fashionBoutiquePromptBtn.style.display = 'none';
-        realEstateCatalogPromptBtn.style.display = 'none';
-        enterModelHousePromptBtn.style.display = 'none';
-        enterGrandCasinoPromptBtn.style.display = 'none';
-        enterFishingClubPromptBtn.style.display = 'none';
-        exitHiddenForestPromptBtn.style.display = 'none';
-        cafeStationPromptBtn.style.display = 'none';
-        casinoStationPromptBtn.style.display = 'none';
-        socialSpeechBubbleEl.style.display = 'none';
-        bottomSitActionBtn.style.display = 'none';
-        bottomSleepActionBtn.style.display = 'none';
-        for (let si = 0; si < seatIndicatorBtns.length; si++) {
-          seatIndicatorBtns[si].btn.style.display = 'none';
-          if (lobbySeatCoinMeshes[si]) lobbySeatCoinMeshes[si].coinRoot.visible = false;
+        if (!directDomPromptsHidden) {
+          directDomPromptsHidden = true;
+          kioskPromptBtn.style.display = 'none';
+          teleportKioskHexBtn.style.display = 'none';
+          cratePromptBtn.style.display = 'none';
+          padCraftPromptBtn.style.display = 'none';
+          padDepositPromptBtn.style.display = 'none';
+          lobbyTramPromptBtn.style.display = 'none';
+          lobbyRedPortalPromptBtn.style.display = 'none';
+          lobbyBluePortalPromptBtn.style.display = 'none';
+          lobbyEnterCityPromptBtn.style.display = 'none';
+          rideTramPromptBtn.style.display = 'none';
+          exitTramPromptBtn.style.display = 'none';
+          npcMerchantPromptBtn.style.display = 'none';
+          enterHousePromptBtn.style.display = 'none';
+          exitHouseRoomPromptBtn.style.display = 'none';
+          enterCafePromptBtn.style.display = 'none';
+          scooterShopPromptBtn.style.display = 'none';
+          fashionBoutiquePromptBtn.style.display = 'none';
+          realEstateCatalogPromptBtn.style.display = 'none';
+          enterModelHousePromptBtn.style.display = 'none';
+          enterGrandCasinoPromptBtn.style.display = 'none';
+          enterFishingClubPromptBtn.style.display = 'none';
+          exitHiddenForestPromptBtn.style.display = 'none';
+          cafeStationPromptBtn.style.display = 'none';
+          casinoStationPromptBtn.style.display = 'none';
+          socialSpeechBubbleEl.style.display = 'none';
+          bottomSitActionBtn.style.display = 'none';
+          bottomSleepActionBtn.style.display = 'none';
+          for (let si = 0; si < seatIndicatorBtns.length; si++) {
+            seatIndicatorBtns[si].btn.style.display = 'none';
+            if (lobbySeatCoinMeshes[si]) lobbySeatCoinMeshes[si].coinRoot.visible = false;
+          }
+          for (let si = 0; si < sleepIndicatorBtns.length; si++) {
+            sleepIndicatorBtns[si].btn.style.display = 'none';
+          }
+          radialPinManager.clearAll();
+          syncUnifiedBottomDockAction('none');
         }
-        for (let si = 0; si < sleepIndicatorBtns.length; si++) {
-          sleepIndicatorBtns[si].btn.style.display = 'none';
-        }
-        radialPinManager.clearAll();
-        syncUnifiedBottomDockAction('none');
         return;
+      }
+      directDomPromptsHidden = false;
+
+      const w = window.innerWidth;
+      const h = window.innerHeight;
+      // Read chat bar geometry BEFORE any DOM writes (and at most every 30 frames or on viewport resize)
+      // so we never trigger a Forced Synchronous Layout inside requestAnimationFrame.
+      const needChatMeasure =
+        !cachedChatBarEl ||
+        !cachedChatBarEl.isConnected ||
+        w !== cachedChatBarViewportW ||
+        h !== cachedChatBarViewportH ||
+        frameTickCount - lastChatBarMeasureFrame >= 30;
+      if (needChatMeasure) {
+        cachedChatBarEl = document.querySelector('[data-cerria-chat-bar="true"]');
+        const chatRect = cachedChatBarEl?.getBoundingClientRect();
+        cachedChatBarRightEdge =
+          chatRect && chatRect.width > 0 ? chatRect.right : 16 + Math.min(w - 32, 512);
+        cachedChatRowCentreY =
+          chatRect && chatRect.height > 0 ? chatRect.bottom - 24 : h - 35;
+        cachedChatBarViewportW = w;
+        cachedChatBarViewportH = h;
+        lastChatBarMeasureFrame = frameTickCount;
       }
 
       const actorX = mountedTank ? mountedTank.x : playerUnit.x;
@@ -46809,6 +47236,7 @@ export const CerriaArena: React.FC<CerriaArenaProps> = React.memo(({
       blitzGrassSystem.dispose();
       blitzExplosionSystem.dispose();
       window.clearInterval(checkpointIntervalId);
+      window.clearInterval(ambientProximityIntervalId);
       window.removeEventListener('pagehide', flushPlayerSessionCheckpoint);
       window.removeEventListener('beforeunload', flushPlayerSessionCheckpoint);
       window.removeEventListener(NPC_PORTRAIT_REQUEST_EVENT, handleNpcPortraitRequestEvent);

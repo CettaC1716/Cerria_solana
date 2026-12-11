@@ -10,6 +10,8 @@ import {
   computeScooterRiderRigPose,
   kickScooterStrideLengthM,
   resolvePushKickScooterCruiseState,
+  stepScooterDynamicPitch,
+  stepScooterDynamicTurnKinematics,
 } from './cerriaScooterRidePose';
 import {
   SCOOTER_HANDLEBAR_SPECS,
@@ -488,3 +490,148 @@ test('push_kick_scooter advances monotonically front-to-back without reversal/ji
     );
   }
 });
+
+test('stepScooterDynamicTurnKinematics eliminates 1-frame snap, banks dynamically, and carves U-turns smoothly', () => {
+  const dt = 1 / 60;
+  const maxSpeed = computeScooterRideMaxSpeedMps({
+    kind: 'electric_scooter_bike',
+    isBoosting: false,
+    onRoadOrZebra: true,
+  });
+
+  // Frame 1 of a sudden 90-degree left turn at cruising speed: must ramp smoothly, NEVER teleport to max steer/lean
+  const firstFrame = stepScooterDynamicTurnKinematics({
+    kind: 'electric_scooter_bike',
+    currentYaw: 0,
+    currentYawRate: 0,
+    currentSteerRad: 0,
+    currentLeanRollZ: 0,
+    currentLeanRollVel: 0,
+    speedMps: 9.2,
+    rideMaxSpeedMps: maxSpeed,
+    hasDirectionalInput: true,
+    inputMagnitude: 1,
+    desiredYaw: Math.PI / 2,
+    isClickToWalk: false,
+    dtSec: dt,
+  });
+  assert.ok(firstFrame.yawRate > 0 && firstFrame.yawRate < 0.8, `smooth initial yawRate ramp (${firstFrame.yawRate})`);
+  assert.ok(firstFrame.steerAngleRad > 0 && firstFrame.steerAngleRad < 0.08, `no 1-frame steer snap (${firstFrame.steerAngleRad})`);
+  assert.ok(Math.abs(firstFrame.leanRollZ) < 0.03, `no 1-frame lean snap (${firstFrame.leanRollZ})`);
+  assert.ok(
+    firstFrame.rideTargetMps >= maxSpeed * 0.65,
+    `90-deg turn retains carving momentum (${firstFrame.rideTargetMps.toFixed(2)} vs max ${maxSpeed.toFixed(2)})`,
+  );
+
+  // 180-degree U-turn retains smooth carving speed (>= 40% max speed) instead of tank-stopping to 0 m/s
+  const uTurnFrame = stepScooterDynamicTurnKinematics({
+    kind: 'electric_scooter_bike',
+    currentYaw: 0,
+    currentYawRate: 0,
+    currentSteerRad: 0,
+    currentLeanRollZ: 0,
+    currentLeanRollVel: 0,
+    speedMps: 9.2,
+    rideMaxSpeedMps: maxSpeed,
+    hasDirectionalInput: true,
+    inputMagnitude: 1,
+    desiredYaw: Math.PI,
+    isClickToWalk: false,
+    dtSec: dt,
+  });
+  assert.ok(
+    uTurnFrame.rideTargetMps >= maxSpeed * 0.42,
+    `180-deg U-turn carves smoothly instead of stopping (${uTurnFrame.rideTargetMps.toFixed(2)})`,
+  );
+
+  // Sustained left carve builds deep, lifelike banking lean (~13-19 deg = 0.22..0.34 rad)
+  let state = firstFrame;
+  let peakLeftLean = 0;
+  for (let i = 0; i < 40; i++) {
+    state = stepScooterDynamicTurnKinematics({
+      kind: 'electric_scooter_bike',
+      currentYaw: state.yaw,
+      currentYawRate: state.yawRate,
+      currentSteerRad: state.steerAngleRad,
+      currentLeanRollZ: state.leanRollZ,
+      currentLeanRollVel: state.leanRollVel,
+      speedMps: 9.2,
+      rideMaxSpeedMps: maxSpeed,
+      hasDirectionalInput: true,
+      inputMagnitude: 1,
+      desiredYaw: state.yaw + 1.2,
+      isClickToWalk: false,
+      dtSec: dt,
+    });
+    peakLeftLean = Math.min(peakLeftLean, state.leanRollZ);
+  }
+  assert.ok(
+    peakLeftLean <= -0.24 && peakLeftLean >= -0.35,
+    `expected dynamic bike left bank in [-0.35, -0.24], got ${peakLeftLean.toFixed(3)}`,
+  );
+
+  // Pose honors dynamicLeanRollRad & yawRateRadPerSec for deep banking & apex look-ahead
+  const dynamicPose = computeScooterRiderRigPose({
+    kind: 'electric_scooter_bike',
+    distanceM: 25,
+    speedMps: 9.2,
+    mountBlend: 1,
+    steerAngleRad: state.steerAngleRad,
+    dynamicLeanRollRad: state.leanRollZ,
+    yawRateRadPerSec: state.yawRate,
+  });
+  assert.ok(dynamicPose.leanRollZ <= -0.22, `pose reflects dynamic banking (${dynamicPose.leanRollZ})`);
+  assert.ok(dynamicPose.headLookYawRad > 0.2, `rider looks dynamically into left apex (${dynamicPose.headLookYawRad})`);
+
+  // Releasing input smoothly coasts yawRate, steer, and leanRollZ back to upright 0
+  for (let i = 0; i < 90; i++) {
+    state = stepScooterDynamicTurnKinematics({
+      kind: 'electric_scooter_bike',
+      currentYaw: state.yaw,
+      currentYawRate: state.yawRate,
+      currentSteerRad: state.steerAngleRad,
+      currentLeanRollZ: state.leanRollZ,
+      currentLeanRollVel: state.leanRollVel,
+      speedMps: 6.0,
+      rideMaxSpeedMps: maxSpeed,
+      hasDirectionalInput: false,
+      inputMagnitude: 0,
+      desiredYaw: state.yaw,
+      isClickToWalk: false,
+      dtSec: dt,
+    });
+  }
+  assert.ok(Math.abs(state.yawRate) < 0.02, `yawRate settles cleanly (${state.yawRate})`);
+  assert.ok(Math.abs(state.steerAngleRad) < 0.01, `steer centers cleanly (${state.steerAngleRad})`);
+  assert.ok(Math.abs(state.leanRollZ) < 0.01, `lean recovers upright cleanly (${state.leanRollZ})`);
+});
+
+test('stepScooterDynamicPitch squats rear on acceleration and dives front fork on braking', () => {
+  const dt = 1 / 60;
+  let accelPitch = 0;
+  for (let i = 0; i < 20; i++) {
+    accelPitch = stepScooterDynamicPitch({
+      kind: 'electric_scooter_bike',
+      currentPitchX: accelPitch,
+      prevSpeedMps: 2.0 + i * 0.14,
+      nextSpeedMps: 2.0 + (i + 1) * 0.14,
+      isBraking: false,
+      dtSec: dt,
+    });
+  }
+  assert.ok(accelPitch < -0.02, `acceleration lifts nose slightly (<0), got ${accelPitch.toFixed(4)}`);
+
+  let brakePitch = accelPitch;
+  for (let i = 0; i < 25; i++) {
+    brakePitch = stepScooterDynamicPitch({
+      kind: 'electric_scooter_bike',
+      currentPitchX: brakePitch,
+      prevSpeedMps: 8.0 - i * 0.22,
+      nextSpeedMps: 8.0 - (i + 1) * 0.22,
+      isBraking: true,
+      dtSec: dt,
+    });
+  }
+  assert.ok(brakePitch > 0.03, `braking dives front fork (>0), got ${brakePitch.toFixed(4)}`);
+});
+

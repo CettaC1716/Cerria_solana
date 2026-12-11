@@ -9,6 +9,7 @@ import {
   evaluateHillVillaPlateauSdf,
 } from './cerriaCoastalHillsRules';
 import {
+  FISHING_CLUB_LODGE_CAMPFIRE_POS,
   HIDDEN_FOREST_CAMPFIRE_SPEC,
   HIDDEN_FOREST_WATERFALL_SPEC,
   evaluateHiddenForestWaterSdf,
@@ -37,12 +38,41 @@ export type AmbientEnvironmentMode =
   | 'cafe_interior'
   | 'casino_interior';
 
+/** Fixed throttled polling cadence (200ms = 5Hz) for decoupled ambient proximity checks. */
+export const AMBIENT_PROXIMITY_POLL_INTERVAL_MS = 200;
+
+/**
+ * Lightweight structural view over existing scene tree arrays (e.g. `DestructibleTree[]`)
+ * so proximity queries read live world coordinates directly with zero memory duplication.
+ */
+export interface AmbientTreeCoordRef {
+  readonly x: number;
+  readonly z: number;
+  readonly scale?: number;
+  readonly alive?: boolean;
+}
+
+export interface AmbientProximityEnvSummary {
+  /** Normalized 0..1 tree canopy foliage rustle strength (density * wind). */
+  foliageRustleGain: number;
+  /** Squared distance (m^2) to the closest living tree canopy (Infinity if none in range). */
+  nearestTreeDistSq: number;
+  /** Count of living trees within the foliage listening radius. */
+  nearbyTreeCount: number;
+  /** Normalized 0..1 Central Park Stone Fountain water cascade proximity. */
+  fountainWaterGain: number;
+}
+
 export interface AmbientSoundscapeInput {
   listenerX: number;
   listenerZ: number;
   timeOfDayHours: number;
   rainIntensity01: number;
   environmentMode: AmbientEnvironmentMode;
+  /** Live world wind strength (e.g. `windUniforms.uWindStrength.value`, ~0.2..1.0). */
+  windStrength?: number;
+  /** Direct readonly reference to existing scene trees (zero array cloning). */
+  trees?: ReadonlyArray<AmbientTreeCoordRef>;
   isUiModalOpen?: boolean;
   isCityView?: boolean;
   isFullMapOverview?: boolean;
@@ -52,6 +82,8 @@ export interface AmbientSoundscapeMix {
   oceanSurfGain: number;
   oceanFoamCutoffHz: number;
   lakeWaterGain: number;
+  fountainWaterGain: number;
+  foliageRustleGain: number;
   waterfallGain: number;
   waterfallCutoffHz: number;
   forestStreamGain: number;
@@ -102,6 +134,90 @@ function clamp01(v: number): number {
 function smoothstep01(edge0: number, edge1: number, x: number): number {
   const t = clamp01((x - edge0) / Math.max(1e-5, edge1 - edge0));
   return t * t * (3 - 2 * t);
+}
+
+/**
+ * Computes smooth 0..1 proximity purely from squared distance (`dSq = dx*dx + dz*dz`)
+ * without ever calling `Math.sqrt()` or `Math.hypot()`.
+ */
+export function squaredProximity01(dSq: number, innerRadius: number, outerRadius: number): number {
+  const innerSq = innerRadius * innerRadius;
+  const outerSq = outerRadius * outerRadius;
+  if (dSq <= innerSq) return 1;
+  if (dSq >= outerSq) return 0;
+  const t = (dSq - innerSq) / Math.max(1e-5, outerSq - innerSq);
+  const inv = 1 - t;
+  return inv * inv;
+}
+
+const FOLIAGE_MAX_RADIUS_M = 16.5;
+const FOLIAGE_MAX_RADIUS_SQ = FOLIAGE_MAX_RADIUS_M * FOLIAGE_MAX_RADIUS_M;
+
+/**
+ * Evaluates live proximity to existing environmental objects (tree canopies & Central Park
+ * Stone Fountain) strictly via squared distances (`dx*dx + dz*dz`) with AABB early-out,
+ * zero `Math.sqrt()`, and zero per-call array allocations.
+ */
+export function evaluateDynamicEnvProximitySq(params: {
+  listenerX: number;
+  listenerZ: number;
+  trees?: ReadonlyArray<AmbientTreeCoordRef>;
+  windStrength?: number;
+  rainIntensity01?: number;
+  includeCityFountain?: boolean;
+}): AmbientProximityEnvSummary {
+  const {
+    listenerX,
+    listenerZ,
+    trees,
+    windStrength = 0.35,
+    rainIntensity01 = 0,
+    includeCityFountain = true,
+  } = params;
+
+  let densityAcc = 0;
+  let nearestTreeDistSq = Infinity;
+  let nearbyTreeCount = 0;
+
+  if (trees && trees.length > 0) {
+    for (let i = 0; i < trees.length; i++) {
+      const tr = trees[i];
+      if (tr.alive === false) continue;
+      const dx = tr.x - listenerX;
+      if (dx > FOLIAGE_MAX_RADIUS_M || dx < -FOLIAGE_MAX_RADIUS_M) continue;
+      const dz = tr.z - listenerZ;
+      if (dz > FOLIAGE_MAX_RADIUS_M || dz < -FOLIAGE_MAX_RADIUS_M) continue;
+      const dSq = dx * dx + dz * dz;
+      if (dSq >= FOLIAGE_MAX_RADIUS_SQ) continue;
+      if (dSq < nearestTreeDistSq) nearestTreeDistSq = dSq;
+      nearbyTreeCount++;
+      const falloff = 1 - dSq / FOLIAGE_MAX_RADIUS_SQ;
+      const scale = tr.scale ?? 1.0;
+      const scaleClamp = scale < 0.65 ? 0.65 : scale > 1.5 ? 1.5 : scale;
+      densityAcc += falloff * falloff * scaleClamp;
+    }
+  }
+
+  // Smooth saturation: 1 nearby tree = subtle rustle, grove of 4+ trees = lush enveloping leaves
+  const canopyDensity01 = densityAcc > 0 ? clamp01(1 - 1 / (1 + densityAcc * 1.15)) : 0;
+  const windFactor = clamp01(0.32 + clamp01(windStrength) * 0.68 + clamp01(rainIntensity01) * 0.25);
+  const foliageRustleGain = clamp01(canopyDensity01 * windFactor);
+
+  let fountainWaterGain = 0;
+  if (includeCityFountain) {
+    const ftn = CENTRAL_PARK_MASTERPLAN.fountainPlaza;
+    const fdx = listenerX - ftn.x;
+    const fdz = listenerZ - ftn.z;
+    const fDistSq = fdx * fdx + fdz * fdz;
+    fountainWaterGain = squaredProximity01(fDistSq, 4.5, 24.0);
+  }
+
+  return {
+    foliageRustleGain,
+    nearestTreeDistSq,
+    nearbyTreeCount,
+    fountainWaterGain,
+  };
 }
 
 /**
@@ -260,13 +376,12 @@ export function computeAmbientSoundscapeMix(input: AmbientSoundscapeInput): Ambi
   const uiDuckMultiplier = isIndoor ? 0.38 : isDuckedView ? 0.56 : 1.0;
 
   if (isHiddenForest) {
-    // 1. Spatial Waterfall Cascade & Plunge Pool at North cliff (-11.5, -33.2 .. -37.5)
-    const distToPlungePool = Math.hypot(
-      input.listenerX - HIDDEN_FOREST_WATERFALL_SPEC.plungePoolX,
-      input.listenerZ - HIDDEN_FOREST_WATERFALL_SPEC.plungePoolZ,
-    );
-    const waterfallProximity = 1.0 - smoothstep01(4.5, 58.0, distToPlungePool);
-    const waterfallCloseBoost = 1.0 - smoothstep01(3.0, 22.0, distToPlungePool);
+    // 1. Spatial Waterfall Cascade & Plunge Pool at North cliff (-11.5, -33.2 .. -37.5) — distance squared
+    const wfDx = input.listenerX - HIDDEN_FOREST_WATERFALL_SPEC.plungePoolX;
+    const wfDz = input.listenerZ - HIDDEN_FOREST_WATERFALL_SPEC.plungePoolZ;
+    const wfDistSq = wfDx * wfDx + wfDz * wfDz;
+    const waterfallProximity = squaredProximity01(wfDistSq, 4.5, 58.0);
+    const waterfallCloseBoost = squaredProximity01(wfDistSq, 3.0, 22.0);
     const waterfallGain = clamp01(0.14 + waterfallProximity * 0.56 + waterfallCloseBoost * 0.3);
     const waterfallCutoffHz = isDuckedView
       ? 1150
@@ -287,12 +402,10 @@ export function computeAmbientSoundscapeMix(input: AmbientSoundscapeInput): Ambi
     // 3. Soft Woodland Canopy Breeze (rustling pine, oak, and birch leaves across the valley)
     const forestBreezeGain = clamp01(0.38 + rain * 0.22);
 
-    // 4. Spatial Lakeside Campfire Crackling & Warm Ember Bed (-13.5, 24.5)
-    const distToCampfire = Math.hypot(
-      input.listenerX - HIDDEN_FOREST_CAMPFIRE_SPEC.x,
-      input.listenerZ - HIDDEN_FOREST_CAMPFIRE_SPEC.z,
-    );
-    const campfireProximity = 1.0 - smoothstep01(1.8, 22.0, distToCampfire);
+    // 4. Spatial Lakeside Campfire Crackling & Warm Ember Bed (-13.5, 24.5) — distance squared
+    const cfDx = input.listenerX - HIDDEN_FOREST_CAMPFIRE_SPEC.x;
+    const cfDz = input.listenerZ - HIDDEN_FOREST_CAMPFIRE_SPEC.z;
+    const campfireProximity = squaredProximity01(cfDx * cfDx + cfDz * cfDz, 1.8, 22.0);
     const campfireWeatherScale = clamp01(1.0 - rain * 0.65);
     const campfireGain = clamp01(campfireProximity * campfireWeatherScale * 0.92);
     const campfireCrackleRatePerMin = campfireProximity > 0.05
@@ -319,6 +432,8 @@ export function computeAmbientSoundscapeMix(input: AmbientSoundscapeInput): Ambi
       oceanSurfGain: 0,
       oceanFoamCutoffHz: 950,
       lakeWaterGain,
+      fountainWaterGain: 0,
+      foliageRustleGain: forestBreezeGain,
       waterfallGain,
       waterfallCutoffHz,
       forestStreamGain,
@@ -358,31 +473,96 @@ export function computeAmbientSoundscapeMix(input: AmbientSoundscapeInput): Ambi
   // NW Oasis Lake proximity (peak near shore x ~ -31, z ~ 0; peaceful shimmer, ~21 dB calmer than open surf)
   const distToLake = Math.max(0, evaluateNwLakeSdf(input.listenerX, input.listenerZ));
   const lakeProximity = 1.0 - smoothstep01(1.5, 34.0, distToLake);
-  // Relocated Wisteria Pergola Pond subtle water trickle
-  const distPergolaPond = Math.hypot(
-    input.listenerX - CENTRAL_PARK_MASTERPLAN.pergolaPond.centerX,
-    input.listenerZ - CENTRAL_PARK_MASTERPLAN.pergolaPond.centerZ,
-  );
-  const pergolaWaterProximity = (1.0 - smoothstep01(2.0, 18.0, distPergolaPond)) * 0.65;
+  // Relocated Wisteria Pergola Pond subtle water proximity — distance squared (zero Math.hypot)
+  const ppDx = input.listenerX - CENTRAL_PARK_MASTERPLAN.pergolaPond.centerX;
+  const ppDz = input.listenerZ - CENTRAL_PARK_MASTERPLAN.pergolaPond.centerZ;
+  const pergolaWaterProximity = squaredProximity01(ppDx * ppDx + ppDz * ppDz, 2.0, 18.0) * 0.65;
   const lakeWaterGain = clamp01(
     Math.max(lakeProximity, pergolaWaterProximity) * (isIndoor ? 0.15 : 0.85),
   );
 
-  // Leafy habitats for forest songbirds: NW Lake, Central Park, Outer Greenbelt & Hilltop Villas
+  // Dynamic Environmental Object Proximity (zero-copy existing `trees` + Central Park Fountain via d^2)
+  const dynEnv = evaluateDynamicEnvProximitySq({
+    listenerX: input.listenerX,
+    listenerZ: input.listenerZ,
+    trees: input.trees,
+    windStrength: input.windStrength ?? 0.35,
+    rainIntensity01: rain,
+    includeCityFountain: true,
+  });
+  const foliageRustleGain = clamp01(dynEnv.foliageRustleGain * (isIndoor ? 0.18 : 1.0));
+  const fountainWaterGain = clamp01(dynEnv.fountainWaterGain * (isIndoor ? 0.15 : 1.0));
+
+  // Upper Coastal Hills & Ridge Woodland (West/North/South plateaus, Fishing Club Lodge pines & coastal bluffs)
+  const hillPlateauDist = evaluateHillVillaPlateauSdf(input.listenerX, input.listenerZ);
+  const hillPlateauFactor = 1.0 - smoothstep01(4.0, 22.0, hillPlateauDist);
+  const westRidgeFactor = smoothstep01(-104.0, -124.0, -input.listenerX);
+  const nsRidgeFactor =
+    input.listenerX <= 74.0
+      ? smoothstep01(106.0, 124.0, Math.abs(input.listenerZ))
+      : 0.0;
+  const hillWoodlandFactor = clamp01(
+    Math.max(hillPlateauFactor, westRidgeFactor, nsRidgeFactor),
+  );
+  const windNorm = clamp01(input.windStrength ?? 0.35);
+  const forestBreezeGain = clamp01(
+    hillWoodlandFactor * (0.34 + windNorm * 0.52 + rain * 0.20) * (isIndoor ? 0.12 : 1.0),
+  );
+
+  // Outdoor Fishing Club Lodge Campfire crackle & warm ember bed on West Villa plateau
+  const lcfDx = input.listenerX - FISHING_CLUB_LODGE_CAMPFIRE_POS.x;
+  const lcfDz = input.listenerZ - FISHING_CLUB_LODGE_CAMPFIRE_POS.z;
+  const lodgeCampfireProximity = squaredProximity01(lcfDx * lcfDx + lcfDz * lcfDz, 2.0, 22.0);
+  const campfireWeatherScale = clamp01(1.0 - rain * 0.65);
+  const activeOutdoor = isIndoor || input.isFullMapOverview ? 0.0 : 1.0;
+  const campfireGain = clamp01(
+    lodgeCampfireProximity * campfireWeatherScale * (isIndoor ? 0.15 : 0.85),
+  );
+  const campfireCrackleRatePerMin =
+    lodgeCampfireProximity > 0.05 && activeOutdoor > 0.5
+      ? (16.0 + lodgeCampfireProximity * 38.0) * campfireWeatherScale
+      : 0.0;
+
+  // Leafy habitats for forest songbirds: NW Lake, Central Park, Outer Greenbelt & Upper Hilltop Woodlands
   const parkGreenScore =
     input.listenerX >= -18.0 && input.listenerX <= 62.0 && Math.abs(input.listenerZ) <= 28.0
       ? 0.85
       : 0.0;
   const grassHabitat = evaluateBlitzGrassMask(input.listenerX, input.listenerZ);
-  const hillHabitat = evaluateHillVillaPlateauSdf(input.listenerX, input.listenerZ) < 6.0 ? 0.9 : 0.0;
-  const leafyFactor = clamp01(Math.max(lakeProximity * 0.95, parkGreenScore, grassHabitat * 0.78, hillHabitat));
+  const hillHabitat = hillPlateauDist < 6.0 ? 0.92 : 0.0;
+  const leafyFactor = clamp01(
+    Math.max(
+      lakeProximity * 0.95,
+      parkGreenScore,
+      grassHabitat * 0.78,
+      hillHabitat,
+      hillWoodlandFactor * 0.96,
+      foliageRustleGain * 0.75,
+    ),
+  );
 
-  // Weather & night suppression (quiet birds at night and during rain)
+  // Weather & night suppression (quiet daytime birds at night and during rain)
   const birdWeatherScale = clamp01(1.0 - rain * 1.4) * (1.0 - nightFactor01 * 0.88);
-  const activeOutdoor = isIndoor || input.isFullMapOverview ? 0.0 : 1.0;
 
   const songbirdRatePerMin = leafyFactor * birdWeatherScale * activeOutdoor * 10.5;
   const songbirdGain = leafyFactor * birdWeatherScale * activeOutdoor * 0.85;
+
+  // Nocturnal outdoor forest crickets & distant owls in upper hillside woodlands & leafy parks
+  const nightWeatherScale = clamp01(1.0 - rain * 0.85);
+  const woodlandNightHabitat = clamp01(
+    Math.max(hillWoodlandFactor, lakeProximity * 0.75, parkGreenScore * 0.55),
+  );
+  const nightCricketGain = clamp01(
+    nightFactor01 * nightWeatherScale * activeOutdoor * woodlandNightHabitat * 0.72,
+  );
+  const owlRatePerMin =
+    nightFactor01 > 0.25 && hillWoodlandFactor > 0.2
+      ? nightFactor01 * nightWeatherScale * activeOutdoor * hillWoodlandFactor * 2.8
+      : 0.0;
+  const owlGain =
+    nightFactor01 > 0.25 && hillWoodlandFactor > 0.2
+      ? clamp01(nightFactor01 * nightWeatherScale * activeOutdoor * hillWoodlandFactor * 0.72)
+      : 0.0;
 
   // Coastal gulls near sandy/harbor shoreline & coastal bluffs
   const gullCoastFactor = (1.0 - smoothstep01(8.0, 62.0, distToOcean)) * activeOutdoor;
@@ -398,15 +578,17 @@ export function computeAmbientSoundscapeMix(input: AmbientSoundscapeInput): Ambi
     oceanSurfGain,
     oceanFoamCutoffHz,
     lakeWaterGain,
+    fountainWaterGain,
+    foliageRustleGain,
     waterfallGain: 0,
     waterfallCutoffHz: 1200,
     forestStreamGain: 0,
-    forestBreezeGain: 0,
-    campfireGain: 0,
-    campfireCrackleRatePerMin: 0,
-    nightCricketGain: 0,
-    owlRatePerMin: 0,
-    owlGain: 0,
+    forestBreezeGain,
+    campfireGain,
+    campfireCrackleRatePerMin,
+    nightCricketGain,
+    owlRatePerMin,
+    owlGain,
     rainBedGain,
     rainLowPassHz,
     songbirdRatePerMin,

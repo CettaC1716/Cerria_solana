@@ -240,6 +240,7 @@ import {
   computeTeamMirrorCameraPose,
   computeNpcDialoguePortraitPose,
   computeBoneTrackedPortraitMetrics,
+  stabilizePortraitBoneAnchor,
   resolvePairedSessionPortraitDirection,
   computePosePortraitInspectTarget,
   clampNpcDialoguePortraitOrbit,
@@ -8136,6 +8137,49 @@ test('City Tram disables throttled shadow-map casts and renders 60fps sun-projec
   } finally {
     tram.dispose();
   }
+});
+
+test('stabilizePortraitBoneAnchor keeps NPC/avatar dialogue camera steady during idle/talk animations while tracking low seated poses', () => {
+  // 1. Standard NPC or avatar chat (allowLargePoseTracking: false) ignores live Head-bone sway/bob completely
+  const steadyChat = stabilizePortraitBoneAnchor({
+    anchorX: 10.0,
+    anchorZ: -5.0,
+    boneCenterX: 10.28,
+    boneCenterZ: -4.74,
+    boneDropY: 0.24,
+    scale: 1.0,
+    allowLargePoseTracking: false,
+  });
+  assert.equal(steadyChat.centerX, 10.0);
+  assert.equal(steadyChat.centerZ, -5.0);
+  assert.equal(steadyChat.boneDropY, 0);
+
+  // 2. Active standing pose/dance sway stays inside deadzone -> zero camera wobble
+  const standingAnimSway = stabilizePortraitBoneAnchor({
+    anchorX: 10.0,
+    anchorZ: -5.0,
+    boneCenterX: 10.25,
+    boneCenterZ: -5.20,
+    boneDropY: 0.22,
+    scale: 1.0,
+    allowLargePoseTracking: true,
+  });
+  assert.equal(standingAnimSway.centerX, 10.0);
+  assert.equal(standingAnimSway.centerZ, -5.0);
+  assert.equal(standingAnimSway.boneDropY, 0);
+
+  // 3. Large seated/ground pose (e.g. Inseparable Sit with 0.98m head drop) still lowers camera cleanly
+  const seatedPose = stabilizePortraitBoneAnchor({
+    anchorX: -81.23,
+    anchorZ: -24.85,
+    boneCenterX: -80.40,
+    boneCenterZ: -24.55,
+    boneDropY: 0.98,
+    scale: 1.0,
+    allowLargePoseTracking: true,
+  });
+  assert.ok(Math.abs(seatedPose.boneDropY - 0.98) < 1e-6);
+  assert.ok(seatedPose.centerX > -81.23, 'Large horizontal bench shift beyond deadzone tracks smoothly');
 });
 
 

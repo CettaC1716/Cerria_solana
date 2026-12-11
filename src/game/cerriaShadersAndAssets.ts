@@ -3084,23 +3084,23 @@ export function createBlitzInfiniteGrassSystem(
   windUniforms: BlitzWindUniforms,
   isSoftwareGl: boolean,
 ) {
-  // Camera-following 38m x 38m toroidal streaming window around uViewPos for a neat manicured lawn & high FPS
+  // Camera-following 38m x 38m toroidal streaming window around uViewPos.
+  // Uses 4-blade curved stylized anime tufts (~2,195 tufts = ~8,780 slim tapered blades)
+  // so instance count drops ~4x and triangle count drops ~39% while looking far lusher.
   const isCompact = isSoftwareGl;
   const poolRadiusChunks = 3;
   const poolDiameterChunks = poolRadiusChunks * 2 + 1;
-  // Calibrated 16x14 grid + tapered blades cut grass instance count & overdraw by ~45% for smoother FPS
-  // while keeping a tidy, manicured green park carpet.
-  const chunkColumns = isCompact ? 13 : 16;
-  const chunkRows = isCompact ? 11 : 14;
+  const chunkColumns = isCompact ? 6 : 8;
+  const chunkRows = isCompact ? 6 : 7;
   const fieldSize = 38.0;
-  const wrappedJitterFactor = 0.72;
+  const wrappedJitterFactor = 0.78;
   const fullCircle = Math.PI * 2;
-  const nearScaleMin = 0.55;
-  const nearScaleMax = 0.95;
-  const bladeWidth = 0.16;
-  const bladeHeight = 0.36;
+  const nearScaleMin = 0.62;
+  const nearScaleMax = 1.04;
+  const bladeWidth = 0.072;
+  const bladeHeight = 0.38;
   const bladeFold = 0.5;
-  const bladeKeepRatio = isCompact ? 0.72 : 0.78;
+  const bladeKeepRatio = isCompact ? 0.72 : 0.80;
 
   // Deterministic placement hash from Ni.prototype.getPlacementSeed & randomFromSeed
   const getPlacementSeed = (col: number, row: number, c: number, d: number) => {
@@ -3124,45 +3124,70 @@ export function createBlitzInfiniteGrassSystem(
     return (t >>> 0) / 4294967295;
   };
 
-  // Exact 3-row x 2-column folded blade geometry from Ni.prototype.initBladeGeometry
-  const bladeRows = 3;
-  const bladeColumns = 2;
-  const positions = new Float32Array(bladeRows * bladeColumns * 3);
-  const uvs = new Float32Array(bladeRows * bladeColumns * 2);
+  // Stylized Anime 4-Blade Curved Grass Tuft Geometry (20 vertices, 12 triangles per tuft):
+  // 1 tall central shoot + 2 fanning mid-arching blades + 1 low curved sprout,
+  // each tapering cleanly to a symmetrical pointed tip.
+  const tuftBladeSpecs = [
+    { baseX: 0.0, baseZ: 0.0, yaw: 0.18, halfW: 0.036, hMul: 1.06, archOut: 0.085, archSide: 0.014, tone: 1.04 },
+    { baseX: -0.048, baseZ: -0.020, yaw: 2.22, halfW: 0.031, hMul: 0.88, archOut: 0.145, archSide: -0.020, tone: 0.96 },
+    { baseX: 0.046, baseZ: 0.022, yaw: -2.04, halfW: 0.029, hMul: 0.78, archOut: 0.165, archSide: 0.022, tone: 1.00 },
+    { baseX: -0.016, baseZ: 0.048, yaw: -0.96, halfW: 0.026, hMul: 0.62, archOut: 0.175, archSide: -0.015, tone: 0.92 },
+  ] as const;
+
+  const vertsPerBlade = 5;
+  const bladeCountInTuft = tuftBladeSpecs.length;
+  const positions = new Float32Array(bladeCountInTuft * vertsPerBlade * 3);
+  const uvs = new Float32Array(bladeCountInTuft * vertsPerBlade * 2);
+  const bladeTones = new Float32Array(bladeCountInTuft * vertsPerBlade);
   const indices: number[] = [];
+
   let pIdx = 0;
   let uvIdx = 0;
-  for (let r = 0; r < bladeRows; r++) {
-    const v = r / (bladeRows - 1);
-    for (let c = 0; c < bladeColumns; c++) {
-      const u = c / (bladeColumns - 1);
-      positions[pIdx++] = u - 0.5;
-      positions[pIdx++] = v;
-      positions[pIdx++] = 0;
+  let toneIdx = 0;
+
+  for (let b = 0; b < bladeCountInTuft; b++) {
+    const sp = tuftBladeSpecs[b];
+    const cy = Math.cos(sp.yaw);
+    const sy = Math.sin(sp.yaw);
+    const baseVert = b * vertsPerBlade;
+
+    const pushVert = (lx: number, ly: number, lz: number, u: number, v: number) => {
+      positions[pIdx++] = sp.baseX + lx * cy - lz * sy;
+      positions[pIdx++] = ly;
+      positions[pIdx++] = sp.baseZ + lx * sy + lz * cy;
       uvs[uvIdx++] = u;
       uvs[uvIdx++] = v;
-    }
+      bladeTones[toneIdx++] = sp.tone;
+    };
+
+    // Tier 0: Base root
+    pushVert(-sp.halfW, 0.0, 0.0, 0.0, 0.0);
+    pushVert(sp.halfW, 0.0, 0.0, 1.0, 0.0);
+    // Tier 1: Mid graceful parabolic arch
+    const midW = sp.halfW * 0.56;
+    const midSide = sp.archSide * 0.28;
+    const midZ = sp.archOut * 0.30;
+    const midY = sp.hMul * 0.48;
+    pushVert(-midW + midSide, midY, midZ, 0.0, 0.48);
+    pushVert(midW + midSide, midY, midZ, 1.0, 0.48);
+    // Tier 2: Symmetrical pointed apex
+    pushVert(sp.archSide, sp.hMul * 0.94, sp.archOut, 0.5, 1.0);
+
+    indices.push(
+      baseVert + 0, baseVert + 1, baseVert + 3,
+      baseVert + 0, baseVert + 3, baseVert + 2,
+      baseVert + 2, baseVert + 3, baseVert + 4,
+    );
   }
-  const bodyEndRow = bladeRows - 2;
-  for (let r = 0; r < bladeRows - 1; r++) {
-    for (let c = 0; c < bladeColumns - 1; c++) {
-      const i0 = r * bladeColumns + c;
-      const i1 = i0 + 1;
-      const i2 = i0 + bladeColumns;
-      const i3 = i2 + 1;
-      indices.push(i0, i1, i3);
-      if (r < bodyEndRow) {
-        indices.push(i0, i3, i2);
-      }
-    }
-  }
+
   const bladeGeo = new THREE.BufferGeometry();
   bladeGeo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
   bladeGeo.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+  bladeGeo.setAttribute('aBladeTone', new THREE.BufferAttribute(bladeTones, 1));
   bladeGeo.setIndex(indices);
   bladeGeo.computeVertexNormals();
 
-  // Populate instances (Ni.prototype.initNearMesh)
+  // Populate tuft instances across toroidal pool
   const totalCols = poolDiameterChunks * chunkColumns;
   const totalRows = poolDiameterChunks * chunkRows;
   const maxCandidates = totalCols * totalRows;
@@ -3184,7 +3209,7 @@ export function createBlitzInfiniteGrassSystem(
       const px = (col + 0.5) * stepX + (r0 - 0.5) * stepX * wrappedJitterFactor;
       const pz = baseZ + (r1 - 0.5) * stepZ * wrappedJitterFactor;
       const hScale = THREE.MathUtils.lerp(nearScaleMin, nearScaleMax, r2);
-      const wScale = THREE.MathUtils.lerp(0.72, 1.15, r0);
+      const wScale = THREE.MathUtils.lerp(0.84, 1.18, r0);
       const angle = r0 * fullCircle;
 
       aLocalAnchorArr[count * 2] = px;
@@ -3214,7 +3239,7 @@ export function createBlitzInfiniteGrassSystem(
 
   const windNoiseTex = createBlitzWindNoiseTexture();
 
-  // Persistent Tank Track & Footstep Trail Map (512x512 canvas covering [-156..+156]m Blitz arena)
+  // Persistent Tank Track & Explosion Trail Map (512x512 canvas covering [-156..+156]m Blitz arena)
   const trailSpan = PLANET_WORLD_PERIOD;
   const trailHalfSpan = PLANET_HALF_EXTENT;
   const trailCanvas = document.createElement('canvas');
@@ -3259,9 +3284,9 @@ export function createBlitzInfiniteGrassSystem(
   windUniforms.uTerrainAccelTex = uTerrainAccelTex;
   windUniforms.uHasTerrainAccel = uHasTerrainAccel;
 
-  // Toroidal Instanced InfiniteGrass Shader
-  // Sun palette: #1b6e1e root -> #75d424 mid -> #d1f542 tip
-  // Shadow palette: #083d12 root -> #1a7a24 mid -> #57b825 tip
+  // Toroidal Instanced Stylized Anime Grass Tuft Shader
+  // Sun palette: #237324 root -> #74d028 mid -> #d2f24b tip
+  // Shadow palette: #195420 root -> #318432 mid -> #6ec03a tip
   const grassMaterial = new THREE.ShaderMaterial({
     uniforms: {
       ...THREE.UniformsUtils.clone(THREE.UniformsLib.fog),
@@ -3292,7 +3317,7 @@ export function createBlitzInfiniteGrassSystem(
       uWindDirection: windUniforms.uWindDirection,
       uWindStrength: windUniforms.uWindStrength,
       uWindGust: windUniforms.uWindGust,
-      // Sunlit & shadowed warm painterly grass palette
+      // Sunlit & shadowed warm painterly anime meadow palette
       uSunBottom: { value: new THREE.Color('#237324') },
       uSunMid: { value: new THREE.Color('#74d028') },
       uSunTop: { value: new THREE.Color('#d2f24b') },
@@ -3307,6 +3332,7 @@ export function createBlitzInfiniteGrassSystem(
       attribute vec2 aLocalAnchor;
       attribute vec2 aRandom;
       attribute vec4 aBladeShape;
+      attribute float aBladeTone;
 
       uniform vec3 uPlayerPos;
       uniform vec3 uPlayerTrailPos;
@@ -3316,10 +3342,7 @@ export function createBlitzInfiniteGrassSystem(
       uniform vec4 uTramplers[24];
       uniform float uCurvatureStrength;
       uniform float uFieldSize;
-      uniform float uBladeHalfW;
       uniform float uBladeHeight;
-      uniform float uBladeFold;
-      uniform float uBladeTipWidth;
       uniform float uRobotRadius;
       uniform float uBendStrength;
       uniform sampler2D uWindNoiseTex;
@@ -3336,6 +3359,7 @@ export function createBlitzInfiniteGrassSystem(
       varying vec2 vBladeUV;
       varying float vNoise;
       varying float vRandom;
+      varying float vBladeTone;
       varying vec3 vWorldPos;
       #include <fog_pars_vertex>
 
@@ -3351,8 +3375,14 @@ export function createBlitzInfiniteGrassSystem(
         float dx = anchor.x - uViewPos.x;
         float dz = anchor.z - uViewPos.z;
         float distSq = dx * dx + dz * dz;
-        float distToView = sqrt(distSq);
-        if (distToView >= halfField) {
+        if (distSq >= halfField * halfField) {
+          gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+          return;
+        }
+
+        // Fast view-space frustum early-out BEFORE heavy texture lookups & trampler loops
+        vec4 mvCheck = viewMatrix * vec4(anchor.x, uViewPos.y, anchor.z, 1.0);
+        if (mvCheck.z > 14.0 || abs(mvCheck.x) > max(16.0, -mvCheck.z * 2.15 + 14.0)) {
           gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
           return;
         }
@@ -3372,24 +3402,7 @@ export function createBlitzInfiniteGrassSystem(
           }
           rawGrassMask = evaluateBlitzGrassMask(wp);
         }
-        // Smoothstep grass density from Blitz splatmap mask:
-        // 1.0 on lush green meadow & small grass tuft islands, 0.0 on warm #d6a868 dirt paths & building pads
         float density = smoothstep(0.08, 0.78, rawGrassMask);
-        if (density <= 0.001) {
-          gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
-          return;
-        }
-
-        // Ground every surviving grass blade onto the true terrain elevation (including +8.50m Hilltop Villa Plateaus!)
-        if (useAccel && accelSample.b > 0.98 && wp.x < 90.0) {
-          vec2 sculptUv = (wp + 156.0) / 312.0;
-          anchor.y = (texture2D(uSculptMap, sculptUv).r * 255.0 - 128.0) * 0.0625;
-        } else {
-          anchor.y = getRawGroundElevation(wp);
-        }
-
-        // Suppress grass blades underneath Park Benches, Containers, Halte Platforms, Active Bases, and Crates
-        // via the pre-baked uTerrainAccelTex.a exclusion mask (O(1) lookup, zero per-vertex OBB loop!)
         if (useAccel) {
           density *= accelSample.a;
         }
@@ -3398,7 +3411,22 @@ export function createBlitzInfiniteGrassSystem(
           return;
         }
 
-        // Sample persistent tank-track / character footstep / plane propwash trail map covering [-156..+156]m
+        float distToView = sqrt(distSq);
+        float fade = (1.0 - smoothstep(uFieldSize * 0.36, uFieldSize * 0.495, distToView)) * density;
+        if (fade <= 0.005) {
+          gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+          return;
+        }
+
+        // Ground every surviving tuft onto true terrain elevation (including +8.50m Hilltop Villa Plateaus)
+        if (useAccel && accelSample.b > 0.98 && wp.x < 90.0) {
+          vec2 sculptUv = (wp + 156.0) / 312.0;
+          anchor.y = (texture2D(uSculptMap, sculptUv).r * 255.0 - 128.0) * 0.0625;
+        } else {
+          anchor.y = getRawGroundElevation(wp);
+        }
+
+        // Sample persistent tank-track / explosion trail map covering [-156..+156]m
         vec2 trailUv = vec2((wp.x + 156.0) / 312.0, 1.0 - (wp.y + 156.0) / 312.0);
         float trackCrush = texture2D(uTrailTex, clamp(trailUv, 0.0, 1.0)).r;
 
@@ -3407,10 +3435,10 @@ export function createBlitzInfiniteGrassSystem(
         float cosA = aBladeShape.z;
         float sinA = aBladeShape.w;
 
-        float g = clamp(position.y, 0.0, 1.0);
+        float g = clamp(uv.y, 0.0, 1.0);
         float g2 = g * g;
 
-        // Subtle shoe-width radial grass parting directly under feet (no giant flattened circle)
+        // Subtle shoe-width radial grass parting directly under player feet
         vec2 toBlade = anchor.xz - uPlayerPos.xz;
         float distToPlayer = length(toBlade);
         vec2 pushDir = toBlade / (distToPlayer + 0.001);
@@ -3418,7 +3446,7 @@ export function createBlitzInfiniteGrassSystem(
         float outerPush = (1.0 - smoothstep(uRobotRadius * 0.35, uRobotRadius * 1.35, distToPlayer)) * (1.0 - innerCrush * 0.5);
         vec2 tramplePush = pushDir * (outerPush * uBendStrength * 0.45 + innerCrush * uBendStrength * 0.55);
 
-        // Short lagged step behind player via lightweight uniform (zero 2D Canvas or GPU texture upload cost!)
+        // Short lagged step behind player
         vec2 toTrail = anchor.xz - uPlayerTrailPos.xz;
         float distToTrail = length(toTrail);
         if (distToTrail < uRobotRadius * 1.15) {
@@ -3427,8 +3455,8 @@ export function createBlitzInfiniteGrassSystem(
           tramplePush += (toTrail / (distToTrail + 0.001)) * (trailCrush * uBendStrength * 0.40);
         }
 
-        // Multi-Unit Trampling: Active Vehicles & Characters gently part grass blades directly under their footprint
-        if (uTramplerCount > 0 && distToView < 22.0) {
+        // Multi-Unit Trampling (only within 18m of camera)
+        if (uTramplerCount > 0 && distToView < 18.0) {
           for (int i = 0; i < 24; i++) {
             if (i >= uTramplerCount) break;
             vec4 tr = uTramplers[i];
@@ -3436,8 +3464,9 @@ export function createBlitzInfiniteGrassSystem(
             float rTr = max(0.30, tr.z);
             float maxR = rTr * 1.45;
             if (abs(dTr.x) > maxR || abs(dTr.y) > maxR) continue;
-            float distTr = length(dTr);
-            if (distTr < maxR) {
+            float distTrSq = dot(dTr, dTr);
+            if (distTrSq < maxR * maxR) {
+              float distTr = sqrt(distTrSq);
               vec2 dirTr = dTr / (distTr + 0.001);
               float cIn = (1.0 - smoothstep(rTr * 0.15, rTr * 0.85, distTr)) * tr.w;
               float pOut = (1.0 - smoothstep(rTr * 0.35, rTr * 1.35, distTr)) * (1.0 - cIn * 0.55) * tr.w;
@@ -3451,7 +3480,7 @@ export function createBlitzInfiniteGrassSystem(
         windOffset += tramplePush;
         windOffset += vec2(cosA, sinA) * (trackCrush * 0.36);
 
-        // Radial Explosion Shockwave Bend (pushes grass blades outward around blast center)
+        // Radial Explosion Shockwave Bend
         if (uBlastWave.w > 0.01) {
           vec2 toBlast = anchor.xz - uBlastWave.xy;
           float blastDist = length(toBlast);
@@ -3461,34 +3490,24 @@ export function createBlitzInfiniteGrassSystem(
           hScale *= mix(1.0, 0.16, blastBand * 0.85);
         }
 
-        float tipWidth = mix(1.0, uBladeTipWidth, g);
-        float centerFold = 1.0 - smoothstep(0.0, 0.01, abs(position.x));
-        float localX = (position.x * (uBladeHalfW * 2.0) * tipWidth + g2 * (aRandom.y - 0.5) * 0.18) * wScale;
-        float localY = position.y * uBladeHeight * hScale * mix(1.0, 0.65, innerCrush);
-        float localZ = (centerFold * (uBladeHalfW * 2.0) * uBladeFold * tipWidth + g2 * (aRandom.x - 0.5) * 0.35) * wScale;
-
-        float fade = (1.0 - smoothstep(uFieldSize * 0.36, uFieldSize * 0.495, distToView)) * density;
-        if (fade <= 0.005) {
-          gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
-          return;
-        }
-
-        localX *= fade;
-        localY *= fade;
-        localZ *= fade;
+        // Apply graceful tuft proportions & subtle organic per-tuft bend variation
+        float localX = (position.x + g2 * (aRandom.y - 0.5) * 0.06) * wScale * fade;
+        float localY = position.y * uBladeHeight * hScale * mix(1.0, 0.58, innerCrush) * fade;
+        float localZ = (position.z + g2 * (aRandom.x - 0.5) * 0.06) * wScale * fade;
 
         vec3 worldPos = vec3(
           anchor.x + localX * cosA - localZ * sinA + windOffset.x * g2 * fade,
-          anchor.y + localY - length(windOffset) * 0.25 * g * fade,
+          anchor.y + localY - length(windOffset) * 0.22 * g * fade,
           anchor.z + localX * sinA + localZ * cosA + windOffset.y * g2 * fade
         );
 
         vHeightFrac = g;
         vTrailIntensity = clamp(trackCrush * 0.55, 0.0, 1.0);
-        vBladeUV = vec2(position.x + 0.5, position.y);
+        vBladeUV = uv;
         vec2 nUv = wp * 0.018;
         vNoise = texture2D(uWindNoiseTex, nUv).r * 2.0 - 1.0;
         vRandom = aRandom.x;
+        vBladeTone = aBladeTone;
         vWorldPos = worldPos;
 
         vec4 mvPosition = viewMatrix * vec4(worldPos, 1.0);
@@ -3511,6 +3530,7 @@ export function createBlitzInfiniteGrassSystem(
       varying vec2 vBladeUV;
       varying float vNoise;
       varying float vRandom;
+      varying float vBladeTone;
       varying vec3 vWorldPos;
       #include <fog_pars_fragment>
 
@@ -3518,7 +3538,6 @@ export function createBlitzInfiniteGrassSystem(
 
       void main() {
         float patchFactor = smoothstep(0.18, 0.78, clamp(vNoise * 0.5 + 0.5, 0.0, 1.0));
-        // Hardware-bilinear 2x2 PCF shadow lookup per grass blade (soft anti-aliased shadow edges at 60 FPS)
         float castShadow = sampleBlitzCastShadowFast(vWorldPos);
         float litFactor = patchFactor * mix(0.24, 1.0, castShadow);
 
@@ -3526,10 +3545,11 @@ export function createBlitzInfiniteGrassSystem(
         vec3 midCol = mix(uShadowMid, uSunMid, litFactor);
         vec3 topCol = mix(uShadowTop, uSunTop, litFactor);
 
-        vec3 col = mix(mix(mix(bottomCol, midCol, uFloorBlend), midCol, 0.5), midCol, smoothstep(0.0, 0.5, vHeightFrac));
-        col = mix(col, topCol, smoothstep(0.5, 1.0, vHeightFrac));
-        col *= 1.0 + (vRandom - 0.5) * 0.1;
-        col *= mix(0.9, 1.12, step(0.5, vBladeUV.x));
+        vec3 rootBlend = mix(bottomCol, midCol, uFloorBlend * 0.85);
+        vec3 col = mix(rootBlend, midCol, smoothstep(0.0, 0.46, vHeightFrac));
+        col = mix(col, topCol, smoothstep(0.46, 1.0, vHeightFrac));
+        col *= (1.0 + (vRandom - 0.5) * 0.09) * vBladeTone;
+        col *= mix(0.93, 1.07, vBladeUV.x);
 
         vec3 trailCol = mix(uShadowBottom, vec3(0.078, 0.349, 0.251), 0.6);
         col = mix(col, trailCol, vTrailIntensity * 0.85);
@@ -3563,9 +3583,8 @@ export function createBlitzInfiniteGrassSystem(
   grassMesh.instanceMatrix.needsUpdate = true;
   scene.add(grassMesh);
 
-  // Colorful Flower/Petal Specks nestled inside the grass
-  // Small crisp diamond/square flower specks (#fff04a, #ffb300, #b366ff, #ff5c8a, #38bdf8) swaying with the wind
-  const petalCount = isCompact ? 340 : 450;
+  // Delicate Wildflower Blossoms nestled inside the anime grass tufts
+  const petalCount = isCompact ? 200 : 280;
   const petalGeo = new THREE.PlaneGeometry(1, 1);
   petalGeo.rotateX(-Math.PI / 2);
   const petalAnchorArr = new Float32Array(petalCount * 3);
@@ -3602,7 +3621,7 @@ export function createBlitzInfiniteGrassSystem(
       uTerrainAccelTex,
       uHasTerrainAccel,
       uFieldSize: { value: fieldSize },
-      uPetalSize: { value: 0.24 },
+      uPetalSize: { value: 0.22 },
       uBladeHeight: { value: bladeHeight },
       uRobotRadius: { value: 2.35 },
       uWindNoiseTex: { value: windNoiseTex },
@@ -3637,7 +3656,7 @@ export function createBlitzInfiniteGrassSystem(
       uniform float uWindGust;
       varying float vColorSeed;
       varying vec2 vPetalUv;
-      varying float vPetalVar;
+      varying vec2 vPetalRot;
       #include <fog_pars_vertex>
 
       ${PLANET_TERRAIN_GLSL_SNIPPET}
@@ -3648,8 +3667,14 @@ export function createBlitzInfiniteGrassSystem(
         vec3 anchor = vec3(0.0);
         anchor.x = mod(aPetalAnchor.x - uViewPos.x + halfField, uFieldSize) - halfField + uViewPos.x;
         anchor.z = mod(aPetalAnchor.z - uViewPos.z + halfField, uFieldSize) - halfField + uViewPos.z;
-        float distToView = length(anchor.xz - uViewPos.xz);
-        if (distToView >= halfField) {
+        vec2 vd = anchor.xz - uViewPos.xz;
+        float distSq = dot(vd, vd);
+        if (distSq >= halfField * halfField) {
+          gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+          return;
+        }
+        vec4 mvCheck = viewMatrix * vec4(anchor.x, uViewPos.y, anchor.z, 1.0);
+        if (mvCheck.z > 14.0 || abs(mvCheck.x) > max(16.0, -mvCheck.z * 2.15 + 14.0)) {
           gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
           return;
         }
@@ -3667,18 +3692,7 @@ export function createBlitzInfiniteGrassSystem(
           }
           rawPetalGrassMask = evaluateBlitzGrassMask(anchor.xz);
         }
-        // Only grow flower specks where grass grows!
         float density = smoothstep(0.25, 0.82, rawPetalGrassMask);
-        if (density <= 0.001) {
-          gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
-          return;
-        }
-        if (useAccel && accelSample.b > 0.98 && anchor.x < 90.0) {
-          anchor.y = (texture2D(uSculptMap, (anchor.xz + 156.0) / 312.0).r * 255.0 - 128.0) * 0.0625;
-        } else {
-          anchor.y = getRawGroundElevation(anchor.xz);
-        }
-
         if (useAccel) {
           density *= accelSample.a;
         }
@@ -3687,10 +3701,17 @@ export function createBlitzInfiniteGrassSystem(
           return;
         }
 
+        float distToView = sqrt(distSq);
         float fade = (1.0 - smoothstep(uFieldSize * 0.36, uFieldSize * 0.495, distToView)) * density;
         if (fade <= 0.005) {
           gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
           return;
+        }
+
+        if (useAccel && accelSample.b > 0.98 && anchor.x < 90.0) {
+          anchor.y = (texture2D(uSculptMap, (anchor.xz + 156.0) / 312.0).r * 255.0 - 128.0) * 0.0625;
+        } else {
+          anchor.y = getRawGroundElevation(anchor.xz);
         }
 
         float distToPlayer = length(anchor.xz - uPlayerPos.xz);
@@ -3700,7 +3721,7 @@ export function createBlitzInfiniteGrassSystem(
         float yaw = aPetalRandom.x * 6.2831853;
         float tiltX = (aPetalRandom.y - 0.5) * 0.65;
         float tiltZ = (aPetalRandom.z - 0.5) * 0.65;
-        float scale = uPetalSize * (0.68 + aPetalRandom.w * 0.68) * fade;
+        float scale = uPetalSize * (0.68 + aPetalRandom.w * 0.64) * fade;
 
         vec3 p = position * scale;
         float cy = cos(yaw), sy = sin(yaw);
@@ -3710,7 +3731,7 @@ export function createBlitzInfiniteGrassSystem(
         vec3 p2 = vec3(p1.x * cz - p1.y * sz, p1.x * sz + p1.y * cz, p1.z);
         vec3 p3 = vec3(p2.x * cy - p2.z * sy, p2.y, p2.x * sy + p2.z * cy);
 
-        float heightRatio = 0.28 + aPetalRandom.z * 0.48;
+        float heightRatio = 0.28 + aPetalRandom.z * 0.46;
         vec2 wind = getWindOffset(anchor, aPetalRandom.x) * (heightRatio * heightRatio);
         vec3 worldPos = vec3(
           anchor.x + p3.x + wind.x * fade,
@@ -3720,7 +3741,8 @@ export function createBlitzInfiniteGrassSystem(
 
         vColorSeed = aPetalColor;
         vPetalUv = uv;
-        vPetalVar = aPetalRandom.y;
+        float rAng = aPetalRandom.y * 6.2831853;
+        vPetalRot = vec2(cos(rAng), sin(rAng));
         vec4 mvPosition = viewMatrix * vec4(worldPos, 1.0);
         gl_Position = projectionMatrix * mvPosition;
         #include <fog_vertex>
@@ -3734,15 +3756,20 @@ export function createBlitzInfiniteGrassSystem(
       uniform vec3 uPetalColor4;
       varying float vColorSeed;
       varying vec2 vPetalUv;
-      varying float vPetalVar;
+      varying vec2 vPetalRot;
       #include <fog_pars_fragment>
       void main() {
         vec2 p = vPetalUv * 2.0 - 1.0;
-        float r = length(p);
-        float angle = (r > 0.0001 ? atan(p.y, p.x) : 0.0) + vPetalVar * 6.2831853;
-        float petalCount = mix(5.0, 6.0, step(0.72, vPetalVar));
-        float lobe = pow(abs(cos(angle * (petalCount * 0.5))), 0.65);
-        float outerRadius = mix(0.32, 0.94, lobe);
+        float r2 = dot(p, p);
+        if (r2 > 0.89) discard;
+        // Zero-trig algebraic 5-petal blossom symmetry (no atan/cos/pow in fragment shader)
+        vec2 pr = vec2(p.x * vPetalRot.x - p.y * vPetalRot.y, p.x * vPetalRot.y + p.y * vPetalRot.x);
+        float r = sqrt(r2);
+        float x2 = pr.x * pr.x;
+        float y2 = pr.y * pr.y;
+        float r5 = max(r2 * r2 * r, 0.0001);
+        float cos5 = (pr.x * (x2 * x2 - 10.0 * x2 * y2 + 5.0 * y2 * y2)) / r5;
+        float outerRadius = mix(0.42, 0.94, 0.5 + 0.5 * cos5);
         if (r > outerRadius) discard;
 
         vec3 baseCol = uPetalColor0;

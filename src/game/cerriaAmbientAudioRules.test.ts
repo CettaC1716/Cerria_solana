@@ -1,13 +1,17 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  AMBIENT_PROXIMITY_POLL_INTERVAL_MS,
   classifyFootstepSurface,
   computeAmbientNightFactor,
   computeAmbientSoundscapeMix,
   computeAmbientWaveCycleEnvelope,
   computeFootstepSynthSpec,
+  evaluateDynamicEnvProximitySq,
   resolveFootstepHalfCycleIndex,
+  squaredProximity01,
 } from './cerriaAmbientAudioRules';
+import { CENTRAL_PARK_MASTERPLAN } from './cerriaCentralParkRules';
 
 test('classifyFootstepSurface resolves distinct surfaces cleanly across map habitats', () => {
   // Golden sandy East Beach (Kai South Beachfront + widened sand East of Beach Club)
@@ -159,3 +163,115 @@ test('wave LFO breathing, step phase cadence, and footstep synth presets remain 
   assert.ok(wood.bodyGain > sandL.bodyGain);
   assert.equal(sandL.panOffset, -sandR.panOffset);
 });
+
+test('evaluateDynamicEnvProximitySq computes foliage density and fountain cascade purely via distance squared', () => {
+  assert.ok(
+    AMBIENT_PROXIMITY_POLL_INTERVAL_MS >= 150 && AMBIENT_PROXIMITY_POLL_INTERVAL_MS <= 250,
+    'Throttled ambient interval must stay within 150-250ms',
+  );
+  assert.equal(squaredProximity01(0, 4, 20), 1);
+  assert.equal(squaredProximity01(400, 4, 20), 0);
+  assert.ok(squaredProximity01(100, 4, 20) > 0.4 && squaredProximity01(100, 4, 20) < 0.8);
+
+  const sampleTrees = [
+    { x: 10, z: 10, scale: 1.0, alive: true },
+    { x: 13, z: 12, scale: 1.2, alive: true },
+    { x: 8, z: 14, scale: 1.1, alive: true },
+    { x: 11, z: 9, scale: 1.0, alive: false }, // dead tree must be ignored
+    { x: 95, z: 95, scale: 1.3, alive: true }, // out of radius
+  ];
+
+  // Spy on Math.sqrt to guarantee zero sqrt calls inside evaluateDynamicEnvProximitySq
+  const origSqrt = Math.sqrt;
+  let sqrtCalls = 0;
+  Math.sqrt = (v: number) => {
+    sqrtCalls++;
+    return origSqrt(v);
+  };
+  try {
+    const inGroveCalm = evaluateDynamicEnvProximitySq({
+      listenerX: 11,
+      listenerZ: 11,
+      trees: sampleTrees,
+      windStrength: 0.25,
+      rainIntensity01: 0,
+    });
+    const inGroveWindy = evaluateDynamicEnvProximitySq({
+      listenerX: 11,
+      listenerZ: 11,
+      trees: sampleTrees,
+      windStrength: 0.9,
+      rainIntensity01: 0,
+    });
+    const farFromTrees = evaluateDynamicEnvProximitySq({
+      listenerX: -80,
+      listenerZ: -80,
+      trees: sampleTrees,
+      windStrength: 0.9,
+    });
+
+    assert.equal(sqrtCalls, 0, 'evaluateDynamicEnvProximitySq must never call Math.sqrt');
+    assert.equal(inGroveCalm.nearbyTreeCount, 3);
+    assert.equal(inGroveCalm.nearestTreeDistSq, 2);
+    assert.ok(inGroveWindy.foliageRustleGain > inGroveCalm.foliageRustleGain);
+    assert.equal(farFromTrees.nearbyTreeCount, 0);
+    assert.equal(farFromTrees.foliageRustleGain, 0);
+
+    // Fountain proximity near Central Park Stone Fountain
+    const ftn = CENTRAL_PARK_MASTERPLAN.fountainPlaza;
+    const atFountain = computeAmbientSoundscapeMix({
+      listenerX: ftn.x + 2,
+      listenerZ: ftn.z + 2,
+      timeOfDayHours: 14,
+      rainIntensity01: 0,
+      windStrength: 0.6,
+      trees: sampleTrees,
+      environmentMode: 'outdoor',
+    });
+    const atFountainIndoor = computeAmbientSoundscapeMix({
+      listenerX: ftn.x + 2,
+      listenerZ: ftn.z + 2,
+      timeOfDayHours: 14,
+      rainIntensity01: 0,
+      windStrength: 0.6,
+      trees: sampleTrees,
+      environmentMode: 'cafe_interior',
+    });
+    assert.ok(atFountain.fountainWaterGain >= 0.95);
+    assert.ok(atFountainIndoor.fountainWaterGain < 0.2);
+  } finally {
+    Math.sqrt = origSqrt;
+  }
+});
+
+test('upper hilltop forest & Fishing Club Lodge emit woodland breeze, lodge campfire crackle, daytime birds, and night forest chorus', () => {
+  // Riding/standing along West Scenic Ridge Highway beside the Fishing Club Lodge & pine grove
+  const lodgeDay = computeAmbientSoundscapeMix({
+    listenerX: -135.5,
+    listenerZ: -6.2,
+    timeOfDayHours: 12.0,
+    rainIntensity01: 0.0,
+    windStrength: 0.65,
+    environmentMode: 'outdoor',
+  });
+  assert.ok(lodgeDay.forestBreezeGain >= 0.55, `Expected upper woodland breeze (got ${lodgeDay.forestBreezeGain})`);
+  assert.ok(lodgeDay.campfireGain >= 0.65, `Expected outdoor lodge campfire crackle (got ${lodgeDay.campfireGain})`);
+  assert.ok(lodgeDay.campfireCrackleRatePerMin >= 20.0);
+  assert.ok(lodgeDay.songbirdRatePerMin >= 8.0, 'Expected woodland songbirds active on upper hilltop');
+  assert.equal(lodgeDay.nightCricketGain, 0);
+
+  // Real nighttime (03:07) on the upper forest hills still retains woodland breeze + crickets + owls
+  const lodgeNight = computeAmbientSoundscapeMix({
+    listenerX: -124.0,
+    listenerZ: -20.0,
+    timeOfDayHours: 3.12,
+    rainIntensity01: 0.0,
+    windStrength: 0.65,
+    environmentMode: 'outdoor',
+  });
+  assert.ok(lodgeNight.forestBreezeGain >= 0.5, 'Expected upper forest breeze at night');
+  assert.ok(lodgeNight.nightCricketGain >= 0.5, 'Expected nocturnal crickets in upper forest at 03:07');
+  assert.ok(lodgeNight.owlRatePerMin >= 1.5, 'Expected distant owls in upper forest at 03:07');
+});
+
+

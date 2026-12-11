@@ -235,7 +235,8 @@ test('SW compacted dirt footpath is continuous, scooter-drivable, non-asphalt, a
     }
   }
 
-  // Starts flat on lower SW grass lawn (y=0.0m) and arrives flush at y=8.50m at both upper road entries
+  // Starts flat at the SW hillside notch mouth (y=0.0m) without protruding across the lower grass lawn,
+  // and arrives flush at y=8.50m at both upper road entries
   const start = SW_HILL_DIRT_TRAIL_STEM_POINTS[0];
   assert.equal(getTerrainElevation(start.x, start.z), 0.0);
   const leftEnd = SW_HILL_DIRT_TRAIL_LEFT_BRANCH_POINTS[SW_HILL_DIRT_TRAIL_LEFT_BRANCH_POINTS.length - 1];
@@ -244,6 +245,22 @@ test('SW compacted dirt footpath is continuous, scooter-drivable, non-asphalt, a
   assert.equal(getTerrainElevation(rightEnd.x, rightEnd.z), COASTAL_HILL_RIDGE_ELEV_Y);
   assert.ok(evaluateSwHillDirtTrailApronSdf(leftEnd.x, leftEnd.z) < 0.0);
   assert.ok(evaluateSwHillDirtTrailApronSdf(rightEnd.x, rightEnd.z) < 0.0);
+
+  // Former protruding SW J-hook over the lower flower lawn must now preserve lush green grass
+  for (const [gx, gz] of [
+    [-68.2, 101.2],
+    [-68.1, 103.0],
+    [-68.8, 104.6],
+  ] as const) {
+    assert.ok(
+      evaluateSwHillDirtTrailSample(gx, gz).distToCenterM > SW_HILL_DIRT_TRAIL_VISUAL_HALF_WIDTH + 0.8,
+      `Lower SW flower lawn (${gx}, ${gz}) must stay clear of the trimmed dirt footpath`,
+    );
+    assert.ok(
+      evaluateBlitzGrassMask(gx, gz) > 0.85,
+      `Lower SW flower lawn (${gx}, ${gz}) must preserve lush green grass`,
+    );
+  }
 
   // Upper SW Scenic Ridge asphalt road centerline & shoulders must remain 100% undamaged at exact +8.50m
   for (const w of COASTAL_HILL_FULL_LOOP_SPLINE_POINTS) {
@@ -320,12 +337,29 @@ test('NW Casino compacted dirt footpath climbs gently without damaging lower or 
     }
   }
 
-  // Starts flat on lower NW grass lawn (y=0.0m) and arrives flush at y=8.50m at upper North Ridge road
+  // Starts flat at the NW cliff toe (y=0.0m) without protruding into the lower green grass meadow,
+  // and arrives flush at y=8.50m at upper North Ridge road
   const start = NW_HILL_DIRT_TRAIL_POINTS[0];
   const end = NW_HILL_DIRT_TRAIL_POINTS[NW_HILL_DIRT_TRAIL_POINTS.length - 1];
   assert.equal(getTerrainElevation(start.x, start.z), 0.0);
   assert.equal(getTerrainElevation(end.x, end.z), COASTAL_HILL_RIDGE_ELEV_Y);
   assert.ok(evaluateSwHillDirtTrailApronSdf(end.x, end.z) < 0.0);
+
+  // Former protruding dirt tongue over the lower NW flower lawn must now preserve lush green grass
+  for (const [gx, gz] of [
+    [-68.5, -108.5],
+    [-67.5, -111.0],
+    [-66.5, -112.0],
+  ] as const) {
+    assert.ok(
+      evaluateSwHillDirtTrailSample(gx, gz).distToCenterM > SW_HILL_DIRT_TRAIL_VISUAL_HALF_WIDTH + 0.8,
+      `Lower NW flower lawn (${gx}, ${gz}) must stay clear of the trimmed dirt footpath`,
+    );
+    assert.ok(
+      evaluateBlitzGrassMask(gx, gz) > 0.85,
+      `Lower NW flower lawn (${gx}, ${gz}) must preserve lush green grass`,
+    );
+  }
 
   // Lower NW asphalt road along z = -108 (edge z = -111.9) and bend (-60, -108) must stay 100% flat at 0.0m
   for (const [lx, lz] of [

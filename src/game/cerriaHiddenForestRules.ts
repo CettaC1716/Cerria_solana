@@ -41,10 +41,11 @@ export const FISHING_CLUB_LODGE_SPEC = {
   wallHeightY: 6.2,
   porchMinX: -137.5,
   porchMaxX: -133.0,
-  doorX: -130.62,
+  porchDeckTopY: 8.5 + 0.68 * 1.55, // 9.554m flush with scaled timber porch floorboards
+  doorX: -135.2, // Placed inward on the covered front porch right under the FOREST CLUB portico
   doorZ: -22.0,
-  doorY: 8.5,
-  interactRadiusM: 5.6,
+  doorY: 8.5 + 0.68 * 1.55,
+  interactRadiusM: 4.1,
   returnSpawn: {
     x: -130.6,
     z: -22.0,
@@ -53,17 +54,77 @@ export const FISHING_CLUB_LODGE_SPEC = {
   },
 } as const;
 
+export const FISHING_CLUB_LODGE_CAMPFIRE_POS = {
+  x: FISHING_CLUB_LODGE_SPEC.centerX + 4.8,
+  z: FISHING_CLUB_LODGE_SPEC.centerZ + 16.2,
+} as const;
+
+/**
+ * Walkable elevation over the raised +9.554m Fishing Club Lodge front porch,
+ * South wrap-around clubhouse terrace, East front entry steps, and South terrace side steps.
+ * Returns `-Infinity` outside the lodge deck/stairs footprint so ground terrain stays unaffected.
+ */
+export function evaluateFishingClubLodgePorchElevation(worldX: number, worldZ: number): number {
+  const cx = FISHING_CLUB_LODGE_SPEC.centerX;
+  const cz = FISHING_CLUB_LODGE_SPEC.centerZ;
+  const s = FISHING_CLUB_LODGE_SPEC.avatarScale;
+  const baseY = FISHING_CLUB_LODGE_SPEC.baseY;
+  const deckTopY = FISHING_CLUB_LODGE_SPEC.porchDeckTopY;
+
+  const lx = (worldX - cx) / s;
+  const lz = (worldZ - cz) / s;
+
+  // Fast bounding reject in scaled archStage local space
+  if (lx < -4.32 || lx > 7.34 || lz < -5.38 || lz > 8.46) {
+    return -Infinity;
+  }
+
+  // Front porch timber deck (x in [3.14, 6.10], z in [-5.36, 5.36])
+  if (lx >= 3.14 && lx <= 6.10 && lz >= -5.36 && lz <= 5.36) {
+    return deckTopY;
+  }
+
+  // South wrap-around clubhouse terrace deck (x in [-4.28, 6.10], z in [5.16, 7.32])
+  if (lx >= -4.28 && lx <= 6.10 && lz >= 5.16 && lz <= 7.32) {
+    return deckTopY;
+  }
+
+  // Wide Front Wooden Steps descending East (+X) from deck (lx = 6.10) to ground (lx = 7.28)
+  if (lx > 6.10 && lx <= 7.28 && lz >= -2.02 && lz <= 2.02) {
+    const t = Math.max(0, Math.min(1, (7.28 - lx) / (7.28 - 6.10)));
+    return baseY + (deckTopY - baseY) * t;
+  }
+
+  // South Terrace Side Steps descending South (+Z) from terrace (lz = 7.32) to clearing ground (lz = 8.42)
+  if (lx >= 2.80 && lx <= 4.90 && lz > 7.32 && lz <= 8.42) {
+    const t = Math.max(0, Math.min(1, (8.42 - lz) / (8.42 - 7.32)));
+    return baseY + (deckTopY - baseY) * t;
+  }
+
+  return -Infinity;
+}
+
 /**
  * Static world colliders for the Fishing Club Lodge on the `west_villa` hilltop.
- * Scaled 1.55× for Cerria's 3.31m outdoor avatar while keeping the East front stairs,
- * porch entry (`x = -133.2, z = -22.0`), and return spawn (`x = -130.6`) completely clear.
+ * Covers the full building area (main cabin, stone chimney, firewood shelter, porch & wrap-around
+ * terrace railings, stair stringer cheeks, porch/terrace furniture, foundation boulders/shrubs)
+ * plus every prop in the South-East campfire clearing (fire pit, 3 hewn log benches, woodpile,
+ * trail signpost, mossy boulders, woodland shrubs, and framing pine/oak tree trunks), while
+ * keeping the central East front entry stairs, inward porch radial pad, South terrace side steps,
+ * and return spawn (`x = -130.6`) cleanly walkable.
  */
 export function getFishingClubLodgeObstacles(): StaticWorldStructureObb[] {
   const cx = FISHING_CLUB_LODGE_SPEC.centerX;
   const cz = FISHING_CLUB_LODGE_SPEC.centerZ;
   const s = FISHING_CLUB_LODGE_SPEC.avatarScale;
-  return [
-    // Main vertical-cedar Woodland Lodge core
+  const cs = 1.45; // Clearing prop scale matching cerriaFishingClubLodgeBuilder.ts
+  const fireX = 4.8;
+  const fireZ = 16.2;
+
+  const obstacles: StaticWorldStructureObb[] = [
+    // =========================================================================
+    // 1. BUILDING CORE, CHIMNEY & NORTH FIREWOOD SHELTER (archStage @ 1.55×)
+    // =========================================================================
     {
       id: 'fishing_club_lodge_core',
       x: cx - 0.5 * s,
@@ -74,7 +135,6 @@ export function getFishingClubLodgeObstacles(): StaticWorldStructureObb[] {
       heightY: 7.8 * s,
       mat: 'wood',
     },
-    // Massive tapered river-stone hearth & chimney on the North flank (-Z)
     {
       id: 'fishing_club_lodge_chimney',
       x: cx - 0.5 * s,
@@ -85,7 +145,6 @@ export function getFishingClubLodgeObstacles(): StaticWorldStructureObb[] {
       heightY: 9.2 * s,
       mat: 'concrete',
     },
-    // Covered firewood storage rack beside the chimney on the North flank
     {
       id: 'fishing_club_lodge_firewood_storage',
       x: cx - 2.8 * s,
@@ -96,13 +155,16 @@ export function getFishingClubLodgeObstacles(): StaticWorldStructureObb[] {
       heightY: 1.7 * s,
       mat: 'wood',
     },
-    // North & South front porch corner posts (wide open central steps & entry at z = -22.0)
+
+    // =========================================================================
+    // 2. FRONT PORCH RAILINGS, CORNER POSTS & ENTRY STAIR CHEEKS (archStage @ 1.55×)
+    // =========================================================================
     {
       id: 'fishing_club_lodge_post_n',
       x: cx + 5.82 * s,
       z: cz - 5.12 * s,
-      halfX: 0.38 * s,
-      halfZ: 0.38 * s,
+      halfX: 0.34 * s,
+      halfZ: 0.34 * s,
       rotY: 0,
       heightY: 3.6 * s,
       mat: 'wood',
@@ -111,24 +173,391 @@ export function getFishingClubLodgeObstacles(): StaticWorldStructureObb[] {
       id: 'fishing_club_lodge_post_s',
       x: cx + 5.82 * s,
       z: cz + 5.12 * s,
-      halfX: 0.38 * s,
-      halfZ: 0.38 * s,
+      halfX: 0.34 * s,
+      halfZ: 0.34 * s,
       rotY: 0,
       heightY: 3.6 * s,
       mat: 'wood',
     },
-    // Forest clearing stone fire pit ring on the South-East flank
+    // East front porch railings flanking the wide central entry stairs
+    {
+      id: 'fishing_club_lodge_porch_rail_en',
+      x: cx + 5.86 * s,
+      z: cz - 3.61 * s,
+      halfX: 0.24 * s,
+      halfZ: 1.62 * s,
+      rotY: 0,
+      heightY: 3.6 * s,
+      mat: 'wood',
+    },
+    {
+      id: 'fishing_club_lodge_porch_rail_es',
+      x: cx + 5.86 * s,
+      z: cz + 3.61 * s,
+      halfX: 0.24 * s,
+      halfZ: 1.62 * s,
+      rotY: 0,
+      heightY: 3.6 * s,
+      mat: 'wood',
+    },
+    // North porch flank railing connecting outer column back to cabin wall
+    {
+      id: 'fishing_club_lodge_porch_rail_n',
+      x: cx + 4.58 * s,
+      z: cz - 5.18 * s,
+      halfX: 1.40 * s,
+      halfZ: 0.24 * s,
+      rotY: 0,
+      heightY: 2.0 * s,
+      mat: 'wood',
+    },
+    // Front wooden stair stringer cheeks & bottom newel posts (central corridor z in [-1.88, +1.88] open)
+    {
+      id: 'fishing_club_lodge_front_stair_cheek_n',
+      x: cx + 6.72 * s,
+      z: cz - 2.04 * s,
+      halfX: 0.64 * s,
+      halfZ: 0.16 * s,
+      rotY: 0,
+      heightY: 1.4 * s,
+      mat: 'wood',
+    },
+    {
+      id: 'fishing_club_lodge_front_stair_cheek_s',
+      x: cx + 6.72 * s,
+      z: cz + 2.04 * s,
+      halfX: 0.64 * s,
+      halfZ: 0.16 * s,
+      rotY: 0,
+      heightY: 1.4 * s,
+      mat: 'wood',
+    },
+
+    // =========================================================================
+    // 3. SOUTH WRAP-AROUND TERRACE RAILINGS & SIDE STAIR CHEEKS (archStage @ 1.55×)
+    // =========================================================================
+    {
+      id: 'fishing_club_lodge_terrace_rail_e',
+      x: cx + 5.86 * s,
+      z: cz + 6.18 * s,
+      halfX: 0.24 * s,
+      halfZ: 1.08 * s,
+      rotY: 0,
+      heightY: 2.0 * s,
+      mat: 'wood',
+    },
+    {
+      id: 'fishing_club_lodge_terrace_rail_se',
+      x: cx + 5.42 * s,
+      z: cz + 7.16 * s,
+      halfX: 0.56 * s,
+      halfZ: 0.22 * s,
+      rotY: 0,
+      heightY: 2.0 * s,
+      mat: 'wood',
+    },
+    {
+      id: 'fishing_club_lodge_terrace_rail_s',
+      x: cx - 0.69 * s,
+      z: cz + 7.16 * s,
+      halfX: 3.56 * s,
+      halfZ: 0.22 * s,
+      rotY: 0,
+      heightY: 2.0 * s,
+      mat: 'wood',
+    },
+    {
+      id: 'fishing_club_lodge_terrace_rail_w',
+      x: cx - 4.16 * s,
+      z: cz + 6.18 * s,
+      halfX: 0.22 * s,
+      halfZ: 1.08 * s,
+      rotY: 0,
+      heightY: 2.0 * s,
+      mat: 'wood',
+    },
+    // South terrace side stair stringer cheeks (open corridor lx in [2.95, 4.75] leads to clearing)
+    {
+      id: 'fishing_club_lodge_side_stair_cheek_w',
+      x: cx + 2.80 * s,
+      z: cz + 7.84 * s,
+      halfX: 0.15 * s,
+      halfZ: 0.62 * s,
+      rotY: 0,
+      heightY: 1.4 * s,
+      mat: 'wood',
+    },
+    {
+      id: 'fishing_club_lodge_side_stair_cheek_e',
+      x: cx + 4.90 * s,
+      z: cz + 7.84 * s,
+      halfX: 0.15 * s,
+      halfZ: 0.62 * s,
+      rotY: 0,
+      heightY: 1.4 * s,
+      mat: 'wood',
+    },
+
+    // =========================================================================
+    // 4. PORCH & TERRACE FURNITURE (archStage @ 1.55×)
+    // =========================================================================
+    {
+      id: 'fishing_club_lodge_porch_firewood',
+      x: cx + 3.62 * s,
+      z: cz + 1.98 * s,
+      halfX: 0.36 * s,
+      halfZ: 0.50 * s,
+      rotY: 0,
+      heightY: 1.4 * s,
+      mat: 'wood',
+    },
+    {
+      id: 'fishing_club_lodge_porch_bench',
+      x: cx + 4.78 * s,
+      z: cz + 3.65 * s,
+      halfX: 0.28 * s,
+      halfZ: 1.06 * s,
+      rotY: 0,
+      heightY: 1.3 * s,
+      mat: 'wood',
+    },
+    {
+      id: 'fishing_club_lodge_porch_chair_n',
+      x: cx + 4.55 * s,
+      z: cz - 3.72 * s,
+      halfX: 0.44 * s,
+      halfZ: 0.44 * s,
+      rotY: Math.PI * 0.42,
+      heightY: 1.5 * s,
+      mat: 'wood',
+    },
+    {
+      id: 'fishing_club_lodge_terrace_chair_e',
+      x: cx + 1.45 * s,
+      z: cz + 6.22 * s,
+      halfX: 0.42 * s,
+      halfZ: 0.42 * s,
+      rotY: 0.18,
+      heightY: 1.5 * s,
+      mat: 'wood',
+    },
+    {
+      id: 'fishing_club_lodge_terrace_chair_w',
+      x: cx - 0.35 * s,
+      z: cz + 6.22 * s,
+      halfX: 0.42 * s,
+      halfZ: 0.42 * s,
+      rotY: -0.15,
+      heightY: 1.5 * s,
+      mat: 'wood',
+    },
+
+    // =========================================================================
+    // 5. FOREST CLEARING CAMPFIRE, BENCHES, WOODPILE & TRAIL SIGNPOST (staticStage)
+    // =========================================================================
     {
       id: 'fishing_club_lodge_fire_pit',
-      x: cx + 4.8,
-      z: cz + 16.2,
-      halfX: 1.48,
-      halfZ: 1.48,
+      x: cx + fireX,
+      z: cz + fireZ,
+      halfX: 1.62,
+      halfZ: 1.62,
       rotY: 0,
-      heightY: 0.95,
+      heightY: 1.15,
       mat: 'concrete',
     },
+    // Three rustic hewn log benches encircling the stone fire pit
+    {
+      id: 'fishing_club_lodge_log_bench_0',
+      x: cx + fireX - 2.15 * cs,
+      z: cz + fireZ - 0.85 * cs,
+      halfX: 0.40,
+      halfZ: 1.66,
+      rotY: 0.35,
+      heightY: 0.95,
+      mat: 'wood',
+    },
+    {
+      id: 'fishing_club_lodge_log_bench_1',
+      x: cx + fireX + 0.15 * cs,
+      z: cz + fireZ + 2.30 * cs,
+      halfX: 0.40,
+      halfZ: 1.66,
+      rotY: 1.58,
+      heightY: 0.95,
+      mat: 'wood',
+    },
+    {
+      id: 'fishing_club_lodge_log_bench_2',
+      x: cx + fireX + 2.15 * cs,
+      z: cz + fireZ - 0.75 * cs,
+      halfX: 0.40,
+      halfZ: 1.66,
+      rotY: -0.42,
+      heightY: 0.95,
+      mat: 'wood',
+    },
+    // Clearing stacked split firewood pile
+    {
+      id: 'fishing_club_lodge_clearing_woodpile',
+      x: cx + 0.2,
+      z: cz + 18.8,
+      halfX: 0.70,
+      halfZ: 1.00,
+      rotY: 0,
+      heightY: 1.25,
+      mat: 'wood',
+    },
+    // Rustic wooden hiking trail signpost beside the campfire clearing
+    {
+      id: 'fishing_club_lodge_trail_signpost',
+      x: cx + 8.8,
+      z: cz + 18.2,
+      halfX: 0.32,
+      halfZ: 0.32,
+      rotY: 0,
+      heightY: 3.4,
+      mat: 'wood',
+    },
   ];
+
+  // =========================================================================
+  // 6. FOUNDATION & CLEARING MOSSY BOULDERS
+  // =========================================================================
+  const foundationBoulders: readonly [number, number, number, number][] = [
+    [5.85, -5.85, 0.60, 0.4],
+    [-4.85, 7.25, 0.82, 1.2],
+    [-2.40, 8.35, 0.62, 2.1],
+    [-4.65, -6.45, 0.74, 0.5],
+  ];
+  foundationBoulders.forEach(([bx, bz, br, ry], idx) => {
+    obstacles.push({
+      id: `fishing_club_lodge_foundation_boulder_${idx}`,
+      x: cx + bx * s,
+      z: cz + bz * s,
+      halfX: br * 1.12 * s,
+      halfZ: br * 0.90 * s,
+      rotY: ry,
+      heightY: Math.max(0.85, br * 0.9 * s),
+      mat: 'concrete',
+    });
+  });
+
+  const clearingBoulders: readonly [number, number, number, number][] = [
+    [-1.4, 20.2, 0.98, 0.8],
+    [9.5, 16.4, 0.86, 1.7],
+    [7.8, 20.4, 0.74, 2.8],
+  ];
+  clearingBoulders.forEach(([bx, bz, br, ry], idx) => {
+    obstacles.push({
+      id: `fishing_club_lodge_clearing_boulder_${idx}`,
+      x: cx + bx,
+      z: cz + bz,
+      halfX: br * 1.14,
+      halfZ: br * 0.92,
+      rotY: ry,
+      heightY: Math.max(0.85, br * 1.05),
+      mat: 'concrete',
+    });
+  });
+
+  // =========================================================================
+  // 7. WOODLAND SHRUBS (FOUNDATION PERIMETER + CAMPFIRE CLEARING)
+  // =========================================================================
+  const foundationShrubs: readonly [number, number, number][] = [
+    [6.02, -4.45, 0.50],
+    [6.02, -2.85, 0.46],
+    [6.02, 2.85, 0.46],
+    [6.02, 4.55, 0.50],
+    [5.45, 7.65, 0.54],
+    [1.45, 7.65, 0.62],
+    [-1.45, 7.65, 0.68],
+    [-3.85, 7.65, 0.60],
+  ];
+  foundationShrubs.forEach(([sx, sz, sr], idx) => {
+    const r = sr * 0.82 * s;
+    obstacles.push({
+      id: `fishing_club_lodge_foundation_shrub_${idx}`,
+      x: cx + sx * s,
+      z: cz + sz * s,
+      halfX: r,
+      halfZ: r,
+      rotY: 0,
+      heightY: Math.max(0.95, sr * 1.3 * s),
+      mat: 'wood',
+    });
+  });
+
+  const clearingShrubs: readonly [number, number, number][] = [
+    [-1.2, 17.8, 0.96],
+    [9.6, 18.8, 0.90],
+    [3.2, 21.4, 0.94],
+  ];
+  clearingShrubs.forEach(([sx, sz, sr], idx) => {
+    const r = sr * 0.92;
+    obstacles.push({
+      id: `fishing_club_lodge_clearing_shrub_${idx}`,
+      x: cx + sx,
+      z: cz + sz,
+      halfX: r,
+      halfZ: r,
+      rotY: 0,
+      heightY: Math.max(1.1, sr * 1.35),
+      mat: 'wood',
+    });
+  });
+
+  // =========================================================================
+  // 8. FRAMING ALPINE PINE & BROADLEAF FOREST OAK TRUNKS AROUND LODGE & CLEARING
+  // =========================================================================
+  const pineTrunks: readonly [number, number, number][] = [
+    [-7.4, -12.6, 1.24],
+    [-7.4, 13.8, 1.26],
+    [7.2, -12.6, 1.12],
+    [-8.4, -4.4, 1.38],
+    [-8.4, 3.8, 1.34],
+    [-3.2, -13.8, 1.28],
+    [1.8, -13.4, 1.18],
+    [10.5, -13.8, 1.06],
+    [-7.8, -16.8, 1.32],
+    [-4.8, 17.6, 1.18],
+    [-0.4, 22.4, 1.16],
+    [6.2, 23.2, 1.14],
+    [10.6, 15.8, 1.04],
+  ];
+  pineTrunks.forEach(([tx, tz, sc], idx) => {
+    const r = 0.46 * sc;
+    obstacles.push({
+      id: `fishing_club_lodge_pine_${idx}`,
+      x: cx + tx,
+      z: cz + tz,
+      halfX: r,
+      halfZ: r,
+      rotY: 0,
+      heightY: 6.5 * sc,
+      mat: 'wood',
+    });
+  });
+
+  const oakTrunks: readonly [number, number, number][] = [
+    [-3.2, 14.2, 0.96],
+    [-6.8, -11.2, 0.94],
+    [10.2, -10.8, 0.88],
+  ];
+  oakTrunks.forEach(([tx, tz, sc], idx) => {
+    const r = 0.52 * sc;
+    obstacles.push({
+      id: `fishing_club_lodge_oak_${idx}`,
+      x: cx + tx,
+      z: cz + tz,
+      halfX: r,
+      halfZ: r,
+      rotY: 0,
+      heightY: 6.0 * sc,
+      mat: 'wood',
+    });
+  });
+
+  return obstacles;
 }
 
 /**

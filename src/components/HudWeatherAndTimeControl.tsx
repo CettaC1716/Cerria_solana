@@ -489,6 +489,8 @@ export function HudWeatherAndTimeControl({
                   <button
                     type="button"
                     data-mixer-sfx-mute-btn="true"
+                    data-ui-sfx="none"
+                    aria-pressed={audioControls.isSfxMuted || effectiveSfxPct === 0}
                     onClick={audioControls.onToggleSfxMute}
                     aria-label={
                       audioControls.isSfxMuted
@@ -499,7 +501,7 @@ export function HudWeatherAndTimeControl({
                   >
                     <SfxIcon
                       className={`w-3.5 h-3.5 ${
-                        effectiveSfxPct === 0 ? 'text-white/45' : 'text-sky-300'
+                        effectiveSfxPct === 0 ? 'text-rose-300/85' : 'text-sky-300'
                       }`}
                     />
                   </button>
@@ -594,7 +596,7 @@ export function HudWeatherAndTimeControl({
               <span className="w-px h-3.5 bg-white/20 mx-0.5" aria-hidden="true" />
               <SfxIcon
                 className={`w-3.5 h-3.5 stroke-[2] ${
-                  effectiveSfxPct === 0 ? 'text-white/45' : 'text-white/90'
+                  effectiveSfxPct === 0 ? 'text-rose-300/85' : 'text-white/90'
                 }`}
                 aria-hidden="true"
               />

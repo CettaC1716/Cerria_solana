@@ -4,6 +4,8 @@ import * as THREE from 'three';
 import {
   CITY_VIEW_DISTRICTS,
   RADAR_WORLD_HALF_EXTENT,
+  createInitialPlazaTrafficSignalState,
+  evaluateCityTramConsistState,
   worldCoordToRadarPercent,
 } from './cerriaRules';
 import { CENTRAL_PARK_MASTERPLAN, CENTRAL_PARK_SEAT_SPOTS } from './cerriaCentralParkRules';
@@ -39,6 +41,7 @@ import {
   cancelClickToWalkState,
   createClickToWalkIndicator3D,
   createIdleClickToWalkState,
+  evaluateScooterAutoDriveTrafficControl,
   hasManualMovementConflict,
   isCleanClickTap,
   isWorldPointStrictlyWalkable,
@@ -980,3 +983,262 @@ test('scooter lane rules: left-lane travel, one-way tram ring veto, shortest-amo
     `Foot route along the North edge should stay direct, got ${footPlan.totalDistanceM.toFixed(1)}m`,
   );
 });
+
+test('scooter lane-center refinement centers straight legs in the middle of the left lane and fillets 90-degree corners', () => {
+  const scooterNav = buildCityNavGrid({ mode: 'scooter' });
+
+  // Two-way South Residence -> Central Avenue turn (mirrors user screenshot corner)
+  const plan = planCityClickToWalkRoute(scooterNav, 0, 102, 0, -96);
+  assert.equal(plan.reachable, true);
+  assert.ok(plan.waypoints.length >= 4, 'Refined scooter route should contain lane-centered vertices');
+
+  const pts = [{ x: plan.startX, z: plan.startZ }, ...plan.waypoints];
+  let centerErrSum = 0;
+  let centerSampleCount = 0;
+  for (let i = 0; i < pts.length - 1; i++) {
+    const a = pts[i];
+    const b = pts[i + 1];
+    const len = Math.hypot(b.x - a.x, b.z - a.z);
+    if (len < 0.2) continue;
+    const hx = (b.x - a.x) / len;
+    const hz = (b.z - a.z) / len;
+    const steps = Math.max(1, Math.ceil(len / 0.8));
+    for (let s = 0; s < steps; s++) {
+      const t = (s + 0.5) / steps;
+      const sx = a.x + (b.x - a.x) * t;
+      const sz = a.z + (b.z - a.z) * t;
+      const cls = classifyRoadAt(sx, sz);
+      if (cls.primitiveId === ROAD_PRIMITIVE_AVENUE_CENTER && Math.abs(sz) >= 62 && Math.abs(sz) <= 95) {
+        const align = hx * cls.tangentX + hz * cls.tangentZ;
+        if (Math.abs(align) >= 0.85) {
+          const effOff = align >= 0 ? cls.lateralOffsetM : -cls.lateralOffsetM;
+          const idealLaneCenter = Math.max(1.35, (cls.halfWidthM - 0.35) * 0.5);
+          centerErrSum += Math.abs(effOff - idealLaneCenter);
+          centerSampleCount++;
+        }
+      }
+    }
+  }
+  assert.ok(centerSampleCount >= 20, `Expected >= 20 avenue samples, got ${centerSampleCount}`);
+  const meanCenterErr = centerErrSum / centerSampleCount;
+  assert.ok(
+    meanCenterErr <= 0.55,
+    `Scooter route should stay tightly centered in the left lane (mean err <= 0.55m, got ${meanCenterErr.toFixed(2)}m)`,
+  );
+
+  // Corner ride: South Residence avenue turning east onto South Ring road stays clear of static obstacles
+  const cornerPlan = planCityClickToWalkRoute(scooterNav, -2.5, 96, 48, 50);
+  assert.equal(cornerPlan.reachable, true);
+  const cornerClr = verifyRouteClearOfStructures(
+    scooterNav,
+    cornerPlan.waypoints,
+    cornerPlan.startX,
+    cornerPlan.startZ,
+  );
+  assert.equal(
+    cornerClr.clear,
+    true,
+    cornerClr.violationReason ?? 'Filleted scooter corner route must stay completely clear of static obstacles',
+  );
+});
+
+test('evaluateScooterAutoDriveTrafficControl obeys traffic signals, City Tram, AI vehicles, and pedestrians', () => {
+  const greenSig = createInitialPlazaTrafficSignalState();
+  const redSig = { ...greenSig, phase: 'tram_red' as const };
+  const yellowSig = { ...greenSig, phase: 'tram_amber' as const };
+
+  // 1. Central Plaza West Northbound stop bar (z = -5.40, x in [-73.6, -67.5], dirSign = -1)
+  const atRed = evaluateScooterAutoDriveTrafficControl({
+    x: -69.5,
+    z: -3.8,
+    forwardX: 0,
+    forwardZ: -1,
+    speedMps: 6.0,
+    desiredSpeedMps: 12.0,
+    tramState: null,
+    plazaSignalState: redSig,
+    eastSignalState: greenSig,
+  });
+  assert.equal(atRed.reason, 'signal');
+  assert.equal(atRed.maxSpeedMps, 0);
+  assert.equal(atRed.mustBrake, true);
+  assert.equal(atRed.isYielding, true);
+
+  // Approaching yellow light 8m back slows down smoothly
+  const approachingYellow = evaluateScooterAutoDriveTrafficControl({
+    x: -69.5,
+    z: 3.5,
+    forwardX: 0,
+    forwardZ: -1,
+    speedMps: 10.0,
+    desiredSpeedMps: 12.0,
+    tramState: null,
+    plazaSignalState: yellowSig,
+    eastSignalState: greenSig,
+  });
+  assert.equal(approachingYellow.reason, 'signal');
+  assert.ok(approachingYellow.maxSpeedMps < 10.0);
+  assert.equal(approachingYellow.isYielding, true);
+
+  // On green signal, proceed freely
+  const atGreen = evaluateScooterAutoDriveTrafficControl({
+    x: -69.5,
+    z: -3.8,
+    forwardX: 0,
+    forwardZ: -1,
+    speedMps: 6.0,
+    desiredSpeedMps: 12.0,
+    tramState: null,
+    plazaSignalState: greenSig,
+    eastSignalState: greenSig,
+  });
+  assert.equal(atGreen.reason, 'none');
+  assert.equal(atGreen.mustBrake, false);
+  assert.equal(atGreen.isYielding, false);
+
+  // 2. City Tram crossing yield
+  const tramState = evaluateCityTramConsistState(0);
+  const c1 = tramState.car1;
+  // Place scooter approaching perpendicular to the tram nose from 3.5m away
+  const rightX = -c1.forwardZ;
+  const rightZ = c1.forwardX;
+  const tramApproach = evaluateScooterAutoDriveTrafficControl({
+    x: c1.x + c1.forwardX * 5.0 + rightX * 3.5,
+    z: c1.z + c1.forwardZ * 5.0 + rightZ * 3.5,
+    forwardX: -rightX,
+    forwardZ: -rightZ,
+    speedMps: 7.0,
+    desiredSpeedMps: 12.0,
+    tramState,
+    plazaSignalState: greenSig,
+    eastSignalState: greenSig,
+  });
+  assert.equal(tramApproach.reason, 'tram');
+  assert.equal(tramApproach.maxSpeedMps, 0);
+  assert.equal(tramApproach.mustBrake, true);
+  assert.equal(tramApproach.isYielding, true);
+
+  // 3. Same-lane AI traffic car headway & cross-traffic junction yield
+  const carAheadStop = evaluateScooterAutoDriveTrafficControl({
+    x: -2.5,
+    z: 80,
+    forwardX: 0,
+    forwardZ: -1,
+    speedMps: 8.0,
+    desiredSpeedMps: 12.0,
+    tramState: null,
+    plazaSignalState: greenSig,
+    eastSignalState: greenSig,
+    trafficVehicles: [
+      {
+        id: 'car_1',
+        x: -2.5,
+        z: 74.8,
+        forwardX: 0,
+        forwardZ: -1,
+        speedMps: 0,
+        halfLength: 2.1,
+        halfWidth: 0.95,
+      } as never,
+    ],
+  });
+  assert.equal(carAheadStop.reason, 'headway');
+  assert.equal(carAheadStop.maxSpeedMps, 0);
+  assert.equal(carAheadStop.mustBrake, true);
+
+  const crossCarYield = evaluateScooterAutoDriveTrafficControl({
+    x: -2.5,
+    z: 56.0,
+    forwardX: 0,
+    forwardZ: -1,
+    speedMps: 7.0,
+    desiredSpeedMps: 12.0,
+    tramState: null,
+    plazaSignalState: greenSig,
+    eastSignalState: greenSig,
+    trafficVehicles: [
+      {
+        id: 'car_cross',
+        x: -1.8,
+        z: 51.0,
+        forwardX: 1,
+        forwardZ: 0,
+        speedMps: 6.5,
+        halfLength: 2.1,
+        halfWidth: 0.95,
+      } as never,
+    ],
+  });
+  assert.equal(crossCarYield.reason, 'junction');
+  assert.equal(crossCarYield.maxSpeedMps, 0);
+  assert.equal(crossCarYield.mustBrake, true);
+
+  // 4. Pedestrian crossing ahead
+  const pedYield = evaluateScooterAutoDriveTrafficControl({
+    x: -2.5,
+    z: 80,
+    forwardX: 0,
+    forwardZ: -1,
+    speedMps: 6.0,
+    desiredSpeedMps: 12.0,
+    tramState: null,
+    plazaSignalState: greenSig,
+    eastSignalState: greenSig,
+    pedestrians: [{ x: -2.3, z: 76.2 }],
+  });
+  assert.equal(pedYield.reason, 'pedestrian');
+  assert.equal(pedYield.maxSpeedMps, 0);
+  assert.equal(pedYield.mustBrake, true);
+  assert.equal(pedYield.isYielding, true);
+});
+
+test('stepClickToWalkSteering pauses stuck cancellation while yielding to traffic and uses pure-pursuit lane tracking on scooters', () => {
+  let state = startClickToWalkState({
+    source: 'minimap',
+    startX: -2.5,
+    startZ: 90,
+    rawTargetX: -2.5,
+    rawTargetZ: 50,
+    targetX: -2.5,
+    targetZ: 50,
+    waypoints: [
+      { x: -2.5, z: 70 },
+      { x: -2.5, z: 50 },
+    ],
+    targetLabel: 'Plaza',
+  });
+
+  // Hold stationary at a red light for 6 full seconds (> maxStuckSec 3.4s)
+  for (let i = 0; i < 60; i++) {
+    const res = stepClickToWalkSteering({
+      state,
+      x: -2.5,
+      z: 90,
+      dt: 0.1,
+      manualInputActive: false,
+      isOnScooter: true,
+      isYieldingToTraffic: true,
+      maxStuckSec: 3.4,
+    });
+    assert.equal(res.cancelledByStuck, false, 'Yielding at red light must never cancel route');
+    assert.equal(res.nextState.active, true);
+    assert.equal(res.nextState.stuckTimer, 0);
+    state = res.nextState;
+  }
+
+  // Pure-pursuit check: scooter displaced 1.2m right of the x=-2.5 lane centerline steers back left toward centerline
+  const steerBack = stepClickToWalkSteering({
+    state,
+    x: -1.3,
+    z: 82,
+    dt: 0.05,
+    manualInputActive: false,
+    isOnScooter: true,
+    isYieldingToTraffic: false,
+  });
+  assert.ok(
+    steerBack.dirX < -0.25 && steerBack.dirZ < -0.7,
+    `Pure-pursuit should smoothly guide displaced scooter back toward left-lane center (got dirX=${steerBack.dirX.toFixed(2)}, dirZ=${steerBack.dirZ.toFixed(2)})`,
+  );
+});
+

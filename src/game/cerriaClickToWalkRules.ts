@@ -1,6 +1,9 @@
 import * as THREE from 'three';
 import {
   AStarNavGrid,
+  CITY_TRAM_SPEC,
+  type CityTramConsistState,
+  type PlazaTrafficSignalState,
   RADAR_WORLD_HALF_EXTENT,
   WorldMode,
   createAStarNavGrid,
@@ -14,6 +17,10 @@ import {
   resolveSolidObbCollision2D,
   worldToNavGridCell,
 } from './cerriaRules';
+import {
+  TRAFFIC_SIGNAL_STOP_BARS,
+  type TrafficVehicleState,
+} from './cerriaCityLightingAndTrafficRules';
 import {
   ActiveMapPropPhysics,
   DestructibleTree,
@@ -59,6 +66,7 @@ import {
   CUTAWAY_ROOM_BOUNDS,
 } from './cerriaMerchantPricing';
 import {
+  ROAD_PRIMITIVE_TRAM_RING,
   classifyRoadAt,
   evaluateNwLakeSdf,
   evaluateOuterEmbankmentSdf,
@@ -1024,10 +1032,10 @@ const SCOOTER_TRAM_VETO_DOT = -0.05;
  */
 function scooterLaneFactorFromOffset(effectiveOffsetM: number, halfWidthM: number): number {
   const u = clamp(effectiveOffsetM / halfWidthM, -1, 1);
-  if (u >= 0.5) return 1.0 + (u - 0.5) * 0.16; // 0.5 -> 1.00, 1.0 -> 1.08
-  if (u >= 0) return 1.18 - u * 0.36; // 0 -> 1.18, 0.5 -> 1.00
-  if (u >= -0.5) return 1.18 - u * 0.18; // -0.5 -> 1.27, 0 -> 1.18
-  return 1.27 - (u + 0.5) * 0.16; // -1 -> 1.35, -0.5 -> 1.27
+  if (u >= 0.5) return 1.0 + (u - 0.5) * 0.24; // 0.5 -> 1.00 (exact lane center), 1.0 -> 1.12
+  if (u >= 0) return 1.24 - u * 0.48; // 0 -> 1.24 (yellow divider), 0.5 -> 1.00
+  if (u >= -0.5) return 1.24 - u * 0.62; // -0.5 -> 1.55 (opposing lane), 0 -> 1.24
+  return 1.55 - (u + 0.5) * 0.30; // -1 -> 1.70 (opposing curb)
 }
 
 /**
@@ -1416,14 +1424,21 @@ function isScooterSegmentLaneLegal(
         chordEffSum += effOffset;
         chordEffCount++;
         if (hasAnchorRef && lane.primitiveId[idx] === anchorPrim) {
-          if (anchorEffOffset > 0.75 && effOffset < -0.75) return false;
-          if (anchorEffOffset < -0.75 && effOffset > 0.75) return false;
+          if (anchorEffOffset > 0.35 && effOffset < -0.25) return false;
+          if (anchorEffOffset < -0.35 && effOffset > 0.25) return false;
+        } else if (
+          rawMeanEffOffset !== null &&
+          rawMeanEffOffset > 0.35 &&
+          effOffset < -0.30
+        ) {
+          // Do not string-pull across a corner/junction into the opposing lane
+          return false;
         }
       }
     }
   }
   if (rawMeanEffOffset !== null && chordEffCount >= 3) {
-    if (chordEffSum / chordEffCount < rawMeanEffOffset - 0.6) return false;
+    if (chordEffSum / chordEffCount < rawMeanEffOffset - 0.45) return false;
   }
   return true;
 }
@@ -1593,6 +1608,228 @@ export function computeRoutePolylineLength(
   return total;
 }
 
+function isScooterSegmentTramLegal(
+  ax: number,
+  az: number,
+  bx: number,
+  bz: number,
+): boolean {
+  const dx = bx - ax;
+  const dz = bz - az;
+  const segLen = Math.hypot(dx, dz);
+  if (segLen <= 0.05) return true;
+  const hx = dx / segLen;
+  const hz = dz / segLen;
+  const steps = Math.max(1, Math.ceil(segLen / 0.5));
+  for (let s = 0; s < steps; s++) {
+    const t = (s + 0.5) / steps;
+    const cls = classifyRoadAt(ax + dx * t, az + dz * t);
+    if (
+      cls.tramCenterlineDistM <= cls.tramHalfWidthM + 0.5 &&
+      hx * cls.tramTangentX + hz * cls.tramTangentZ < SCOOTER_TRAM_VETO_DOT
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
+/**
+ * Refines a scooter A* route so every on-road leg sits cleanly in the exact geometric
+ * center of the left lane (midway between the yellow center divider and the white outer
+ * shoulder line, or in the outer vehicle lane of the one-way tram ring) and sweeps
+ * smoothly through intersections/corners along circular-like quadratic fillet arcs
+ * instead of cutting corners or hugging curbs.
+ */
+export function refineScooterRouteToLaneCenter(
+  nav: CityNavGridHandle,
+  startX: number,
+  startZ: number,
+  smoothedWaypoints: ReadonlyArray<{ x: number; z: number }>,
+): Array<{ x: number; z: number }> {
+  if (smoothedWaypoints.length <= 1 || nav.mode !== 'scooter' || !nav.lane) {
+    return smoothedWaypoints.map((w) => ({ x: w.x, z: w.z }));
+  }
+
+  // 1. Densify on-road segments so curves (tram ring, S-curve) & long straights align accurately
+  const dense: Array<{ x: number; z: number }> = [{ x: startX, z: startZ }];
+  for (let i = 0; i < smoothedWaypoints.length; i++) {
+    const prev = dense[dense.length - 1];
+    const next = smoothedWaypoints[i];
+    const dx = next.x - prev.x;
+    const dz = next.z - prev.z;
+    const len = Math.hypot(dx, dz);
+    if (len > 5.0) {
+      const midCls = classifyRoadAt(prev.x + dx * 0.5, prev.z + dz * 0.5);
+      if (midCls.primitiveId > 0 && midCls.onRoad) {
+        const subCount = Math.ceil(len / 4.2);
+        for (let s = 1; s < subCount; s++) {
+          const t = s / subCount;
+          dense.push({ x: prev.x + dx * t, z: prev.z + dz * t });
+        }
+      }
+    }
+    dense.push({ x: next.x, z: next.z });
+  }
+
+  // 2. Project interior on-road vertices onto exact left-lane centerline
+  const centered: Array<{ x: number; z: number }> = dense.map((p) => ({ x: p.x, z: p.z }));
+  for (let i = 1; i < centered.length - 1; i++) {
+    const pPrev = dense[i - 1];
+    const pCurr = dense[i];
+    const pNext = dense[i + 1];
+    const inDx = pCurr.x - pPrev.x;
+    const inDz = pCurr.z - pPrev.z;
+    const inLen = Math.hypot(inDx, inDz);
+    const outDx = pNext.x - pCurr.x;
+    const outDz = pNext.z - pCurr.z;
+    const outLen = Math.hypot(outDx, outDz);
+    if (inLen < 1e-4 && outLen < 1e-4) continue;
+
+    // Skip sharp junction apexes here so Pass 3 can fillet cleanly from centered straight legs
+    if (inLen > 0.5 && outLen > 0.5) {
+      const turnDot = (inDx * outDx + inDz * outDz) / (inLen * outLen);
+      if (turnDot < 0.72) continue;
+    }
+
+    let hx = (inLen > 1e-4 ? inDx / inLen : 0) + (outLen > 1e-4 ? outDx / outLen : 0);
+    let hz = (inLen > 1e-4 ? inDz / inLen : 0) + (outLen > 1e-4 ? outDz / outLen : 0);
+    const hLen = Math.hypot(hx, hz);
+    if (hLen < 1e-4) continue;
+    hx /= hLen;
+    hz /= hLen;
+
+    const cls = classifyRoadAt(pCurr.x, pCurr.z);
+    if (cls.primitiveId <= 0 || !cls.onRoad || cls.halfWidthM <= 0) continue;
+
+    const align = hx * cls.tangentX + hz * cls.tangentZ;
+    if (Math.abs(align) < 0.52) continue;
+
+    let desiredCanonOffset: number;
+    if (cls.primitiveId === ROAD_PRIMITIVE_TRAM_RING) {
+      if (align < 0.52) continue;
+      // Outer motor-vehicle lane center on the one-way tram ring (clear of inner rails & outer curb)
+      desiredCanonOffset = 2.65;
+    } else {
+      // Exact visual middle of the left lane between yellow dashed divider (0) and white outer line (hw - 0.35)
+      const laneCenterM = Math.max(1.2, (cls.halfWidthM - 0.35) * 0.5);
+      desiredCanonOffset = align >= 0 ? laneCenterM : -laneCenterM;
+    }
+
+    const delta = desiredCanonOffset - cls.lateralOffsetM;
+    if (Math.abs(delta) < 0.08) continue;
+
+    // Left normal of canonical tangent (tx, tz) is (tz, -tx)
+    const candX = pCurr.x + cls.tangentZ * delta;
+    const candZ = pCurr.z - cls.tangentX * delta;
+
+    const candCls = classifyRoadAt(candX, candZ);
+    if (
+      candCls.onRoad &&
+      candCls.primitiveId === cls.primitiveId &&
+      evaluateRoadNetworkSdf(candX, candZ) <= 0.15 &&
+      isWorldPointStrictlyWalkable(nav, candX, candZ, 0.44) &&
+      isScooterSegmentTramLegal(centered[i - 1].x, centered[i - 1].z, candX, candZ) &&
+      isScooterSegmentTramLegal(candX, candZ, dense[i + 1].x, dense[i + 1].z) &&
+      checkCitySegmentContinuous(nav, centered[i - 1].x, centered[i - 1].z, candX, candZ) &&
+      checkCitySegmentContinuous(nav, candX, candZ, dense[i + 1].x, dense[i + 1].z)
+    ) {
+      centered[i] = { x: candX, z: candZ };
+    }
+  }
+
+  // 3. Smooth corner fillet arcs at road turns so the path sweeps cleanly from incoming
+  //    left-lane center into outgoing left-lane center instead of sharp V-kinks
+  const filleted: Array<{ x: number; z: number }> = [centered[0]];
+  for (let i = 1; i < centered.length - 1; i++) {
+    const a = filleted[filleted.length - 1];
+    const b = centered[i];
+    const c = centered[i + 1];
+    const inDx = b.x - a.x;
+    const inDz = b.z - a.z;
+    const inLen = Math.hypot(inDx, inDz);
+    const outDx = c.x - b.x;
+    const outDz = c.z - b.z;
+    const outLen = Math.hypot(outDx, outDz);
+
+    let appliedFillet = false;
+    if (inLen >= 2.2 && outLen >= 2.2) {
+      const uInX = inDx / inLen;
+      const uInZ = inDz / inLen;
+      const uOutX = outDx / outLen;
+      const uOutZ = outDz / outLen;
+      const dot = clamp(uInX * uOutX + uInZ * uOutZ, -1, 1);
+      const turnAngle = Math.acos(dot);
+
+      if (turnAngle >= 0.42 && turnAngle <= 2.55 && classifyRoadAt(b.x, b.z).onRoad) {
+        const radius = Math.min(4.2, inLen * 0.42, outLen * 0.42);
+        const p0x = b.x - uInX * radius;
+        const p0z = b.z - uInZ * radius;
+        const p2x = b.x + uOutX * radius;
+        const p2z = b.z + uOutZ * radius;
+
+        const arcPts: Array<{ x: number; z: number }> = [];
+        for (const t of [0.0, 0.33, 0.67, 1.0]) {
+          const omt = 1 - t;
+          arcPts.push({
+            x: omt * omt * p0x + 2 * omt * t * b.x + t * t * p2x,
+            z: omt * omt * p0z + 2 * omt * t * b.z + t * t * p2z,
+          });
+        }
+
+        let arcValid = true;
+        let prevX = a.x;
+        let prevZ = a.z;
+        for (let k = 0; k < arcPts.length; k++) {
+          const qp = arcPts[k];
+          if (
+            evaluateRoadNetworkSdf(qp.x, qp.z) > 0.45 ||
+            !isWorldPointStrictlyWalkable(nav, qp.x, qp.z, 0.42) ||
+            !isScooterSegmentTramLegal(prevX, prevZ, qp.x, qp.z) ||
+            !checkCitySegmentContinuous(nav, prevX, prevZ, qp.x, qp.z)
+          ) {
+            arcValid = false;
+            break;
+          }
+          prevX = qp.x;
+          prevZ = qp.z;
+        }
+        if (
+          arcValid &&
+          isScooterSegmentTramLegal(prevX, prevZ, c.x, c.z) &&
+          checkCitySegmentContinuous(nav, prevX, prevZ, c.x, c.z)
+        ) {
+          for (const qp of arcPts) {
+            const last = filleted[filleted.length - 1];
+            if (Math.hypot(qp.x - last.x, qp.z - last.z) > 0.45) {
+              filleted.push(qp);
+            }
+          }
+          appliedFillet = true;
+        }
+      }
+    }
+
+    if (!appliedFillet) {
+      const last = filleted[filleted.length - 1];
+      if (Math.hypot(b.x - last.x, b.z - last.z) > 0.45) {
+        filleted.push(b);
+      }
+    }
+  }
+  // Always end on the exact final goal vertex
+  const finalGoal = centered[centered.length - 1];
+  const lastOut = filleted[filleted.length - 1];
+  if (Math.hypot(finalGoal.x - lastOut.x, finalGoal.z - lastOut.z) > 0.1) {
+    filleted.push(finalGoal);
+  } else if (filleted.length > 1) {
+    filleted[filleted.length - 1] = finalGoal;
+  }
+
+  // Drop the prepended start anchor (waypoints[0] is the first target ahead of start)
+  return filleted.length > 1 ? filleted.slice(1) : [finalGoal];
+}
+
 /**
  * Plans a long-distance collision-free multi-waypoint route across the entire city (`[-125, +125]`),
  * snapping invalid/blocked clicks inside buildings, fountains, Oasis Lake, or ocean to the nearest clear point.
@@ -1633,7 +1870,11 @@ export function planCityClickToWalkRoute(
     snappedStart.z,
     aStar.waypoints,
   );
-  const waypoints: ClickToWalkWaypoint[] = smoothed.map((w) => ({ x: w.x, z: w.z }));
+  const refined =
+    nav.mode === 'scooter' && nav.lane
+      ? refineScooterRouteToLaneCenter(nav, snappedStart.x, snappedStart.z, smoothed)
+      : smoothed;
+  const waypoints: ClickToWalkWaypoint[] = refined.map((w) => ({ x: w.x, z: w.z }));
   const totalDistanceM = computeRoutePolylineLength(startX, startZ, waypoints, 0);
 
   return {
@@ -2248,6 +2489,8 @@ export function stepClickToWalkSteering(params: {
   exemptSeatPoint?: { x: number; z: number } | null;
   moverRadius?: number;
   isOnScooter?: boolean;
+  /** True when auto-driving scooter is legally waiting at a red light, tram, car, or crosswalk. */
+  isYieldingToTraffic?: boolean;
 }): ClickToWalkStepResult {
   const { state, x, z, dt } = params;
   if (!state.active || state.waypoints.length === 0) {
@@ -2277,7 +2520,7 @@ export function stepClickToWalkSteering(params: {
   }
 
   const arrivalRadius = params.arrivalRadius ?? (params.isOnScooter ? 1.35 : 0.72);
-  const waypointReachRadius = params.waypointReachRadius ?? (params.isOnScooter ? 1.95 : 1.05);
+  const waypointReachRadius = params.waypointReachRadius ?? (params.isOnScooter ? 1.45 : 1.05);
   let wpIdx = state.waypointIndex;
 
   while (wpIdx < state.waypoints.length - 1) {
@@ -2288,7 +2531,8 @@ export function stepClickToWalkSteering(params: {
     const dist = Math.hypot(dx, dz);
     const segX = nextWp.x - wp.x;
     const segZ = nextWp.z - wp.z;
-    const passedPlane = dist < waypointReachRadius * 1.35 && -dx * segX - dz * segZ > 0;
+    const passedPlane =
+      dist < waypointReachRadius * (params.isOnScooter ? 1.2 : 1.35) && -dx * segX - dz * segZ > 0;
     if (dist <= waypointReachRadius || passedPlane) {
       wpIdx++;
     } else {
@@ -2319,8 +2563,51 @@ export function stepClickToWalkSteering(params: {
   }
 
   const activeWp = state.waypoints[Math.min(wpIdx, state.waypoints.length - 1)];
-  const rawDx = activeWp.x - x;
-  const rawDz = activeWp.z - z;
+  let steerTargetX = activeWp.x;
+  let steerTargetZ = activeWp.z;
+
+  // Pure-pursuit lookahead for scooter lane-keeping: keeps scooter tightly centered on
+  // lane polylines and smooth corner fillet arcs instead of cutting corners early.
+  if (params.isOnScooter && wpIdx < state.waypoints.length) {
+    const prevAnchor =
+      wpIdx > 0
+        ? state.waypoints[wpIdx - 1]
+        : { x: state.lastProgressX, z: state.lastProgressZ };
+    const segDx = activeWp.x - prevAnchor.x;
+    const segDz = activeWp.z - prevAnchor.z;
+    const segLenSq = segDx * segDx + segDz * segDz;
+    if (segLenSq > 0.25) {
+      const projT = clamp(
+        ((x - prevAnchor.x) * segDx + (z - prevAnchor.z) * segDz) / segLenSq,
+        0,
+        1,
+      );
+      const projX = prevAnchor.x + segDx * projT;
+      const projZ = prevAnchor.z + segDz * projT;
+      const crossTrackDist = Math.hypot(x - projX, z - projZ);
+      const segLen = Math.sqrt(segLenSq);
+      const remOnSeg = (1 - projT) * segLen;
+      const lookaheadM = crossTrackDist > 0.8 ? 2.4 : 3.2;
+      if (remOnSeg >= lookaheadM) {
+        const nextT = projT + lookaheadM / segLen;
+        steerTargetX = prevAnchor.x + segDx * nextT;
+        steerTargetZ = prevAnchor.z + segDz * nextT;
+      } else if (wpIdx + 1 < state.waypoints.length) {
+        const nextWp = state.waypoints[wpIdx + 1];
+        const ndx = nextWp.x - activeWp.x;
+        const ndz = nextWp.z - activeWp.z;
+        const nLen = Math.hypot(ndx, ndz);
+        if (nLen > 0.1) {
+          const spill = Math.min(nLen, lookaheadM - remOnSeg);
+          steerTargetX = activeWp.x + (ndx / nLen) * spill;
+          steerTargetZ = activeWp.z + (ndz / nLen) * spill;
+        }
+      }
+    }
+  }
+
+  const rawDx = steerTargetX - x;
+  const rawDz = steerTargetZ - z;
   const rawDist = Math.max(1e-4, Math.hypot(rawDx, rawDz));
   let dirX = rawDx / rawDist;
   let dirZ = rawDz / rawDist;
@@ -2357,11 +2644,21 @@ export function stepClickToWalkSteering(params: {
     avoidTimer = avoid.avoidTimer;
   }
 
+  const remainingDistanceM = computeRoutePolylineLength(x, z, state.waypoints, wpIdx);
+  if (params.isOnScooter && remainingDistanceM < 5.5) {
+    speedScale = Math.min(speedScale, clamp(remainingDistanceM / 5.5, 0.32, 1.0));
+  }
+
   const moved = Math.hypot(x - state.lastProgressX, z - state.lastProgressZ);
   let lastProgressX = state.lastProgressX;
   let lastProgressZ = state.lastProgressZ;
   let stuckTimer = state.stuckTimer;
-  if (moved > 0.25) {
+  if (params.isYieldingToTraffic) {
+    // Legally waiting at a red light, tram crossing, car ahead, or pedestrian crosswalk
+    lastProgressX = x;
+    lastProgressZ = z;
+    stuckTimer = 0;
+  } else if (moved > 0.25) {
     lastProgressX = x;
     lastProgressZ = z;
     stuckTimer = 0;
@@ -2383,7 +2680,6 @@ export function stepClickToWalkSteering(params: {
     };
   }
 
-  const remainingDistanceM = computeRoutePolylineLength(x, z, state.waypoints, wpIdx);
   return {
     nextState: {
       ...state,
@@ -2402,6 +2698,277 @@ export function stepClickToWalkSteering(params: {
     cancelledByManualInput: false,
     cancelledByStuck: false,
     pendingInteractionToTrigger: null,
+  };
+}
+
+export interface ScooterTrafficControlInput {
+  x: number;
+  z: number;
+  forwardX: number;
+  forwardZ: number;
+  speedMps: number;
+  desiredSpeedMps: number;
+  tramState: CityTramConsistState | null;
+  plazaSignalState: PlazaTrafficSignalState;
+  northSignalState?: PlazaTrafficSignalState;
+  eastSignalState: PlazaTrafficSignalState;
+  trafficVehicles?: ReadonlyArray<TrafficVehicleState>;
+  pedestrians?: ReadonlyArray<{ x: number; z: number }>;
+}
+
+export interface ScooterTrafficControlResult {
+  maxSpeedMps: number;
+  mustBrake: boolean;
+  isYielding: boolean;
+  reason: 'none' | 'signal' | 'tram' | 'headway' | 'junction' | 'pedestrian';
+}
+
+function evalScooterTramTrackOffsetM(x: number, z: number): number {
+  const qx = Math.abs(x) - 62.0;
+  const qz = Math.abs(z) - 44.0;
+  const signedSdf =
+    Math.hypot(Math.max(0, qx), Math.max(0, qz)) + Math.min(0, Math.max(qx, qz)) - 3.0;
+  return Math.abs(signedSdf);
+}
+
+function minDistToScooterTramConsist(
+  x: number,
+  z: number,
+  tramState: CityTramConsistState,
+): number {
+  const halfLen = CITY_TRAM_SPEC.carLength * 0.5;
+  const halfWid = CITY_TRAM_SPEC.carWidth * 0.5;
+  const jointForwardX = Math.cos(tramState.joint.yaw);
+  const jointForwardZ = -Math.sin(tramState.joint.yaw);
+  const jointHalfLen = Math.max(CITY_TRAM_SPEC.jointLength, tramState.joint.spanLength) * 0.5 + 0.65;
+  const jointHalfWid = CITY_TRAM_SPEC.carWidth * 0.49;
+
+  const sections = [
+    {
+      x: tramState.car1.x,
+      z: tramState.car1.z,
+      fx: tramState.car1.forwardX,
+      fz: tramState.car1.forwardZ,
+      hl: halfLen,
+      hw: halfWid,
+    },
+    {
+      x: tramState.joint.x,
+      z: tramState.joint.z,
+      fx: jointForwardX,
+      fz: jointForwardZ,
+      hl: jointHalfLen,
+      hw: jointHalfWid,
+    },
+    {
+      x: tramState.car2.x,
+      z: tramState.car2.z,
+      fx: tramState.car2.forwardX,
+      fz: tramState.car2.forwardZ,
+      hl: halfLen,
+      hw: halfWid,
+    },
+  ] as const;
+
+  let best = Infinity;
+  for (const sec of sections) {
+    const dx = x - sec.x;
+    const dz = z - sec.z;
+    const rx = -sec.fz;
+    const rz = sec.fx;
+    const lLong = Math.abs(dx * sec.fx + dz * sec.fz);
+    const lLat = Math.abs(dx * rx + dz * rz);
+    const d = Math.hypot(Math.max(0, lLong - sec.hl), Math.max(0, lLat - sec.hw));
+    if (d < best) best = d;
+  }
+  return best;
+}
+
+/**
+ * Evaluates live Cerria city traffic laws for an auto-driving scooter:
+ * 1. Obeys Central Plaza, North Residence & East Harbor traffic lights (brakes smoothly & holds behind stop bars).
+ * 2. Yields to the City Tram consist and its forward approach corridor at rail crossings.
+ * 3. Maintains safe following headway behind AI traffic cars and yields at cross-traffic intersections.
+ * 4. Yields to pedestrians / NPCs ahead in the scooter's travel corridor.
+ */
+export function evaluateScooterAutoDriveTrafficControl(
+  input: ScooterTrafficControlInput,
+): ScooterTrafficControlResult {
+  const {
+    x,
+    z,
+    forwardX,
+    forwardZ,
+    speedMps,
+    desiredSpeedMps,
+    tramState,
+    plazaSignalState,
+    northSignalState,
+    eastSignalState,
+    trafficVehicles = [],
+    pedestrians = [],
+  } = input;
+
+  const fwdLen = Math.hypot(forwardX, forwardZ);
+  if (fwdLen < 1e-4) {
+    return {
+      maxSpeedMps: desiredSpeedMps,
+      mustBrake: false,
+      isYielding: false,
+      reason: 'none',
+    };
+  }
+  const fx = forwardX / fwdLen;
+  const fz = forwardZ / fwdLen;
+  const rx = -fz;
+  const rz = fx;
+  const scooterHalfLen = 1.05;
+  const scooterHalfWid = 0.55;
+  const noseX = x + fx * scooterHalfLen;
+  const noseZ = z + fz * scooterHalfLen;
+  const absSpeed = Math.max(0, Math.abs(speedMps));
+
+  let maxSpeedMps = Math.max(0, desiredSpeedMps);
+  let reason: ScooterTrafficControlResult['reason'] = 'none';
+
+  // 1. Traffic Lights (Plaza, North Residence, East Harbor stop bars)
+  for (let i = 0; i < TRAFFIC_SIGNAL_STOP_BARS.length; i++) {
+    const bar = TRAFFIC_SIGNAL_STOP_BARS[i];
+    const sig =
+      bar.signalGroup === 'plaza'
+        ? plazaSignalState
+        : bar.signalGroup === 'north'
+          ? (northSignalState ?? plazaSignalState)
+          : eastSignalState;
+    if (sig.phase === 'tram_green') continue;
+
+    const ortho = bar.axis === 'z' ? x : z;
+    if (ortho < bar.minOrtho - 0.85 || ortho > bar.maxOrtho + 0.85) continue;
+
+    const fwdComp = bar.axis === 'z' ? fz : fx;
+    if (fwdComp * bar.dirSign < 0.65) continue;
+
+    const noseCoord = bar.axis === 'z' ? noseZ : noseX;
+    const distToBar = (bar.stopCoord - noseCoord) * bar.dirSign;
+    const isYellowPhase = sig.phase === 'tram_amber';
+    const reqStop = (absSpeed * absSpeed) / (2 * 11.5);
+    const canStopBeforeBar = !isYellowPhase || distToBar >= reqStop - 0.4 || absSpeed <= 1.8;
+
+    if (distToBar >= -0.4 && distToBar <= 19.0 && canStopBeforeBar) {
+      const cap =
+        distToBar <= 0.75
+          ? 0
+          : Math.sqrt(Math.max(0, 2 * 5.6 * Math.max(0, distToBar - 0.45)));
+      if (cap < maxSpeedMps) {
+        maxSpeedMps = cap;
+        reason = 'signal';
+      }
+      break;
+    }
+  }
+
+  // 2. City Tram Consist Yielding at Rail Crossings
+  if (tramState) {
+    const centerTrackDist = evalScooterTramTrackOffsetM(x, z);
+    const noseTrackDist = evalScooterTramTrackOffsetM(noseX, noseZ);
+    const probeDistM = 3.0 + (absSpeed * absSpeed) / (2 * 14.5);
+    const probeX = noseX + fx * probeDistM;
+    const probeZ = noseZ + fz * probeDistM;
+    const probeTrackDist = evalScooterTramTrackOffsetM(probeX, probeZ);
+    const movingAwayFromRails = centerTrackDist <= 1.8 && noseTrackDist > centerTrackDist + 0.35;
+    const approachingOrCrossingRails = noseTrackDist <= 2.6 || probeTrackDist <= 2.6;
+
+    if (approachingOrCrossingRails && !movingAwayFromRails) {
+      const tramNearNose = minDistToScooterTramConsist(noseX, noseZ, tramState);
+      const tramNearProbe = minDistToScooterTramConsist(probeX, probeZ, tramState);
+      const c1 = tramState.car1;
+      const tNoseX = c1.x + c1.forwardX * (CITY_TRAM_SPEC.carLength * 0.5);
+      const tNoseZ = c1.z + c1.forwardZ * (CITY_TRAM_SPEC.carLength * 0.5);
+      const pdx = probeX - tNoseX;
+      const pdz = probeZ - tNoseZ;
+      const tLongAhead = pdx * c1.forwardX + pdz * c1.forwardZ;
+      const tLatDist = Math.abs(-pdx * c1.forwardZ + pdz * c1.forwardX);
+      const inTramSweep = tLongAhead >= -1.0 && tLongAhead <= 18.0 && tLatDist <= 3.6;
+
+      if (tramNearNose < 3.5 || tramNearProbe < 5.6 || inTramSweep) {
+        maxSpeedMps = 0;
+        reason = 'tram';
+      }
+    }
+  }
+
+  // 3. AI Traffic Cars: Safe Same-Lane Following Headway & Junction Right-of-Way
+  const minStopGap = 2.6;
+  const desiredGap = minStopGap + absSpeed * 0.55;
+  for (let i = 0; i < trafficVehicles.length; i++) {
+    const car = trafficVehicles[i];
+    const dx = car.x - x;
+    const dz = car.z - z;
+    const distSq = dx * dx + dz * dz;
+    if (distSq > 17.0 * 17.0) continue;
+
+    const longCenter = dx * fx + dz * fz;
+    const latDist = Math.abs(dx * rx + dz * rz);
+    const dirDot = fx * car.forwardX + fz * car.forwardZ;
+
+    if (dirDot > 0.55) {
+      // Same-lane vehicle ahead: smooth following distance & braking
+      const bumperGap = longCenter - (scooterHalfLen + car.halfLength);
+      if (
+        bumperGap >= -0.4 &&
+        bumperGap <= desiredGap + 9.0 &&
+        latDist <= scooterHalfWid + car.halfWidth + 0.55
+      ) {
+        const cap =
+          bumperGap <= minStopGap
+            ? 0
+            : Math.sqrt(car.speedMps * car.speedMps + 2 * 5.2 * Math.max(0, bumperGap - minStopGap));
+        if (cap < maxSpeedMps) {
+          maxSpeedMps = cap;
+          reason = 'headway';
+        }
+      }
+    } else if (Math.abs(dirDot) <= 0.55) {
+      // Cross-traffic car at intersection ahead
+      const longAhead = longCenter - scooterHalfLen;
+      if (
+        longAhead >= -0.3 &&
+        longAhead <= 7.5 &&
+        latDist <= scooterHalfWid + car.halfLength + 0.75
+      ) {
+        if (0 < maxSpeedMps) {
+          maxSpeedMps = 0;
+          reason = 'junction';
+        }
+      }
+    }
+  }
+
+  // 4. Pedestrians / Crossing Citizens Ahead
+  const pedLookaheadM = scooterHalfLen + Math.min(6.2, 2.8 + absSpeed * 0.35);
+  for (let i = 0; i < pedestrians.length; i++) {
+    const ped = pedestrians[i];
+    const dx = ped.x - x;
+    const dz = ped.z - z;
+    const longAhead = dx * fx + dz * fz;
+    if (longAhead < scooterHalfLen - 0.2 || longAhead > pedLookaheadM) continue;
+    const latDist = Math.abs(dx * rx + dz * rz);
+    if (latDist <= scooterHalfWid + 0.75) {
+      maxSpeedMps = 0;
+      reason = 'pedestrian';
+      break;
+    }
+  }
+
+  const isYielding = reason !== 'none' && maxSpeedMps < desiredSpeedMps - 0.25;
+  const mustBrake =
+    reason !== 'none' && (maxSpeedMps <= 0.25 || maxSpeedMps < absSpeed - 0.35);
+
+  return {
+    maxSpeedMps,
+    mustBrake,
+    isYielding,
+    reason,
   };
 }
 

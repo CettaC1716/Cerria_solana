@@ -223,13 +223,15 @@ export function HudAudioVolumeControl({
                 <button
                   type="button"
                   data-mixer-sfx-mute-btn="true"
+                  data-ui-sfx="none"
+                  aria-pressed={isSfxMuted}
                   onClick={onToggleSfxMute}
                   aria-label={isSfxMuted ? 'Unmute Sound FX Channel' : 'Mute Sound FX Channel'}
                   className="w-6 h-6 rounded-full flex items-center justify-center bg-white/[0.08] hover:bg-white/[0.16] border border-white/12 cursor-pointer shrink-0 transition-colors"
                 >
                   <SfxIcon
                     className={`w-3.5 h-3.5 ${
-                      effectiveSfxPct === 0 ? 'text-white/40' : 'text-sky-300'
+                      effectiveSfxPct === 0 ? 'text-rose-300/85' : 'text-sky-300'
                     }`}
                   />
                 </button>
@@ -305,17 +307,15 @@ export function HudAudioVolumeControl({
         </button>
       )}
 
-      {/* Frosted Glass Sound FX Button */}
+      {/* Frosted Glass Sound FX Mute / Unmute Button (1-click toggle + hover volume mixer) */}
       <button
         type="button"
         data-hud-sound-toggle="true"
+        data-ui-sfx="none"
         aria-expanded={isMixerOpen}
+        aria-pressed={isSfxMuted || effectiveSfxPct === 0}
         onClick={(e) => {
           e.currentTarget.blur();
-          if (!isMixerOpen) {
-            openMixerPopover();
-            return;
-          }
           onToggleSfxMute();
         }}
         onWheel={(e) => {
@@ -324,22 +324,26 @@ export function HudAudioVolumeControl({
           onChangeSfxVolumePct(clampAudioVolumePct(effectiveSfxPct + step));
         }}
         aria-label={
-          isMixerOpen
-            ? isSfxMuted
-              ? 'Unmute Sound'
-              : 'Mute Sound'
-            : `Adjust Sound FX Volume (${effectiveSfxPct}%)`
+          isSfxMuted || effectiveSfxPct === 0
+            ? 'Unmute Sound Effects'
+            : `Mute Sound Effects (${effectiveSfxPct}%)`
         }
-        title={`Sound FX: ${effectiveSfxPct}% (Click to adjust / mute · M)`}
+        title={
+          isSfxMuted || effectiveSfxPct === 0
+            ? 'Sound FX: Muted (Click to unmute · M)'
+            : `Sound FX: ${effectiveSfxPct}% (Click to mute · Hover to adjust · M)`
+        }
         className={`relative w-9 h-9 rounded-full flex items-center justify-center border shadow-[0_6px_20px_rgba(0,0,0,0.35)] cursor-pointer active:scale-95 transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-300/70 ${
-          isMixerOpen
-            ? 'bg-[#1c2436]/92 border-white/35 text-white'
-            : 'bg-[#111622]/86 hover:bg-[#192133]/92 border-white/22 hover:border-white/35 text-white'
+          isSfxMuted || effectiveSfxPct === 0
+            ? 'bg-[#1a1320]/90 hover:bg-[#271b2f]/95 border-rose-400/45 hover:border-rose-300/65 text-rose-200'
+            : isMixerOpen
+              ? 'bg-[#1c2436]/92 border-white/35 text-white'
+              : 'bg-[#111622]/86 hover:bg-[#192133]/92 border-white/22 hover:border-white/35 text-white'
         }`}
       >
         <SfxIcon
           className={`w-4 h-4 stroke-[1.75] ${
-            effectiveSfxPct === 0 ? 'text-white/45' : 'text-white/92'
+            effectiveSfxPct === 0 ? 'text-rose-300/90' : 'text-white/92'
           }`}
         />
         {effectiveSfxPct > 0 && (

@@ -85,6 +85,216 @@ export function computeScooterRideMaxSpeedMps(params: {
   return params.onRoadOrZebra ? base * cfg.roadBonusMultiplier : base;
 }
 
+export interface ScooterDynamicTurnInput {
+  kind: 'electric_scooter_bike' | 'push_kick_scooter';
+  currentYaw: number;
+  currentYawRate: number;
+  currentSteerRad: number;
+  currentLeanRollZ: number;
+  currentLeanRollVel: number;
+  speedMps: number;
+  rideMaxSpeedMps: number;
+  hasDirectionalInput: boolean;
+  /** Input magnitude 0..1 */
+  inputMagnitude: number;
+  /** Desired world heading when `hasDirectionalInput` is true */
+  desiredYaw: number;
+  isClickToWalk: boolean;
+  dtSec: number;
+}
+
+export interface ScooterDynamicTurnResult {
+  yaw: number;
+  yawRate: number;
+  /** Signed front-fork steering angle in radians (+left, -right) */
+  steerAngleRad: number;
+  /** Signed chassis & rider banking roll in radians (-left bank, +right bank) */
+  leanRollZ: number;
+  /** Angular velocity of banking roll (rad/s) for 2nd-order spring weight transfer */
+  leanRollVel: number;
+  /** Target forward speed with smooth corner-carving retention (never tank-stops on >90° turns) */
+  rideTargetMps: number;
+  /** Shortest signed angular error to desired heading (0 when no input) */
+  dYaw: number;
+}
+
+/**
+ * Dynamic, frame-rate-independent two-wheeler cornering kinematics:
+ * 1. Smooth angular acceleration & coasting decay (`yawRate`) instead of hard constant-step snaps.
+ * 2. Speed-sensitive turn agility (nimble at low speed, sweeping planted carve at cruising/boost speed).
+ * 3. Smooth cornering speed retention so sharp turns and 180° U-turns carve fluid arcs instead of
+ *    dead-stopping at 90°.
+ * 4. Speed-coupled damped handlebar lock (wider at low speed, subtle at high speed as leaning takes over).
+ * 5. Critically-damped 2nd-order spring banking roll (`leanRollZ`, `leanRollVel`) driven by centripetal
+ *    effort (`speed * yawRate`) for lifelike side-to-side S-curve weight transfer.
+ */
+export function stepScooterDynamicTurnKinematics(
+  input: ScooterDynamicTurnInput,
+): ScooterDynamicTurnResult {
+  const dt = Math.max(0.0001, Math.min(0.05, input.dtSec));
+  const isBike = input.kind === 'electric_scooter_bike';
+  const absSpeed = Math.abs(input.speedMps);
+  const cruiseRef = SCOOTER_SPEED_CONFIG[input.kind].cruiseMaxMps;
+  const speedNorm = clamp01(absSpeed / Math.max(1, cruiseRef));
+
+  let dYaw = 0;
+  if (input.hasDirectionalInput) {
+    dYaw = input.desiredYaw - input.currentYaw;
+    while (dYaw > Math.PI) dYaw -= Math.PI * 2;
+    while (dYaw < -Math.PI) dYaw += Math.PI * 2;
+    // Prevent 180-degree U-turn sign flicker by honoring existing spin direction near +/-PI
+    if (Math.abs(dYaw) > Math.PI - 0.08 && Math.abs(input.currentYawRate) > 0.15) {
+      dYaw = Math.sign(input.currentYawRate) * Math.abs(dYaw);
+    }
+  }
+
+  // Speed-sensitive max turn rate: agile at low/medium speed, smooth wide carve at top speed
+  const lowSpeedTurnRate = isBike ? 3.55 : 4.75;
+  const highSpeedTurnRate = isBike ? 2.65 : 3.75;
+  const baseMaxTurnRate = lerp(lowSpeedTurnRate, highSpeedTurnRate, speedNorm * 0.85);
+  const maxTurnRate = input.isClickToWalk ? baseMaxTurnRate * 1.24 : baseMaxTurnRate;
+
+  // Proportional heading pursuit -> gentle curve for small corrections, deep carve for wide turns
+  const headingGain = isBike ? 4.8 : 6.0;
+  let targetYawRate = input.hasDirectionalInput
+    ? Math.max(-maxTurnRate, Math.min(maxTurnRate, dYaw * headingGain))
+    : 0;
+
+  // Avoid micro-overshoot when nearly aligned with desired heading
+  if (input.hasDirectionalInput && Math.abs(dYaw) < 0.09) {
+    const settleCap = Math.abs(dYaw) / dt;
+    targetYawRate = Math.max(-settleCap, Math.min(settleCap, targetYawRate));
+  }
+
+  // Exponential angular velocity smoothing (eliminates robotic 1-frame yaw snap and hard dead-stop)
+  const yawResp = input.hasDirectionalInput
+    ? isBike
+      ? 10.5
+      : 13.0
+    : isBike
+      ? 8.0
+      : 10.0;
+  const yawAlpha = 1 - Math.exp(-dt * yawResp);
+  let nextYawRate = input.currentYawRate + (targetYawRate - input.currentYawRate) * yawAlpha;
+  if (!input.hasDirectionalInput && Math.abs(nextYawRate) < 0.008) {
+    nextYawRate = 0;
+  }
+
+  let nextYaw = input.currentYaw + nextYawRate * dt;
+  // Cleanly lock onto exact target only on tiny final alignment so straight cruising never wobbles
+  if (
+    input.hasDirectionalInput &&
+    Math.abs(dYaw) < 0.025 &&
+    Math.abs(nextYawRate * dt) >= Math.abs(dYaw) &&
+    Math.sign(nextYawRate) === Math.sign(dYaw)
+  ) {
+    nextYaw = input.desiredYaw;
+    nextYawRate *= 0.35;
+  }
+
+  // Smooth cornering speed retention: tapers gently on tighter arcs, never slams to 0 m/s on U-turns
+  let rideTargetMps = 0;
+  if (input.hasDirectionalInput) {
+    const absDYaw = Math.abs(dYaw);
+    const minCarveRatio = input.isClickToWalk ? 0.40 : isBike ? 0.44 : 0.50;
+    const cornerBlend = smoothstep(0.42, Math.PI, absDYaw);
+    const cornerSpeedFactor = lerp(1.0, minCarveRatio, cornerBlend);
+    rideTargetMps =
+      input.rideMaxSpeedMps * Math.min(1, Math.max(0, input.inputMagnitude)) * cornerSpeedFactor;
+  }
+
+  // Speed-coupled spring-damped handlebar steer angle (+left, -right)
+  const steerFromRate = Math.max(-1, Math.min(1, nextYawRate / Math.max(1.2, maxTurnRate)));
+  const steerLead = input.hasDirectionalInput
+    ? Math.max(-1, Math.min(1, dYaw / 1.15))
+    : 0;
+  const steerEffort = steerFromRate * 0.72 + steerLead * 0.28;
+  const maxSteerRad = lerp(isBike ? 0.42 : 0.44, isBike ? 0.23 : 0.28, speedNorm);
+  const targetSteerRad = Math.max(-0.44, Math.min(0.44, steerEffort * maxSteerRad));
+  const steerResp = input.hasDirectionalInput ? (isBike ? 11.5 : 13.5) : 9.0;
+  const steerAlpha = 1 - Math.exp(-dt * steerResp);
+  let nextSteerRad = input.currentSteerRad + (targetSteerRad - input.currentSteerRad) * steerAlpha;
+  if (!input.hasDirectionalInput && Math.abs(nextSteerRad) < 0.002) {
+    nextSteerRad = 0;
+  }
+
+  // Centripetal banking roll via 2nd-order damped spring (natural weight shift & S-curve flick)
+  // Left turn (+yawRate) -> negative Z roll (banks left); Right turn (-yawRate) -> positive Z roll.
+  const maxLeanRad = isBike ? 0.32 : 0.18;
+  // Speed weighting: upright when stopped, builds smoothly from ~1 m/s up to full banking at cruise
+  const speedLeanWeight = smoothstep(0.25, 0.85, speedNorm) * 0.78 + smoothstep(0.08, 0.35, speedNorm) * 0.22;
+  const turnEffort = Math.max(-1, Math.min(1, nextYawRate / Math.max(1.2, highSpeedTurnRate)));
+  const targetLeanRollZ = Math.max(
+    -maxLeanRad,
+    Math.min(maxLeanRad, -turnEffort * speedLeanWeight * maxLeanRad),
+  );
+
+  // 2-substep semi-implicit Euler spring (omega=9.2 rad/s, zeta=0.88 -> supple, zero jitter)
+  const omega = isBike ? 9.2 : 10.8;
+  const zeta = 0.88;
+  const subSteps = dt > 0.02 ? 2 : 1;
+  const subDt = dt / subSteps;
+  let leanRollZ = input.currentLeanRollZ;
+  let leanRollVel = input.currentLeanRollVel;
+  for (let s = 0; s < subSteps; s++) {
+    const accel = omega * omega * (targetLeanRollZ - leanRollZ) - 2 * zeta * omega * leanRollVel;
+    leanRollVel += accel * subDt;
+    leanRollZ += leanRollVel * subDt;
+  }
+  leanRollZ = Math.max(-maxLeanRad * 1.08, Math.min(maxLeanRad * 1.08, leanRollZ));
+  if (Math.abs(targetLeanRollZ) < 1e-4 && Math.abs(leanRollZ) < 0.001 && Math.abs(leanRollVel) < 0.005) {
+    leanRollZ = 0;
+    leanRollVel = 0;
+  }
+
+  return {
+    yaw: nextYaw,
+    yawRate: nextYawRate,
+    steerAngleRad: nextSteerRad,
+    leanRollZ,
+    leanRollVel,
+    rideTargetMps,
+    dYaw,
+  };
+}
+
+/**
+ * Smooth suspension pitch offset (radians around local +X):
+ * - Acceleration / throttle launch -> subtle rear squat / nose-lift (negative X pitch)
+ * - Braking / hard decel -> gentle front-fork nose-dive (positive X pitch)
+ */
+export function stepScooterDynamicPitch(params: {
+  kind: 'electric_scooter_bike' | 'push_kick_scooter';
+  currentPitchX: number;
+  prevSpeedMps: number;
+  nextSpeedMps: number;
+  isBraking: boolean;
+  dtSec: number;
+}): number {
+  const dt = Math.max(0.0001, Math.min(0.05, params.dtSec));
+  const isBike = params.kind === 'electric_scooter_bike';
+  const accelMps2 = (params.nextSpeedMps - params.prevSpeedMps) / dt;
+
+  let targetPitchX = 0;
+  if (params.isBraking && params.nextSpeedMps > 0.25) {
+    // Nose dives down softly (+X pitch) under braking
+    const brakeIntensity = clamp01(Math.abs(Math.min(0, accelMps2)) / 14.0);
+    targetPitchX = (isBike ? 0.058 : 0.032) * (0.35 + 0.65 * brakeIntensity);
+  } else if (accelMps2 > 0.6) {
+    // Rear squats / nose lifts slightly (-X pitch) under throttle launch
+    const accelIntensity = clamp01((accelMps2 - 0.6) / 8.5);
+    targetPitchX = -(isBike ? 0.042 : 0.022) * accelIntensity;
+  } else if (accelMps2 < -1.2 && params.nextSpeedMps > 0.25) {
+    // Subtle engine-brake forward weight shift
+    const decelIntensity = clamp01((-accelMps2 - 1.2) / 14.0);
+    targetPitchX = (isBike ? 0.040 : 0.020) * decelIntensity;
+  }
+
+  const alpha = 1 - Math.exp(-dt * 8.5);
+  const nextPitch = params.currentPitchX + (targetPitchX - params.currentPitchX) * alpha;
+  return Math.abs(targetPitchX) < 1e-4 && Math.abs(nextPitch) < 0.0008 ? 0 : nextPitch;
+}
+
 /** World units travelled per full push cycle; scales smoothly with speed so high-speed kick cadence stays realistic. */
 export function kickScooterStrideLengthM(speedMps: number): number {
   return Math.max(2.4, Math.min(7.6, 1.7 + speedMps * 0.38));
@@ -300,6 +510,12 @@ export interface ComputeScooterRiderPoseParams {
   speedMps: number;
   mountBlend: number;
   steerAngleRad?: number;
+  /** Optional spring-damped centripetal banking angle (rad) from `stepScooterDynamicTurnKinematics`. */
+  dynamicLeanRollRad?: number;
+  /** Optional live angular velocity (rad/s, +left/-right) to drive natural look-into-corner head & shoulder turn. */
+  yawRateRadPerSec?: number;
+  /** Optional dynamic suspension pitch (rad, -nose up / +nose dive) for rider torso counter-brace. */
+  dynamicPitchRad?: number;
   isThrottleActive?: boolean;
   isBraking?: boolean;
   pushActivity?: number;
@@ -447,8 +663,27 @@ export function computeScooterRiderRigPose(
       1,
     );
     const leanFactor = 0.22 + 0.16 * speedNorm;
-    const leanRollZ = clampNumber(-steerAngleRad * leanFactor, -0.14, 0.14) * blend;
-    const torsoPitchRad = 0.20 + 0.06 * speedNorm;
+    const leanRollZ =
+      params.dynamicLeanRollRad !== undefined
+        ? clampNumber(params.dynamicLeanRollRad, -0.35, 0.35) * blend
+        : clampNumber(-steerAngleRad * leanFactor, -0.14, 0.14) * blend;
+    // Dynamic corner-gaze & shoulder lead: combines fork angle with live yawRate so rider looks
+    // smoothly into the apex even during high-speed banking turns where fork lock is subtle.
+    const yawRateNorm =
+      params.yawRateRadPerSec !== undefined
+        ? clampNumber(params.yawRateRadPerSec / 3.0, -1, 1)
+        : 0;
+    const torsoYawRad =
+      params.yawRateRadPerSec !== undefined
+        ? clampNumber(steerAngleRad * 0.35 + yawRateNorm * 0.14, -0.26, 0.26)
+        : steerAngleRad * 0.45;
+    const headLookYawRad =
+      params.yawRateRadPerSec !== undefined
+        ? clampNumber(steerAngleRad * 0.50 + yawRateNorm * 0.28, -0.44, 0.44)
+        : steerAngleRad * 0.65;
+    // Subtle rider forward tuck on speed/acceleration and bracing counterbalance under braking
+    const pitchBrace = params.dynamicPitchRad !== undefined ? -params.dynamicPitchRad * 0.55 : 0;
+    const torsoPitchRad = clampNumber(0.20 + 0.06 * speedNorm + pitchBrace, 0.12, 0.30);
     const floorboardY = 0.246 * spec.modelScale;
     const floorboardStanceX = 0.095 * spec.modelScale;
     const floorboardForwardZ = 0.015 * spec.modelScale;
@@ -461,8 +696,8 @@ export function computeScooterRiderRigPose(
       leanRollZ,
       steerAngleRad,
       torsoPitchRad,
-      torsoYawRad: steerAngleRad * 0.45,
-      headLookYawRad: steerAngleRad * 0.65,
+      torsoYawRad,
+      headLookYawRad,
       leftGripBodyLocal: {
         x: leftGripScooter.x,
         y: leftGripScooter.y - seatLiftY,
@@ -605,10 +840,26 @@ export function computeScooterRiderRigPose(
 
   const dipY = lerpNumber(idleDipY, pushDipY, pushActivity);
   const seatLiftY = spec.seatLiftY - dipY;
+  const pushGroundEase = 1 - 0.35 * contactPulse * pushActivity;
   const leanFactor =
     (0.18 + 0.12 * clampNumber(absSpeed / SCOOTER_SPEED_CONFIG.push_kick_scooter.cruiseMaxMps, 0, 1)) *
-    (1 - 0.35 * contactPulse * pushActivity);
-  const leanRollZ = clampNumber(-steerAngleRad * leanFactor, -0.10, 0.10) * blend;
+    pushGroundEase;
+  const leanRollZ =
+    params.dynamicLeanRollRad !== undefined
+      ? clampNumber(params.dynamicLeanRollRad * pushGroundEase, -0.20, 0.20) * blend
+      : clampNumber(-steerAngleRad * leanFactor, -0.10, 0.10) * blend;
+  const yawRateNorm =
+    params.yawRateRadPerSec !== undefined
+      ? clampNumber(params.yawRateRadPerSec / 4.0, -1, 1)
+      : 0;
+  const torsoYawRad =
+    params.yawRateRadPerSec !== undefined
+      ? clampNumber(steerAngleRad * 0.35 + yawRateNorm * 0.12, -0.24, 0.24)
+      : steerAngleRad * 0.45;
+  const headLookYawRad =
+    params.yawRateRadPerSec !== undefined
+      ? clampNumber(steerAngleRad * 0.45 + yawRateNorm * 0.22, -0.38, 0.38)
+      : steerAngleRad * 0.60;
   const torsoPitchRad = lerpNumber(0.06, 0.12, pushActivity) + 0.035 * contactPulse * pushActivity;
 
   const leftSoleScooter: ScooterPoseVec3 = { x: 0.032, y: deckTopY, z: 0.09 };
@@ -640,8 +891,8 @@ export function computeScooterRiderRigPose(
     leanRollZ,
     steerAngleRad,
     torsoPitchRad,
-    torsoYawRad: steerAngleRad * 0.45,
-    headLookYawRad: steerAngleRad * 0.60,
+    torsoYawRad,
+    headLookYawRad,
     leftGripBodyLocal: {
       x: leftGripScooter.x,
       y: leftGripScooter.y - seatLiftY,

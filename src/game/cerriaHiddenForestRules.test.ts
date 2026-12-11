@@ -12,6 +12,7 @@ import {
   HIDDEN_FOREST_WATER_SURFACE_Y,
   clampHiddenForestPlayerPosition,
   detectHiddenForestFishingWater,
+  evaluateFishingClubLodgePorchElevation,
   evaluateHiddenForestLakeSdf,
   evaluateHiddenForestOutflowRiverSdf,
   evaluateHiddenForestRiverSdf,
@@ -23,6 +24,7 @@ import {
   isPointOnHiddenForestBridge,
   isPointOnHiddenForestPier,
 } from './cerriaHiddenForestRules';
+import { getTerrainElevation } from './cerriaPlanetCurvature';
 import {
   COASTAL_HILL_DRIVEWAY_SPANS,
   HILL_VILLA_PLATEAUS,
@@ -69,13 +71,91 @@ test('Fishing Club Lodge sits cleanly on the flat +8.50m west_villa plateau besi
   );
   assert.ok(plateauSdf < 0, 'Lodge center must sit strictly inside the flat plateau');
 
-  // Return spawn must be clear of every Lodge OBB collider
+  // Return spawn & inward front-porch radial door pad must be clear of every Lodge OBB collider
   const obstacles = getFishingClubLodgeObstacles();
-  assert.ok(obstacles.length >= 4);
-  for (const obb of obstacles) {
-    const insideX = Math.abs(FISHING_CLUB_LODGE_SPEC.returnSpawn.x - obb.x) < obb.halfX;
-    const insideZ = Math.abs(FISHING_CLUB_LODGE_SPEC.returnSpawn.z - obb.z) < obb.halfZ;
-    assert.ok(!(insideX && insideZ), `Return spawn collided with lodge OBB ${obb.id}`);
+  assert.ok(obstacles.length >= 40, 'Lodge should cover building, porch/terrace, and clearing props');
+
+  const isBlockedByAnyObb = (px: number, pz: number, radius = 0): boolean => {
+    for (const obb of obstacles) {
+      const dx = px - obb.x;
+      const dz = pz - obb.z;
+      const c = Math.cos(obb.rotY);
+      const s = Math.sin(obb.rotY);
+      const lx = dx * c - dz * s;
+      const lz = dx * s + dz * c;
+      if (Math.abs(lx) < obb.halfX + radius && Math.abs(lz) < obb.halfZ + radius) {
+        return true;
+      }
+    }
+    return false;
+  };
+
+  assert.equal(
+    isBlockedByAnyObb(FISHING_CLUB_LODGE_SPEC.returnSpawn.x, FISHING_CLUB_LODGE_SPEC.returnSpawn.z, 0.45),
+    false,
+    'Return spawn must be completely clear of every lodge OBB collider',
+  );
+  assert.equal(
+    isBlockedByAnyObb(FISHING_CLUB_LODGE_SPEC.doorX, FISHING_CLUB_LODGE_SPEC.doorZ, 0.45),
+    false,
+    'Inward front-porch radial door pad must be completely clear of every lodge OBB collider',
+  );
+
+  // Inward radial interaction pad sits directly on the covered front porch deck
+  assert.ok(
+    FISHING_CLUB_LODGE_SPEC.doorX > FISHING_CLUB_LODGE_SPEC.porchMinX &&
+      FISHING_CLUB_LODGE_SPEC.doorX < FISHING_CLUB_LODGE_SPEC.porchMaxX,
+    'Radial interaction pad must sit inward inside the covered front porch deck',
+  );
+  assert.ok(
+    Math.abs(FISHING_CLUB_LODGE_SPEC.doorY - FISHING_CLUB_LODGE_SPEC.porchDeckTopY) < 1e-6,
+    'Radial interaction pad Y must rest flush on top of the timber porch deck',
+  );
+  assert.ok(
+    Math.abs(
+      getTerrainElevation(FISHING_CLUB_LODGE_SPEC.doorX, FISHING_CLUB_LODGE_SPEC.doorZ) -
+        FISHING_CLUB_LODGE_SPEC.porchDeckTopY,
+    ) < 1e-4,
+    'getTerrainElevation at radial door pad must lift player & pad onto the timber porch deck',
+  );
+
+  // Front steps smoothly rise from baseY (8.5m) up to porchDeckTopY (9.554m)
+  const midFrontStepX = FISHING_CLUB_LODGE_SPEC.centerX + 6.69 * FISHING_CLUB_LODGE_SPEC.avatarScale;
+  const midFrontStepY = evaluateFishingClubLodgePorchElevation(
+    midFrontStepX,
+    FISHING_CLUB_LODGE_SPEC.centerZ,
+  );
+  assert.ok(
+    midFrontStepY > FISHING_CLUB_LODGE_SPEC.baseY + 0.3 &&
+      midFrontStepY < FISHING_CLUB_LODGE_SPEC.porchDeckTopY - 0.3,
+    'Front steps must smoothly ramp between hilltop plateau and porch deck',
+  );
+  assert.equal(
+    isBlockedByAnyObb(midFrontStepX, FISHING_CLUB_LODGE_SPEC.centerZ, 0.45),
+    false,
+    'Central front steps corridor must be unobstructed',
+  );
+
+  // Building perimeter railings & campfire clearing props must all have solid colliders
+  const cx = FISHING_CLUB_LODGE_SPEC.centerX;
+  const cz = FISHING_CLUB_LODGE_SPEC.centerZ;
+  const s = FISHING_CLUB_LODGE_SPEC.avatarScale;
+  const mustBlockPoints: readonly [string, number, number][] = [
+    ['front porch east-south railing', cx + 5.86 * s, cz + 3.6 * s],
+    ['south terrace railing', cx - 0.5 * s, cz + 7.16 * s],
+    ['stone fire pit', cx + 4.8, cz + 16.2],
+    ['east campfire log bench', cx + 4.8 + 2.15 * 1.45, cz + 16.2 - 0.75 * 1.45],
+    ['trail signpost', cx + 8.8, cz + 18.2],
+    ['highlighted mossy boulder', cx + 9.5, cz + 16.4],
+    ['clearing shrub beside signpost', cx + 9.6, cz + 18.8],
+    ['pine trunk beside boulder', cx + 10.6, cz + 15.8],
+  ];
+  for (const [label, px, pz] of mustBlockPoints) {
+    assert.equal(
+      isBlockedByAnyObb(px, pz, 0.05),
+      true,
+      `Expected solid OBB collider covering ${label}`,
+    );
   }
 });
 

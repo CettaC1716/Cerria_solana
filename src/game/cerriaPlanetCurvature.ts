@@ -19,6 +19,7 @@ import {
   evaluateHillVillaPlateauSdf,
   evaluateSwHillDirtTrailSample,
 } from './cerriaCoastalHillsRules';
+import { evaluateFishingClubLodgePorchElevation } from './cerriaHiddenForestRules';
 
 /**
  * Flat Ground Map (Original Cerria / Blitz World):
@@ -1498,8 +1499,13 @@ export function getBaseProceduralGroundElevation(worldX: number, worldZ: number)
   const hillRoad = evaluateCoastalHillRoadSample(worldX, worldZ);
   const coastalTerrainElev =
     withSwDirtTrailElev + (hillRoad.roadElevY - withSwDirtTrailElev) * hillRoad.cutAlpha;
-  if (coastalTerrainElev <= 0.0001) return baseArenaElev;
-  return Math.max(baseArenaElev, coastalTerrainElev);
+  const lodgePorchElev = evaluateFishingClubLodgePorchElevation(worldX, worldZ);
+  let finalElev =
+    coastalTerrainElev <= 0.0001 ? baseArenaElev : Math.max(baseArenaElev, coastalTerrainElev);
+  if (lodgePorchElev > -Infinity) {
+    finalElev = Math.max(finalElev, lodgePorchElev);
+  }
+  return finalElev;
 }
 
 /**

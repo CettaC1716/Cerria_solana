@@ -94,11 +94,20 @@ test('BEACH_CLUB_MASTERPLAN seamlessly joins Kai Beach (+46.2) and East Outer Si
   assert.ok(sw.thicknessZ >= 0.85);
   assert.ok(sw.upperTopY >= 3.0);
 
-  // Shifted stair_vip_bar_s sits cleanly North (-Z) of the enlarged Cocktail Bar podium
+  // stair_vip_mid_s & stair_vip_bar_s use 5 steps flush at x=99.6 with zero gaps against tier_vip_mezzanine_n & Cocktail Bar podium
+  const vipMidStair = BEACH_CLUB_MASTERPLAN.stairFlights.find((s) => s.id === 'stair_vip_mid_s')!;
   const vipBarStair = BEACH_CLUB_MASTERPLAN.stairFlights.find((s) => s.id === 'stair_vip_bar_s')!;
   const bar = BEACH_CLUB_MASTERPLAN.cocktailBar;
   assert.ok(bar.padRadiusM >= 6.4, 'Cocktail Bar podium must be enlarged');
-  assert.ok(vipBarStair.maxZ < bar.cz - bar.padRadiusM - 0.5, 'stair_vip_bar_s must sit North (-Z) of Cocktail Bar podium');
+  assert.equal(vipMidStair.steps, 5, 'stair_vip_mid_s must have 5 steps (bottom protruding step removed)');
+  assert.equal(vipMidStair.maxX, 99.6, 'stair_vip_mid_s must align flush with tier_vip_mezzanine_n east wall (99.6)');
+  assert.equal(vipMidStair.minZ, 7.4, 'stair_vip_mid_s must join flush with tier_vip_mezzanine_n south edge (7.4)');
+  assert.equal(vipBarStair.steps, 5, 'stair_vip_bar_s must have 5 steps (bottom protruding step removed)');
+  assert.equal(vipBarStair.maxX, 99.6, 'stair_vip_bar_s must align flush at x=99.6');
+  assert.ok(
+    vipBarStair.maxZ >= 31.4 && vipBarStair.maxZ <= bar.cz - bar.padRadiusM,
+    'stair_vip_bar_s must meet the Cocktail Bar circular foundation cleanly without gap',
+  );
 
   // 7 interactive Cocktail Bar stools stand pulled back on the +0.68m terrazzo podium facing inward toward the bar counter
   assert.equal(BEACH_CLUB_COCKTAIL_BAR_SEAT_SPOTS.length, 7);
@@ -259,6 +268,8 @@ test('getBeachClubObstacles registers DJ Pavilion, Cocktail Bar, South Marble Bo
     'beach_club_bar_col_n',
     'beach_club_bar_col_s',
     'beach_club_south_marble_boundary_wall',
+    'beach_club_vip_mezz_inner_glass_rail',
+    'beach_club_vip_mezz_inner_glass_rail_return',
   ]) {
     assert.ok(byId.has(requiredId), `Missing expected collider ${requiredId}`);
   }

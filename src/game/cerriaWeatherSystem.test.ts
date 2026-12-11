@@ -595,3 +595,122 @@ test('Shared live 24h cycle advances deterministically and visualLightingOverrid
     resetGlobalWeatherConfig();
   }
 });
+
+test('Dynamic sky uniforms drive vibrant clear day, starry night, overcast fog, and storm rain decks accurately', () => {
+  resetGlobalWeatherConfig();
+  const rig = makeMockSkyAndLighting();
+  const dynamicUniforms = {
+    ...rig.animeSkyUniforms,
+    uFogColor: { value: new THREE.Color() },
+    uOvercast: { value: 0 },
+    uRain: { value: 0 },
+    uFogFactor: { value: 0 },
+    uNight: { value: 0 },
+    uStarOpacity: { value: 0 },
+    uCloudPhase: { value: 0 },
+  };
+  const weather = buildDynamicWeatherSystem3D({
+    ...rig,
+    animeSkyUniforms: dynamicUniforms,
+    isSoftwareGl: false,
+  });
+
+  try {
+    // 1. Clear bright midday: deep cobalt zenith, zero overcast/rain, stars hidden
+    setWeatherControlConfig({
+      timeOfDayHours: 12.75,
+      weatherCondition: 'cerah',
+      autoCycleEnabled: false,
+    });
+    for (let i = 0; i < 60; i++) {
+      weather.update({
+        dt: 0.05,
+        timeSec: i * 0.05,
+        pivotX: 0,
+        pivotZ: 0,
+        isFlatIndoorRoomMode: false,
+        isShowcaseMode: false,
+        isFullMapOverview: false,
+        isCityView: false,
+      });
+    }
+    assert.ok(dynamicUniforms.uOvercast.value < 0.05);
+    assert.ok(dynamicUniforms.uRain.value < 0.05);
+    assert.ok(dynamicUniforms.uNight.value < 0.05);
+    assert.ok(dynamicUniforms.uStarOpacity.value < 0.05);
+    assert.ok(
+      dynamicUniforms.uZenithColor.value.b > dynamicUniforms.uZenithColor.value.r * 3,
+      'Clear daytime zenith must be rich deep cobalt blue',
+    );
+
+    // 2. Clear night: high uNight & visible starry sky
+    setWeatherControlConfig({
+      timeOfDayHours: 23.0,
+      weatherCondition: 'cerah',
+      autoCycleEnabled: false,
+    });
+    for (let i = 0; i < 60; i++) {
+      weather.update({
+        dt: 0.05,
+        timeSec: 3 + i * 0.05,
+        pivotX: 0,
+        pivotZ: 0,
+        isFlatIndoorRoomMode: false,
+        isShowcaseMode: false,
+        isFullMapOverview: false,
+        isCityView: false,
+      });
+    }
+    assert.ok(dynamicUniforms.uNight.value > 0.9);
+    assert.ok(dynamicUniforms.uStarOpacity.value > 0.75, 'Clear night must expose procedural stars');
+    assert.ok(dynamicUniforms.uOvercast.value < 0.05);
+
+    // 3. Heavy rain at night: overcast & rain rise high and hide stars behind storm deck
+    setWeatherControlConfig({
+      timeOfDayHours: 23.0,
+      weatherCondition: 'hujan',
+      rainIntensityTier: 'deras',
+      autoCycleEnabled: false,
+    });
+    for (let i = 0; i < 60; i++) {
+      weather.update({
+        dt: 0.05,
+        timeSec: 6 + i * 0.05,
+        pivotX: 0,
+        pivotZ: 0,
+        isFlatIndoorRoomMode: false,
+        isShowcaseMode: false,
+        isFullMapOverview: false,
+        isCityView: false,
+      });
+    }
+    assert.ok(dynamicUniforms.uOvercast.value > 0.85, 'Heavy rain must engage full overcast cloud deck');
+    assert.ok(dynamicUniforms.uRain.value > 0.85);
+    assert.ok(dynamicUniforms.uStarOpacity.value < 0.12, 'Storm clouds must occlude night stars');
+
+    // 4. Daytime fog/mendung: overcast & fog factor engage
+    setWeatherControlConfig({
+      timeOfDayHours: 12.75,
+      weatherCondition: 'kabut',
+      autoCycleEnabled: false,
+    });
+    for (let i = 0; i < 60; i++) {
+      weather.update({
+        dt: 0.05,
+        timeSec: 9 + i * 0.05,
+        pivotX: 0,
+        pivotZ: 0,
+        isFlatIndoorRoomMode: false,
+        isShowcaseMode: false,
+        isFullMapOverview: false,
+        isCityView: false,
+      });
+    }
+    assert.ok(dynamicUniforms.uOvercast.value > 0.55);
+    assert.ok(dynamicUniforms.uFogFactor.value > 0.85);
+  } finally {
+    weather.dispose();
+    resetGlobalWeatherConfig();
+  }
+});
+

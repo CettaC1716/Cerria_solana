@@ -850,6 +850,7 @@ import {
 } from './game/cerriaUrbanScooterRules';
 import { HudAudioVolumeControl } from './components/HudAudioVolumeControl';
 import { HudBottomAvatarDock } from './components/HudBottomAvatarDock';
+import { attachGlobalUiSoundEffects } from './lib/uiSoundBindings';
 import {
   HANA_BOTTOM_DOCK_TOUR_STEPS,
   HANA_SMARTPHONE_TOUR_STEPS,
@@ -6401,6 +6402,8 @@ export default function App() {
     soundEngine.setMusicVolume(musicVolumePct / 100);
   }, [isMuted, isMusicMuted, audioVolumePct, musicVolumePct]);
 
+  useEffect(() => attachGlobalUiSoundEffects(), []);
+
   useEffect(() => {
     soundEngine.setBgmMode(activeBgmMode);
     soundEngine.setSessionMusicTrack(activeSessionMusicTrack);
@@ -6424,7 +6427,7 @@ export default function App() {
       // ignore storage quota errors
     }
     if (!next.muted) {
-      soundEngine.playUiClick();
+      soundEngine.playUiConfirm();
     }
   }, [audioVolumePct]);
 
@@ -16008,7 +16011,11 @@ export default function App() {
               <button
                 type="button"
                 data-landing-login-btn="true"
-                onClick={() => handleStartGame(false)}
+                data-ui-sfx="click"
+                onClick={() => {
+                  soundEngine.playUiClick();
+                  handleStartGame(false);
+                }}
                 className="-skew-x-6 px-3 sm:px-4 py-1.5 sm:py-2 bg-white hover:bg-slate-100 text-black border-3 border-black shadow-[4px_4px_0_#000] font-black text-[11px] sm:text-xs uppercase tracking-wider cursor-pointer active:translate-x-[2px] active:translate-y-[2px] active:shadow-none transition-all"
               >
                 <span className="skew-x-6 inline-flex items-center gap-1.5">
@@ -16240,7 +16247,11 @@ export default function App() {
               <button
                 type="button"
                 data-start="true"
-                onClick={() => handleStartGame(false)}
+                data-ui-sfx="click"
+                onClick={() => {
+                  soundEngine.playUiClick();
+                  handleStartGame(false);
+                }}
                 aria-label="PLAY NOW"
                 className={`-skew-x-6 ${
                   adaptiveViewport.isCompactHeight
@@ -16278,7 +16289,7 @@ export default function App() {
           <EntryScreenInfoModal
             activePanel={activeEntryInfoPanel}
             onClose={() => {
-              soundEngine.playUiClick();
+              soundEngine.playUiCancel();
               setActiveEntryInfoPanel(null);
             }}
           />

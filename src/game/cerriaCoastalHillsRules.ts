@@ -31,19 +31,17 @@ export interface SwDirtTrailPoint {
 
 /**
  * Y-shaped compacted dirt footpath ("jalan setapak tanah", non-asphalt) climbing
- * the South-West outer hill embankment from the lower grass lawn near block-sw
- * up to a plateau Y-junction branching smoothly into two inner-shoulder junctions
+ * the South-West outer hill embankment starting cleanly at the hillside notch mouth
+ * (-72.2, 106.5) without protruding across the lower green flower meadow, climbing
+ * smoothly to a plateau Y-junction branching into two inner-shoulder junctions
  * along the +8.50m SW Scenic Ridge asphalt road (leaving the asphalt 100% intact).
  */
 export const SW_HILL_DIRT_TRAIL_STEM_POINTS: readonly SwDirtTrailPoint[] = [
-  { x: -68.2, z: 101.2, y: 0.0 },
-  { x: -68.1, z: 103.0, y: 0.0 },
-  { x: -68.8, z: 104.6, y: 0.0 },
-  { x: -70.4, z: 105.8, y: 0.0 },
-  { x: -74.0, z: 107.2, y: 1.35 },
-  { x: -78.2, z: 108.6, y: 2.95 },
-  { x: -84.5, z: 110.8, y: 5.3 },
-  { x: -90.2, z: 114.8, y: 7.55 },
+  { x: -72.2, z: 106.5, y: 0.0 },
+  { x: -74.0, z: 107.2, y: 0.65 },
+  { x: -78.2, z: 108.6, y: 2.22 },
+  { x: -84.5, z: 110.8, y: 4.55 },
+  { x: -90.2, z: 114.8, y: 6.98 },
   { x: -94.5, z: 120.5, y: 9.45 },
 ];
 
@@ -65,19 +63,20 @@ export const SW_HILL_DIRT_TRAIL_RIGHT_BRANCH_POINTS: readonly SwDirtTrailPoint[]
 
 /**
  * Gentle-grade compacted dirt footpath ("jalan setapak tanah", non-asphalt) climbing
- * the North-West cliff beside Grand Casino from the flat lower grass lawn near (-68.5, -108.5),
- * traversing diagonally east along the cliff wall to keep slope <= 17 deg, then turning north
- * across the western +8.50m North Villa Plateau to meet the inner edge of North Ridge Road.
+ * the North-West cliff beside Grand Casino starting cleanly at the cliff toe (-65.2, -115.2)
+ * without protruding into the lower green flower meadow, traversing diagonally east along
+ * the cliff wall (<= 29% grade), then turning north onto the +8.50m North Villa Plateau
+ * to meet the inner edge of North Ridge Road.
  */
 export const NW_HILL_DIRT_TRAIL_POINTS: readonly SwDirtTrailPoint[] = [
-  { x: -68.5, z: -108.5, y: 0.0 },
-  { x: -66.5, z: -114.5, y: 1.15 },
-  { x: -61.0, z: -116.8, y: 2.65 },
-  { x: -54.8, z: -118.0, y: 4.3 },
-  { x: -48.8, z: -118.8, y: 5.95 },
-  { x: -45.2, z: -120.6, y: 7.1 },
-  { x: -45.0, z: -125.6, y: 8.5 },
-  { x: -45.0, z: -133.2, y: 8.5 },
+  { x: -65.2, z: -115.2, y: 0.0 },
+  { x: -61.0, z: -116.8, y: 1.25 },
+  { x: -54.8, z: -118.0, y: 3.05 },
+  { x: -48.8, z: -118.8, y: 4.8 },
+  { x: -45.2, z: -120.6, y: 5.95 },
+  { x: -45.0, z: -125.6, y: 7.4 },
+  { x: -45.0, z: -129.6, y: 8.5 },
+  { x: -45.0, z: -135.2, y: 8.5 },
   { x: -45.0, z: -140.8, y: 8.5 },
 ];
 

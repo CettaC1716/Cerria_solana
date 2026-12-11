@@ -89,6 +89,7 @@ export interface HorizonCliffBackdropHandle {
   treeTrunksMesh: THREE.InstancedMesh;
   hiddenForestTreeMeshes: readonly THREE.InstancedMesh[];
   instancedMeshes: readonly THREE.InstancedMesh[];
+  treeCoords: ReadonlyArray<{ x: number; z: number; scale: number }>;
   getDrawCallCount(): number;
   setLeafMaskTexture(tex: THREE.Texture | null | undefined): void;
   dispose(): void;
@@ -1585,6 +1586,7 @@ export function buildHorizonCliffBackdrop3D(
     riverside_birch: [],
   };
   let backdropTreeIdx = 0;
+  const backdropTreeCoords: Array<{ x: number; z: number; scale: number }> = [];
 
   const addBackdropTree = (x: number, z: number, scaleXZ: number, scaleY: number, trunkH: number) => {
     const tiers = evaluateEmbankmentTierOffsets(x, z);
@@ -1600,6 +1602,12 @@ export function buildHorizonCliffBackdrop3D(
       return;
     }
     if (evaluateHorizonRidgeSlopeSteep(x, z) > 0.36) return;
+
+    backdropTreeCoords.push({
+      x,
+      z,
+      scale: clamp(0.65 + scaleXZ * 0.25, 0.75, 1.5),
+    });
 
     const surfY = evaluateHorizonRidgeSurfaceY(x, z);
     const yaw = rng() * Math.PI * 2;
@@ -1889,6 +1897,7 @@ export function buildHorizonCliffBackdrop3D(
     treeTrunksMesh,
     hiddenForestTreeMeshes,
     instancedMeshes,
+    treeCoords: backdropTreeCoords as ReadonlyArray<{ x: number; z: number; scale: number }>,
     getDrawCallCount: () => instancedMeshes.length,
     setLeafMaskTexture: (tex: THREE.Texture | null | undefined) => {
       if (!tex) return;

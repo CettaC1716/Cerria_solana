@@ -2245,64 +2245,92 @@ export function buildCoastalBeachClub3D(
     );
   }
 
-  // Sleek Coastal Brushed-Brass & Low-Iron Glass Balustrade along the +0.64m South VIP Cliff Edge
-  // (x=96.26, z in [14.2..25.0], aligned 1:1 with beach_club_retaining_vip_south_mid and clear of both south stairs!)
-  const vipRailMinZ = 14.2;
-  const vipRailMaxZ = 25.0;
-  const vipRailLen = vipRailMaxZ - vipRailMinZ;
-  const vipRailCz = (vipRailMinZ + vipRailMaxZ) * 0.5;
-  const vipRailX = 96.26;
-  const vipRailBaseY = 0.64;
-  // Low honed limestone curb plinth
-  addWorldPart(
-    staticClubGroup,
-    applyBoxMetricUvs(new THREE.BoxGeometry(0.18, 0.1, vipRailLen), 2.0, 1.0),
-    '#efe7da',
-    [vipRailX, vipRailBaseY + 0.05, vipRailCz],
-    [0, 0, 0],
-    { tex: limestoneTex, strokeW: 0.008, receiveShadow: true },
-  );
-  // Brushed-brass top handrail & bottom channel
-  addCustomMatPart(
-    staticClubGroup,
-    new THREE.BoxGeometry(0.06, 0.045, vipRailLen),
-    brushedBrassMat,
-    [vipRailX, vipRailBaseY + 0.92, vipRailCz],
-    [0, 0, 0],
-    { castShadow: true, receiveShadow: true },
-  );
-  addCustomMatPart(
-    staticClubGroup,
-    new THREE.BoxGeometry(0.05, 0.04, vipRailLen),
-    brushedBrassMat,
-    [vipRailX, vipRailBaseY + 0.12, vipRailCz],
-    [0, 0, 0],
-    { receiveShadow: true },
-  );
-  // Brushed-brass stanchion posts every ~2.7m + clear coastal glass panels between posts
-  const railBays = 4;
-  const railBayLen = vipRailLen / railBays;
-  for (let i = 0; i <= railBays; i++) {
-    const pz = vipRailMinZ + i * railBayLen;
+  // Sleek Coastal Brushed-Brass & Low-Iron Glass Balustrades along the +0.64m VIP Mezzanine Inner Cliff Edges
+  // (strictly on the inner Beach Club side — never on the outer Palm Promenade side!)
+  const addVipGlassBalustradeSegment = (
+    x0: number,
+    z0: number,
+    x1: number,
+    z1: number,
+    baseY: number,
+    bays: number,
+    opts?: { skipStartPost?: boolean; skipEndPost?: boolean },
+  ) => {
+    const dx = x1 - x0;
+    const dz = z1 - z0;
+    const segLen = Math.hypot(dx, dz);
+    if (segLen < 0.2) return;
+    const cx = (x0 + x1) * 0.5;
+    const cz = (z0 + z1) * 0.5;
+    // Box local Z runs along the balustrade length; rotY aligns +Z with (dx, dz)
+    const rotY = Math.atan2(dx, dz);
+    const ux = dx / segLen;
+    const uz = dz / segLen;
+
+    // Low honed limestone curb plinth (extended by half-width at both ends so L-corners meet flush)
+    addWorldPart(
+      staticClubGroup,
+      applyBoxMetricUvs(new THREE.BoxGeometry(0.18, 0.1, segLen + 0.18), 2.0, 1.0),
+      '#efe7da',
+      [cx, baseY + 0.05, cz],
+      [0, rotY, 0],
+      { tex: limestoneTex, strokeW: 0.008, receiveShadow: true },
+    );
+    // Brushed-brass top handrail & bottom channel
     addCustomMatPart(
       staticClubGroup,
-      new THREE.BoxGeometry(0.055, 0.84, 0.055),
+      new THREE.BoxGeometry(0.06, 0.045, segLen + 0.06),
       brushedBrassMat,
-      [vipRailX, vipRailBaseY + 0.5, pz],
-      [0, 0, 0],
+      [cx, baseY + 0.92, cz],
+      [0, rotY, 0],
       { castShadow: true, receiveShadow: true },
     );
-    if (i < railBays) {
-      addCustomMatPart(
-        staticClubGroup,
-        new THREE.BoxGeometry(0.025, 0.74, railBayLen - 0.08),
-        barTintedGlassMat,
-        [vipRailX, vipRailBaseY + 0.51, pz + railBayLen * 0.5],
-        [0, 0, 0],
-        { receiveShadow: false, renderOrder: 3 },
-      );
+    addCustomMatPart(
+      staticClubGroup,
+      new THREE.BoxGeometry(0.05, 0.04, segLen + 0.05),
+      brushedBrassMat,
+      [cx, baseY + 0.12, cz],
+      [0, rotY, 0],
+      { receiveShadow: true },
+    );
+    // Brushed-brass stanchion posts & clear tinted coastal glass panels between posts
+    const bayLen = segLen / bays;
+    for (let i = 0; i <= bays; i++) {
+      const dist = i * bayLen;
+      const px = x0 + ux * dist;
+      const pz = z0 + uz * dist;
+      const shouldDrawPost =
+        !(i === 0 && opts?.skipStartPost) && !(i === bays && opts?.skipEndPost);
+      if (shouldDrawPost) {
+        addCustomMatPart(
+          staticClubGroup,
+          new THREE.BoxGeometry(0.055, 0.84, 0.055),
+          brushedBrassMat,
+          [px, baseY + 0.5, pz],
+          [0, rotY, 0],
+          { castShadow: true, receiveShadow: true },
+        );
+      }
+      if (i < bays) {
+        const midDist = dist + bayLen * 0.5;
+        addCustomMatPart(
+          staticClubGroup,
+          new THREE.BoxGeometry(0.025, 0.74, bayLen - 0.08),
+          barTintedGlassMat,
+          [x0 + ux * midDist, baseY + 0.51, z0 + uz * midDist],
+          [0, rotY, 0],
+          { receiveShadow: false, renderOrder: 3 },
+        );
+      }
     }
-  }
+  };
+
+  // 1. South VIP Mezzanine inner cliff edge between stair_vip_mid_s and stair_vip_bar_s (x=96.26, z in [14.2..25.0])
+  addVipGlassBalustradeSegment(96.26, 14.2, 96.26, 25.0, 0.64, 4);
+  // 2. Central VIP Mezzanine inner cliff edge overlooking the DJ Plaza (x=99.46, z in [-12.2..7.26])
+  addVipGlassBalustradeSegment(99.46, -12.2, 99.46, 7.26, 0.64, 7);
+  // 3. Matching South return segment along the stair_vip_mid_s drop-off cheek (z=7.26, x in [96.42..99.46])
+  addVipGlassBalustradeSegment(96.42, 7.26, 99.46, 7.26, 0.64, 2, { skipEndPost: true });
 
   // ============================================================================
   // 3. BROAD CASCADING LIMESTONE & TIMBER STAIRWAYS CONNECTING EVERY TIER ("Bertangga-tangga")
@@ -2316,14 +2344,23 @@ export function buildCoastalBeachClub3D(
     const stairTex = isBeachMarbleStair ? calacattaTex : limestoneTex;
     const inset0 = 0.004;
     const effMinX = sf.axis === 'x' ? sf.minX + inset0 : sf.minX;
-    const effMinZ = sf.axis === 'z' ? sf.minZ + inset0 : sf.minZ;
-    // Extend south boundary stairs visually flush against the South Calacatta Marble Wall (z = 45.02)
+    // Tuck stair_vip_mid_s 2cm into the tier_vip_mezzanine_n south wall (z = 7.4) so zero crack shows
+    const effMinZ =
+      sf.id === 'stair_vip_mid_s'
+        ? sf.minZ - 0.02
+        : sf.axis === 'z'
+          ? sf.minZ + inset0
+          : sf.minZ;
+    // Extend south boundary stairs visually flush against the South Calacatta Marble Wall (z = 45.02),
+    // tuck stair_vip_bar_s cleanly inside the curved Cocktail Bar foundation cylinder (top +0.58m > steps <= +0.52m),
     // and butt stair_prom_kai_boardwalk flush against Kai's Boardwalk deck north face (z = 46.00)
     const effMaxZ = isKaiBoardwalkTimberStair
       ? 46.0
-      : Math.abs(sf.maxZ - 44.8) < 0.05
-        ? 45.02
-        : sf.maxZ;
+      : sf.id === 'stair_vip_bar_s'
+        ? 32.35
+        : Math.abs(sf.maxZ - 44.8) < 0.05
+          ? 45.02
+          : sf.maxZ;
     const w = sf.maxX - effMinX;
     const d = effMaxZ - effMinZ;
     const cx = (effMinX + sf.maxX) * 0.5;

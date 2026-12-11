@@ -28,6 +28,44 @@ const INV_TRI_CELL_SIZE = 1 / TRI_CELL_SIZE_M;
 const TRI_STRIDE = 15;
 const MAX_CELLS_PER_TRI = 24;
 
+// Height-delta thresholds (meters) separating smooth terrain slopes / low urban curbs
+// from steep vertical drop-offs (pier/dock/balcony/terrace edges) or abrupt walls.
+// Within the blend band, overhanging vertices smoothly return to the character's standing
+// plane so the foot ring never stretches vertically into a "curtain" over ledges.
+export const FOOT_RING_CONFORM_DROP_BLEND_START = 0.16;
+export const FOOT_RING_CONFORM_DROP_BLEND_END = 0.24;
+export const FOOT_RING_CONFORM_RISE_BLEND_START = 0.18;
+export const FOOT_RING_CONFORM_RISE_BLEND_END = 0.26;
+
+export function resolveConformingSampleY(
+  sampledY: number,
+  referenceSurfY: number,
+): number {
+  const delta = sampledY - referenceSurfY;
+  if (delta < -FOOT_RING_CONFORM_DROP_BLEND_START) {
+    const drop = -delta;
+    if (drop >= FOOT_RING_CONFORM_DROP_BLEND_END) {
+      return referenceSurfY;
+    }
+    const t =
+      (drop - FOOT_RING_CONFORM_DROP_BLEND_START) /
+      (FOOT_RING_CONFORM_DROP_BLEND_END - FOOT_RING_CONFORM_DROP_BLEND_START);
+    const s = t * t * (3 - 2 * t);
+    return sampledY + (referenceSurfY - sampledY) * s;
+  }
+  if (delta > FOOT_RING_CONFORM_RISE_BLEND_START) {
+    if (delta >= FOOT_RING_CONFORM_RISE_BLEND_END) {
+      return referenceSurfY;
+    }
+    const t =
+      (delta - FOOT_RING_CONFORM_RISE_BLEND_START) /
+      (FOOT_RING_CONFORM_RISE_BLEND_END - FOOT_RING_CONFORM_RISE_BLEND_START);
+    const s = t * t * (3 - 2 * t);
+    return sampledY + (referenceSurfY - sampledY) * s;
+  }
+  return sampledY;
+}
+
 function cellKey(cx: number, cz: number): number {
   // Deterministic 2D integer hash for grid coords in [-1024..+1024]
   return ((cx + 1024) << 12) | (cz + 1024);
@@ -678,6 +716,12 @@ export class FootRingTerrainConformer {
     const cosParent = Math.cos(parentYawY);
     const sinParent = Math.sin(parentYawY);
 
+    const rawCenterSurfY = this.sampleSurfaceYFast(centerX, centerZ, rootWorldY, 0.24);
+    const centerSurfY =
+      rootWorldY - rawCenterSurfY > FOOT_RING_CONFORM_DROP_BLEND_END
+        ? rootWorldY
+        : rawCenterSurfY;
+
     const sampleLocalXY = (lx: number, ly: number): number => {
       const rx = lx * cosSpin - ly * sinSpin;
       const ry = lx * sinSpin + ly * cosSpin;
@@ -685,7 +729,8 @@ export class FootRingTerrainConformer {
       const oz = -ry * safeScale;
       const wx = centerX + ox * cosParent + oz * sinParent;
       const wz = centerZ - ox * sinParent + oz * cosParent;
-      return this.sampleSurfaceYFast(wx, wz, rootWorldY, 0.24);
+      const rawY = this.sampleSurfaceYFast(wx, wz, rootWorldY, 0.24);
+      return resolveConformingSampleY(rawY, centerSurfY);
     };
 
     const ringKind = ringGeo.userData?.conformingKind as 'ring' | 'disc' | undefined;
@@ -703,7 +748,6 @@ export class FootRingTerrainConformer {
         this.fullInnerBuf = new Float32Array(ringSegs);
       }
 
-      const centerSurfY = this.sampleSurfaceYFast(centerX, centerZ, rootWorldY, 0.24);
       let minOuterY = Infinity;
       let maxOuterY = -Infinity;
       let maxDeltaCenter = 0;

@@ -4,6 +4,7 @@ import {
   FootRingTerrainConformer,
   createConformingDiscGeometry,
   createConformingRingGeometry,
+  resolveConformingSampleY,
 } from './cerriaFootRingTerrainConformer';
 
 // 1. Verify accurate curb/step conforming and zero-NaN geometry
@@ -141,6 +142,84 @@ import {
   // 200 walking frames across 24,200 triangles must complete well under 60ms (<0.3ms/frame)
   assert.equal(elapsedMs < 150, true, `Expected <150ms for 200 walking frames, got ${elapsedMs.toFixed(2)}ms`);
   console.log(`cerriaFootRingTerrainConformer 200-frame dense-mesh walk benchmark: ${elapsedMs.toFixed(2)}ms (${(elapsedMs / 200).toFixed(4)}ms/frame)`);
+}
+
+// 3. Verify steep height discontinuities (pier drop-offs over water & steep walls) stay cleanly flat
+{
+  // Direct unit check on resolveConformingSampleY
+  assert.equal(Math.abs(resolveConformingSampleY(-1.04, -1.04) - -1.04) < 1e-6, true);
+  assert.equal(Math.abs(resolveConformingSampleY(-1.18, -1.04) - -1.18) < 1e-6, true); // 0.14m curb conforms
+  assert.equal(Math.abs(resolveConformingSampleY(-2.5, -1.04) - -1.04) < 1e-6, true); // pier drop-off stays flat
+  assert.equal(Math.abs(resolveConformingSampleY(-1.04, -2.0) - -2.0) < 1e-6, true); // high wall/pier rise stays flat
+  const midDrop = resolveConformingSampleY(-1.24, -1.04); // 0.20m in smooth blend band [0.16..0.24]
+  assert.equal(midDrop > -1.24 && midDrop < -1.04, true);
+
+  // Harbor Pier edge scenario: pier deck at y=-1.04 for z<=94.2, ocean seabed at y=-2.50 for z>94.2
+  const scene = new THREE.Scene();
+  const conformer = new FootRingTerrainConformer({
+    scene,
+    getTerrainElevation: (_x, z) => (z <= 94.2 ? -1.04 : -2.5),
+  });
+
+  const ringGeo = createConformingRingGeometry(0.76, 0.86, 36);
+  const discGeo = createConformingDiscGeometry(0.76, 36);
+  const ringMesh = new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial());
+  const discMesh = new THREE.Mesh(discGeo, new THREE.MeshBasicMaterial());
+  ringMesh.add(discMesh);
+
+  // Character standing near pier edge at z=94.0 (over half the ring overhangs open water z>94.2)
+  conformer.conformRingMesh({
+    ringMesh,
+    centerX: 140.0,
+    centerZ: 94.0,
+    rootWorldY: -1.04,
+    ringScale: 0.845,
+    clearanceY: 0.032,
+    discMesh,
+    discClearanceY: 0.02,
+    nowMs: 2000,
+  });
+
+  const expectedRingZ = 0.032 / 0.845;
+  const expectedDiscZ = 0.02 / 0.845;
+  const ringPos = ringGeo.getAttribute('position') as THREE.BufferAttribute;
+  const discPos = discGeo.getAttribute('position') as THREE.BufferAttribute;
+
+  for (let i = 0; i < ringPos.count; i++) {
+    assert.equal(
+      Math.abs(ringPos.getZ(i) - expectedRingZ) < 1e-4,
+      true,
+      `Expected flat pier ring vertex Z=${expectedRingZ.toFixed(4)}, got ${ringPos.getZ(i).toFixed(4)}`,
+    );
+  }
+  for (let i = 0; i < discPos.count; i++) {
+    assert.equal(
+      Math.abs(discPos.getZ(i) - expectedDiscZ) < 1e-4,
+      true,
+      `Expected flat pier disc vertex Z=${expectedDiscZ.toFixed(4)}, got ${discPos.getZ(i).toFixed(4)}`,
+    );
+  }
+
+  // Reverse scenario: character standing at foot of pier/cliff (z=94.4, y=-2.50) next to +1.46m pier ledge
+  conformer.conformRingMesh({
+    ringMesh,
+    centerX: 140.0,
+    centerZ: 94.4,
+    rootWorldY: -2.5,
+    ringScale: 0.845,
+    clearanceY: 0.032,
+    discMesh,
+    discClearanceY: 0.02,
+    nowMs: 2100,
+  });
+
+  for (let i = 0; i < ringPos.count; i++) {
+    assert.equal(
+      Math.abs(ringPos.getZ(i) - expectedRingZ) < 1e-4,
+      true,
+      `Expected flat lower-ground ring vertex Z=${expectedRingZ.toFixed(4)}, got ${ringPos.getZ(i).toFixed(4)}`,
+    );
+  }
 }
 
 console.log('cerriaFootRingTerrainConformer tests passed');

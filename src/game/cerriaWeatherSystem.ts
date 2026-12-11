@@ -77,6 +77,13 @@ export interface AnimeSkyUniformsLike {
   uCloudLitColor: { value: THREE.Color };
   uCloudMidColor: { value: THREE.Color };
   uCloudShadowColor: { value: THREE.Color };
+  uFogColor?: { value: THREE.Color };
+  uOvercast?: { value: number };
+  uRain?: { value: number };
+  uFogFactor?: { value: number };
+  uNight?: { value: number };
+  uStarOpacity?: { value: number };
+  uCloudPhase?: { value: number };
 }
 
 export interface WeatherRuntimeState {
@@ -111,6 +118,8 @@ export interface EvaluatedAtmosphereState {
     sunDir: THREE.Vector3;
     starOpacity: number;
     starColor: THREE.Color;
+    overcast01: number;
+    nightByClock01: number;
   };
   lighting: {
     dirColor: THREE.Color;
@@ -308,17 +317,17 @@ const SOLAR_KEYFRAMES: readonly SolarKeyframe[] = [
     nightFactor01: 1.0,
     duskDawnFactor01: 0.0,
     sunElevation01: -0.65,
-    zenithHex: '#081026',
-    midSkyHex: '#12244a',
-    horizonSkyHex: '#234273',
-    horizonGlowHex: '#42689c',
-    groundBounceHex: '#14223d',
-    sunHex: '#d8ecff',
-    cloudLitHex: '#9ec2eb',
-    cloudMidHex: '#5173a3',
-    cloudShadowHex: '#273d66',
-    cloudMatHex: '#9fc2eb',
-    cloudEmissiveHex: '#233b63',
+    zenithHex: '#04091e',
+    midSkyHex: '#0b1a40',
+    horizonSkyHex: '#183366',
+    horizonGlowHex: '#2f538f',
+    groundBounceHex: '#101d36',
+    sunHex: '#e6f3ff',
+    cloudLitHex: '#92b6e6',
+    cloudMidHex: '#48699c',
+    cloudShadowHex: '#1e3257',
+    cloudMatHex: '#95b9e8',
+    cloudEmissiveHex: '#1e335c',
     dirLightHex: '#7090d8',
     dirLightIntensity: 0.44,
     hemiSkyHex: '#5a74b8',
@@ -334,17 +343,17 @@ const SOLAR_KEYFRAMES: readonly SolarKeyframe[] = [
     nightFactor01: 1.0,
     duskDawnFactor01: 0.08,
     sunElevation01: -0.35,
-    zenithHex: '#0a1430',
-    midSkyHex: '#172c59',
-    horizonSkyHex: '#2e4e82',
-    horizonGlowHex: '#5878ad',
-    groundBounceHex: '#1a2b4a',
-    sunHex: '#dceeff',
-    cloudLitHex: '#a5c7ed',
-    cloudMidHex: '#5878a8',
-    cloudShadowHex: '#2c416b',
-    cloudMatHex: '#a5c7ed',
-    cloudEmissiveHex: '#283f69',
+    zenithHex: '#060d26',
+    midSkyHex: '#10224d',
+    horizonSkyHex: '#234278',
+    horizonGlowHex: '#4a6ba3',
+    groundBounceHex: '#162542',
+    sunHex: '#e6f3ff',
+    cloudLitHex: '#9ec1eb',
+    cloudMidHex: '#5272a3',
+    cloudShadowHex: '#253a63',
+    cloudMatHex: '#9fc2eb',
+    cloudEmissiveHex: '#243a63',
     dirLightHex: '#7896db',
     dirLightIntensity: 0.48,
     hemiSkyHex: '#6680c2',
@@ -412,17 +421,17 @@ const SOLAR_KEYFRAMES: readonly SolarKeyframe[] = [
     nightFactor01: 0.14,
     duskDawnFactor01: 0.36,
     sunElevation01: 0.38,
-    zenithHex: '#2460b0',
-    midSkyHex: '#4b9de8',
-    horizonSkyHex: '#b8e3fa',
-    horizonGlowHex: '#fff0cf',
-    groundBounceHex: '#8eb8d9',
+    zenithHex: '#0b34b0',
+    midSkyHex: '#1c69e3',
+    horizonSkyHex: '#59b2fa',
+    horizonGlowHex: '#ffe9c4',
+    groundBounceHex: '#4f99db',
     sunHex: '#fff8de',
-    cloudLitHex: '#fffbf2',
-    cloudMidHex: '#d9e7fa',
-    cloudShadowHex: '#a4b9e0',
-    cloudMatHex: '#fffbf2',
-    cloudEmissiveHex: '#7ea6db',
+    cloudLitHex: '#fffcf5',
+    cloudMidHex: '#dceaff',
+    cloudShadowHex: '#9ab6e6',
+    cloudMatHex: '#fffdf7',
+    cloudEmissiveHex: '#84ace6',
     dirLightHex: '#ffe4b5',
     dirLightIntensity: 1.82,
     hemiSkyHex: '#fff3de',
@@ -438,17 +447,17 @@ const SOLAR_KEYFRAMES: readonly SolarKeyframe[] = [
     nightFactor01: 0.0,
     duskDawnFactor01: 0.0,
     sunElevation01: 0.66,
-    zenithHex: '#1b5eb8',
-    midSkyHex: '#3b99f0',
-    horizonSkyHex: '#a6dbff',
-    horizonGlowHex: '#fff1cf',
-    groundBounceHex: '#8ec8e8',
+    zenithHex: '#0422a6',
+    midSkyHex: '#0c4cd6',
+    horizonSkyHex: '#2e90f5',
+    horizonGlowHex: '#7ccaff',
+    groundBounceHex: '#2b7ed4',
     sunHex: '#fff9e6',
-    cloudLitHex: '#fffdf9',
-    cloudMidHex: '#d7e8ff',
-    cloudShadowHex: '#a6c2e8',
+    cloudLitHex: '#ffffff',
+    cloudMidHex: '#dceaff',
+    cloudShadowHex: '#94b5eb',
     cloudMatHex: '#ffffff',
-    cloudEmissiveHex: '#78b0e8',
+    cloudEmissiveHex: '#84a9e6',
     dirLightHex: '#ffe8b8',
     dirLightIntensity: 2.16,
     hemiSkyHex: '#f8f6ec',
@@ -464,17 +473,17 @@ const SOLAR_KEYFRAMES: readonly SolarKeyframe[] = [
     nightFactor01: 0.0,
     duskDawnFactor01: 0.0,
     sunElevation01: 1.0,
-    zenithHex: '#1b5eb8',
-    midSkyHex: '#3b99f0',
-    horizonSkyHex: '#a6dbff',
-    horizonGlowHex: '#fff1cf',
-    groundBounceHex: '#8ec8e8',
+    zenithHex: '#0422a6',
+    midSkyHex: '#0c4cd6',
+    horizonSkyHex: '#2e90f5',
+    horizonGlowHex: '#7ccaff',
+    groundBounceHex: '#2b7ed4',
     sunHex: '#fff9e6',
-    cloudLitHex: '#fffdf9',
-    cloudMidHex: '#d7e8ff',
-    cloudShadowHex: '#a6c2e8',
+    cloudLitHex: '#ffffff',
+    cloudMidHex: '#dceaff',
+    cloudShadowHex: '#94b5eb',
     cloudMatHex: '#ffffff',
-    cloudEmissiveHex: '#78b0e8',
+    cloudEmissiveHex: '#84a9e6',
     dirLightHex: '#ffe9bc',
     dirLightIntensity: 2.18,
     hemiSkyHex: '#f8f7ee',
@@ -490,17 +499,17 @@ const SOLAR_KEYFRAMES: readonly SolarKeyframe[] = [
     nightFactor01: 0.0,
     duskDawnFactor01: 0.12,
     sunElevation01: 0.52,
-    zenithHex: '#1d5cb3',
-    midSkyHex: '#4392e8',
-    horizonSkyHex: '#aadbf8',
-    horizonGlowHex: '#ffe8bf',
-    groundBounceHex: '#96bfe0',
+    zenithHex: '#0627a8',
+    midSkyHex: '#1558d6',
+    horizonSkyHex: '#489ff2',
+    horizonGlowHex: '#ffe4b8',
+    groundBounceHex: '#3f88cf',
     sunHex: '#fff2d4',
-    cloudLitHex: '#fff8ed',
-    cloudMidHex: '#d9e3f7',
-    cloudShadowHex: '#9eb6db',
-    cloudMatHex: '#fff8ed',
-    cloudEmissiveHex: '#7ca7de',
+    cloudLitHex: '#fffaf0',
+    cloudMidHex: '#dbe6fa',
+    cloudShadowHex: '#95b1e3',
+    cloudMatHex: '#fffaf0',
+    cloudEmissiveHex: '#80a6de',
     dirLightHex: '#ffdd9e',
     dirLightIntensity: 2.0,
     hemiSkyHex: '#fff1d8',
@@ -594,17 +603,17 @@ const SOLAR_KEYFRAMES: readonly SolarKeyframe[] = [
     nightFactor01: 1.0,
     duskDawnFactor01: 0.08,
     sunElevation01: -0.28,
-    zenithHex: '#09132b',
-    midSkyHex: '#142852',
-    horizonSkyHex: '#284b7e',
-    horizonGlowHex: '#4773aa',
-    groundBounceHex: '#162947',
-    sunHex: '#d8ecff',
-    cloudLitHex: '#9ec2eb',
-    cloudMidHex: '#5173a3',
-    cloudShadowHex: '#273d66',
-    cloudMatHex: '#9fc2eb',
-    cloudEmissiveHex: '#233b63',
+    zenithHex: '#050b24',
+    midSkyHex: '#0d1e48',
+    horizonSkyHex: '#1c3a6e',
+    horizonGlowHex: '#355c94',
+    groundBounceHex: '#132240',
+    sunHex: '#e6f3ff',
+    cloudLitHex: '#92b6e6',
+    cloudMidHex: '#48699c',
+    cloudShadowHex: '#1e3257',
+    cloudMatHex: '#95b9e8',
+    cloudEmissiveHex: '#1e335c',
     dirLightHex: '#7090d8',
     dirLightIntensity: 0.44,
     hemiSkyHex: '#5a74b8',
@@ -620,17 +629,17 @@ const SOLAR_KEYFRAMES: readonly SolarKeyframe[] = [
     nightFactor01: 1.0,
     duskDawnFactor01: 0.0,
     sunElevation01: -0.65,
-    zenithHex: '#081026',
-    midSkyHex: '#12244a',
-    horizonSkyHex: '#234273',
-    horizonGlowHex: '#42689c',
-    groundBounceHex: '#14223d',
-    sunHex: '#d8ecff',
-    cloudLitHex: '#9ec2eb',
-    cloudMidHex: '#5173a3',
-    cloudShadowHex: '#273d66',
-    cloudMatHex: '#9fc2eb',
-    cloudEmissiveHex: '#233b63',
+    zenithHex: '#04091e',
+    midSkyHex: '#0b1a40',
+    horizonSkyHex: '#183366',
+    horizonGlowHex: '#2f538f',
+    groundBounceHex: '#101d36',
+    sunHex: '#e6f3ff',
+    cloudLitHex: '#92b6e6',
+    cloudMidHex: '#48699c',
+    cloudShadowHex: '#1e3257',
+    cloudMatHex: '#95b9e8',
+    cloudEmissiveHex: '#1e335c',
     dirLightHex: '#7090d8',
     dirLightIntensity: 0.44,
     hemiSkyHex: '#5a74b8',
@@ -879,6 +888,8 @@ export function createReusableEvaluatedAtmosphereState(): EvaluatedAtmosphereSta
       sunDir: new THREE.Vector3(),
       starOpacity: 0,
       starColor: new THREE.Color('#e0f0ff'),
+      overcast01: 0,
+      nightByClock01: 0,
     },
     lighting: {
       dirColor: new THREE.Color(),
@@ -938,7 +949,6 @@ const _overcastLightNight = new THREE.Color('#5870a8');
 const _tmpColorA = new THREE.Color();
 const _tmpColorB = new THREE.Color();
 const _tmpColorC = new THREE.Color();
-const _fogDisplayColor = new THREE.Color();
 const _rainShadowDay = new THREE.Color('#4e6782');
 const _rainShadowDusk = new THREE.Color('#7d6b85');
 const _rainShadowNight = new THREE.Color('#3b5178');
@@ -1148,6 +1158,8 @@ export function evaluateWeatherAndTimeState(
   out.sky.starColor
     .set('#fff0d8')
     .lerp(getCachedColor('#dceeff'), clamp01(nightByClock));
+  out.sky.overcast01 = overcast01;
+  out.sky.nightByClock01 = clamp01(nightByClock);
 
   // 2. Scene Lights (`dirLight`, `hemiLight`, `windUniforms.uLightColor`)
   lerpColorHex(out.lighting.dirColor, a.dirLightHex, b.dirLightHex, t);
@@ -2096,22 +2108,41 @@ export function buildDynamicWeatherSystem3D(params: {
     }
 
     // 3. Sky Dome, Horizon Cloud Ring & Twinkle Stars
-    // AnimeSkyDome draws directly without colorspace_fragment, so align its horizon band & lower bounce
-    // to the exact display sRGB equivalent of scene.fog.color to blend ocean horizon seamlessly across all times/weather.
-    _fogDisplayColor.copy(state.fog.color).convertLinearToSRGB();
+    // AnimeSkyDome encodes linear uniforms through `#include <colorspace_fragment>` so vivid cobalt zenith,
+    // azure mid-sky, sculpted clouds, twinkling night stars, and storm/fog horizon transitions match 1:1.
     animeSkyUniforms.uSunDir.value.copy(state.sky.sunDir);
     animeSkyUniforms.uZenithColor.value.copy(state.sky.zenithColor);
     animeSkyUniforms.uMidSkyColor.value.copy(state.sky.midSkyColor);
-    animeSkyUniforms.uHorizonSkyColor.value.copy(_fogDisplayColor);
-    animeSkyUniforms.uHorizonGlowColor.value.copy(_fogDisplayColor);
-    animeSkyUniforms.uGroundBounceColor.value.copy(_fogDisplayColor);
+    animeSkyUniforms.uHorizonSkyColor.value.copy(state.sky.horizonSkyColor);
+    animeSkyUniforms.uHorizonGlowColor.value.copy(state.sky.horizonGlowColor);
+    animeSkyUniforms.uGroundBounceColor.value.copy(state.sky.groundBounceColor);
     animeSkyUniforms.uSunColor.value.copy(state.sky.sunColor);
     animeSkyUniforms.uCloudLitColor.value.copy(state.sky.cloudLitColor);
     animeSkyUniforms.uCloudMidColor.value.copy(state.sky.cloudMidColor);
     animeSkyUniforms.uCloudShadowColor.value.copy(state.sky.cloudShadowColor);
+    if (animeSkyUniforms.uFogColor) {
+      animeSkyUniforms.uFogColor.value.copy(state.fog.color);
+    }
+    if (animeSkyUniforms.uOvercast) {
+      animeSkyUniforms.uOvercast.value = state.sky.overcast01;
+    }
+    if (animeSkyUniforms.uRain) {
+      animeSkyUniforms.uRain.value = state.envState.rainFactor01;
+    }
+    if (animeSkyUniforms.uFogFactor) {
+      animeSkyUniforms.uFogFactor.value = state.envState.fogFactor01;
+    }
+    if (animeSkyUniforms.uNight) {
+      animeSkyUniforms.uNight.value = state.sky.nightByClock01;
+    }
+    if (animeSkyUniforms.uStarOpacity) {
+      animeSkyUniforms.uStarOpacity.value = state.sky.starOpacity;
+    }
 
     cloudPuffToonMat.color.copy(state.sky.cloudMatColor);
     cloudPuffToonMat.emissive.copy(state.sky.cloudEmissiveColor);
+    cloudPuffToonMat.emissiveIntensity =
+      0.42 * (1 - state.sky.overcast01 * 0.45) * (1 - state.sky.nightByClock01 * 0.35);
     animeSparkleMat.opacity = state.sky.starOpacity;
     animeSparkleMat.color.copy(state.sky.starColor);
 

@@ -207,9 +207,9 @@ export const BEACH_CLUB_MASTERPLAN = {
     // VIP Mezzanine (+0.64m / +0.72m Bridge) -> Box 1 Mid Lagoon & South Lounge Terrace (-0.56m, 1.2m grand staircases!)
     { id: 'stair_vip_mid_n', minX: 96.4, maxX: 99.6, minZ: -49.4, maxZ: -45.6, axis: 'x', fromElevY: 0.64, toElevY: -0.56, steps: 6 },
     { id: 'stair_vip_mid_c', minX: 99.6, maxX: 103.2, minZ: -16.2, maxZ: -12.4, axis: 'x', fromElevY: 0.72, toElevY: -0.56, steps: 6 },
-    { id: 'stair_vip_mid_s', minX: 96.4, maxX: 100.2, minZ: 7.5, maxZ: 13.8, axis: 'x', fromElevY: 0.64, toElevY: -0.56, steps: 6 },
-    // Shifted North (-Z, to the right of the enlarged Cocktail Bar podium) so the grand bar & stools have full room
-    { id: 'stair_vip_bar_s', minX: 96.4, maxX: 100.2, minZ: 25.4, maxZ: 30.6, axis: 'x', fromElevY: 0.64, toElevY: -0.56, steps: 6 },
+    { id: 'stair_vip_mid_s', minX: 96.4, maxX: 99.6, minZ: 7.4, maxZ: 13.8, axis: 'x', fromElevY: 0.64, toElevY: -0.56, steps: 5 },
+    // Flush against the Cocktail Bar circular podium north edge with 5 steps aligned to x=99.6 (zero gap)
+    { id: 'stair_vip_bar_s', minX: 96.4, maxX: 99.6, minZ: 25.4, maxZ: 31.45, axis: 'x', fromElevY: 0.64, toElevY: -0.56, steps: 5 },
     // Box 1 Mid Lagoon & South Lounge (-0.56m) -> Box 1 Oceanfront Infinity Terrace (-0.96m / -1.00m)
     { id: 'stair_mid_ocean_n', minX: 110.4, maxX: 112.0, minZ: -17.4, maxZ: -11.2, axis: 'x', fromElevY: -0.56, toElevY: -0.96, steps: 3 },
     { id: 'stair_dj_dance_deck', minX: 112.0, maxX: 113.6, minZ: -11.2, maxZ: 7.4, axis: 'x', fromElevY: -0.56, toElevY: -0.96, steps: 4 },
@@ -751,7 +751,17 @@ export function evaluateBeachClubElevation(worldX: number, worldZ: number): numb
   // 7. Stepped Stairway Transitions (true linear walkable grade matching visual stone steps!)
   for (let i = 0; i < BEACH_CLUB_MASTERPLAN.stairFlights.length; i++) {
     const sf = BEACH_CLUB_MASTERPLAN.stairFlights[i];
-    if (worldX >= sf.minX && worldX <= sf.maxX && worldZ >= sf.minZ && worldZ <= sf.maxZ) {
+    const inCurvedBarStairWedge =
+      sf.id === 'stair_vip_bar_s' &&
+      worldX >= sf.minX &&
+      worldX <= sf.maxX &&
+      worldZ > sf.maxZ &&
+      worldZ <= 32.15 &&
+      dBar > bar.padRadiusM + 0.22;
+    if (
+      (worldX >= sf.minX && worldX <= sf.maxX && worldZ >= sf.minZ && worldZ <= sf.maxZ) ||
+      inCurvedBarStairWedge
+    ) {
       const t =
         sf.axis === 'x'
           ? (worldX - sf.minX) / Math.max(0.01, sf.maxX - sf.minX)
@@ -1112,6 +1122,26 @@ export function getBeachClubObstacles(): StaticWorldStructureObb[] {
       heightY: 0.56, // < +0.64m VIP Mezzanine, > -0.56m South Inner Lounge
       mat: 'concrete',
       isRetainingWall: true,
+    },
+    {
+      id: 'beach_club_vip_mezz_inner_glass_rail',
+      x: 99.46,
+      z: -2.5,
+      halfX: 0.1,
+      halfZ: 9.65,
+      rotY: 0,
+      heightY: 1.58,
+      mat: 'metal',
+    },
+    {
+      id: 'beach_club_vip_mezz_inner_glass_rail_return',
+      x: 97.96,
+      z: 7.15,
+      halfX: 1.48,
+      halfZ: 0.04,
+      rotY: 0,
+      heightY: 1.58,
+      mat: 'metal',
     },
     {
       id: 'beach_club_retaining_north_ne',

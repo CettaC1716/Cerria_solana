@@ -14087,6 +14087,72 @@ export function computeBoneTrackedPortraitMetrics(
   };
 }
 
+export interface StabilizedPortraitAnchorInput {
+  anchorX: number;
+  anchorZ: number;
+  boneCenterX: number;
+  boneCenterZ: number;
+  boneDropY: number;
+  scale?: number;
+  /**
+   * When false (standard NPC/avatar dialogue without an active low/seated pose session),
+   * locks the portrait camera strictly to the stable world anchor so character idle, talking,
+   * waving, or gesture animations never sway or bob the camera.
+   */
+  allowLargePoseTracking: boolean;
+}
+
+export interface StabilizedPortraitAnchorResult {
+  centerX: number;
+  centerZ: number;
+  boneDropY: number;
+}
+
+/**
+ * Stabilizes portrait camera anchor coordinates against animated Head-bone sway/bob.
+ * - Normal NPC/avatar dialogue (`allowLargePoseTracking: false`) stays rock-solid on `(anchorX, anchorZ)`
+ *   with `boneDropY = 0` so animation cycles never shake the camera.
+ * - Active pose/paired sessions (`allowLargePoseTracking: true`) filter out normal standing sway inside
+ *   a deadzone while still smoothly tracking genuine large seated/ground drops (e.g. Inseparable Sit).
+ */
+export function stabilizePortraitBoneAnchor(
+  input: StabilizedPortraitAnchorInput,
+): StabilizedPortraitAnchorResult {
+  if (!input.allowLargePoseTracking) {
+    return {
+      centerX: input.anchorX,
+      centerZ: input.anchorZ,
+      boneDropY: 0,
+    };
+  }
+  const scale = Math.max(0.35, input.scale ?? 1.0);
+  const horizDeadzone = 0.48 * scale;
+  const dx = input.boneCenterX - input.anchorX;
+  const dz = input.boneCenterZ - input.anchorZ;
+  const dist = Math.hypot(dx, dz);
+  let centerX = input.anchorX;
+  let centerZ = input.anchorZ;
+  if (dist > horizDeadzone && dist > 1e-4) {
+    const excess = dist - horizDeadzone;
+    centerX = input.anchorX + (dx / dist) * excess;
+    centerZ = input.anchorZ + (dz / dist) * excess;
+  }
+
+  const dropDeadzone = 0.34 * scale;
+  const dropFullAt = 0.62 * scale;
+  let boneDropY = 0;
+  if (input.boneDropY > dropDeadzone) {
+    const t = Math.max(0, Math.min(1, (input.boneDropY - dropDeadzone) / (dropFullAt - dropDeadzone)));
+    const smoothT = t * t * (3 - 2 * t);
+    boneDropY = input.boneDropY * smoothT;
+  }
+  return {
+    centerX,
+    centerZ,
+    boneDropY,
+  };
+}
+
 /**
  * Resolves the optimal camera front direction for an active Paired Duo pose/dance:
  * - When both characters face the same direction (e.g. side-by-side bench sit `Inseparable Sit`,

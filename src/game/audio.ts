@@ -380,6 +380,18 @@ const WARZONE_CHILL_BEAT_BOSSA_PROGRESSION: readonly BossaBarSpec[] = [
   },
 ];
 
+export const UI_SFX_PITCH_MIN = 0.95;
+export const UI_SFX_PITCH_MAX = 1.05;
+
+/**
+ * Returns an organic pitch multiplier in [0.95, 1.05] so repeated UI interactions
+ * never sound mechanical or repetitive.
+ */
+export function sampleUiPitchMultiplier(randomValue = Math.random()): number {
+  const r = clamp(randomValue, 0, 1);
+  return UI_SFX_PITCH_MIN + r * (UI_SFX_PITCH_MAX - UI_SFX_PITCH_MIN);
+}
+
 export function getTacticalAudioSpec(): TacticalAudioSpec {
   return TACTICAL_AUDIO_SPEC;
 }
@@ -454,13 +466,21 @@ class SoundEngine {
   private oceanFoamGain: GainNode | null = null;
   private lakeBandFilter: BiquadFilterNode | null = null;
   private lakeGainNode: GainNode | null = null;
+  private fountainLowFilter: BiquadFilterNode | null = null;
+  private fountainSprayBand: BiquadFilterNode | null = null;
+  private fountainSprayCutoff: BiquadFilterNode | null = null;
+  private fountainGainNode: GainNode | null = null;
   private waterfallLowFilter: BiquadFilterNode | null = null;
   private waterfallLowGain: GainNode | null = null;
   private waterfallSprayBand: BiquadFilterNode | null = null;
   private waterfallSprayCutoff: BiquadFilterNode | null = null;
   private waterfallSprayGain: GainNode | null = null;
+  private forestBreezeHighpass: BiquadFilterNode | null = null;
   private forestBreezeBand: BiquadFilterNode | null = null;
   private forestBreezeGain: GainNode | null = null;
+  private forestLeafRustleHighpass: BiquadFilterNode | null = null;
+  private forestLeafRustleBand: BiquadFilterNode | null = null;
+  private forestLeafRustleGain: GainNode | null = null;
   private campfireBedFilter: BiquadFilterNode | null = null;
   private campfireBedGain: GainNode | null = null;
   private rainLowPassFilter: BiquadFilterNode | null = null;
@@ -471,6 +491,7 @@ class SoundEngine {
   private nextCampfireCrackleAtMs = 0;
   private nextNightCricketAtMs = 0;
   private nextOwlAtMs = 0;
+  private nextLakeLapAtMs = 0;
   private ambientBgmDuckMultiplier = 1.0;
 
   // Synthesized Urban Vehicle Audio Engine (Electric Scooter Matic, Push Kick Scooter, City Tram)
@@ -2756,6 +2777,34 @@ class SoundEngine {
 
   /** Per-category timestamps (ms) for UI sound rate-limiting / anti-spam. */
   private _uiSoundLastPlayedMs = new Map<string, number>();
+  /** Timestamp (ms) of the most recent non-hover UI action SFX (used to prevent duplicate delegated clicks). */
+  private _lastUiActionPlayedMs = -Infinity;
+
+  /**
+   * Unlocks and resumes the Web Audio API context on the first user gesture so UI SFX
+   * responds instantaneously with zero latency.
+   */
+  public unlockUiAudio(): boolean {
+    if (typeof window === 'undefined') return false;
+    this.userInteracted = true;
+    if (this._muted && this._musicMuted) {
+      return Boolean(this.ctx);
+    }
+    const ctx = this.ensureCtx();
+    if (!ctx) return false;
+    if (ctx.state === 'suspended') {
+      ctx.resume().catch(() => {});
+    }
+    return true;
+  }
+
+  /**
+   * Returns true if a non-hover UI action SFX (click/confirm/cancel/error/panel/tab)
+   * was already triggered within `windowMs`, preventing duplicate global listener chimes.
+   */
+  public wasUiActionPlayedRecently(windowMs = 65, nowMs = performance.now()): boolean {
+    return nowMs - this._lastUiActionPlayedMs < windowMs;
+  }
 
   /**
    * Checks anti-spam cooldown for a UI sound key. Returns true and records
@@ -2771,130 +2820,185 @@ class SoundEngine {
   }
 
   /**
-   * Subtle organic pitch jitter (±2.5% default) so repeated UI taps never sound robotic.
+   * Organic pitch randomization in [0.95x .. 1.05x] (±5% default) so repeated UI taps
+   * feel tactile and alive rather than repetitive or robotic.
    */
-  private jitterUiPitch(baseHz: number, spread = 0.025): number {
+  private jitterUiPitch(baseHz: number, spread = 0.05): number {
+    if (Math.abs(spread - 0.05) < 1e-6) {
+      return baseHz * sampleUiPitchMultiplier();
+    }
     return baseHz * (1 + (Math.random() * 2 - 1) * spread);
   }
 
   /**
    * Creates a warm low-pass BiquadFilterNode routed directly to destination
-   * (bypassing the combat compressor) for "Warm Cozy Plaza UI" SFX.
+   * (bypassing the combat compressor) for soft, organic inZOI-style UI acoustics.
    */
-  private createWarmUiLowpass(ctx: AudioContext, now: number, cutoffHz = 1450): BiquadFilterNode {
+  private createWarmUiLowpass(ctx: AudioContext, now: number, cutoffHz = 1320): BiquadFilterNode {
     const lpf = ctx.createBiquadFilter();
     lpf.type = 'lowpass';
     lpf.frequency.setValueAtTime(cutoffHz, now);
-    lpf.Q.setValueAtTime(0.7, now);
+    lpf.Q.setValueAtTime(0.68, now);
     lpf.connect(ctx.destination);
     return lpf;
   }
 
   /**
-   * Safe UI audio preflight: respects mute, master volume, unlocked context state,
+   * Schedules a microscopic band-limited pink-noise felt/air transient for organic tactility.
+   */
+  private triggerSoftOrganicTransient(
+    ctx: AudioContext,
+    dest: AudioNode,
+    now: number,
+    opts: {
+      durationSec: number;
+      peakGain: number;
+      filterType: 'bandpass' | 'lowpass';
+      filterHz: number;
+      q?: number;
+      attackSec?: number;
+    },
+  ): void {
+    if (
+      typeof ctx.createBufferSource !== 'function' ||
+      typeof ctx.createBuffer !== 'function' ||
+      opts.peakGain <= 0.0001
+    ) {
+      return;
+    }
+    const noise = ctx.createBufferSource();
+    noise.buffer = this.ensurePinkNoiseBuffer(ctx);
+    const filter = ctx.createBiquadFilter();
+    filter.type = opts.filterType;
+    filter.frequency.setValueAtTime(opts.filterHz, now);
+    filter.Q.setValueAtTime(opts.q ?? 1.1, now);
+
+    const gain = ctx.createGain();
+    const attack = opts.attackSec ?? 0.003;
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.linearRampToValueAtTime(opts.peakGain, now + attack);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + opts.durationSec);
+
+    noise.connect(filter);
+    filter.connect(gain);
+    gain.connect(dest);
+    const offset = Math.random() * 0.45;
+    noise.start(now, offset, opts.durationSec + 0.008);
+    noise.stop(now + opts.durationSec + 0.006);
+  }
+
+  /**
+   * Safe UI audio preflight: respects mute, masterVolume * sfxVolume, audio unlock state,
    * and per-key anti-spam cooldown.
    */
   private prepareUiAudio(
     key: string,
     cooldownMs: number,
+    allowResumeOnGesture = true,
   ): { ctx: AudioContext; vol: number; now: number } | null {
-    const ctx = this.ensureCtx();
-    if (!ctx || this._muted) return null;
-    if (ctx.state === 'suspended') {
-      // Avoid queuing stale oscillators before the first user gesture unlocks audio
+    if (this._muted) return null;
+    const vol = clamp(this._masterVolume * this._sfxVolume, 0, 1);
+    if (vol <= 0.0001) return null;
+
+    if (allowResumeOnGesture) {
+      this.userInteracted = true;
+    } else if (!this.ctx || this.ctx.state !== 'running') {
+      // Hover is not a browser audio-unlock gesture; avoid autoplay warnings or queued ticks.
       return null;
     }
-    const vol = clamp(this._masterVolume, 0, 1);
-    if (vol <= 0.0001) return null;
-    if (!this.canPlayUiSound(key, cooldownMs)) return null;
+
+    const ctx = this.ensureCtx();
+    if (!ctx) return null;
+    if (ctx.state === 'suspended') {
+      if (!allowResumeOnGesture) {
+        return null;
+      }
+      ctx.resume().catch(() => {});
+    }
+
+    const nowMs = performance.now();
+    if (!this.canPlayUiSound(key, cooldownMs, nowMs)) return null;
+    if (key !== 'ui_hover') {
+      this._lastUiActionPlayedMs = nowMs;
+    }
     return { ctx, vol, now: ctx.currentTime };
   }
 
   /**
-   * 0. Ultra-soft UI Hover: feathery wooden touch (22ms, 70ms cooldown).
+   * 0. UI Hover is intentionally silent (hover audio disabled; its feathery tick timbre
+   * is used as the primary click sound in `playUiClick`).
    */
   public playUiHover(): void {
-    const prep = this.prepareUiAudio('ui_hover', 70);
-    if (!prep) return;
-    const { ctx, vol, now } = prep;
-
-    const dur = 0.022;
-    const peakGain = Math.max(0.0002, 0.012 * vol);
-    const lpf = this.createWarmUiLowpass(ctx, now, 1600);
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-
-    osc.type = 'sine';
-    const startHz = this.jitterUiPitch(520, 0.02);
-    osc.frequency.setValueAtTime(startHz, now);
-    osc.frequency.exponentialRampToValueAtTime(startHz * 1.12, now + dur);
-
-    gain.gain.setValueAtTime(0.0001, now);
-    gain.gain.linearRampToValueAtTime(peakGain, now + 0.005);
-    gain.gain.exponentialRampToValueAtTime(0.0001, now + dur);
-
-    osc.connect(gain);
-    gain.connect(lpf);
-    osc.start(now);
-    osc.stop(now + dur + 0.004);
+    // Intentionally silent per user preference.
   }
 
   /**
-   * 1. Warm Cozy UI Click: "soft wood/bubble tap" with subtle organic pitch variation.
-   * Pure sine ~340Hz -> ~185Hz, duration 34ms, peak gain 0.036, 40ms cooldown.
+   * 1. Soft Organic UI Click / Select (inZOI-style): feathery microscopic wooden tick
+   * + whisper-soft organic air brush (promoted from hover timbre), low-pass filtered
+   * at 1450Hz with 0.95x–1.05x pitch randomization.
    */
   public playUiClick(): void {
-    const prep = this.prepareUiAudio('ui_click', 40);
+    const prep = this.prepareUiAudio('ui_click', 42, true);
     if (!prep) return;
     const { ctx, vol, now } = prep;
 
-    const dur = 0.034;
-    const attack = 0.006;
-    const peakGain = Math.max(0.0002, 0.036 * vol);
+    const pitch = sampleUiPitchMultiplier();
+    const dur = 0.032;
+    const peakGain = Math.max(0.0002, 0.044 * vol);
+    const lpf = this.createWarmUiLowpass(ctx, now, 1450);
 
-    const lpf = this.createWarmUiLowpass(ctx, now);
+    // Layer 1: Feathery rounded organic tick (620Hz -> 707Hz)
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
-
-    const startHz = this.jitterUiPitch(340, 0.025);
     osc.type = 'sine';
+    const startHz = 620 * pitch;
     osc.frequency.setValueAtTime(startHz, now);
-    osc.frequency.exponentialRampToValueAtTime(startHz * 0.54, now + dur);
+    osc.frequency.exponentialRampToValueAtTime(startHz * 1.14, now + dur);
 
     gain.gain.setValueAtTime(0.0001, now);
-    gain.gain.linearRampToValueAtTime(peakGain, now + attack);
+    gain.gain.linearRampToValueAtTime(peakGain, now + 0.004);
     gain.gain.exponentialRampToValueAtTime(0.0001, now + dur);
 
     osc.connect(gain);
     gain.connect(lpf);
     osc.start(now);
     osc.stop(now + dur + 0.004);
+
+    // Layer 2: Soft organic brush / air rustle transient
+    this.triggerSoftOrganicTransient(ctx, lpf, now, {
+      durationSec: 0.022,
+      peakGain: 0.015 * vol,
+      filterType: 'bandpass',
+      filterHz: 1750 * pitch,
+      q: 1.35,
+      attackSec: 0.003,
+    });
   }
 
   /**
-   * 1B. Aesthetic Tab / Menu Switch: flowing warm wooden marimba glide.
-   * Direction +1 glides upward (420->525Hz); -1 glides gently downward (485->390Hz).
+   * 1B. Aesthetic Tab / Menu Switch: flowing warm wooden marimba glide (0.95x–1.05x pitch jitter).
    */
   public playUiTabSwitch(direction: -1 | 1 = 1): void {
-    const prep = this.prepareUiAudio('ui_tab', 65);
+    const prep = this.prepareUiAudio('ui_tab', 65, true);
     if (!prep) return;
     const { ctx, vol, now } = prep;
 
-    const dur = 0.056;
-    const peakGain = Math.max(0.0002, 0.034 * vol);
-    const lpf = this.createWarmUiLowpass(ctx, now, 1650);
+    const pitch = sampleUiPitchMultiplier();
+    const dur = 0.058;
+    const peakGain = Math.max(0.0002, 0.048 * vol);
+    const lpf = this.createWarmUiLowpass(ctx, now, 1450);
 
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
-    osc.type = 'triangle';
+    osc.type = 'sine';
 
-    const startHz = this.jitterUiPitch(direction >= 0 ? 420 : 485, 0.02);
-    const endHz = direction >= 0 ? startHz * 1.24 : startHz * 0.81;
+    const startHz = (direction >= 0 ? 410 : 475) * pitch;
+    const endHz = direction >= 0 ? startHz * 1.22 : startHz * 0.82;
     osc.frequency.setValueAtTime(startHz, now);
     osc.frequency.exponentialRampToValueAtTime(endHz, now + dur);
 
     gain.gain.setValueAtTime(0.0001, now);
-    gain.gain.linearRampToValueAtTime(peakGain, now + 0.008);
+    gain.gain.linearRampToValueAtTime(peakGain, now + 0.007);
     gain.gain.exponentialRampToValueAtTime(0.0001, now + dur);
 
     osc.connect(gain);
@@ -2904,17 +3008,18 @@ class SoundEngine {
   }
 
   /**
-   * 1C. Panel / Modal Open: airy ascending perfect-fifth dyad (E4 + B4, 95ms).
+   * 1C. Panel / Modal Open: airy ascending perfect-fifth organic dyad (E4 + B4).
    */
   public playUiPanelOpen(): void {
-    const prep = this.prepareUiAudio('ui_panel_open', 120);
+    const prep = this.prepareUiAudio('ui_panel_open', 110, true);
     if (!prep) return;
     const { ctx, vol, now } = prep;
 
-    const lpf = this.createWarmUiLowpass(ctx, now, 1550);
+    const pitch = sampleUiPitchMultiplier();
+    const lpf = this.createWarmUiLowpass(ctx, now, 1500);
     const tones = [
-      { freq: 329.63, delay: 0, dur: 0.085, gainScale: 0.028 },
-      { freq: 493.88, delay: 0.022, dur: 0.095, gainScale: 0.024 },
+      { freq: 329.63 * pitch, delay: 0, dur: 0.085, gainScale: 0.038 },
+      { freq: 493.88 * pitch, delay: 0.024, dur: 0.098, gainScale: 0.034 },
     ];
     for (const t of tones) {
       const t0 = now + t.delay;
@@ -2922,7 +3027,7 @@ class SoundEngine {
       const gain = ctx.createGain();
       osc.type = 'sine';
       osc.frequency.setValueAtTime(t.freq, t0);
-      osc.frequency.exponentialRampToValueAtTime(t.freq * 1.03, t0 + t.dur);
+      osc.frequency.exponentialRampToValueAtTime(t.freq * 1.025, t0 + t.dur);
 
       gain.gain.setValueAtTime(0.0001, t0);
       gain.gain.linearRampToValueAtTime(Math.max(0.0002, t.gainScale * vol), t0 + 0.01);
@@ -2936,22 +3041,23 @@ class SoundEngine {
   }
 
   /**
-   * 1D. Panel / Modal Close: soft descending wooden breath (A4 -> D4, 75ms).
+   * 1D. Panel / Modal Close: soft descending wooden breath (A4 -> D4, 78ms).
    */
   public playUiPanelClose(): void {
-    const prep = this.prepareUiAudio('ui_panel_close', 120);
+    const prep = this.prepareUiAudio('ui_panel_close', 110, true);
     if (!prep) return;
     const { ctx, vol, now } = prep;
 
-    const dur = 0.075;
-    const peakGain = Math.max(0.0002, 0.028 * vol);
-    const lpf = this.createWarmUiLowpass(ctx, now, 1300);
+    const pitch = sampleUiPitchMultiplier();
+    const dur = 0.078;
+    const peakGain = Math.max(0.0002, 0.042 * vol);
+    const lpf = this.createWarmUiLowpass(ctx, now, 1180);
 
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
     osc.type = 'sine';
-    osc.frequency.setValueAtTime(420, now);
-    osc.frequency.exponentialRampToValueAtTime(285, now + dur);
+    osc.frequency.setValueAtTime(410 * pitch, now);
+    osc.frequency.exponentialRampToValueAtTime(265 * pitch, now + dur);
 
     gain.gain.setValueAtTime(0.0001, now);
     gain.gain.linearRampToValueAtTime(peakGain, now + 0.008);
@@ -2967,18 +3073,18 @@ class SoundEngine {
    * 1E. Soft Chat / Notification Bubble Pop: gentle D5 -> G5 droplet (220ms anti-spam).
    */
   public playUiChatPop(): void {
-    const prep = this.prepareUiAudio('ui_chat_pop', 220);
+    const prep = this.prepareUiAudio('ui_chat_pop', 220, false);
     if (!prep) return;
     const { ctx, vol, now } = prep;
 
     const dur = 0.068;
-    const peakGain = Math.max(0.0002, 0.034 * vol);
-    const lpf = this.createWarmUiLowpass(ctx, now, 1750);
+    const peakGain = Math.max(0.0002, 0.044 * vol);
+    const lpf = this.createWarmUiLowpass(ctx, now, 1650);
 
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
     osc.type = 'sine';
-    const f0 = this.jitterUiPitch(587.33, 0.015);
+    const f0 = this.jitterUiPitch(587.33, 0.03);
     osc.frequency.setValueAtTime(f0, now);
     osc.frequency.exponentialRampToValueAtTime(f0 * 1.334, now + dur);
 
@@ -2993,19 +3099,20 @@ class SoundEngine {
   }
 
   /**
-   * 1F. Warm Checkout / Purchase / Lease Success: soothing 3-note Rhodes major-9th arpeggio.
+   * 1F. Warm Checkout / Purchase / Lease Success: soothing Rhodes major-9th arpeggio.
    */
   public playUiSuccess(): void {
-    const prep = this.prepareUiAudio('ui_success', 250);
+    const prep = this.prepareUiAudio('ui_success', 220, true);
     if (!prep) return;
     const { ctx, vol, now } = prep;
 
-    const lpf = this.createWarmUiLowpass(ctx, now, 1800);
+    const pitch = sampleUiPitchMultiplier();
+    const lpf = this.createWarmUiLowpass(ctx, now, 1750);
     const notes: ReadonlyArray<{ freq: number; delay: number; dur: number; scale: number }> = [
-      { freq: 523.25, delay: 0.0, dur: 0.09, scale: 0.038 }, // C5
-      { freq: 659.25, delay: 0.055, dur: 0.10, scale: 0.042 }, // E5
-      { freq: 783.99, delay: 0.11, dur: 0.14, scale: 0.046 }, // G5
-      { freq: 1174.66, delay: 0.155, dur: 0.18, scale: 0.024 }, // D6 shimmer
+      { freq: 523.25 * pitch, delay: 0.0, dur: 0.095, scale: 0.048 }, // C5
+      { freq: 659.25 * pitch, delay: 0.055, dur: 0.105, scale: 0.054 }, // E5
+      { freq: 783.99 * pitch, delay: 0.11, dur: 0.145, scale: 0.058 }, // G5
+      { freq: 1174.66 * pitch, delay: 0.155, dur: 0.185, scale: 0.028 }, // D6 shimmer
     ];
 
     for (const n of notes) {
@@ -3027,71 +3134,125 @@ class SoundEngine {
   }
 
   /**
-   * 2. Warm Cozy UI Confirm: "warm marimba/rhodes chime" 2 soft ascending notes
-   * Pure sine 440Hz -> 587.33Hz [A4 -> D5], total duration ~110ms, peak gain 0.045, 80ms cooldown.
+   * 2. Organic Confirm / Positive Action (inZOI-style): gentle two-tone ascending chime
+   * (warm marimba/Rhodes A4 -> D5 with soft octave bloom, 0.95x–1.05x coherent pitch jitter).
    */
   public playUiConfirm(): void {
-    const prep = this.prepareUiAudio('ui_confirm', 80);
+    const prep = this.prepareUiAudio('ui_confirm', 75, true);
     if (!prep) return;
     const { ctx, vol, now } = prep;
 
-    const lpf = this.createWarmUiLowpass(ctx, now);
-    const peakGain = Math.max(0.0002, 0.045 * vol);
+    const pitch = sampleUiPitchMultiplier();
+    const lpf = this.createWarmUiLowpass(ctx, now, 1520);
 
-    const notes: ReadonlyArray<{ freq: number; startOffset: number; dur: number }> = [
-      { freq: 440, startOffset: 0.0, dur: 0.055 }, // A4
-      { freq: 587.33, startOffset: 0.048, dur: 0.062 }, // D5 (total ~110ms)
+    const notes: ReadonlyArray<{ freq: number; startOffset: number; dur: number; gainScale: number }> = [
+      { freq: 440.0 * pitch, startOffset: 0.0, dur: 0.082, gainScale: 0.058 }, // A4
+      { freq: 587.33 * pitch, startOffset: 0.052, dur: 0.118, gainScale: 0.066 }, // D5
+      { freq: 1174.66 * pitch, startOffset: 0.054, dur: 0.072, gainScale: 0.013 }, // soft D6 bloom
     ];
 
     for (const n of notes) {
       const t0 = now + n.startOffset;
-      const attack = 0.007;
+      const attack = 0.008;
       const osc = ctx.createOscillator();
       const gain = ctx.createGain();
 
       osc.type = 'sine';
       osc.frequency.setValueAtTime(n.freq, t0);
+      osc.frequency.exponentialRampToValueAtTime(n.freq * 1.008, t0 + n.dur);
 
       gain.gain.setValueAtTime(0.0001, t0);
-      gain.gain.linearRampToValueAtTime(peakGain, t0 + attack);
+      gain.gain.linearRampToValueAtTime(Math.max(0.0002, n.gainScale * vol), t0 + attack);
       gain.gain.exponentialRampToValueAtTime(0.0001, t0 + n.dur);
 
       osc.connect(gain);
       gain.connect(lpf);
       osc.start(t0);
-      osc.stop(t0 + n.dur + 0.005);
+      osc.stop(t0 + n.dur + 0.006);
     }
   }
 
   /**
-   * 3. Warm Cozy UI Cancel: "soft muted drop"
-   * Pure sine 290Hz -> 205Hz, duration 68ms, peak gain 0.032, 80ms cooldown.
+   * 3. Organic Cancel / Close (inZOI-style): soft descending tone + muted low felt thud.
+   * Low-pass filtered at 920Hz, 0.95x–1.05x pitch jitter, calm and non-jarring.
    */
   public playUiCancel(): void {
-    const prep = this.prepareUiAudio('ui_cancel', 80);
+    const prep = this.prepareUiAudio('ui_cancel', 75, true);
     if (!prep) return;
     const { ctx, vol, now } = prep;
 
-    const dur = 0.068;
-    const attack = 0.007;
-    const peakGain = Math.max(0.0002, 0.032 * vol);
+    const pitch = sampleUiPitchMultiplier();
+    const dur = 0.078;
+    const attack = 0.006;
 
-    const lpf = this.createWarmUiLowpass(ctx, now);
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
+    const lpf = this.createWarmUiLowpass(ctx, now, 920);
 
-    osc.type = 'sine';
-    osc.frequency.setValueAtTime(290, now);
-    osc.frequency.exponentialRampToValueAtTime(205, now + dur);
+    // Layer 1: Gentle descending wooden tone (295Hz -> 182Hz)
+    const toneOsc = ctx.createOscillator();
+    const toneGain = ctx.createGain();
+    toneOsc.type = 'sine';
+    toneOsc.frequency.setValueAtTime(295 * pitch, now);
+    toneOsc.frequency.exponentialRampToValueAtTime(182 * pitch, now + dur);
 
-    gain.gain.setValueAtTime(0.0001, now);
-    gain.gain.linearRampToValueAtTime(peakGain, now + attack);
-    gain.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+    toneGain.gain.setValueAtTime(0.0001, now);
+    toneGain.gain.linearRampToValueAtTime(Math.max(0.0002, 0.052 * vol), now + attack);
+    toneGain.gain.exponentialRampToValueAtTime(0.0001, now + dur);
 
-    osc.connect(gain);
-    gain.connect(lpf);
-    osc.start(now);
-    osc.stop(now + dur + 0.005);
+    toneOsc.connect(toneGain);
+    toneGain.connect(lpf);
+    toneOsc.start(now);
+    toneOsc.stop(now + dur + 0.005);
+
+    // Layer 2: Soft low organic felt thud (142Hz -> 82Hz)
+    const thudDur = 0.058;
+    const thudOsc = ctx.createOscillator();
+    const thudGain = ctx.createGain();
+    thudOsc.type = 'sine';
+    thudOsc.frequency.setValueAtTime(142 * pitch, now);
+    thudOsc.frequency.exponentialRampToValueAtTime(82 * pitch, now + thudDur);
+
+    thudGain.gain.setValueAtTime(0.0001, now);
+    thudGain.gain.linearRampToValueAtTime(Math.max(0.0002, 0.044 * vol), now + 0.005);
+    thudGain.gain.exponentialRampToValueAtTime(0.0001, now + thudDur);
+
+    thudOsc.connect(thudGain);
+    thudGain.connect(lpf);
+    thudOsc.start(now);
+    thudOsc.stop(now + thudDur + 0.005);
+  }
+
+  /**
+   * 3B. Organic Soft Error / Blocked Action: calm muted double-thud descending drop
+   * (never an angry electronic buzzer).
+   */
+  public playUiError(): void {
+    const prep = this.prepareUiAudio('ui_error', 110, true);
+    if (!prep) return;
+    const { ctx, vol, now } = prep;
+
+    const pitch = sampleUiPitchMultiplier();
+    const lpf = this.createWarmUiLowpass(ctx, now, 840);
+    const hits = [
+      { startHz: 240 * pitch, endHz: 175 * pitch, offset: 0.0, dur: 0.056, gainScale: 0.048 },
+      { startHz: 185 * pitch, endHz: 126 * pitch, offset: 0.058, dur: 0.072, gainScale: 0.044 },
+    ];
+    for (const h of hits) {
+      const t0 = now + h.offset;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(h.startHz, t0);
+      osc.frequency.exponentialRampToValueAtTime(h.endHz, t0 + h.dur);
+
+      gain.gain.setValueAtTime(0.0001, t0);
+      gain.gain.linearRampToValueAtTime(Math.max(0.0002, h.gainScale * vol), t0 + 0.006);
+      gain.gain.exponentialRampToValueAtTime(0.0001, t0 + h.dur);
+
+      osc.connect(gain);
+      gain.connect(lpf);
+      osc.start(t0);
+      osc.stop(t0 + h.dur + 0.005);
+    }
   }
 
   /**
@@ -3789,9 +3950,11 @@ class SoundEngine {
     this.oceanSwellGain?.gain.setTargetAtTime(0, now, 0.08);
     this.oceanFoamGain?.gain.setTargetAtTime(0, now, 0.08);
     this.lakeGainNode?.gain.setTargetAtTime(0, now, 0.08);
+    this.fountainGainNode?.gain.setTargetAtTime(0, now, 0.08);
     this.waterfallLowGain?.gain.setTargetAtTime(0, now, 0.08);
     this.waterfallSprayGain?.gain.setTargetAtTime(0, now, 0.08);
     this.forestBreezeGain?.gain.setTargetAtTime(0, now, 0.08);
+    this.forestLeafRustleGain?.gain.setTargetAtTime(0, now, 0.08);
     this.campfireBedGain?.gain.setTargetAtTime(0, now, 0.08);
     this.rainGainNode?.gain.setTargetAtTime(0, now, 0.08);
   }
@@ -3924,17 +4087,41 @@ class SoundEngine {
     foamCutoff.connect(foamGain);
     foamGain.connect(busGain);
 
-    // 2. NW Oasis Lake, Plaza Pond & Hidden Forest River/Lake Tranquil Ripple
+    // 2. NW Oasis Lake & Plaza Pond Calm Still Water Hush (also adapts to Hidden Forest Stream when in forest)
     const lakeBpf = ctx.createBiquadFilter();
     lakeBpf.type = 'bandpass';
-    lakeBpf.frequency.setValueAtTime(1850, now);
-    lakeBpf.Q.setValueAtTime(0.75, now);
+    lakeBpf.frequency.setValueAtTime(360, now);
+    lakeBpf.Q.setValueAtTime(0.62, now);
 
     const lakeGain = ctx.createGain();
     lakeGain.gain.setValueAtTime(0, now);
     pinkSrc.connect(lakeBpf);
     lakeBpf.connect(lakeGain);
     lakeGain.connect(busGain);
+
+    // 2b. Central Park Stone Fountain Light Sparkling Water-Jet Shimmer (zero waterfall bass roar!)
+    const ftnLowLpf = ctx.createBiquadFilter();
+    ftnLowLpf.type = 'highpass';
+    ftnLowLpf.frequency.setValueAtTime(1050, now);
+    ftnLowLpf.Q.setValueAtTime(0.65, now);
+
+    const ftnSprayBpf = ctx.createBiquadFilter();
+    ftnSprayBpf.type = 'bandpass';
+    ftnSprayBpf.frequency.setValueAtTime(2150, now);
+    ftnSprayBpf.Q.setValueAtTime(0.85, now);
+
+    const ftnSprayCutoff = ctx.createBiquadFilter();
+    ftnSprayCutoff.type = 'lowpass';
+    ftnSprayCutoff.frequency.setValueAtTime(3900, now);
+    ftnSprayCutoff.Q.setValueAtTime(0.55, now);
+
+    const ftnGain = ctx.createGain();
+    ftnGain.gain.setValueAtTime(0, now);
+    pinkSrc.connect(ftnLowLpf);
+    ftnLowLpf.connect(ftnSprayBpf);
+    ftnSprayBpf.connect(ftnSprayCutoff);
+    ftnSprayCutoff.connect(ftnGain);
+    ftnGain.connect(busGain);
 
     // 3a. Hidden Forest Waterfall Deep Plunge Pool Rush (warm 310Hz falling water weight)
     const wfLowLpf = ctx.createBiquadFilter();
@@ -3966,23 +4153,47 @@ class SoundEngine {
     wfSprayCutoff.connect(wfSprayGain);
     wfSprayGain.connect(busGain);
 
-    // 4. Hidden Forest Canopy Breeze (soft swaying leaf rustle through pines & birches)
+    // 4a. Pooled Woodland Canopy Breeze (high-passed airy wind whoosh sweeping 780..1500Hz; zero river rumble)
+    const breezeHpf = ctx.createBiquadFilter();
+    breezeHpf.type = 'highpass';
+    breezeHpf.frequency.setValueAtTime(680, now);
+    breezeHpf.Q.setValueAtTime(0.65, now);
+
     const breezeBpf = ctx.createBiquadFilter();
     breezeBpf.type = 'bandpass';
-    breezeBpf.frequency.setValueAtTime(560, now);
-    breezeBpf.Q.setValueAtTime(0.95, now);
+    breezeBpf.frequency.setValueAtTime(980, now);
+    breezeBpf.Q.setValueAtTime(1.55, now);
 
     const breezeGain = ctx.createGain();
     breezeGain.gain.setValueAtTime(0, now);
-    pinkSrc.connect(breezeBpf);
+    pinkSrc.connect(breezeHpf);
+    breezeHpf.connect(breezeBpf);
     breezeBpf.connect(breezeGain);
     breezeGain.connect(busGain);
 
-    // 5. Hidden Forest Lakeside Campfire Warm Hearth Purr
+    // 4b. Delicate Leaf-Whisper Shimmer (crisp 2.6-4.0kHz foliage rustle during gusts)
+    const leafHpf = ctx.createBiquadFilter();
+    leafHpf.type = 'highpass';
+    leafHpf.frequency.setValueAtTime(2100, now);
+    leafHpf.Q.setValueAtTime(0.6, now);
+
+    const leafBpf = ctx.createBiquadFilter();
+    leafBpf.type = 'bandpass';
+    leafBpf.frequency.setValueAtTime(3050, now);
+    leafBpf.Q.setValueAtTime(1.25, now);
+
+    const leafGain = ctx.createGain();
+    leafGain.gain.setValueAtTime(0, now);
+    pinkSrc.connect(leafHpf);
+    leafHpf.connect(leafBpf);
+    leafBpf.connect(leafGain);
+    leafGain.connect(busGain);
+
+    // 5. Hidden Forest & Lodge Lakeside Campfire Warm Ember Purr (low 260Hz hearth warmth, zero hiss)
     const campLpf = ctx.createBiquadFilter();
     campLpf.type = 'lowpass';
-    campLpf.frequency.setValueAtTime(420, now);
-    campLpf.Q.setValueAtTime(0.7, now);
+    campLpf.frequency.setValueAtTime(260, now);
+    campLpf.Q.setValueAtTime(0.65, now);
 
     const campGain = ctx.createGain();
     campGain.gain.setValueAtTime(0, now);
@@ -4014,13 +4225,21 @@ class SoundEngine {
     this.oceanFoamGain = foamGain;
     this.lakeBandFilter = lakeBpf;
     this.lakeGainNode = lakeGain;
+    this.fountainLowFilter = ftnLowLpf;
+    this.fountainSprayBand = ftnSprayBpf;
+    this.fountainSprayCutoff = ftnSprayCutoff;
+    this.fountainGainNode = ftnGain;
     this.waterfallLowFilter = wfLowLpf;
     this.waterfallLowGain = wfLowGain;
     this.waterfallSprayBand = wfSprayBpf;
     this.waterfallSprayCutoff = wfSprayCutoff;
     this.waterfallSprayGain = wfSprayGain;
+    this.forestBreezeHighpass = breezeHpf;
     this.forestBreezeBand = breezeBpf;
     this.forestBreezeGain = breezeGain;
+    this.forestLeafRustleHighpass = leafHpf;
+    this.forestLeafRustleBand = leafBpf;
+    this.forestLeafRustleGain = leafGain;
     this.campfireBedFilter = campLpf;
     this.campfireBedGain = campGain;
     this.rainLowPassFilter = rainLpf;
@@ -4247,6 +4466,143 @@ class SoundEngine {
   }
 
   /**
+   * Delicate calm-lake shoreline ripple lap (soft low-mid water kiss on sand/lily pads
+   * with an occasional tiny water-droplet plip — never a rushing river).
+   */
+  private triggerAmbientCalmLakeLap(ctx: AudioContext, gainScale: number): void {
+    if (!this.ambientBusGain || gainScale <= 0.03) return;
+    const now = ctx.currentTime;
+    const panner = typeof ctx.createStereoPanner === 'function' ? ctx.createStereoPanner() : null;
+    if (panner) {
+      panner.pan.setValueAtTime((Math.random() * 2 - 1) * 0.58, now);
+      panner.connect(this.ambientBusGain);
+    }
+    const dest: AudioNode = panner || this.ambientBusGain;
+
+    // 1. Soft slow shoreline lap (low-mid filtered noise envelope, 0.55–0.95s)
+    const lapDur = 0.55 + Math.random() * 0.4;
+    const noiseSrc = ctx.createBufferSource();
+    noiseSrc.buffer = this.ensurePinkNoiseBuffer(ctx);
+    const lapBpf = ctx.createBiquadFilter();
+    lapBpf.type = 'bandpass';
+    const startHz = 440 + Math.random() * 140;
+    lapBpf.frequency.setValueAtTime(startHz, now);
+    lapBpf.frequency.exponentialRampToValueAtTime(240 + Math.random() * 60, now + lapDur);
+    lapBpf.Q.setValueAtTime(0.95, now);
+
+    const lapGain = ctx.createGain();
+    const peakLap = clamp((0.015 + Math.random() * 0.008) * gainScale, 0.001, 0.028);
+    lapGain.gain.setValueAtTime(0.0001, now);
+    lapGain.gain.linearRampToValueAtTime(peakLap, now + lapDur * 0.34);
+    lapGain.gain.exponentialRampToValueAtTime(0.00015, now + lapDur);
+
+    noiseSrc.connect(lapBpf);
+    lapBpf.connect(lapGain);
+    lapGain.connect(dest);
+    noiseSrc.onended = () => {
+      lapBpf.disconnect();
+      lapGain.disconnect();
+      panner?.disconnect();
+    };
+    noiseSrc.start(now, Math.random() * 1.2, lapDur + 0.04);
+
+    // 2. Occasional subtle still-water bubble / lily-pad droplet plip
+    if (Math.random() < 0.45) {
+      const plipT = now + lapDur * (0.28 + Math.random() * 0.25);
+      const plipDur = 0.042 + Math.random() * 0.018;
+      const baseHz = 460 + Math.random() * 190;
+      const osc = ctx.createOscillator();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(baseHz, plipT);
+      osc.frequency.exponentialRampToValueAtTime(baseHz * 1.38, plipT + plipDur);
+
+      const pg = ctx.createGain();
+      const plipPeak = clamp(0.0085 * gainScale, 0.0008, 0.014);
+      pg.gain.setValueAtTime(0.0001, plipT);
+      pg.gain.linearRampToValueAtTime(plipPeak, plipT + 0.007);
+      pg.gain.exponentialRampToValueAtTime(0.0001, plipT + plipDur);
+
+      osc.connect(pg);
+      pg.connect(dest);
+      osc.onended = () => {
+        pg.disconnect();
+      };
+      osc.start(plipT);
+      osc.stop(plipT + plipDur + 0.01);
+    }
+  }
+
+  /**
+   * Delicate sparkling ornamental-fountain water droplets & tiered-basin splashes
+   * (crisp crystalline bubbles + tiny high-frequency water-bead patters, zero waterfall roar).
+   */
+  private triggerAmbientFountainDroplets(ctx: AudioContext, gainScale: number): void {
+    if (!this.ambientBusGain || gainScale <= 0.04) return;
+    const now = ctx.currentTime;
+    const dropCount = Math.random() < 0.55 ? 2 : 3;
+
+    for (let i = 0; i < dropCount; i++) {
+      const t0 = now + i * 0.062 + Math.random() * 0.048;
+      const panner = typeof ctx.createStereoPanner === 'function' ? ctx.createStereoPanner() : null;
+      if (panner) {
+        panner.pan.setValueAtTime((Math.random() * 2 - 1) * 0.42, t0);
+        panner.connect(this.ambientBusGain);
+      }
+      const dest: AudioNode = panner || this.ambientBusGain;
+
+      // Tiny sparkling upward water-droplet bubble ("plip / tinkle")
+      const dur = 0.026 + Math.random() * 0.022;
+      const startHz = 680 + Math.random() * 780;
+      const osc = ctx.createOscillator();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(startHz, t0);
+      osc.frequency.exponentialRampToValueAtTime(startHz * (1.32 + Math.random() * 0.24), t0 + dur);
+
+      const g = ctx.createGain();
+      const peak = clamp((0.0075 + Math.random() * 0.0055) * gainScale, 0.0006, 0.015);
+      g.gain.setValueAtTime(0.0001, t0);
+      g.gain.linearRampToValueAtTime(peak, t0 + 0.004);
+      g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+
+      osc.connect(g);
+      g.connect(dest);
+      osc.onended = () => {
+        g.disconnect();
+        panner?.disconnect();
+      };
+      osc.start(t0);
+      osc.stop(t0 + dur + 0.01);
+    }
+
+    // Crisp tiny water-bead surface patter on ~55% of 200ms ticks
+    if (Math.random() < 0.55) {
+      const splashT = now + Math.random() * 0.12;
+      const splashDur = 0.035 + Math.random() * 0.028;
+      const src = ctx.createBufferSource();
+      src.buffer = this.ensurePinkNoiseBuffer(ctx);
+      const bpf = ctx.createBiquadFilter();
+      bpf.type = 'bandpass';
+      bpf.frequency.setValueAtTime(2450 + Math.random() * 1150, splashT);
+      bpf.Q.setValueAtTime(1.65, splashT);
+
+      const sg = ctx.createGain();
+      const splashPeak = clamp((0.009 + Math.random() * 0.005) * gainScale, 0.0008, 0.016);
+      sg.gain.setValueAtTime(0.0001, splashT);
+      sg.gain.linearRampToValueAtTime(splashPeak, splashT + 0.006);
+      sg.gain.exponentialRampToValueAtTime(0.0001, splashT + splashDur);
+
+      src.connect(bpf);
+      bpf.connect(sg);
+      sg.connect(this.ambientBusGain);
+      src.onended = () => {
+        bpf.disconnect();
+        sg.disconnect();
+      };
+      src.start(splashT, Math.random() * 1.4, splashDur + 0.02);
+    }
+  }
+
+  /**
    * Steps continuous ocean waves, lake shimmer, Hidden Forest waterfall/breeze/campfire/crickets,
    * gentle drizzle hush, and natural stereo birds cleanly without per-frame allocations
    * (parameter automation throttled to ~15Hz).
@@ -4277,7 +4633,7 @@ class SoundEngine {
     }
 
     const nowMs = performance.now();
-    if (nowMs - this.lastAmbientParamUpdateMs < 62) {
+    if (nowMs - this.lastAmbientParamUpdateMs < 48) {
       return;
     }
     this.lastAmbientParamUpdateMs = nowMs;
@@ -4288,7 +4644,8 @@ class SoundEngine {
 
     const wave = computeAmbientWaveCycleEnvelope(timeSec, mix.oceanFoamCutoffHz);
     const now = ctx.currentTime;
-    const ramp = 0.09;
+    // Smooth 220ms crossfade time constant pairs seamlessly with 200ms proximity polling
+    const ramp = 0.22;
 
     const surfBase = mix.oceanSurfGain * mix.uiDuckMultiplier;
     this.oceanSwellFilter?.frequency.setTargetAtTime(wave.swellCutoffHz, now, ramp);
@@ -4297,11 +4654,33 @@ class SoundEngine {
     this.oceanFoamCutoff?.frequency.setTargetAtTime(wave.foamCutoffHz, now, ramp);
     this.oceanFoamGain?.gain.setTargetAtTime(surfBase * 0.14 * wave.foamGain01, now, ramp);
 
-    this.lakeGainNode?.gain.setTargetAtTime(
-      mix.lakeWaterGain * mix.uiDuckMultiplier * 0.052,
-      now,
-      ramp,
-    );
+    const isFlowingForestStream = mix.forestStreamGain > 0.05;
+    if (isFlowingForestStream) {
+      const streamWave = 0.5 + 0.5 * Math.sin(timeSec * 0.95) * Math.cos(timeSec * 0.41);
+      this.lakeBandFilter?.frequency.setTargetAtTime(1180 + streamWave * 280, now, ramp);
+      this.lakeBandFilter?.Q.setTargetAtTime(0.78, now, ramp);
+      this.lakeGainNode?.gain.setTargetAtTime(
+        mix.lakeWaterGain * mix.uiDuckMultiplier * 0.044,
+        now,
+        ramp,
+      );
+    } else {
+      // Calm, glassy still lake (Oasis Lake / Plaza Pond): whisper-quiet deep hush, zero rushing river hiss
+      const calmBreath01 = 0.5 + 0.5 * Math.sin(timeSec * 0.42) * Math.cos(timeSec * 0.19);
+      this.lakeBandFilter?.frequency.setTargetAtTime(310 + calmBreath01 * 140, now, ramp);
+      this.lakeBandFilter?.Q.setTargetAtTime(0.62, now, ramp);
+      this.lakeGainNode?.gain.setTargetAtTime(
+        mix.lakeWaterGain * mix.uiDuckMultiplier * (0.004 + calmBreath01 * 0.0065),
+        now,
+        ramp,
+      );
+    }
+
+    // Central Park Stone Fountain airy sparkling water-jet shimmer (no waterfall bass rumble)
+    const ftnBase = mix.fountainWaterGain * mix.uiDuckMultiplier;
+    const ftnPulse = 0.9 + 0.1 * Math.sin(timeSec * 1.9) * Math.cos(timeSec * 0.77);
+    this.fountainSprayBand?.frequency.setTargetAtTime(2050 + ftnPulse * 280, now, ramp);
+    this.fountainGainNode?.gain.setTargetAtTime(ftnBase * 0.0115 * ftnPulse, now, ramp);
 
     // Hidden Forest Waterfall Cascade & Plunge Pool Rush (organic water surge modulation)
     const wfBase = mix.waterfallGain * mix.uiDuckMultiplier;
@@ -4311,20 +4690,29 @@ class SoundEngine {
     this.waterfallSprayCutoff?.frequency.setTargetAtTime(mix.waterfallCutoffHz, now, ramp);
     this.waterfallSprayGain?.gain.setTargetAtTime(wfBase * 0.115 * wfPulse, now, ramp);
 
-    // Hidden Forest Canopy Breeze (gentle leaf rustle breathing across the trees)
-    const breezeBase = mix.forestBreezeGain * mix.uiDuckMultiplier;
-    const breezeSway01 = 0.5 + 0.5 * Math.sin(timeSec * 0.58 + 0.9) * Math.cos(timeSec * 0.23);
-    this.forestBreezeBand?.frequency.setTargetAtTime(420 + breezeSway01 * 340, now, ramp);
+    // Pooled Foliage & Canopy Wind Rustle: rising/falling gust swells + pitch glide + crisp leaf whisper
+    // (deep calm lulls between gusts so it sounds unmistakably like wind in leaves, never running water)
+    const foliageBase = Math.max(mix.forestBreezeGain, mix.foliageRustleGain) * mix.uiDuckMultiplier;
+    const gustWaveA = 0.5 + 0.5 * Math.sin(timeSec * 0.41 + 0.6);
+    const gustWaveB = 0.5 + 0.5 * Math.sin(timeSec * 0.23 - 0.8);
+    const gustEnv = Math.pow(clamp(gustWaveA * 0.62 + gustWaveB * 0.38, 0, 1), 1.75);
+    this.forestBreezeBand?.frequency.setTargetAtTime(780 + gustEnv * 720, now, ramp);
     this.forestBreezeGain?.gain.setTargetAtTime(
-      breezeBase * (0.018 + breezeSway01 * 0.026),
+      foliageBase * (0.005 + gustEnv * 0.032),
+      now,
+      ramp,
+    );
+    this.forestLeafRustleBand?.frequency.setTargetAtTime(2600 + gustEnv * 1400, now, ramp);
+    this.forestLeafRustleGain?.gain.setTargetAtTime(
+      foliageBase * (gustEnv * gustEnv * 0.016),
       now,
       ramp,
     );
 
-    // Hidden Forest Lakeside Campfire Warm Ember Bed
+    // Hidden Forest & Lodge Campfire Warm Ember Bed (subtle low hearth purr, crackles carry fire character)
     const campBase = mix.campfireGain * mix.uiDuckMultiplier;
-    const campFlicker = 0.82 + 0.18 * Math.sin(timeSec * 3.4);
-    this.campfireBedGain?.gain.setTargetAtTime(campBase * 0.075 * campFlicker, now, ramp);
+    const campFlicker = 0.78 + 0.22 * Math.sin(timeSec * 4.7) * Math.cos(timeSec * 2.1);
+    this.campfireBedGain?.gain.setTargetAtTime(campBase * 0.036 * campFlicker, now, ramp);
 
     this.rainLowPassFilter?.frequency.setTargetAtTime(mix.rainLowPassHz, now, ramp);
     this.rainGainNode?.gain.setTargetAtTime(
@@ -4397,6 +4785,23 @@ class SoundEngine {
     } else {
       this.nextSeagullAtMs = 0;
     }
+
+    // Schedule delicate calm-lake shoreline water laps (still Oasis Lake / Pond only)
+    if (!isFlowingForestStream && mix.lakeWaterGain > 0.12) {
+      if (this.nextLakeLapAtMs <= 0) {
+        this.nextLakeLapAtMs = nowMs + 1400 + Math.random() * 1800;
+      } else if (nowMs >= this.nextLakeLapAtMs) {
+        this.triggerAmbientCalmLakeLap(ctx, mix.lakeWaterGain * mix.uiDuckMultiplier);
+        this.nextLakeLapAtMs = nowMs + 2800 + Math.random() * 3000;
+      }
+    } else {
+      this.nextLakeLapAtMs = 0;
+    }
+
+    // Schedule light sparkling droplets for Central Park Stone Fountain (driven cleanly on 200ms ticks)
+    if (ftnBase > 0.05) {
+      this.triggerAmbientFountainDroplets(ctx, ftnBase);
+    }
   }
 
   /**
@@ -4436,13 +4841,21 @@ class SoundEngine {
     this.oceanFoamGain?.disconnect();
     this.lakeBandFilter?.disconnect();
     this.lakeGainNode?.disconnect();
+    this.fountainLowFilter?.disconnect();
+    this.fountainSprayBand?.disconnect();
+    this.fountainSprayCutoff?.disconnect();
+    this.fountainGainNode?.disconnect();
     this.waterfallLowFilter?.disconnect();
     this.waterfallLowGain?.disconnect();
     this.waterfallSprayBand?.disconnect();
     this.waterfallSprayCutoff?.disconnect();
     this.waterfallSprayGain?.disconnect();
+    this.forestBreezeHighpass?.disconnect();
     this.forestBreezeBand?.disconnect();
     this.forestBreezeGain?.disconnect();
+    this.forestLeafRustleHighpass?.disconnect();
+    this.forestLeafRustleBand?.disconnect();
+    this.forestLeafRustleGain?.disconnect();
     this.campfireBedFilter?.disconnect();
     this.campfireBedGain?.disconnect();
     this.rainLowPassFilter?.disconnect();
@@ -4456,13 +4869,21 @@ class SoundEngine {
     this.oceanFoamGain = null;
     this.lakeBandFilter = null;
     this.lakeGainNode = null;
+    this.fountainLowFilter = null;
+    this.fountainSprayBand = null;
+    this.fountainSprayCutoff = null;
+    this.fountainGainNode = null;
     this.waterfallLowFilter = null;
     this.waterfallLowGain = null;
     this.waterfallSprayBand = null;
     this.waterfallSprayCutoff = null;
     this.waterfallSprayGain = null;
+    this.forestBreezeHighpass = null;
     this.forestBreezeBand = null;
     this.forestBreezeGain = null;
+    this.forestLeafRustleHighpass = null;
+    this.forestLeafRustleBand = null;
+    this.forestLeafRustleGain = null;
     this.campfireBedFilter = null;
     this.campfireBedGain = null;
     this.rainLowPassFilter = null;
@@ -4600,22 +5021,22 @@ class SoundEngine {
     brownSrc.buffer = brownBuf;
     brownSrc.loop = true;
 
-    // 1. Electric Scooter Bike (EV Hub Motor + Gentle Inverter + Rubber Tire Roll)
+    // 1. Electric Scooter Bike (Silky Brushless EV Hub Motor + Mellow Inverter Whisper + Soft Tire Roll)
     const eMotorOsc1 = ctx.createOscillator();
     eMotorOsc1.type = 'sine';
-    eMotorOsc1.frequency.setValueAtTime(84, now);
+    eMotorOsc1.frequency.setValueAtTime(74, now);
 
     const eMotorOsc2 = ctx.createOscillator();
-    eMotorOsc2.type = 'triangle';
-    eMotorOsc2.frequency.setValueAtTime(168, now);
+    eMotorOsc2.type = 'sine';
+    eMotorOsc2.frequency.setValueAtTime(148, now);
 
     const eMotorOsc2Gain = ctx.createGain();
-    eMotorOsc2Gain.gain.setValueAtTime(0.32, now);
+    eMotorOsc2Gain.gain.setValueAtTime(0.15, now);
 
     const eMotorLpf = ctx.createBiquadFilter();
     eMotorLpf.type = 'lowpass';
-    eMotorLpf.frequency.setValueAtTime(580, now);
-    eMotorLpf.Q.setValueAtTime(0.9, now);
+    eMotorLpf.frequency.setValueAtTime(320, now);
+    eMotorLpf.Q.setValueAtTime(0.65, now);
 
     const eMotorGain = ctx.createGain();
     eMotorGain.gain.setValueAtTime(0, now);
@@ -4628,7 +5049,7 @@ class SoundEngine {
 
     const eInvOsc = ctx.createOscillator();
     eInvOsc.type = 'sine';
-    eInvOsc.frequency.setValueAtTime(560, now);
+    eInvOsc.frequency.setValueAtTime(310, now);
 
     const eInvGain = ctx.createGain();
     eInvGain.gain.setValueAtTime(0, now);
@@ -4637,8 +5058,8 @@ class SoundEngine {
 
     const eTireBpf = ctx.createBiquadFilter();
     eTireBpf.type = 'bandpass';
-    eTireBpf.frequency.setValueAtTime(420, now);
-    eTireBpf.Q.setValueAtTime(1.1, now);
+    eTireBpf.frequency.setValueAtTime(260, now);
+    eTireBpf.Q.setValueAtTime(0.7, now);
 
     const eTireGain = ctx.createGain();
     eTireGain.gain.setValueAtTime(0, now);
@@ -4669,22 +5090,22 @@ class SoundEngine {
     pWhirBpf.connect(pWhirGain);
     pWhirGain.connect(bus);
 
-    // 3. City Tram (Streetcar Traction Motor + Inverter Whirr + Steel Rail Rumble + Pneumatic Brake Hiss)
+    // 3. City Tram (Smooth Trackless Asphalt EV Traction Motor + Gentle Inverter + Soft Rubber Tire Roll + Soft Air Stop)
     const tMotorOsc1 = ctx.createOscillator();
     tMotorOsc1.type = 'sine';
-    tMotorOsc1.frequency.setValueAtTime(68, now);
+    tMotorOsc1.frequency.setValueAtTime(58, now);
 
     const tMotorOsc2 = ctx.createOscillator();
-    tMotorOsc2.type = 'triangle';
-    tMotorOsc2.frequency.setValueAtTime(136, now);
+    tMotorOsc2.type = 'sine';
+    tMotorOsc2.frequency.setValueAtTime(116, now);
 
     const tMotorOsc2Gain = ctx.createGain();
-    tMotorOsc2Gain.gain.setValueAtTime(0.36, now);
+    tMotorOsc2Gain.gain.setValueAtTime(0.16, now);
 
     const tMotorLpf = ctx.createBiquadFilter();
     tMotorLpf.type = 'lowpass';
-    tMotorLpf.frequency.setValueAtTime(480, now);
-    tMotorLpf.Q.setValueAtTime(0.85, now);
+    tMotorLpf.frequency.setValueAtTime(260, now);
+    tMotorLpf.Q.setValueAtTime(0.65, now);
 
     const tMotorGain = ctx.createGain();
     tMotorGain.gain.setValueAtTime(0, now);
@@ -4697,40 +5118,53 @@ class SoundEngine {
 
     const tInvOsc = ctx.createOscillator();
     tInvOsc.type = 'sine';
-    tInvOsc.frequency.setValueAtTime(210, now);
+    tInvOsc.frequency.setValueAtTime(180, now);
 
     const tInvGain = ctx.createGain();
     tInvGain.gain.setValueAtTime(0, now);
     tInvOsc.connect(tInvGain);
     tInvGain.connect(bus);
 
+    // Smooth rubber-tire-on-asphalt rolling cushion (replaces harsh steel-rail grinding)
     const tRailLpf = ctx.createBiquadFilter();
     tRailLpf.type = 'lowpass';
-    tRailLpf.frequency.setValueAtTime(220, now);
-    tRailLpf.Q.setValueAtTime(0.95, now);
+    tRailLpf.frequency.setValueAtTime(140, now);
+    tRailLpf.Q.setValueAtTime(0.58, now);
+
+    const tAsphaltLowTrim = ctx.createGain();
+    tAsphaltLowTrim.gain.setValueAtTime(0.52, now);
 
     const tRailBpf = ctx.createBiquadFilter();
     tRailBpf.type = 'bandpass';
-    tRailBpf.frequency.setValueAtTime(440, now);
-    tRailBpf.Q.setValueAtTime(1.65, now);
+    tRailBpf.frequency.setValueAtTime(210, now);
+    tRailBpf.Q.setValueAtTime(0.55, now);
+
+    const tAsphaltTexTrim = ctx.createGain();
+    tAsphaltTexTrim.gain.setValueAtTime(0.18, now);
 
     const tRailGain = ctx.createGain();
     tRailGain.gain.setValueAtTime(0, now);
     brownSrc.connect(tRailLpf);
-    tRailLpf.connect(tRailGain);
+    tRailLpf.connect(tAsphaltLowTrim);
+    tAsphaltLowTrim.connect(tRailGain);
     pinkSrc.connect(tRailBpf);
-    tRailBpf.connect(tRailGain);
+    tRailBpf.connect(tAsphaltTexTrim);
+    tAsphaltTexTrim.connect(tRailGain);
     tRailGain.connect(bus);
 
     const tBrakeBpf = ctx.createBiquadFilter();
     tBrakeBpf.type = 'bandpass';
-    tBrakeBpf.frequency.setValueAtTime(1550, now);
-    tBrakeBpf.Q.setValueAtTime(2.1, now);
+    tBrakeBpf.frequency.setValueAtTime(680, now);
+    tBrakeBpf.Q.setValueAtTime(0.78, now);
+
+    const tBrakeSoftTrim = ctx.createGain();
+    tBrakeSoftTrim.gain.setValueAtTime(0.45, now);
 
     const tBrakeGain = ctx.createGain();
     tBrakeGain.gain.setValueAtTime(0, now);
     pinkSrc.connect(tBrakeBpf);
-    tBrakeBpf.connect(tBrakeGain);
+    tBrakeBpf.connect(tBrakeSoftTrim);
+    tBrakeSoftTrim.connect(tBrakeGain);
     tBrakeGain.connect(bus);
 
     pinkSrc.start(now);
@@ -4802,11 +5236,11 @@ class SoundEngine {
 
     const p = computeElectricScooterAudioParams(speedMps, isThrottleActive, isBraking);
     const now = ctx.currentTime;
-    const ramp = 0.065;
+    const ramp = 0.11;
 
     this.eScooterMotorOsc1?.frequency.setTargetAtTime(p.motorFreqHz, now, ramp);
     this.eScooterMotorOsc2?.frequency.setTargetAtTime(p.motorFreqHz * 2, now, ramp);
-    this.eScooterMotorLpf?.frequency.setTargetAtTime(420 + p.speedNorm * 380, now, ramp);
+    this.eScooterMotorLpf?.frequency.setTargetAtTime(260 + p.speedNorm * 240, now, ramp);
     this.eScooterMotorGain?.gain.setTargetAtTime(p.motorGain, now, ramp);
 
     this.eScooterInverterOsc?.frequency.setTargetAtTime(p.inverterFreqHz, now, ramp);
@@ -5036,11 +5470,11 @@ class SoundEngine {
 
     const p = computeCityTramAudioParams(speedMps, isAboard, isBraking, spatialGain);
     const now = ctx.currentTime;
-    const ramp = 0.08;
+    const ramp = 0.12;
 
     this.tramTractionOsc1?.frequency.setTargetAtTime(p.tractionFreqHz, now, ramp);
     this.tramTractionOsc2?.frequency.setTargetAtTime(p.tractionFreqHz * 2, now, ramp);
-    this.tramTractionLpf?.frequency.setTargetAtTime(340 + p.speedNorm * 280, now, ramp);
+    this.tramTractionLpf?.frequency.setTargetAtTime(220 + p.speedNorm * 190, now, ramp);
     this.tramTractionGain?.gain.setTargetAtTime(p.tractionGain, now, ramp);
 
     this.tramInverterOsc?.frequency.setTargetAtTime(p.inverterFreqHz, now, ramp);
@@ -5092,50 +5526,31 @@ class SoundEngine {
   }
 
   /**
-   * Authentic double-bogie steel rail-joint "ka-clack ... ka-clack" when City Tram rolls along tracks.
+   * Subtle muted rubber-tire asphalt seam cushion (kept soft with zero metallic railway clack).
    */
   public playTramRailClack(speedNorm = 0.7, spatialGain = 1.0): void {
     if (this._muted || this._sfxVolume <= 0 || this._masterVolume <= 0) return;
     const atten = clamp(spatialGain, 0, 1);
-    if (atten <= 0.03) return;
-    if (this.isThrottled('city-tram-rail-clack', 220)) return;
+    if (atten <= 0.04) return;
+    if (this.isThrottled('city-tram-rail-clack', 260)) return;
     const ctx = this.ensureCtx();
     if (!ctx) return;
     const now = ctx.currentTime;
     const out = this.getOutputNode(ctx);
     const s = clamp(speedNorm, 0.15, 1.0);
-    const axleGapSec = clamp(0.19 - s * 0.06, 0.11, 0.2);
 
-    for (let bogie = 0; bogie < 2; bogie++) {
-      const t0 = now + bogie * axleGapSec;
-      // Low steel rail thump
-      const thumpOsc = ctx.createOscillator();
-      const thumpGain = ctx.createGain();
-      thumpOsc.type = 'triangle';
-      thumpOsc.frequency.setValueAtTime(bogie === 0 ? 132 : 122, t0);
-      thumpOsc.frequency.exponentialRampToValueAtTime(46, t0 + 0.065);
-      thumpGain.gain.setValueAtTime(0.0001, t0);
-      thumpGain.gain.linearRampToValueAtTime(0.11 * s * atten, t0 + 0.004);
-      thumpGain.gain.exponentialRampToValueAtTime(0.0004, t0 + 0.075);
-      thumpOsc.connect(thumpGain);
-      thumpGain.connect(out);
-      thumpOsc.start(t0);
-      thumpOsc.stop(t0 + 0.085);
-
-      // Damped metallic rail click
-      const railOsc = ctx.createOscillator();
-      const railGain = ctx.createGain();
-      railOsc.type = 'sine';
-      railOsc.frequency.setValueAtTime(bogie === 0 ? 540 : 510, t0);
-      railOsc.frequency.exponentialRampToValueAtTime(290, t0 + 0.045);
-      railGain.gain.setValueAtTime(0.0001, t0);
-      railGain.gain.linearRampToValueAtTime(0.042 * s * atten, t0 + 0.003);
-      railGain.gain.exponentialRampToValueAtTime(0.0004, t0 + 0.055);
-      railOsc.connect(railGain);
-      railGain.connect(out);
-      railOsc.start(t0);
-      railOsc.stop(t0 + 0.065);
-    }
+    const thumpOsc = ctx.createOscillator();
+    const thumpGain = ctx.createGain();
+    thumpOsc.type = 'sine';
+    thumpOsc.frequency.setValueAtTime(84, now);
+    thumpOsc.frequency.exponentialRampToValueAtTime(42, now + 0.06);
+    thumpGain.gain.setValueAtTime(0.0001, now);
+    thumpGain.gain.linearRampToValueAtTime(0.022 * s * atten, now + 0.008);
+    thumpGain.gain.exponentialRampToValueAtTime(0.0004, now + 0.075);
+    thumpOsc.connect(thumpGain);
+    thumpGain.connect(out);
+    thumpOsc.start(now);
+    thumpOsc.stop(now + 0.085);
   }
 }
 
@@ -5242,20 +5657,20 @@ export function computeElectricScooterAudioParams(
 ): ElectricScooterAudioParams {
   const absSpeed = Math.abs(speedMps);
   const speedNorm = clamp(absSpeed / 12.5, 0, 1);
-  const motorFreqHz = 84 + speedNorm * 148 + (isThrottleActive ? 10 : 0);
-  const inverterFreqHz = 560 + speedNorm * 780;
-  const tireCutoffHz = 360 + speedNorm * 680;
+  const motorFreqHz = 74 + speedNorm * 112 + (isThrottleActive ? 6 : 0);
+  const inverterFreqHz = 310 + speedNorm * 320;
+  const tireCutoffHz = 220 + speedNorm * 320;
   const motorGain =
     absSpeed > 0.12
-      ? 0.026 + speedNorm * 0.075 + (isThrottleActive ? 0.016 : 0)
+      ? 0.016 + speedNorm * 0.044 + (isThrottleActive ? 0.008 : 0)
       : isThrottleActive
-        ? 0.01
+        ? 0.007
         : 0;
   const inverterGain =
     absSpeed > 0.18
-      ? 0.007 + speedNorm * 0.02 + (isBraking && absSpeed > 1.1 ? 0.01 : 0)
+      ? 0.004 + speedNorm * 0.011 + (isBraking && absSpeed > 1.1 ? 0.008 : 0)
       : 0;
-  const tireGain = absSpeed > 0.2 ? 0.01 + speedNorm * 0.058 : 0;
+  const tireGain = absSpeed > 0.2 ? 0.006 + speedNorm * 0.032 : 0;
   return {
     speedNorm,
     motorFreqHz,
@@ -5312,15 +5727,15 @@ export function computeCityTramAudioParams(
   return {
     speedNorm,
     attenuation,
-    tractionFreqHz: 68 + speedNorm * 98,
-    inverterFreqHz: 210 + speedNorm * 225,
-    railRumbleCutoffHz: 180 + speedNorm * 310,
-    railBandHz: 380 + speedNorm * 360,
-    tractionGain: attenuation * (absSpeed > 0.12 ? 0.022 + speedNorm * 0.085 : isAboard ? 0.012 : 0),
-    inverterGain: attenuation * (absSpeed > 0.2 ? 0.01 + speedNorm * 0.038 : 0),
-    railRumbleGain: attenuation * (absSpeed > 0.15 ? 0.02 + speedNorm * 0.105 : 0),
+    tractionFreqHz: 58 + speedNorm * 76,
+    inverterFreqHz: 180 + speedNorm * 165,
+    railRumbleCutoffHz: 110 + speedNorm * 150,
+    railBandHz: 190 + speedNorm * 170,
+    tractionGain: attenuation * (absSpeed > 0.12 ? 0.015 + speedNorm * 0.048 : isAboard ? 0.008 : 0),
+    inverterGain: attenuation * (absSpeed > 0.2 ? 0.006 + speedNorm * 0.018 : 0),
+    railRumbleGain: attenuation * (absSpeed > 0.15 ? 0.014 + speedNorm * 0.072 : 0),
     brakeGain:
-      attenuation * (isBraking && absSpeed > 0.35 ? clamp(0.016 + speedNorm * 0.042, 0, 0.058) : 0),
+      attenuation * (isBraking && absSpeed > 0.35 ? clamp(0.012 + speedNorm * 0.022, 0, 0.034) : 0),
   };
 }
 

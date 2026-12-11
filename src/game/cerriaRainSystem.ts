@@ -89,7 +89,7 @@ export const GPU_RAIN_VERTEX_SHADER = /* glsl */ `
   varying float vTopDownMix;
   varying float vAlpha;
   varying float vRandom;
-  varying float vPointSizePx;
+  varying float vHalfWidthUv;
 
   void main() {
     float intensity = clamp(uIntensity, 0.0, 1.0);
@@ -100,14 +100,14 @@ export const GPU_RAIN_VERTEX_SHADER = /* glsl */ `
       vStreakDir = vec2(0.0, 1.0);
       vTopDownMix = 0.0;
       vRandom = aRandom;
-      vPointSizePx = 0.0;
+      vHalfWidthUv = 0.02;
       return;
     }
 
     vec3 halfBox = uBoxSize * 0.5;
     float fallDist = aSpeed * uTime + aPhase * 1.45;
     float driftTime = uTime + aPhase * 0.25;
-    float flutter = sin(uTime * 1.35 + aPhase) * 0.14;
+    float flutter = sin(uTime * 1.35 + aPhase) * 0.12;
 
     float rawX = aOffset.x * uBoxSize.x + uWind.x * driftTime + flutter;
     float rawZ = aOffset.z * uBoxSize.z + uWind.y * driftTime - flutter * 0.6;
@@ -123,7 +123,7 @@ export const GPU_RAIN_VERTEX_SHADER = /* glsl */ `
 
     // Fade gently near box boundaries & ground floor without popping
     float radialXZ = length(vec2(wx - uCenter.x, wz - uCenter.z));
-    float radialFade = 1.0 - smoothstep(halfBox.x * 0.76, halfBox.x * 0.99, radialXZ);
+    float radialFade = 1.0 - smoothstep(halfBox.x * 0.74, halfBox.x * 0.99, radialXZ);
     float topFade = 1.0 - smoothstep(uCenter.y + halfBox.y - 3.2, uCenter.y + halfBox.y, wy);
     float bottomFade = smoothstep(minY, minY + 2.2, wy) * smoothstep(uMinGroundY - 0.35, uMinGroundY + 0.75, wy);
 
@@ -139,7 +139,7 @@ export const GPU_RAIN_VERTEX_SHADER = /* glsl */ `
       vStreakDir = vec2(0.0, 1.0);
       vTopDownMix = 0.0;
       vRandom = aRandom;
-      vPointSizePx = 0.0;
+      vHalfWidthUv = 0.02;
       return;
     }
 
@@ -156,19 +156,27 @@ export const GPU_RAIN_VERTEX_SHADER = /* glsl */ `
 
     float camDist = max(1.0, -viewPos.z);
     float seedVar = fract(aPhase * 1.73205 + aRandom * 3.14159);
-    float worldLen = mix(0.95, 1.85, clamp((camDist - 16.0) / 85.0, 0.0, 1.0))
-      * (0.82 + 0.34 * seedVar)
+    // Elongated motion-blurred falling rain needles (longer & sleeker than stubby pills)
+    float worldLen = mix(1.45, 2.55, clamp((camDist - 10.0) / 78.0, 0.0, 1.0))
+      * (0.76 + 0.48 * seedVar)
       * (0.86 + 0.28 * intensity);
     float projScale = (max(uViewportHeight, 240.0) * 0.5 * projectionMatrix[1][1]) / camDist;
     float rawPx = worldLen * projScale;
 
-    float minPx = mix(9.5, 13.5, vTopDownMix) * max(uPixelRatio, 1.0);
-    float maxPx = 54.0 * max(uPixelRatio, 1.0);
+    float dpr = max(uPixelRatio, 1.0);
+    float minPx = mix(11.0, 13.5, vTopDownMix) * dpr;
+    float maxPx = 88.0 * dpr;
     gl_PointSize = clamp(rawPx, minPx, maxPx);
 
-    vPointSizePx = gl_PointSize;
+    // Pixel-locked razor-thin needle half-width (~0.55..0.95px) so close drops stay slender threads, never fat pills
+    float depthThin = mix(1.0, 0.68, clamp((camDist - 5.0) / 38.0, 0.0, 1.0));
+    float targetHalfPx = mix(mix(0.55, 0.92, seedVar) * depthThin, 1.12, vTopDownMix) * dpr;
+    vHalfWidthUv = clamp(targetHalfPx / max(gl_PointSize, 6.0), 0.006, 0.14);
+
+    // Softly attenuate ultra-close drops so they glide past like fine mist threads without blocking the lens
+    float nearSoften = smoothstep(0.6, 2.8, camDist);
     vRandom = seedVar;
-    vAlpha = radialFade * topFade * bottomFade * thresholdFade * (0.58 + 0.42 * seedVar);
+    vAlpha = radialFade * topFade * bottomFade * thresholdFade * nearSoften * (0.48 + 0.52 * seedVar);
 
     gl_Position = projectionMatrix * viewPos;
   }
@@ -183,7 +191,7 @@ export const GPU_RAIN_FRAGMENT_SHADER = /* glsl */ `
   varying float vTopDownMix;
   varying float vAlpha;
   varying float vRandom;
-  varying float vPointSizePx;
+  varying float vHalfWidthUv;
 
   void main() {
     if (vAlpha <= 0.005) discard;
@@ -194,32 +202,46 @@ export const GPU_RAIN_FRAGMENT_SHADER = /* glsl */ `
     float along = dot(p, dir);
     float across = dot(p, perp);
 
-    // Keep at least ~0.9px half-width so streaks never vanish at steep/distant angles
-    float minUvHalfW = 0.90 / max(vPointSizePx, 4.0);
-    float halfW = max(minUvHalfW, mix(0.048, 0.092, vTopDownMix));
-    float halfL = mix(0.46, 0.26, vTopDownMix);
+    float halfL = mix(0.49, 0.24, vTopDownMix);
+    // 0.0 at trailing top tail -> 1.0 at leading bottom tip
+    float tAlong = clamp((along + halfL) / max(2.0 * halfL, 0.001), 0.0, 1.0);
 
-    float coreAcross = 1.0 - smoothstep(halfW * 0.20, halfW * 1.45, abs(across));
-    float softHalo = 1.0 - smoothstep(halfW * 0.55, halfW * 2.55, abs(across));
-    float alongMask =
-      smoothstep(-halfL, -halfL * 0.22, along) *
-      (1.0 - smoothstep(halfL * 0.34, halfL, along));
+    // Natural needle taper: gossamer-thin trailing tail widening slightly toward leading tip, then sharp pointed end
+    float widthTaper =
+      mix(0.32, 1.0, smoothstep(0.0, 0.72, tAlong)) *
+      (1.0 - 0.72 * smoothstep(0.84, 1.0, tAlong));
+    float localHalfW = max(vHalfWidthUv * widthTaper, 0.0035);
 
-    // Subtle raindrop head for crisp readability in top-down & steep downward views
-    vec2 headDelta = p - dir * (halfL * 0.22);
-    float headSpot = exp(-dot(headDelta, headDelta) * mix(165.0, 50.0, vTopDownMix));
+    // Silky Gaussian transverse profile (zero hard capsule boundary, zero dark outline!)
+    float normAcross = abs(across) / localHalfW;
+    float filament = exp(-normAcross * normAcross * 1.45);
+    float coreGlint = exp(-normAcross * normAcross * 4.4) * smoothstep(0.32, 0.86, tAlong);
 
-    float coreShape = max(coreAcross * alongMask, headSpot * (0.34 + 0.56 * vTopDownMix));
-    float haloShape = softHalo * alongMask * 0.34;
-    float mask = clamp(coreShape + haloShape, 0.0, 1.0);
-    if (mask <= 0.01) discard;
+    // Long graceful fade-in along the motion-blur tail, crisp pointed taper at leading tip
+    float alongFade =
+      pow(smoothstep(0.0, 0.76, tAlong), 1.35) *
+      (1.0 - smoothstep(0.82, 1.0, tAlong));
 
-    vec3 col = mix(uRainShadowColor, uRainColor, clamp(coreShape * 1.12, 0.0, 1.0));
-    float intensityBoost = 0.65 + 0.35 * clamp(uIntensity, 0.0, 1.0);
-    float alpha = mask * vAlpha * intensityBoost * mix(0.62, 0.72, vTopDownMix);
+    // Only blend a small soft droplet when looking steeply top-down where streaks foreshorten
+    vec2 headDelta = p - dir * (halfL * 0.16);
+    float topDownDrop =
+      exp(-dot(headDelta, headDelta) * 62.0) *
+      smoothstep(0.28, 0.88, vTopDownMix) * 0.65;
+
+    float mask = clamp(filament * alongFade + topDownDrop, 0.0, 1.0);
+    if (mask <= 0.012) discard;
+
+    // Clean translucent water refraction: subtle cool sheen on edges, bright silver-white specular filament in center
+    vec3 mistEdgeCol = mix(uRainColor, uRainShadowColor, 0.16);
+    vec3 specularCol = mix(uRainColor, vec3(1.0), 0.36);
+    vec3 col = mix(mistEdgeCol, specularCol, clamp(coreGlint * 1.15, 0.0, 1.0));
+
+    float intensityBoost = 0.62 + 0.38 * clamp(uIntensity, 0.0, 1.0);
+    float alpha = mask * vAlpha * intensityBoost * mix(0.52, 0.64, vTopDownMix);
     if (alpha <= 0.008) discard;
 
-    gl_FragColor = vec4(col, clamp(alpha, 0.0, 0.85));
+    gl_FragColor = vec4(col, clamp(alpha, 0.0, 0.68));
+    #include <colorspace_fragment>
   }
 `;
 
@@ -231,7 +253,7 @@ export const GPU_RAIN_FRAGMENT_SHADER = /* glsl */ `
 export function createGpuRainSystem(options?: GpuRainSystemOptions): DynamicRainController {
   const isSoftwareGl = Boolean(options?.isSoftwareGl);
   const particleCount = clampRange(
-    Math.round(options?.particleCount ?? (isSoftwareGl ? 1600 : 2800)),
+    Math.round(options?.particleCount ?? (isSoftwareGl ? 1800 : 3200)),
     1500,
     4000,
   );
